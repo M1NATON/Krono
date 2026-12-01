@@ -797,7 +797,10 @@ impl KronoApp {
         self.config.vault_dir = PathBuf::from("krono-demo");
         self.config.pinned_folders.clear();
         self.config.folder_order.clear();
-        self.config.show_sidebar_modules = false;
+        self.config.show_sidebar_modules = true;
+        self.config.show_module_media_library = true;
+        self.config.show_module_english = true;
+        self.config.study_language = "English".into();
         self.config.custom_titlebar = true;
         self.config.sidebar_open = true;
         self.config.sidebar_show_system_folders = true;
@@ -805,7 +808,7 @@ impl KronoApp {
         self.config.bg_art_scope = crate::config::BgArtScope::Everywhere;
         self.config.bg_art_opacity = 0.42;
         self.config.glass_ui_enabled = true;
-        self.config.bg_art_blur_radius = 3.5;
+        self.config.bg_art_blur_radius = 4.0;
         self.config.github_repo = "krono-notes/demo-vault".into();
         self.has_saved_github_token = true;
 
@@ -1227,22 +1230,24 @@ impl KronoApp {
                             self.editor_mode = EditorMode::Split;
                         }
                         1 => {
-                            self.config.select_theme(ThemePreset::Chronos);
+                            self.config.select_theme(ThemePreset::Everforest);
                             self.set_target_palette(ctx, true);
                             self.view_mode = ViewMode::Canvas;
                         }
                         2 => {
-                            self.config.select_theme(ThemePreset::Chronos);
+                            self.config.select_theme(ThemePreset::WarmEspresso);
                             self.set_target_palette(ctx, true);
                             self.view_mode = ViewMode::Collection;
                         }
                         3 => {
-                            self.config.select_theme(ThemePreset::Chronos);
+                            self.config.select_theme(ThemePreset::ObsidianOled);
                             self.set_target_palette(ctx, true);
                             self.view_mode = ViewMode::Graph;
                         }
                         4 => {
-                            self.config.select_theme(ThemePreset::Chronos);
+                            self.config.select_theme(ThemePreset::EditorialSand);
+                            self.config.bg_art_enabled = false;
+                            self.config.glass_ui_enabled = false;
                             self.set_target_palette(ctx, true);
                             self.view_mode = ViewMode::Overview;
                         }

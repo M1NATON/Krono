@@ -458,7 +458,6 @@ pub enum UiAction {
         status_opt: String,
     },
     OpenSidebarModule(SidebarModule),
-    SetSidebarModules(SidebarModulesState),
     ToggleSidebarModules,
     CreateNextEnglishLesson {
         open_note: bool,

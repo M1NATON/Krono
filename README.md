@@ -8,6 +8,7 @@
 Notes, Kanban boards, custom databases, an infinite Canvas, a Knowledge Graph, a Vault Overview map, Diary Calendar, Encrypted Notes, Local AI MCP Server, and private GitHub Sync — all stored as plain files you own.
 
 <p>
+  <img src="https://img.shields.io/badge/status-early%20alpha-E06C75?style=flat-square" alt="Early Alpha" />
   <a href="../../actions/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-Windows%20%7C%20Linux%20%7C%20macOS-5A8BE0?style=flat-square&logo=githubactions&logoColor=white" alt="CI" /></a>
   <a href="../../releases"><img src="https://img.shields.io/badge/release-v0.3.3-4FA876?style=flat-square" alt="Release v0.3.3" /></a>
   <img src="https://img.shields.io/badge/Rust-eframe%200.37%20%2B%20SQLite%20FTS5-D99B43?style=flat-square&logo=rust&logoColor=white" alt="Rust eframe + SQLite FTS5" />
@@ -26,6 +27,9 @@ Notes, Kanban boards, custom databases, an infinite Canvas, a Knowledge Graph, a
 
 </div>
 
+> [!WARNING]
+> **Early Alpha:** Krono is currently in an early alpha stage of active development. Features, UI layouts, and configuration formats are still evolving and may contain bugs or breaking changes. Back up your vault regularly or enable GitHub Sync.
+
 ---
 
 ## Why Krono?
@@ -43,22 +47,22 @@ Most knowledge tools force a choice between heavyweight Electron apps or proprie
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/screenshots/canvas.png" alt="Krono Infinite Canvas" width="100%" />
-      <p align="center"><strong>Infinite Spatial Canvas</strong><br /><sub>Text cards, linked notes, groups, pasted images, labeled arrows, marquee multi-select, smart alignment guides, and mini-map.</sub></p>
+      <img src="docs/screenshots/canvas.png" alt="Krono Infinite Canvas in Everforest theme" width="100%" />
+      <p align="center"><strong>Infinite Spatial Canvas · <em>Everforest</em></strong><br /><sub>Text cards, linked notes, groups, pasted images, labeled arrows, marquee multi-select, smart alignment guides, and mini-map.</sub></p>
     </td>
     <td width="50%" valign="top">
-      <img src="docs/screenshots/kanban.png" alt="Krono Kanban Board" width="100%" />
-      <p align="center"><strong>Kanban Boards &amp; Custom Collections</strong><br /><sub>Drag-and-drop columns with FLIP animations, custom fields (<code>Select</code>, <code>Date</code>, <code>Checkbox</code>, <code>Number</code>, <code>NoteLink</code>), filters, and Saved Views.</sub></p>
+      <img src="docs/screenshots/kanban.png" alt="Krono Kanban Board in Warm Espresso theme" width="100%" />
+      <p align="center"><strong>Kanban Boards &amp; Collections · <em>Warm Espresso</em></strong><br /><sub>Drag-and-drop columns with FLIP animations, custom fields (<code>Select</code>, <code>Date</code>, <code>Checkbox</code>, <code>Number</code>, <code>NoteLink</code>), filters, and Saved Views.</sub></p>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/screenshots/graph.png" alt="Krono Knowledge Graph" width="100%" />
-      <p align="center"><strong>Knowledge Graph</strong><br /><sub>Interactive force-directed global &amp; local graph with live link filtering, neighborhood depth, and instant note preview.</sub></p>
+      <img src="docs/screenshots/graph.png" alt="Krono Knowledge Graph in Obsidian OLED theme" width="100%" />
+      <p align="center"><strong>Knowledge Graph · <em>Obsidian OLED</em></strong><br /><sub>Interactive force-directed global &amp; local graph with live link filtering, neighborhood depth, and instant note preview.</sub></p>
     </td>
     <td width="50%" valign="top">
-      <img src="docs/screenshots/overview.png" alt="Krono Vault Overview Map" width="100%" />
-      <p align="center"><strong>Vault Overview Map</strong><br /><sub>Spatial bird's-eye view grouping folders, boards, tables, and cross-folder connections into draggable clusters.</sub></p>
+      <img src="docs/screenshots/overview.png" alt="Krono Vault Overview Map in Editorial Sand theme" width="100%" />
+      <p align="center"><strong>Vault Overview Map · <em>Editorial Sand</em></strong><br /><sub>Spatial bird's-eye view grouping folders, boards, tables, and cross-folder connections into draggable clusters.</sub></p>
     </td>
   </tr>
 </table>

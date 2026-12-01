@@ -499,20 +499,6 @@ impl KronoApp {
                 UiAction::OpenSidebarModule(module) => {
                     self.open_sidebar_module(module);
                 }
-                UiAction::SetSidebarModules(st) => {
-                    let was_shown = self.config.show_sidebar_modules;
-                    self.config.show_sidebar_modules = st.show_block;
-                    self.config.show_module_media_library = st.show_media_library;
-                    self.config.show_module_english = st.show_english;
-                    if !st.study_language.trim().is_empty() {
-                        self.config.study_language = st.study_language.trim().to_string();
-                    }
-                    let _ = self.config.save();
-                    if was_shown && !st.show_block {
-                        let s = strings(self.config.language);
-                        self.push_toast(s.sb_modules_hidden_toast, ToastKind::Info);
-                    }
-                }
                 UiAction::ToggleSidebarModules => {
                     self.config.show_sidebar_modules = !self.config.show_sidebar_modules;
                     if self.config.show_sidebar_modules

@@ -5,7 +5,7 @@ use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::motion::with_alpha;
 use crate::ui::theme::{font_body, font_medium, font_semibold, font_serif_bold, ThemePalette};
 use crate::ui::UiAction;
-use eframe::egui::{self, vec2, Align2, Color32, Margin, Rounding, Sense, Stroke, Ui};
+use eframe::egui::{self, vec2, Align2, Color32, Margin, CornerRadius, Sense, Stroke, Ui};
 
 pub fn render_locked_note_overlay(
     ui: &mut Ui,
@@ -57,15 +57,15 @@ pub fn render_vault_crypto_modal(
         cancel = true;
     }
 
-    let screen = ctx.screen_rect();
-    egui::Area::new(egui::Id::new("vault_crypto_backdrop"))
+    let screen = ctx.viewport_rect();
+    egui::Area::new(egui::Id::unique("vault_crypto_backdrop"))
         .order(egui::Order::Middle)
         .fixed_pos(screen.min)
         .show(ctx, |ui| {
             let resp = ui.allocate_rect(screen, Sense::click());
             ui.painter().rect_filled(
                 screen,
-                Rounding::ZERO,
+                CornerRadius::ZERO,
                 Color32::from_rgba_unmultiplied(0, 0, 0, if p.is_dark { 150 } else { 85 }),
             );
             if resp.clicked() {
@@ -79,16 +79,16 @@ pub fn render_vault_crypto_modal(
         CryptoModalKind::EncryptExisting { .. } => s.vault_modal_encrypt_title,
     };
 
-    egui::Area::new(egui::Id::new("vault_crypto_modal"))
+    egui::Area::new(egui::Id::unique("vault_crypto_modal"))
         .order(egui::Order::Foreground)
         .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
         .show(ctx, |ui| {
-            egui::Frame::none()
+            egui::Frame::NONE
                 .fill(p.bg_elevated)
                 .stroke(Stroke::new(1.0_f32, p.border_subtle))
-                .rounding(Rounding::same(12.0))
+                .corner_radius(CornerRadius::same(12))
                 .shadow(p.shadow_floating)
-                .inner_margin(Margin::same(20.0))
+                .inner_margin(Margin::same(20))
                 .show(ui, |ui| {
                     ui.set_width(360.0_f32.min((screen.width() - 32.0).max(260.0)));
                     ui.horizontal(|ui| {
@@ -160,10 +160,10 @@ pub fn render_vault_crypto_modal(
 
                     if let Some(err) = &state.modal_error {
                         ui.add_space(8.0);
-                        egui::Frame::none()
+                        egui::Frame::NONE
                             .fill(with_alpha(p.danger, 0.14))
-                            .rounding(Rounding::same(6.0))
-                            .inner_margin(Margin::symmetric(10.0, 6.0))
+                            .corner_radius(CornerRadius::same(6))
+                            .inner_margin(Margin::symmetric(10, 6))
                             .show(ui, |ui| {
                                 ui.set_width(ui.available_width());
                                 ui.label(

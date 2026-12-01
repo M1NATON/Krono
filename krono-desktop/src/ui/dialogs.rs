@@ -8,7 +8,7 @@ use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::motion::{anim_bool_eased, lerp_color, with_alpha};
 use crate::ui::theme::{font_body, font_medium, font_semibold, ThemePalette};
 use crate::ui::{CreateItemKind, UiAction};
-use eframe::egui::{self, pos2, vec2, Align2, Color32, CursorIcon, Margin, Rect, Rounding, Sense, Stroke};
+use eframe::egui::{self, pos2, vec2, Align2, Color32, CursorIcon, Margin, Rect, CornerRadius, Sense, Stroke};
 
 #[derive(Clone, Debug)]
 pub struct CreateModalState {
@@ -232,8 +232,8 @@ pub fn render_create_item_modal(
     existing_folders: &[String],
     custom_templates: &[CustomTemplateInfo],
 ) -> Option<UiAction> {
-    let gate_id = egui::Id::new("create_modal_foc_gate");
-    let anim_t = anim_bool_eased(ctx, egui::Id::new("create_modal_anim"), state.open, 0.14);
+    let gate_id = egui::Id::unique("create_modal_foc_gate");
+    let anim_t = anim_bool_eased(ctx, egui::Id::unique("create_modal_anim"), state.open, 0.14);
     if !state.open {
         reset_focus_gate(ctx, gate_id);
         return None;
@@ -251,7 +251,7 @@ pub fn render_create_item_modal(
         state.open = false;
     });
 
-    let screen = ctx.screen_rect();
+    let screen = ctx.viewport_rect();
     let max_modal_h = (screen.height() - 48.0).clamp(300.0, 620.0);
     let top_y = ((screen.height() - max_modal_h) * 0.42).clamp(18.0, 88.0) - (1.0 - anim_t) * 10.0;
     let is_compact = screen.width() < 460.0;
@@ -260,16 +260,16 @@ pub fn render_create_item_modal(
     let mut shadow = p.shadow_floating;
     shadow.color = with_alpha(shadow.color, anim_t);
 
-    egui::Area::new(egui::Id::new("create_item_modal"))
+    egui::Area::new(egui::Id::unique("create_item_modal"))
         .order(egui::Order::Foreground)
         .anchor(Align2::CENTER_TOP, vec2(0.0, top_y))
         .show(ctx, |ui| {
-            egui::Frame::none()
+            egui::Frame::NONE
                 .fill(with_alpha(p.bg_elevated, anim_t))
                 .stroke(Stroke::new(1.0_f32, with_alpha(p.border_subtle, anim_t)))
-                .rounding(Rounding::same(13.0))
+                .corner_radius(CornerRadius::same(13))
                 .shadow(shadow)
-                .inner_margin(Margin::same(modal_margin))
+                .inner_margin(Margin::same((modal_margin as f32).round().clamp(-128.0, 127.0) as i8))
                 .show(ui, |ui| {
                     ui.set_width(modal_w);
                     ui.set_max_height(max_modal_h);
@@ -326,12 +326,11 @@ pub fn render_create_item_modal(
                                         let brd = if sel { p.accent } else { p.border_subtle };
                                         let fg = if sel { p.text_primary } else { p.text_secondary };
                                         let ic_col = if sel { p.accent_text } else { p.text_secondary };
-                                        ui.painter().rect_filled(kr, Rounding::same(8.0), bg);
+                                        ui.painter().rect_filled(kr, CornerRadius::same(8), bg);
                                         ui.painter().rect_stroke(
                                             kr,
-                                            Rounding::same(8.0),
-                                            Stroke::new(if sel { 1.4_f32 } else { 1.0_f32 }, brd),
-                                        );
+                                            CornerRadius::same(8),
+                                            Stroke::new(if sel { 1.4_f32 } else { 1.0_f32 }, brd), egui::StrokeKind::Inside);
                                         draw_icon(
                                             ui.painter(),
                                             Rect::from_center_size(pos2(kr.left() + 17.0, kr.center().y), vec2(14.0, 14.0)),
@@ -434,12 +433,11 @@ pub fn render_create_item_modal(
                                         } else {
                                             lerp_color(p.bg_input, p.bg_hover, hov)
                                         };
-                                        ui.painter().rect_filled(rect, Rounding::same(8.0), bg);
+                                        ui.painter().rect_filled(rect, CornerRadius::same(8), bg);
                                         ui.painter().rect_stroke(
                                             rect,
-                                            Rounding::same(8.0),
-                                            Stroke::new(if sel { 1.4_f32 } else { 1.0_f32 }, if sel { p.accent } else { p.border_hairline }),
-                                        );
+                                            CornerRadius::same(8),
+                                            Stroke::new(if sel { 1.4_f32 } else { 1.0_f32 }, if sel { p.accent } else { p.border_hairline }), egui::StrokeKind::Inside);
                                         let title_col = p.text_primary;
                                         let desc_col = if sel {
                                             lerp_color(p.text_primary, p.text_secondary, 0.30)
@@ -491,12 +489,11 @@ pub fn render_create_item_modal(
                                             let sel = state.preset_id == cid;
                                             let (rect, resp) = ui.allocate_exact_size(vec2(pcard_w, 46.0), Sense::click());
                                             let bg = if sel { p.accent_soft } else { p.bg_input };
-                                            ui.painter().rect_filled(rect, Rounding::same(8.0), bg);
+                                            ui.painter().rect_filled(rect, CornerRadius::same(8), bg);
                                             ui.painter().rect_stroke(
                                                 rect,
-                                                Rounding::same(8.0),
-                                                Stroke::new(if sel { 1.4_f32 } else { 1.0_f32 }, if sel { p.accent } else { p.border_hairline }),
-                                            );
+                                                CornerRadius::same(8),
+                                                Stroke::new(if sel { 1.4_f32 } else { 1.0_f32 }, if sel { p.accent } else { p.border_hairline }), egui::StrokeKind::Inside);
                                             draw_icon(
                                                 ui.painter(),
                                                 Rect::from_center_size(pos2(rect.left() + 17.0, rect.center().y), vec2(14.0, 14.0)),
@@ -566,7 +563,7 @@ fn folder_pick_chip(ui: &mut egui::Ui, p: &ThemePalette, label: &str, active: bo
     let (rect, resp) = ui.allocate_exact_size(vec2(g.size().x + 14.0, 21.0), Sense::click());
     ui.painter().rect_filled(
         rect,
-        Rounding::same(5.0),
+        CornerRadius::same(5),
         if active {
             p.accent_soft
         } else if resp.hovered() {
@@ -577,7 +574,7 @@ fn folder_pick_chip(ui: &mut egui::Ui, p: &ThemePalette, label: &str, active: bo
     );
     if active {
         ui.painter()
-            .rect_stroke(rect, Rounding::same(5.0), Stroke::new(1.0_f32, p.accent));
+            .rect_stroke(rect, CornerRadius::same(5), Stroke::new(1.0_f32, p.accent), egui::StrokeKind::Inside);
     }
     ui.painter().galley(
         pos2(rect.center().x - g.size().x * 0.5, rect.center().y - g.size().y * 0.5),
@@ -595,8 +592,8 @@ pub fn render_rename_modal(
     rename_draft: &mut String,
 ) -> Option<(String, String)> {
     let is_open = rename_target.is_some();
-    let gate_id = egui::Id::new("rename_modal_foc_gate");
-    let anim_t = anim_bool_eased(ctx, egui::Id::new("rename_modal_anim"), is_open, 0.14);
+    let gate_id = egui::Id::unique("rename_modal_foc_gate");
+    let anim_t = anim_bool_eased(ctx, egui::Id::unique("rename_modal_anim"), is_open, 0.14);
     let Some(target) = rename_target.clone() else {
         reset_focus_gate(ctx, gate_id);
         return None;
@@ -624,15 +621,15 @@ pub fn render_rename_modal(
         .anchor(Align2::CENTER_CENTER, vec2(0.0, glide_y))
         .order(egui::Order::Foreground)
         .frame(
-            egui::Frame::none()
+            egui::Frame::NONE
                 .fill(with_alpha(p.bg_elevated, anim_t))
                 .stroke(Stroke::new(1.0_f32, with_alpha(p.border_subtle, anim_t)))
-                .rounding(Rounding::same(12.0))
+                .corner_radius(CornerRadius::same(12))
                 .shadow(shadow)
-                .inner_margin(Margin::same(20.0)),
+                .inner_margin(Margin::same(20)),
         )
         .show(ctx, |ui| {
-            let modal_w = 356.0_f32.min((ctx.screen_rect().width() - 56.0).max(240.0));
+            let modal_w = 356.0_f32.min((ctx.viewport_rect().width() - 56.0).max(240.0));
             ui.set_width(modal_w);
             ui.label(
                 egui::RichText::new(s.rename_dialog_title)
@@ -675,7 +672,7 @@ pub fn render_delete_modal(
     delete_target: &mut Option<String>,
 ) -> Option<String> {
     let is_open = delete_target.is_some();
-    let anim_t = anim_bool_eased(ctx, egui::Id::new("delete_modal_anim"), is_open, 0.14);
+    let anim_t = anim_bool_eased(ctx, egui::Id::unique("delete_modal_anim"), is_open, 0.14);
     let target = delete_target.clone()?;
     let s = strings(lang);
     let mut confirmed = None;
@@ -700,15 +697,15 @@ pub fn render_delete_modal(
         .anchor(Align2::CENTER_CENTER, vec2(0.0, glide_y))
         .order(egui::Order::Foreground)
         .frame(
-            egui::Frame::none()
+            egui::Frame::NONE
                 .fill(with_alpha(p.bg_elevated, anim_t))
                 .stroke(Stroke::new(1.0_f32, with_alpha(p.border_subtle, anim_t)))
-                .rounding(Rounding::same(12.0))
+                .corner_radius(CornerRadius::same(12))
                 .shadow(shadow)
-                .inner_margin(Margin::same(20.0)),
+                .inner_margin(Margin::same(20)),
         )
         .show(ctx, |ui| {
-            let modal_w = 370.0_f32.min((ctx.screen_rect().width() - 56.0).max(240.0));
+            let modal_w = 370.0_f32.min((ctx.viewport_rect().width() - 56.0).max(240.0));
             ui.set_width(modal_w);
             ui.label(
                 egui::RichText::new(s.delete_dialog_title)
@@ -725,11 +722,11 @@ pub fn render_delete_modal(
                 .wrap(),
             );
             ui.add_space(8.0);
-            egui::Frame::none()
+            egui::Frame::NONE
                 .fill(with_alpha(p.bg_input, anim_t))
                 .stroke(Stroke::new(1.0_f32, with_alpha(p.border_hairline, anim_t)))
-                .rounding(Rounding::same(6.0))
-                .inner_margin(Margin::symmetric(10.0, 6.0))
+                .corner_radius(CornerRadius::same(6))
+                .inner_margin(Margin::symmetric(10, 6))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.label(
@@ -747,7 +744,7 @@ pub fn render_delete_modal(
                 )
                 .fill(with_alpha(p.danger, anim_t))
                 .stroke(Stroke::NONE)
-                .rounding(Rounding::same(6.0));
+                .corner_radius(CornerRadius::same(6));
                 if ui.add_sized(vec2(96.0, 29.0), del_btn).clicked() {
                     confirmed = Some(target.clone());
                     *delete_target = None;
@@ -768,16 +765,16 @@ fn render_modal_backdrop(
     anim_t: f32,
     on_dismiss: impl FnOnce(),
 ) {
-    let screen = ctx.screen_rect();
+    let screen = ctx.viewport_rect();
     let max_alpha = if p.is_dark { 135.0 } else { 75.0 };
-    egui::Area::new(egui::Id::new(id))
+    egui::Area::new(egui::Id::unique(id))
         .order(egui::Order::Middle)
         .fixed_pos(screen.min)
         .show(ctx, |ui| {
             let resp = ui.allocate_rect(screen, Sense::click());
             ui.painter().rect_filled(
                 screen,
-                Rounding::ZERO,
+                CornerRadius::ZERO,
                 Color32::from_rgba_unmultiplied(0, 0, 0, (max_alpha * anim_t).round() as u8),
             );
             if resp.clicked() {
@@ -814,12 +811,12 @@ pub fn render_first_run_screen(
             let top_pad = ((avail_h - 420.0) * 0.42).clamp(16.0, 96.0);
             ui.add_space(top_pad);
             ui.vertical_centered(|ui| {
-                egui::Frame::none()
+                egui::Frame::NONE
                     .fill(p.bg_elevated)
                     .stroke(Stroke::new(1.0_f32, p.border_subtle))
-                    .rounding(Rounding::same(14.0))
+                    .corner_radius(CornerRadius::same(14))
                     .shadow(p.shadow_floating)
-                    .inner_margin(Margin::same(24.0))
+                    .inner_margin(Margin::same(24))
                     .show(ui, |ui| {
                         ui.set_width(inner_w);
                         ui.with_layout(egui::Layout::top_down(egui::Align::LEFT), |ui| {
@@ -864,7 +861,7 @@ pub fn render_first_run_screen(
                                                     p.border_hairline
                                                 },
                                             ))
-                                            .rounding(Rounding::same(6.0));
+                                            .corner_radius(CornerRadius::same(6));
                                             if ui
                                                 .add(btn)
                                                 .on_hover_cursor(CursorIcon::PointingHand)
@@ -906,11 +903,11 @@ pub fn render_first_run_screen(
                             ui.horizontal_wrapped(|ui| {
                                 ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
                                 for lbl in pills {
-                                    egui::Frame::none()
+                                    egui::Frame::NONE
                                         .fill(p.bg_card)
                                         .stroke(Stroke::new(1.0_f32, p.border_hairline))
-                                        .rounding(Rounding::same(6.0))
-                                        .inner_margin(Margin::symmetric(8.0, 4.0))
+                                        .corner_radius(CornerRadius::same(6))
+                                        .inner_margin(Margin::symmetric(8, 4))
                                         .show(ui, |ui| {
                                             ui.label(
                                                 egui::RichText::new(lbl)
@@ -991,11 +988,11 @@ pub fn render_first_run_screen(
 
                             // 5. GitHub Sync tip
                             ui.add_space(12.0);
-                            egui::Frame::none()
+                            egui::Frame::NONE
                                 .fill(p.bg_card)
                                 .stroke(Stroke::new(1.0_f32, p.border_hairline))
-                                .rounding(Rounding::same(8.0))
-                                .inner_margin(Margin::symmetric(12.0, 9.0))
+                                .corner_radius(CornerRadius::same(8))
+                                .inner_margin(Margin::symmetric(12, 9))
                                 .show(ui, |ui| {
                                     ui.horizontal_top(|ui| {
                                         let (ir, _) = ui.allocate_exact_size(
@@ -1045,7 +1042,7 @@ pub fn render_first_run_screen(
                                 });
                             });
                             if can_start
-                                && !ui.ctx().wants_keyboard_input()
+                                && !ui.ctx().egui_wants_keyboard_input()
                                 && ui.input(|i| i.key_pressed(egui::Key::Enter))
                             {
                                 action = Some(FirstRunAction::StartWorkspace);
@@ -1067,7 +1064,7 @@ pub fn render_create_subfolder_modal(
     draft: &mut String,
 ) -> Option<(String, String)> {
     let Some(parent) = parent_folder.clone() else {
-        reset_focus_gate(ctx, egui::Id::new("krono_subf_focus_gate"));
+        reset_focus_gate(ctx, egui::Id::unique("krono_subf_focus_gate"));
         return None;
     };
     let s = strings(lang);
@@ -1084,7 +1081,7 @@ pub fn render_create_subfolder_modal(
         draft.clear();
     });
 
-    let modal_w = 390.0_f32.min((ctx.screen_rect().width() - 32.0).max(260.0));
+    let modal_w = 390.0_f32.min((ctx.viewport_rect().width() - 32.0).max(260.0));
     egui::Window::new("krono_create_subfolder_modal")
         .title_bar(false)
         .resizable(false)
@@ -1093,12 +1090,12 @@ pub fn render_create_subfolder_modal(
         .anchor(Align2::CENTER_CENTER, vec2(0.0, -30.0))
         .fixed_size(vec2(modal_w, 0.0))
         .frame(
-            egui::Frame::none()
+            egui::Frame::NONE
                 .fill(p.bg_elevated)
                 .stroke(Stroke::new(1.0_f32, p.border_subtle))
-                .rounding(Rounding::same(12.0))
+                .corner_radius(CornerRadius::same(12))
                 .shadow(p.shadow_floating)
-                .inner_margin(Margin::same(18.0)),
+                .inner_margin(Margin::same(18)),
         )
         .show(ctx, |ui| {
             ui.label(
@@ -1122,7 +1119,7 @@ pub fn render_create_subfolder_modal(
                 false,
                 f32::INFINITY,
             );
-            focus_once(ctx, egui::Id::new("krono_subf_focus_gate"), true, resp.id);
+            focus_once(ctx, egui::Id::unique("krono_subf_focus_gate"), true, resp.id);
             let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
             ui.add_space(14.0);
             ui.horizontal(|ui| {

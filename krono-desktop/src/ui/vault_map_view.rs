@@ -7,7 +7,7 @@ use crate::ui::theme::{font_body, font_medium, font_mono, font_semibold, ThemePa
 use crate::ui::viewport_2d::{draw_dot_grid, render_zoom_hud, Viewport2D};
 use crate::ui::{LayoutClass, PagesKindFilter, UiAction, ViewMode};
 use eframe::egui::{
-    self, pos2, vec2, Color32, CursorIcon, Margin, Pos2, Rect, Rounding, Sense, Shape, Stroke, Ui,
+    self, pos2, vec2, Color32, CursorIcon, Margin, Pos2, Rect, CornerRadius, Sense, Shape, Stroke, Ui,
     Vec2,
 };
 use krono_core::{
@@ -205,7 +205,7 @@ pub fn render_vault_map_view(
     }
 
     let painter = ui.painter_at(canvas_rect);
-    painter.rect_filled(canvas_rect, Rounding::ZERO, p.bg_canvas);
+    painter.rect_filled(canvas_rect, CornerRadius::ZERO, p.bg_canvas);
     crate::ui::empty_state::paint_ambient_bg_if_everywhere(ui, p, canvas_rect, 0.48);
     draw_dot_grid(
         &painter,
@@ -386,8 +386,8 @@ pub fn render_vault_map_view(
         pos2(canvas_rect.right() - 210.0, canvas_rect.bottom() - 54.0),
         canvas_rect.max,
     );
-    let tb_block = ctx.data(|d| d.get_temp::<Rect>(egui::Id::new("vmap_hud_tb")));
-    let sel_block = ctx.data(|d| d.get_temp::<Rect>(egui::Id::new("vmap_hud_sel")));
+    let tb_block = ctx.data(|d| d.get_temp::<Rect>(egui::Id::unique("vmap_hud_tb")));
+    let sel_block = ctx.data(|d| d.get_temp::<Rect>(egui::Id::unique("vmap_hud_sel")));
     let pointer_blocked = |mp: Pos2| -> bool {
         zoom_hud_block.contains(mp)
             || tb_block.is_some_and(|r| r.contains(mp))
@@ -438,12 +438,11 @@ pub fn render_vault_map_view(
             continue;
         }
         let rad = (10.0 * zoom).clamp(4.0, 14.0);
-        painter.rect_filled(srect, Rounding::same(rad), with_alpha(p.bg_sidebar, 0.90));
+        painter.rect_filled(srect, CornerRadius::same((rad).round().clamp(0.0, 255.0) as u8), with_alpha(p.bg_sidebar, 0.90));
         painter.rect_stroke(
             srect,
-            Rounding::same(rad),
-            Stroke::new(1.0_f32, p.border_hairline),
-        );
+            CornerRadius::same((rad).round().clamp(0.0, 255.0) as u8),
+            Stroke::new(1.0_f32, p.border_hairline), egui::StrokeKind::Inside);
 
         let hrect = state.viewport.world_rect_to_screen(canvas_rect, grp.header_wrect);
         if zoom >= 0.42 {
@@ -461,7 +460,7 @@ pub fn render_vault_map_view(
             );
             let add_hov = pointer_pos.is_some_and(|mp| add_r.contains(mp));
             if add_hov {
-                painter.rect_filled(add_r, Rounding::same(5.0), p.bg_hover);
+                painter.rect_filled(add_r, CornerRadius::same(5), p.bg_hover);
             }
             draw_icon(
                 &painter,
@@ -561,12 +560,11 @@ pub fn render_vault_map_view(
             } else {
                 p.border_hairline
             };
-            painter.rect_filled(srect, Rounding::same(rad), fill);
+            painter.rect_filled(srect, CornerRadius::same((rad).round().clamp(0.0, 255.0) as u8), fill);
             painter.rect_stroke(
                 srect,
-                Rounding::same(rad),
-                Stroke::new(if is_sel { 1.6_f32 } else { 1.0_f32 }, border),
-            );
+                CornerRadius::same((rad).round().clamp(0.0, 255.0) as u8),
+                Stroke::new(if is_sel { 1.6_f32 } else { 1.0_f32 }, border), egui::StrokeKind::Inside);
 
             if zoom >= 0.42 {
                 let card_painter = painter.with_clip_rect(canvas_rect.intersect(srect.shrink(3.0)));
@@ -700,12 +698,12 @@ pub fn render_vault_map_view(
     );
     let mut tb_ui = ui.new_child(egui::UiBuilder::new().max_rect(tb_rect));
     tb_ui.set_clip_rect(ui.clip_rect().intersect(canvas_rect));
-    let tb_resp = egui::Frame::none()
+    let tb_resp = egui::Frame::NONE
         .fill(p.bg_elevated)
         .stroke(Stroke::new(1.0_f32, p.border_subtle))
-        .rounding(Rounding::same(10.0))
+        .corner_radius(CornerRadius::same(10))
         .shadow(p.shadow_elevated)
-        .inner_margin(Margin::symmetric(8.0, 5.0))
+        .inner_margin(Margin::symmetric(8, 5))
         .show(&mut tb_ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
@@ -733,7 +731,7 @@ pub fn render_vault_map_view(
                     let (pr, presp) = ui.allocate_exact_size(vec2(g.size().x + 14.0, 24.0), Sense::click());
                     ui.painter().rect_filled(
                         pr,
-                        Rounding::same(6.0),
+                        CornerRadius::same(6),
                         if active {
                             p.accent_soft
                         } else if presp.hovered() {
@@ -761,7 +759,7 @@ pub fn render_vault_map_view(
                 }
             });
         });
-    ctx.data_mut(|d| d.insert_temp(egui::Id::new("vmap_hud_tb"), tb_resp.response.rect));
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("vmap_hud_tb"), tb_resp.response.rect));
 
     // 8. Bottom-Left Selected Item Action Pill
     if let Some(sel_p) = state.selected_path.clone() {
@@ -781,12 +779,12 @@ pub fn render_vault_map_view(
             );
             let mut s_ui = ui.new_child(egui::UiBuilder::new().max_rect(srect));
             s_ui.set_clip_rect(ui.clip_rect().intersect(canvas_rect));
-            let s_resp = egui::Frame::none()
+            let s_resp = egui::Frame::NONE
                 .fill(p.bg_elevated)
                 .stroke(Stroke::new(1.0_f32, p.border_subtle))
-                .rounding(Rounding::same(9.0))
+                .corner_radius(CornerRadius::same(9))
                 .shadow(p.shadow_elevated)
-                .inner_margin(Margin::symmetric(10.0, 5.0))
+                .inner_margin(Margin::symmetric(10, 5))
                 .show(&mut s_ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 8.0;
@@ -803,12 +801,12 @@ pub fn render_vault_map_view(
                         }
                     });
                 });
-            ctx.data_mut(|d| d.insert_temp(egui::Id::new("vmap_hud_sel"), s_resp.response.rect));
+            ctx.data_mut(|d| d.insert_temp(egui::Id::unique("vmap_hud_sel"), s_resp.response.rect));
         } else {
-            ctx.data_mut(|d| d.remove::<Rect>(egui::Id::new("vmap_hud_sel")));
+            ctx.data_mut(|d| d.remove::<Rect>(egui::Id::unique("vmap_hud_sel")));
         }
     } else {
-        ctx.data_mut(|d| d.remove::<Rect>(egui::Id::new("vmap_hud_sel")));
+        ctx.data_mut(|d| d.remove::<Rect>(egui::Id::unique("vmap_hud_sel")));
     }
 
     // 9. Bottom-Right Zoom HUD

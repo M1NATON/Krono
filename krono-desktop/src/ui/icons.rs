@@ -1,6 +1,6 @@
 use crate::ui::theme::font_lucide;
 use eframe::egui::{
-    self, pos2, vec2, Align2, Color32, Painter, Pos2, Rect, Rounding, Stroke,
+    self, pos2, vec2, Align2, Color32, Painter, Pos2, Rect, CornerRadius, Stroke,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -193,7 +193,7 @@ pub fn draw_icon(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
                 pos2(c.x - side * 0.28, c.y - side * 0.05),
                 pos2(c.x + side * 0.28, c.y + side * 0.34),
             );
-            painter.rect_stroke(body, Rounding::same(side * 0.08), Stroke::new(sw, color));
+            painter.rect_stroke(body, CornerRadius::same((side * 0.08).round().clamp(0.0, 255.0) as u8), Stroke::new(sw, color), egui::StrokeKind::Inside);
             let r = side * 0.16;
             let shackle_cy = c.y - side * 0.12;
             let shift_x = if icon == Icon::Unlock { -side * 0.08 } else { 0.0 };
@@ -262,19 +262,19 @@ pub fn draw_icon(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
             let w = side * 0.78;
             let h = side * 0.62;
             let box_r = Rect::from_center_size(c, vec2(w, h));
-            painter.rect_stroke(box_r, Rounding::same(2.0), Stroke::new(sw * 0.9, color));
+            painter.rect_stroke(box_r, CornerRadius::same(2), Stroke::new(sw * 0.9, color), egui::StrokeKind::Inside);
             let mini_r = Rect::from_min_size(
                 pos2(box_r.right() - w * 0.42, box_r.bottom() - h * 0.48),
                 vec2(w * 0.32, h * 0.34),
             );
-            painter.rect_filled(mini_r, Rounding::same(1.0), color);
+            painter.rect_filled(mini_r, CornerRadius::same(1), color);
             return;
         }
         Icon::Image => {
             let w = side * 0.78;
             let h = side * 0.64;
             let frame_r = Rect::from_center_size(c, vec2(w, h));
-            painter.rect_stroke(frame_r, Rounding::same(2.2), Stroke::new(sw * 0.9, color));
+            painter.rect_stroke(frame_r, CornerRadius::same(2), Stroke::new(sw * 0.9, color), egui::StrokeKind::Inside);
             painter.circle_filled(
                 pos2(frame_r.left() + w * 0.27, frame_r.top() + h * 0.31),
                 (side * 0.08).max(1.3),
@@ -321,9 +321,8 @@ pub fn draw_icon(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
             for (rx, ry) in [(x0, y0), (x1, y0), (x0, y1), (x1, y1)] {
                 painter.rect_stroke(
                     Rect::from_min_size(pos2(rx, ry), vec2(cell, cell)),
-                    Rounding::same((side * 0.08).max(1.5)),
-                    stroke,
-                );
+                    CornerRadius::same(((side * 0.08).max(1.5)).round().clamp(0.0, 255.0) as u8),
+                    stroke, egui::StrokeKind::Inside);
             }
             return;
         }
@@ -350,7 +349,7 @@ pub fn draw_icon(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
     let badge = Rect::from_center_size(rect.center(), vec2(side, side));
     let r = (side * 0.24).clamp(3.0, 7.0);
     let sw = (side * 0.085).clamp(1.3, 2.2);
-    painter.rect_stroke(badge, Rounding::same(r), Stroke::new(sw, color));
+    painter.rect_stroke(badge, CornerRadius::same((r).round().clamp(0.0, 255.0) as u8), Stroke::new(sw, color), egui::StrokeKind::Inside);
 
     let x_left = badge.left() + side * 0.34;
     let x_right = badge.left() + side * 0.68;

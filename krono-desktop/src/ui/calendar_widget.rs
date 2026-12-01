@@ -4,7 +4,7 @@ use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::motion::{anim_bool_eased, lerp_color, with_alpha};
 use crate::ui::theme::{font_body, font_medium, font_mono, ThemePalette};
 use crate::ui::UiAction;
-use eframe::egui::{self, pos2, vec2, CursorIcon, Margin, Rect, Rounding, Sense, Stroke, Ui};
+use eframe::egui::{self, pos2, vec2, CursorIcon, Margin, Rect, CornerRadius, Sense, Stroke, Ui};
 use krono_core::daily::{
     compute_daily_streak, count_entries_in_month, month_grid, next_month, parse_daily_note_path,
     prev_month, SimpleDate,
@@ -28,7 +28,7 @@ pub fn render_diary_calendar(
 ) {
     let s = strings(lang);
     let selected_daily = selected_path.and_then(parse_daily_note_path);
-    let open_t = anim_bool_eased(ctx, egui::Id::new("diary_cal_open"), open, 0.12);
+    let open_t = anim_bool_eased(ctx, egui::Id::unique("diary_cal_open"), open, 0.12);
 
     // Header Row: Chevron + Icon + Title + Today Button
     let header_w = ui.available_width().max(100.0);
@@ -54,7 +54,7 @@ pub fn render_diary_calendar(
         let hov = anim_bool_eased(ctx, hresp.id.with("hov"), hresp.hovered(), 0.10);
         if hov > 0.01 {
             ui.painter()
-                .rect_filled(hrect, Rounding::same(5.0), with_alpha(p.bg_hover, hov));
+                .rect_filled(hrect, CornerRadius::same(5), with_alpha(p.bg_hover, hov));
         }
 
         let chev_c = pos2(hrect.left() + 8.0, hrect.center().y);
@@ -93,7 +93,7 @@ pub fn render_diary_calendar(
             break_anywhere: false,
             overflow_character: Some('…'),
         };
-        let g = ui.fonts(|f| f.layout_job(tjob));
+        let g = ui.fonts_mut(|f| f.layout_job(tjob));
         ui.painter().galley(
             pos2(hrect.left() + 33.0, hrect.center().y - g.size().y * 0.5),
             g,
@@ -107,7 +107,7 @@ pub fn render_diary_calendar(
         let thov = anim_bool_eased(ctx, tresp.id.with("hov"), tresp.hovered(), 0.10);
         ui.painter().rect_filled(
             trect,
-            Rounding::same(5.0),
+            CornerRadius::same(5),
             lerp_color(p.accent_soft, p.bg_selected, thov),
         );
         ui.painter().galley(
@@ -202,11 +202,11 @@ fn render_calendar_frame(
     actions: &mut Vec<UiAction>,
 ) -> egui::InnerResponse<()> {
     let s = strings(lang);
-    egui::Frame::none()
+    egui::Frame::NONE
         .fill(p.bg_elevated)
         .stroke(Stroke::new(1.0_f32, p.border_hairline))
-        .rounding(Rounding::same(8.0))
-        .inner_margin(Margin::symmetric(8.0, 7.0))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::symmetric(8, 7))
         .show(ui, |ui| {
             let inner_w = ui.available_width().max(100.0);
             ui.set_width(inner_w);
@@ -292,25 +292,23 @@ fn render_calendar_frame(
                         let pill_rect = rect.shrink2(vec2(2.0, 1.5));
                         if is_selected {
                             ui.painter()
-                                .rect_filled(pill_rect, Rounding::same(5.0), p.accent_soft);
+                                .rect_filled(pill_rect, CornerRadius::same(5), p.accent_soft);
                             ui.painter().rect_stroke(
                                 pill_rect,
-                                Rounding::same(5.0),
-                                Stroke::new(1.0_f32, p.accent),
-                            );
+                                CornerRadius::same(5),
+                                Stroke::new(1.0_f32, p.accent), egui::StrokeKind::Inside);
                         } else if hov > 0.01 {
                             ui.painter().rect_filled(
                                 pill_rect,
-                                Rounding::same(5.0),
+                                CornerRadius::same(5),
                                 with_alpha(p.bg_hover, hov),
                             );
                         }
                         if is_today && !is_selected {
                             ui.painter().rect_stroke(
                                 pill_rect,
-                                Rounding::same(5.0),
-                                Stroke::new(1.0_f32, p.accent),
-                            );
+                                CornerRadius::same(5),
+                                Stroke::new(1.0_f32, p.accent), egui::StrokeKind::Inside);
                         }
 
                         let num_col = if is_selected {

@@ -8,7 +8,7 @@ use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::motion::{anim_bool_eased, with_alpha};
 use crate::ui::theme::{font_body, font_medium, font_mono, font_semibold, ThemePalette};
 use crate::ui::UiAction;
-use eframe::egui::{self, pos2, vec2, Color32, CursorIcon, Margin, Rect, Rounding, Sense, Stroke, Ui};
+use eframe::egui::{self, pos2, vec2, Color32, CursorIcon, Margin, Rect, CornerRadius, Sense, Stroke, Ui};
 use krono_core::markdown::{count_words, Heading};
 use std::collections::HashSet;
 
@@ -20,7 +20,7 @@ pub struct OutgoingLinkInfo {
 
 #[allow(clippy::too_many_arguments)]
 pub fn render_inspector(
-    ctx: &egui::Context,
+    ui: &mut egui::Ui,
     p: &ThemePalette,
     lang: Lang,
     anim_t: f32,
@@ -34,6 +34,7 @@ pub fn render_inspector(
     current_full_md: &str,
     history: &mut HistoryState,
 ) -> Vec<UiAction> {
+    let ctx = &ui.ctx().clone();
     let mut actions = Vec::new();
     let Some(path) = selected_path else {
         return actions;
@@ -42,16 +43,16 @@ pub fn render_inspector(
     let target_w = 252.0;
     let current_w = (target_w * anim_t).max(1.0);
 
-    let panel_resp = egui::SidePanel::right("krono_inspector")
+    let panel_resp = egui::Panel::right("krono_inspector")
         .show_separator_line(false)
-        .exact_width(current_w)
+        .exact_size(current_w)
         .resizable(false)
         .frame(
-            egui::Frame::none()
+            egui::Frame::NONE
                 .fill(p.bg_sidebar)
-                .inner_margin(Margin::symmetric(14.0, 14.0)),
+                .inner_margin(Margin::symmetric(14, 14)),
         )
-        .show(ctx, |ui| {
+        .show(ui, |ui| {
             if anim_t < 0.35 {
                 return;
             }
@@ -104,17 +105,17 @@ pub fn render_inspector_drawer(
     };
 
     let s = strings(lang);
-    let screen = ctx.screen_rect();
+    let screen = ctx.viewport_rect();
     let max_alpha = if p.is_dark { 135.0 } else { 75.0 };
 
-    egui::Area::new(egui::Id::new("krono_inspector_drawer_backdrop"))
+    egui::Area::new(egui::Id::unique("krono_inspector_drawer_backdrop"))
         .order(egui::Order::Middle)
         .fixed_pos(screen.min)
         .show(ctx, |ui| {
             let resp = ui.allocate_rect(screen, Sense::click());
             ui.painter().rect_filled(
                 screen,
-                Rounding::ZERO,
+                CornerRadius::ZERO,
                 Color32::from_rgba_unmultiplied(0, 0, 0, (max_alpha * anim_t).round() as u8),
             );
             if resp.clicked() {
@@ -127,14 +128,14 @@ pub fn render_inspector_drawer(
     let mut sh = p.shadow_floating;
     sh.color = with_alpha(sh.color, anim_t);
 
-    let area_resp = egui::Area::new(egui::Id::new("krono_inspector_drawer"))
+    let area_resp = egui::Area::new(egui::Id::unique("krono_inspector_drawer"))
         .order(egui::Order::Foreground)
         .fixed_pos(pos2(x, screen.top()))
         .show(ctx, |ui| {
-            egui::Frame::none()
+            egui::Frame::NONE
                 .fill(p.bg_sidebar)
                 .shadow(sh)
-                .inner_margin(Margin::symmetric(14.0, 12.0))
+                .inner_margin(Margin::symmetric(14, 12))
                 .show(ui, |ui| {
                     let inner_w = (drawer_w - 28.0).max(160.0);
                     let inner_h = (screen.height() - 24.0).max(200.0);
@@ -192,7 +193,7 @@ pub fn render_inspector_drawer(
     let dr = area_resp.response.rect;
     ctx.layer_painter(egui::LayerId::new(
         egui::Order::Foreground,
-        egui::Id::new("krono_inspector_drawer_border"),
+        egui::Id::unique("krono_inspector_drawer_border"),
     ))
     .line_segment(
         [pos2(dr.left().round(), dr.top()), pos2(dr.left().round(), dr.bottom())],
@@ -254,7 +255,7 @@ fn render_inspector_contents(
                     egui::Button::new(egui::RichText::new(label).font(font_medium(12.0)).color(fg))
                         .fill(fill)
                         .stroke(stroke)
-                        .rounding(Rounding::same(6.0))
+                        .corner_radius(CornerRadius::same(6))
                         .min_size(vec2(64.0, 26.0)),
                 )
                 .on_hover_cursor(CursorIcon::PointingHand);
@@ -346,11 +347,11 @@ fn render_inspector_contents(
                 );
             } else {
                 for bl in backlinks {
-                    let frame = egui::Frame::none()
+                    let frame = egui::Frame::NONE
                         .fill(p.bg_elevated)
                         .stroke(Stroke::new(1.0_f32, p.border_hairline))
-                        .rounding(Rounding::same(6.0))
-                        .inner_margin(Margin::same(8.0));
+                        .corner_radius(CornerRadius::same(6))
+                        .inner_margin(Margin::same(8));
                     let inner = frame.show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.horizontal(|ui| {
@@ -382,7 +383,7 @@ fn render_inspector_contents(
                     if ui
                         .interact(
                             inner.response.rect,
-                            ui.id().with(("bl", &bl.source_path)),
+                            ui.scope_id().with(("bl", &bl.source_path)),
                             Sense::click(),
                         )
                         .on_hover_cursor(CursorIcon::PointingHand)
@@ -418,7 +419,7 @@ fn render_inspector_contents(
                     if hov > 0.01 {
                         ui.painter().rect_filled(
                             rect,
-                            Rounding::same(5.0),
+                            CornerRadius::same(5),
                             with_alpha(p.bg_hover, hov),
                         );
                     }

@@ -18,7 +18,7 @@ use crate::ui::theme::{
 };
 use crate::ui::{EditorDocState, EditorMode, EditorPrefs, LayoutClass, SidebarModule, UiAction};
 use eframe::egui::{
-    self, pos2, vec2, CursorIcon, Margin, Rect, Rounding, Sense, Stroke, Ui,
+    self, pos2, vec2, CursorIcon, Margin, Rect, CornerRadius, Sense, Stroke, Ui,
 };
 use krono_core::{
     collection::CollectionDoc,
@@ -84,7 +84,10 @@ pub fn render_editor_view(
         };
         egui::ScrollArea::vertical()
             .id_salt(scroll_salt)
-            .drag_to_scroll(false)
+            .scroll_source(egui::scroll_area::ScrollSource {
+                drag: egui::scroll_area::DragScroll::Never,
+                ..Default::default()
+            })
             .show(ui, |ui| {
                 ui.add_space(6.0 + (1.0 - entrance_t) * 6.0);
                 if doc.external_conflict {
@@ -125,9 +128,9 @@ pub fn render_editor_view(
                     ui.vertical(|ui| {
                         ui.set_width(col_w);
                         let ed_id = if prefs.pane_salt.is_empty() {
-                            egui::Id::new("krono_md_editor_split")
+                            egui::Id::unique("krono_md_editor_split")
                         } else {
-                            egui::Id::new("krono_md_editor_right_split")
+                            egui::Id::unique("krono_md_editor_right_split")
                         };
                         let fb = *focus_body;
                         *focus_body = false;
@@ -206,7 +209,10 @@ pub fn render_editor_view(
     };
     egui::ScrollArea::vertical()
         .id_salt(main_scroll_salt)
-        .drag_to_scroll(false)
+        .scroll_source(egui::scroll_area::ScrollSource {
+            drag: egui::scroll_area::DragScroll::Never,
+            ..Default::default()
+        })
         .show(ui, |ui| {
             let avail = ui.available_width();
             let edge = if layout.is_mobile() { 4.0 } else { 24.0 };
@@ -267,7 +273,7 @@ pub fn render_editor_view(
                             egui::TextEdit::singleline(doc.title)
                                 .hint_text(s.untitled_hint)
                                 .font(title_font)
-                                .frame(false)
+                                .frame(egui::Frame::NONE)
                                 .desired_width(f32::INFINITY),
                         );
                     }
@@ -276,9 +282,9 @@ pub fn render_editor_view(
                     match effective_mode {
                         EditorMode::Edit => {
                             let ed_id = if prefs.pane_salt.is_empty() {
-                                egui::Id::new("krono_md_editor_main")
+                                egui::Id::unique("krono_md_editor_main")
                             } else {
-                                egui::Id::new("krono_md_editor_right_main")
+                                egui::Id::unique("krono_md_editor_right_main")
                             };
                             let fb = *focus_body;
                             *focus_body = false;
@@ -468,11 +474,11 @@ fn render_english_lesson_nav_bar(
         .and_then(|i| lessons.get(i + 1))
         .map(|s| (*s).to_string());
 
-    egui::Frame::none()
+    egui::Frame::NONE
         .fill(p.bg_sidebar)
         .stroke(Stroke::new(1.0_f32, p.border_hairline))
-        .rounding(Rounding::same(8.0))
-        .inner_margin(Margin::symmetric(10.0, 6.0))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::symmetric(10, 6))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
@@ -511,11 +517,11 @@ fn render_external_conflict_banner(
     actions: &mut Vec<UiAction>,
 ) {
     let s = strings(lang);
-    egui::Frame::none()
+    egui::Frame::NONE
         .fill(p.warning_soft)
         .stroke(Stroke::new(1.0_f32, p.warning))
-        .rounding(Rounding::same(8.0))
-        .inner_margin(Margin::symmetric(12.0, 9.0))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::symmetric(12, 9))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
@@ -576,14 +582,14 @@ fn render_document_header(
     };
 
     let title_id = if pane_salt.is_empty() {
-        egui::Id::new("krono_doc_title_input")
+        egui::Id::unique("krono_doc_title_input")
     } else {
-        egui::Id::new(("krono_doc_title_input", pane_salt))
+        egui::Id::unique(("krono_doc_title_input", pane_salt))
     };
     let title_resp = ui.add(
         egui::TextEdit::singleline(note_title)
             .id(title_id)
-            .frame(false)
+            .frame(egui::Frame::NONE)
             .font(title_font)
             .text_color(p.text_primary)
             .hint_text(s.untitled_hint)
@@ -643,12 +649,11 @@ fn render_document_header(
             let (rect, resp) =
                 ui.allocate_exact_size(vec2(g.size().x + 34.0, 22.0), Sense::click());
             ui.painter()
-                .rect_filled(rect, Rounding::same(11.0), p.bg_elevated);
+                .rect_filled(rect, CornerRadius::same(11), p.bg_elevated);
             ui.painter().rect_stroke(
                 rect,
-                Rounding::same(11.0),
-                Stroke::new(1.0_f32, p.border_hairline),
-            );
+                CornerRadius::same(11),
+                Stroke::new(1.0_f32, p.border_hairline), egui::StrokeKind::Inside);
             draw_icon(
                 ui.painter(),
                 Rect::from_center_size(pos2(rect.left() + 11.0, rect.center().y), vec2(11.0, 11.0)),
@@ -688,13 +693,12 @@ fn render_document_header(
                 ui.allocate_exact_size(vec2(g.size().x + 12.0, 21.0), Sense::click());
             if resp.hovered() {
                 ui.painter()
-                    .rect_filled(rect, Rounding::same(5.0), p.bg_hover);
+                    .rect_filled(rect, CornerRadius::same(5), p.bg_hover);
             } else {
                 ui.painter().rect_stroke(
                     rect,
-                    Rounding::same(5.0),
-                    Stroke::new(1.0_f32, p.border_hairline),
-                );
+                    CornerRadius::same(5),
+                    Stroke::new(1.0_f32, p.border_hairline), egui::StrokeKind::Inside);
             }
             ui.painter().galley(
                 pos2(
@@ -736,21 +740,21 @@ fn render_document_header(
         }
 
         let tag_gate_id = if pane_salt.is_empty() {
-            egui::Id::new("editor_add_tag_foc_gate")
+            egui::Id::unique("editor_add_tag_foc_gate")
         } else {
-            egui::Id::new(("editor_add_tag_foc_gate", pane_salt))
+            egui::Id::unique(("editor_add_tag_foc_gate", pane_salt))
         };
         if *adding_tag {
-            egui::Frame::none()
+            egui::Frame::NONE
                 .fill(p.bg_elevated)
                 .stroke(Stroke::new(1.0_f32, p.accent))
-                .rounding(Rounding::same(5.0))
-                .inner_margin(Margin::symmetric(6.0, 2.0))
+                .corner_radius(CornerRadius::same(5))
+                .inner_margin(Margin::symmetric(6, 2))
                 .show(ui, |ui| {
                     let resp = ui.add(
                         egui::TextEdit::singleline(new_tag_input)
                             .hint_text(s.add_tag_hint)
-                            .frame(false)
+                            .frame(egui::Frame::NONE)
                             .font(font_body(11.5))
                             .desired_width(88.0),
                     );
@@ -783,13 +787,12 @@ fn render_document_header(
                 ui.allocate_exact_size(vec2(g.size().x + 12.0, 21.0), Sense::click());
             if resp.hovered() {
                 ui.painter()
-                    .rect_filled(rect, Rounding::same(5.0), p.bg_hover);
+                    .rect_filled(rect, CornerRadius::same(5), p.bg_hover);
             } else {
                 ui.painter().rect_stroke(
                     rect,
-                    Rounding::same(5.0),
-                    Stroke::new(1.0_f32, p.border_hairline),
-                );
+                    CornerRadius::same(5),
+                    Stroke::new(1.0_f32, p.border_hairline), egui::StrokeKind::Inside);
             }
             ui.painter().galley(
                 pos2(
@@ -817,7 +820,7 @@ fn render_document_header(
             ui.allocate_exact_size(vec2(bg_g.size().x + 14.0, 21.0), Sense::click());
         ui.painter().rect_filled(
             brect,
-            Rounding::same(5.0),
+            CornerRadius::same(5),
             if bresp.hovered() {
                 p.bg_hover
             } else {

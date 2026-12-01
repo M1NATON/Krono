@@ -3,7 +3,7 @@ use crate::ui::markdown_preview::{hash_str, render_inline_markdown_cell};
 use crate::ui::motion::with_alpha;
 use crate::ui::theme::{font_body, font_medium, font_mono, font_semibold, ThemePalette};
 use eframe::egui::{
-    self, pos2, vec2, Align, CursorIcon, Margin, Rect, Rounding, Sense, Stroke, Ui,
+    self, pos2, vec2, Align, CursorIcon, Margin, Rect, CornerRadius, Sense, Stroke, Ui,
 };
 use pulldown_cmark::{Alignment, Event, Options, Parser, Tag, TagEnd};
 use std::collections::HashSet;
@@ -373,7 +373,7 @@ pub fn render_live_table(
                 )
                 .fill(p.bg_input)
                 .stroke(Stroke::new(1.0_f32, p.border_hairline))
-                .rounding(Rounding::same(5.0)),
+                .corner_radius(CornerRadius::same(5)),
             );
             if btn.on_hover_cursor(CursorIcon::PointingHand).clicked() {
                 state.raw_mode = !state.raw_mode;
@@ -396,7 +396,7 @@ pub fn render_live_table(
                 .font(font_mono((body_sz - 1.5).max(12.0)))
                 .desired_width(f32::INFINITY)
                 .desired_rows(4)
-                .margin(Margin::symmetric(10.0, 8.0)),
+                .margin(Margin::symmetric(10, 8)),
         );
         crate::ui::markdown_editor::finish_unicode_text_shortcuts(
             ui,
@@ -482,10 +482,10 @@ pub fn render_live_table(
     let total_rows = table.total_rows();
 
     let mut draw_table = |ui: &mut Ui| {
-        egui::Frame::none()
+        egui::Frame::NONE
             .fill(p.bg_elevated)
             .stroke(Stroke::new(1.0_f32, p.border_subtle))
-            .rounding(Rounding::same(8.0_f32))
+            .corner_radius(CornerRadius::same(8))
             .inner_margin(Margin::ZERO)
             .show(ui, |ui| {
                 ui.set_width(table_w);
@@ -509,9 +509,9 @@ pub fn render_live_table(
                                         } else {
                                             Stroke::NONE
                                         };
-                                        egui::Frame::none()
+                                        egui::Frame::NONE
                                             .stroke(frame_stroke)
-                                            .inner_margin(Margin::symmetric(pad_x, pad_y))
+                                            .inner_margin(Margin::symmetric((pad_x).round().clamp(-128.0, 127.0) as i8, (pad_y).round().clamp(-128.0, 127.0) as i8))
                                             .show(ui, |ui| {
                                                 ui.set_width(inner_w);
                                                 ui.set_max_width(inner_w);
@@ -531,7 +531,7 @@ pub fn render_live_table(
                                                             } else {
                                                                 font_body((body_sz * 0.95).max(11.0))
                                                             })
-                                                            .frame(false)
+                                                            .frame(egui::Frame::NONE)
                                                             .desired_width(inner_w)
                                                             .desired_rows(1),
                                                     );
@@ -606,21 +606,21 @@ pub fn render_live_table(
                                             .clicked()
                                         {
                                             ctx_action = Some(CellContextAction::InsertRow(r_idx - 1));
-                                            ui.close_menu();
+                                            ui.close();
                                         }
                                         if ui
                                             .button(if is_ru { "Строка ниже" } else { "Row below" })
                                             .clicked()
                                         {
                                             ctx_action = Some(CellContextAction::InsertRow(r_idx));
-                                            ui.close_menu();
+                                            ui.close();
                                         }
                                         if ui
                                             .button(if is_ru { "Удалить строку" } else { "Delete row" })
                                             .clicked()
                                         {
                                             ctx_action = Some(CellContextAction::DeleteRow(r_idx - 1));
-                                            ui.close_menu();
+                                            ui.close();
                                         }
                                         ui.separator();
                                     } else {
@@ -629,7 +629,7 @@ pub fn render_live_table(
                                             .clicked()
                                         {
                                             ctx_action = Some(CellContextAction::InsertRow(0));
-                                            ui.close_menu();
+                                            ui.close();
                                         }
                                         ui.separator();
                                     }
@@ -638,14 +638,14 @@ pub fn render_live_table(
                                         .clicked()
                                     {
                                         ctx_action = Some(CellContextAction::InsertCol(c));
-                                        ui.close_menu();
+                                        ui.close();
                                     }
                                     if ui
                                         .button(if is_ru { "Столбец справа" } else { "Column right" })
                                         .clicked()
                                     {
                                         ctx_action = Some(CellContextAction::InsertCol(c + 1));
-                                        ui.close_menu();
+                                        ui.close();
                                     }
                                     if col_count > 1
                                         && ui
@@ -653,7 +653,7 @@ pub fn render_live_table(
                                             .clicked()
                                     {
                                         ctx_action = Some(CellContextAction::DeleteCol(c));
-                                        ui.close_menu();
+                                        ui.close();
                                     }
                                     ui.separator();
                                     if ui
@@ -661,21 +661,21 @@ pub fn render_live_table(
                                         .clicked()
                                     {
                                         ctx_action = Some(CellContextAction::AlignCol(c, Alignment::Left));
-                                        ui.close_menu();
+                                        ui.close();
                                     }
                                     if ui
                                         .button(if is_ru { "Выровнять: Центр" } else { "Align: Center" })
                                         .clicked()
                                     {
                                         ctx_action = Some(CellContextAction::AlignCol(c, Alignment::Center));
-                                        ui.close_menu();
+                                        ui.close();
                                     }
                                     if ui
                                         .button(if is_ru { "Выровнять: Вправо" } else { "Align: Right" })
                                         .clicked()
                                     {
                                         ctx_action = Some(CellContextAction::AlignCol(c, Alignment::Right));
-                                        ui.close_menu();
+                                        ui.close();
                                     }
                                 });
                             }
@@ -691,11 +691,11 @@ pub fn render_live_table(
                             bg_slot,
                             egui::Shape::rect_filled(
                                 r,
-                                Rounding {
-                                    nw: 8.0,
-                                    ne: 8.0,
-                                    sw: 0.0,
-                                    se: 0.0,
+                                CornerRadius {
+                                    nw: 8,
+                                    ne: 8,
+                                    sw: 0,
+                                    se: 0,
                                 },
                                 p.bg_card,
                             ),
@@ -705,7 +705,7 @@ pub fn render_live_table(
                             bg_slot,
                             egui::Shape::rect_filled(
                                 r,
-                                Rounding::ZERO,
+                                CornerRadius::ZERO,
                                 with_alpha(p.bg_hover, 0.25),
                             ),
                         );
@@ -765,7 +765,7 @@ pub fn render_live_table(
                 )
                 .fill(p.bg_input)
                 .stroke(Stroke::new(1.0_f32, p.border_hairline))
-                .rounding(Rounding::same(5.0)),
+                .corner_radius(CornerRadius::same(5)),
             )
             .on_hover_cursor(CursorIcon::PointingHand)
             .clicked()
@@ -786,7 +786,7 @@ pub fn render_live_table(
                 )
                 .fill(p.bg_input)
                 .stroke(Stroke::new(1.0_f32, p.border_hairline))
-                .rounding(Rounding::same(5.0)),
+                .corner_radius(CornerRadius::same(5)),
             )
             .on_hover_cursor(CursorIcon::PointingHand)
             .clicked()

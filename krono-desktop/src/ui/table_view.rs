@@ -11,7 +11,7 @@ use crate::ui::{
     ViewMode,
 };
 use eframe::egui::{
-    self, pos2, vec2, Align, CursorIcon, Layout, Margin, Rect, Rounding, Sense, Stroke, Ui,
+    self, pos2, vec2, Align, CursorIcon, Layout, Margin, Rect, CornerRadius, Sense, Stroke, Ui,
 };
 use krono_core::{
     collection::CollectionViewKind,
@@ -215,11 +215,11 @@ fn render_search_box(
     filter_query: &mut String,
     desired_w: f32,
 ) {
-    egui::Frame::none()
+    egui::Frame::NONE
         .fill(p.bg_input)
         .stroke(Stroke::new(1.0_f32, p.border_subtle))
-        .rounding(Rounding::same(6.0))
-        .inner_margin(Margin::symmetric(8.0, 5.0))
+        .corner_radius(CornerRadius::same(6))
+        .inner_margin(Margin::symmetric(8, 5))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 let (ir, _) = ui.allocate_exact_size(vec2(14.0, 16.0), Sense::hover());
@@ -232,7 +232,7 @@ fn render_search_box(
                 ui.add(
                     egui::TextEdit::singleline(filter_query)
                         .hint_text(hint)
-                        .frame(false)
+                        .frame(egui::Frame::NONE)
                         .font(font_body(12.5))
                         .desired_width(desired_w),
                 );
@@ -265,15 +265,14 @@ fn render_status_chips(
         let sel_t = anim_bool_eased(ui.ctx(), resp.id.with("sel"), active, 0.14);
         let rest_bg = lerp_color(p.bg_elevated, p.bg_hover, hov);
         let bg = lerp_color(rest_bg, p.bg_selected, sel_t);
-        ui.painter().rect_filled(rect, Rounding::same(13.0), bg);
+        ui.painter().rect_filled(rect, CornerRadius::same(13), bg);
         ui.painter().rect_stroke(
             rect,
-            Rounding::same(13.0),
+            CornerRadius::same(13),
             Stroke::new(
                 1.0_f32,
                 lerp_color(p.border_hairline, p.border_strong, sel_t.max(hov * 0.6)),
-            ),
-        );
+            ), egui::StrokeKind::Inside);
         ui.painter().galley(
             pos2(
                 rect.center().x - g.size().x * 0.5,
@@ -326,7 +325,7 @@ fn render_sort_pills(ui: &mut Ui, p: &ThemePalette, s: &Strings, sort_mode: &mut
         if fill_t > 0.01 {
             let bg = lerp_color(p.bg_hover, p.bg_selected, sel_t);
             ui.painter()
-                .rect_filled(rect, Rounding::same(5.0), with_alpha(bg, fill_t));
+                .rect_filled(rect, CornerRadius::same(5), with_alpha(bg, fill_t));
         }
         ui.painter().galley(
             pos2(
@@ -425,7 +424,7 @@ fn render_desktop_toolbar(
                     if fill_t > 0.01 {
                         let bg = lerp_color(p.bg_hover, p.bg_selected, sel_t);
                         ui.painter()
-                            .rect_filled(rect, Rounding::same(5.0), with_alpha(bg, fill_t));
+                            .rect_filled(rect, CornerRadius::same(5), with_alpha(bg, fill_t));
                     }
                     ui.painter().galley(
                         pos2(
@@ -475,11 +474,11 @@ fn render_mobile_cards(
 
             let card_w = ui.available_width();
             for note in filtered {
-                egui::Frame::none()
+                egui::Frame::NONE
                     .fill(p.bg_card)
                     .stroke(Stroke::new(1.0_f32, p.border_hairline))
-                    .rounding(Rounding::same(10.0))
-                    .inner_margin(Margin::symmetric(12.0, 10.0))
+                    .corner_radius(CornerRadius::same(10))
+                    .inner_margin(Margin::symmetric(12, 10))
                     .show(ui, |ui| {
                         ui.set_width((card_w - 24.0).max(200.0));
                         let title_w = (ui.available_width() - 36.0).max(120.0);
@@ -577,11 +576,11 @@ fn render_desktop_table(
     col_widths: &mut TableColumnWidths,
     actions: &mut Vec<UiAction>,
 ) {
-    egui::Frame::none()
+    egui::Frame::NONE
         .fill(p.bg_elevated)
         .stroke(Stroke::new(1.0_f32, p.border_hairline))
-        .rounding(Rounding::same(10.0))
-        .inner_margin(Margin::same(0.0))
+        .corner_radius(CornerRadius::same(10))
+        .inner_margin(Margin::same(0))
         .show(ui, |ui| {
             let avail_w = (ui.available_width() - 28.0).max(460.0);
             let show_path = avail_w >= 680.0;
@@ -607,15 +606,15 @@ fn render_desktop_table(
                 (base_name + extra * 0.65, base_tags + extra * 0.35, 0.0)
             };
 
-            egui::Frame::none()
+            egui::Frame::NONE
                 .fill(p.bg_sidebar)
-                .rounding(Rounding {
-                    nw: 10.0,
-                    ne: 10.0,
-                    sw: 0.0,
-                    se: 0.0,
+                .corner_radius(CornerRadius {
+                    nw: 10,
+                    ne: 10,
+                    sw: 0,
+                    se: 0,
                 })
-                .inner_margin(Margin::symmetric(14.0, 9.0))
+                .inner_margin(Margin::symmetric(14, 9))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 2.0;
@@ -717,9 +716,9 @@ fn render_desktop_table(
                         let row_t = anim_bool_eased(ui.ctx(), row_id, prev_hov, 0.09);
                         let row_fill = with_alpha(p.bg_hover, row_t * 0.65);
 
-                        egui::Frame::none()
+                        egui::Frame::NONE
                             .fill(row_fill)
-                            .inner_margin(Margin::symmetric(14.0, 7.0))
+                            .inner_margin(Margin::symmetric(14, 7))
                             .show(ui, |ui| {
                                 ui.horizontal(|ui| {
                                     ui.spacing_mut().item_spacing.x = 8.0;

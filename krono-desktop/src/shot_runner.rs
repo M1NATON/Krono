@@ -40,6 +40,7 @@ pub(crate) struct ShotRunner {
     pub(crate) step: usize,
     pub(crate) frames_in_step: usize,
     pub(crate) requested: bool,
+    pub(crate) captured: std::sync::Arc<std::sync::Mutex<Option<std::sync::Arc<egui::ColorImage>>>>,
 }
 
 impl ShotRunner {
@@ -63,6 +64,7 @@ impl ShotRunner {
             step: 0,
             frames_in_step: 0,
             requested: false,
+            captured: std::sync::Arc::new(std::sync::Mutex::new(None)),
         })
     }
 }
@@ -96,10 +98,7 @@ fn demo_preview_color_image() -> egui::ColorImage {
             pixels.push(egui::Color32::from_rgb(r, g, b));
         }
     }
-    egui::ColorImage {
-        size: [w, h],
-        pixels,
-    }
+    egui::ColorImage::new([w, h], pixels)
 }
 
 fn demo_features_canvas() -> (CanvasDoc, String) {
@@ -795,8 +794,18 @@ impl KronoApp {
 
     fn seed_site_en_demo(&mut self, ctx: &egui::Context) {
         self.config.language = Lang::En;
+        self.config.vault_dir = PathBuf::from("krono-demo");
+        self.config.pinned_folders.clear();
+        self.config.folder_order.clear();
+        self.config.show_sidebar_modules = false;
+        self.config.custom_titlebar = true;
         self.config.sidebar_open = true;
         self.config.sidebar_show_system_folders = true;
+        self.config.bg_art_enabled = true;
+        self.config.bg_art_scope = crate::config::BgArtScope::Everywhere;
+        self.config.bg_art_opacity = 0.42;
+        self.config.glass_ui_enabled = true;
+        self.config.bg_art_blur_radius = 3.5;
         self.config.github_repo = "krono-notes/demo-vault".into();
         self.has_saved_github_token = true;
 
@@ -1168,12 +1177,11 @@ impl KronoApp {
             return;
         }
 
-        let captured = ctx.input(|i| {
-            i.events.iter().find_map(|ev| match ev {
-                egui::Event::Screenshot { image, .. } => Some(image.clone()),
-                _ => None,
-            })
-        });
+        let captured = runner
+            .captured
+            .lock()
+            .ok()
+            .and_then(|mut guard| guard.take());
 
         if let Some(img) = captured {
             let path = out_dir.join(format!("{}.bmp", shots[step]));
@@ -1212,34 +1220,36 @@ impl KronoApp {
                     self.config.accent = AccentPreset::SteelBlue;
                     match step {
                         0 => {
-                            self.config.select_theme(ThemePreset::Graphite);
+                            self.config.select_theme(ThemePreset::Chronos);
                             self.set_target_palette(ctx, true);
                             self.config.inspector_open = true;
                             self.view_mode = ViewMode::Editor;
                             self.editor_mode = EditorMode::Split;
                         }
                         1 => {
-                            self.config.select_theme(ThemePreset::Graphite);
+                            self.config.select_theme(ThemePreset::Chronos);
                             self.set_target_palette(ctx, true);
                             self.view_mode = ViewMode::Canvas;
                         }
                         2 => {
-                            self.config.select_theme(ThemePreset::Graphite);
+                            self.config.select_theme(ThemePreset::Chronos);
                             self.set_target_palette(ctx, true);
                             self.view_mode = ViewMode::Collection;
                         }
                         3 => {
-                            self.config.select_theme(ThemePreset::Graphite);
+                            self.config.select_theme(ThemePreset::Chronos);
                             self.set_target_palette(ctx, true);
                             self.view_mode = ViewMode::Graph;
                         }
                         4 => {
-                            self.config.select_theme(ThemePreset::Graphite);
+                            self.config.select_theme(ThemePreset::Chronos);
                             self.set_target_palette(ctx, true);
                             self.view_mode = ViewMode::Overview;
                         }
                         5 => {
                             self.config.select_theme(ThemePreset::Paper);
+                            self.config.bg_art_enabled = false;
+                            self.config.glass_ui_enabled = false;
                             self.set_target_palette(ctx, true);
                             self.config.inspector_open = false;
                             self.view_mode = ViewMode::Editor;
@@ -1477,7 +1487,14 @@ impl KronoApp {
             r.frames_in_step += 1;
             if frames >= 24 && !requested {
                 r.requested = true;
-                ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot);
+                let slot = std::sync::Arc::clone(&r.captured);
+                ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(
+                    egui::ScreenshotCallback::new(move |img| {
+                        if let Ok(mut guard) = slot.lock() {
+                            *guard = Some(img);
+                        }
+                    }),
+                ));
             }
         }
         ctx.request_repaint();

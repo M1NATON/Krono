@@ -12,7 +12,7 @@ use crate::ui::motion::{anim_bool_eased, lerp_color, with_alpha};
 use crate::ui::theme::{font_body, font_medium, font_mono, font_semibold, ThemePalette};
 use crate::ui::{LayoutClass, UiAction};
 use eframe::egui::{
-    self, pos2, vec2, Color32, CursorIcon, Margin, Order, PopupCloseBehavior, Rect, Rounding,
+    self, pos2, vec2, Color32, CursorIcon, Margin, Order, PopupCloseBehavior, Rect, CornerRadius,
     Sense, Stroke, Ui,
 };
 use krono_core::{
@@ -170,7 +170,7 @@ pub fn render_custom_board(
     if state.editing_record_id.is_none()
         && !state.adding_board_stage
         && state.quick_add_col_opt.is_none()
-        && !ui.ctx().wants_keyboard_input()
+        && !ui.ctx().egui_wants_keyboard_input()
     {
         let col_ids: Vec<Vec<String>> = group_col
             .options
@@ -257,7 +257,14 @@ pub fn render_custom_board(
 
     let mut h_sa = egui::ScrollArea::horizontal()
         .id_salt("custom_board_cols_scroll")
-        .drag_to_scroll(!dnd.is_dragging())
+        .scroll_source(egui::scroll_area::ScrollSource {
+            drag: if dnd.is_dragging() {
+                egui::scroll_area::DragScroll::Never
+            } else {
+                egui::scroll_area::DragScroll::OnTouch
+            },
+            ..Default::default()
+        })
         .auto_shrink([false, false]);
     if let Some(next_x) = dnd.horizontal_autoscroll_offset(ui.ctx()) {
         h_sa = h_sa.horizontal_scroll_offset(next_x);
@@ -277,7 +284,7 @@ pub fn render_custom_board(
                     let is_adding_top = state.quick_add_col_opt.as_deref() == Some(opt.id.as_str())
                         && state.quick_add_at_top;
                     let pop_id = ui.make_persistent_id(("stage_cfg_pop", &opt.id));
-                    let pop_open = ui.memory(|m| m.is_popup_open(pop_id));
+                    let pop_open = egui::Popup::is_id_open(ui.ctx(), pop_id);
                     let col_ptr_inside = prev_col_rect
                         .is_some_and(|r| ptr_pos.is_some_and(|pt| r.contains(pt)));
                     let col_hov_t = anim_bool_eased(
@@ -291,11 +298,11 @@ pub fn render_custom_board(
                         ui.set_width(col_w);
                         ui.set_max_width(col_w);
 
-                        let mut col_frame = egui::Frame::none()
+                        let mut col_frame = egui::Frame::NONE
                             .fill(Color32::TRANSPARENT)
                             .stroke(Stroke::NONE)
-                            .rounding(Rounding::same(12.0))
-                            .inner_margin(Margin::symmetric(10.0, 8.0))
+                            .corner_radius(CornerRadius::same(12))
+                            .inner_margin(Margin::symmetric(10, 8))
                             .begin(ui);
 
                         let mut col_base_cards: Vec<(String, f32, f32)> =
@@ -309,10 +316,10 @@ pub fn render_custom_board(
 
                             // Column header: colored pill + count + muted '+' & edit (fade in on column hover)
                             cui.horizontal(|ui| {
-                                egui::Frame::none()
+                                egui::Frame::NONE
                                     .fill(pill_bg)
-                                    .rounding(Rounding::same(10.0))
-                                    .inner_margin(Margin::symmetric(9.0, 3.0))
+                                    .corner_radius(CornerRadius::same(10))
+                                    .inner_margin(Margin::symmetric(9, 3))
                                     .show(ui, |ui| {
                                         ui.horizontal(|ui| {
                                             ui.spacing_mut().item_spacing.x = 6.0;
@@ -346,15 +353,10 @@ pub fn render_custom_board(
                                             pop_open,
                                             hdr_alpha,
                                         );
-                                        if gear.clicked() {
-                                            ui.memory_mut(|m| m.toggle_popup(pop_id));
-                                        }
-                                        egui::popup_below_widget(
-                                            ui,
-                                            pop_id,
-                                            &gear,
-                                            PopupCloseBehavior::CloseOnClickOutside,
-                                            |ui| {
+                                        egui::Popup::from_toggle_button_response(&gear)
+                                            .id(pop_id)
+                                            .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
+                                            .show(|ui| {
                                                 ui.set_min_width(214.0);
                                                 ui.set_max_width(236.0);
                                                 let mut lbl = opt.label.clone();
@@ -421,13 +423,12 @@ pub fn render_custom_board(
                                                             {
                                                                 delete_opt_id =
                                                                     Some(opt.id.clone());
-                                                                ui.memory_mut(|m| m.close_popup());
+                                                                ui.close();
                                                             }
                                                         },
                                                     );
                                                 });
-                                            },
-                                        );
+                                            });
 
                                         let hdr_alpha = col_hov_t;
                                         if muted_icon_btn(
@@ -482,7 +483,7 @@ pub fn render_custom_board(
                             } else {
                                 reset_focus_gate(
                                     cui.ctx(),
-                                    egui::Id::new(("col_qa_foc", &opt.id, "top")),
+                                    egui::Id::unique(("col_qa_foc", &opt.id, "top")),
                                 );
                             }
 
@@ -490,7 +491,14 @@ pub fn render_custom_board(
                             let scroll_max_h = (board_bottom - cui.cursor().top() - 12.0).max(160.0);
                             let mut v_sa = egui::ScrollArea::vertical()
                                 .id_salt(("custom_col_scroll", &opt.id))
-                                .drag_to_scroll(!dnd.is_dragging())
+                                .scroll_source(egui::scroll_area::ScrollSource {
+                                    drag: if dnd.is_dragging() {
+                                        egui::scroll_area::DragScroll::Never
+                                    } else {
+                                        egui::scroll_area::DragScroll::OnTouch
+                                    },
+                                    ..Default::default()
+                                })
                                 .auto_shrink([false, true])
                                 .max_height(scroll_max_h);
                             if let Some(next_y) = dnd.vertical_autoscroll_offset(cui.ctx(), &opt.id) {
@@ -530,7 +538,7 @@ pub fn render_custom_board(
                                             if dnd.is_active_target_slot(&opt.id, slot_idx) {
                                                 ui.painter().rect_filled(
                                                     ph,
-                                                    Rounding::same(10.0),
+                                                    CornerRadius::same(10),
                                                     with_alpha(p.accent, gap_t * 0.08),
                                                 );
                                                 let bar_y = ph.center().y;
@@ -557,7 +565,7 @@ pub fn render_custom_board(
                                             } else {
                                                 ui.painter().rect_filled(
                                                     ph,
-                                                    Rounding::same(10.0),
+                                                    CornerRadius::same(10),
                                                     with_alpha(p.bg_elevated, gap_t * 0.24),
                                                 );
                                                 draw_dashed_rect(
@@ -652,9 +660,8 @@ pub fn render_custom_board(
                                             {
                                                 ui.painter().rect_stroke(
                                                     inner_resp.rect,
-                                                    Rounding::same(8.0),
-                                                    Stroke::new(1.5_f32, p.accent),
-                                                );
+                                                    CornerRadius::same(8),
+                                                    Stroke::new(1.5_f32, p.accent), egui::StrokeKind::Inside);
                                                 if kb_moved {
                                                     inner_resp.scroll_to_me(Some(egui::Align::Center));
                                                 }
@@ -705,7 +712,7 @@ pub fn render_custom_board(
                                                     .clicked()
                                                     {
                                                         convert_record_id = Some(rec.id.clone());
-                                                        ui.close_menu();
+                                                        ui.close();
                                                     }
                                                 });
                                             }
@@ -724,9 +731,8 @@ pub fn render_custom_board(
                                         );
                                         ui.painter().rect_stroke(
                                             hr,
-                                            Rounding::same(8.0),
-                                            Stroke::new(1.0_f32, with_alpha(p.accent, 0.65)),
-                                        );
+                                            CornerRadius::same(8),
+                                            Stroke::new(1.0_f32, with_alpha(p.accent, 0.65)), egui::StrokeKind::Inside);
                                         let g = ui.painter().layout_no_wrap(
                                             s.drop_here_hint.to_string(),
                                             font_body(12.0),
@@ -760,7 +766,7 @@ pub fn render_custom_board(
                                     ui.add_space(10.0);
                                 });
                             col_scroll_rect = v_out.inner_rect;
-                            col_scroll_offset_y = v_out.state.offset.y;
+                            col_scroll_offset_y = v_out.state.clamped_offset().y;
                         }
 
                         let col_resp = col_frame.allocate_space(ui);
@@ -811,7 +817,7 @@ pub fn render_custom_board(
 
     ui.style_mut().interaction.selectable_labels = prev_selectable;
     dnd.board_scroll_rect = Some(h_out.inner_rect);
-    dnd.board_scroll_offset_x = h_out.state.offset.x;
+    dnd.board_scroll_offset_x = h_out.state.clamped_offset().x;
     dnd.columns = new_columns;
 
     if let Some((ghost_id, ghost_min, ghost_size)) = dnd.active_ghost() {
@@ -959,17 +965,16 @@ fn render_mobile_custom_board(
                     let (rect, resp) = ui.allocate_exact_size(vec2(w, 30.0), Sense::click());
                     ui.painter().rect_filled(
                         rect,
-                        Rounding::same(8.0),
+                        CornerRadius::same(8),
                         if active { pill_bg } else { p.bg_elevated },
                     );
                     ui.painter().rect_stroke(
                         rect,
-                        Rounding::same(8.0),
+                        CornerRadius::same(8),
                         Stroke::new(
                             1.0_f32,
                             if active { dot_col } else { p.border_hairline },
-                        ),
-                    );
+                        ), egui::StrokeKind::Inside);
                     ui.painter()
                         .circle_filled(pos2(rect.left() + 11.0, rect.center().y), 3.0, dot_col);
                     ui.painter().galley(
@@ -1101,12 +1106,12 @@ fn paint_custom_card(
         color: with_alpha(p.shadow_elevated.color, 0.55 + 0.45 * hover_t),
     };
 
-    let mut frame = egui::Frame::none()
+    let mut frame = egui::Frame::NONE
         .fill(bg)
         .stroke(Stroke::new(if floating { 1.5_f32 } else { 1.0_f32 }, border))
-        .rounding(Rounding::same(10.0))
+        .corner_radius(CornerRadius::same(10))
         .shadow(if floating { p.shadow_floating } else { rest_shadow })
-        .inner_margin(Margin::symmetric(14.0, 12.0))
+        .inner_margin(Margin::symmetric(14, 12))
         .begin(ui);
 
     {
@@ -1207,7 +1212,7 @@ fn paint_custom_card(
                             let bw = (g.size().x + 22.0).min(150.0);
                             let (r, resp) =
                                 ui.allocate_exact_size(vec2(bw, 19.0), Sense::click());
-                            ui.painter().rect_filled(r, Rounding::same(4.5), p.accent_soft);
+                            ui.painter().rect_filled(r, CornerRadius::same(4), p.accent_soft);
                             draw_icon(
                                 ui.painter(),
                                 Rect::from_center_size(
@@ -1246,15 +1251,15 @@ fn paint_custom_card(
             let btn_count = 1 + usize::from(has_up) + usize::from(has_down);
             let pill_w = (btn_count as f32) * btn_w + ((btn_count.saturating_sub(1)) as f32) * 2.0;
             let backdrop = Rect::from_min_size(pos2(rx - pill_w - 2.0, pill_y - 2.0), vec2(pill_w + 4.0, 22.0));
-            cui.painter().rect_filled(backdrop, Rounding::same(6.0), with_alpha(p.bg_elevated, 0.92 * hover_t));
-            cui.painter().rect_stroke(backdrop, Rounding::same(6.0), Stroke::new(1.0_f32, with_alpha(p.border_subtle, 0.75 * hover_t)));
+            cui.painter().rect_filled(backdrop, CornerRadius::same(6), with_alpha(p.bg_elevated, 0.92 * hover_t));
+            cui.painter().rect_stroke(backdrop, CornerRadius::same(6), Stroke::new(1.0_f32, with_alpha(p.border_subtle, 0.75 * hover_t)), egui::StrokeKind::Inside);
 
             // Convert to note quick button
             rx -= btn_w;
             let cr = Rect::from_min_size(pos2(rx, pill_y), vec2(btn_w, 18.0));
             let cresp = cui.interact(cr, cui.make_persistent_id(("c_conv", &rec.id)), Sense::click());
             if cresp.hovered() {
-                cui.painter().rect_filled(cr, Rounding::same(4.5), p.accent_soft);
+                cui.painter().rect_filled(cr, CornerRadius::same(4), p.accent_soft);
             }
             draw_icon(
                 cui.painter(),
@@ -1275,7 +1280,7 @@ fn paint_custom_card(
                 let br = Rect::from_min_size(pos2(rx, pill_y), vec2(btn_w, 18.0));
                 let bresp = cui.interact(br, cui.make_persistent_id(("c_reord", &rec.id, delta)), Sense::click());
                 if bresp.hovered() {
-                    cui.painter().rect_filled(br, Rounding::same(4.5), p.accent_soft);
+                    cui.painter().rect_filled(br, CornerRadius::same(4), p.accent_soft);
                 }
                 let fg = if bresp.hovered() { p.accent_text } else { with_alpha(p.text_secondary, hover_t) };
                 let g = cui.painter().layout_no_wrap(lbl.to_string(), font_mono(11.0), fg);
@@ -1316,7 +1321,7 @@ fn muted_icon_btn(
         } else {
             with_alpha(p.bg_hover, hov)
         };
-        ui.painter().rect_filled(rect, Rounding::same(6.0), fill);
+        ui.painter().rect_filled(rect, CornerRadius::same(6), fill);
     }
     let alpha = vis_alpha.max(hov);
     if active || alpha >= 0.02 {
@@ -1384,12 +1389,11 @@ fn draw_mini_badge_bordered(
     let (r, _) = ui.allocate_exact_size(vec2(w, 20.0), Sense::hover());
     if let Some(dcol) = dot {
         ui.painter()
-            .rect_filled(r, Rounding::same(6.0), with_alpha(dcol, 0.11));
+            .rect_filled(r, CornerRadius::same(6), with_alpha(dcol, 0.11));
         ui.painter().rect_stroke(
             r,
-            Rounding::same(6.0),
-            Stroke::new(1.0_f32, with_alpha(dcol, 0.34)),
-        );
+            CornerRadius::same(6),
+            Stroke::new(1.0_f32, with_alpha(dcol, 0.34)), egui::StrokeKind::Inside);
         ui.painter()
             .circle_filled(pos2(r.left() + 8.5, r.center().y), 2.6, dcol);
     }
@@ -1406,7 +1410,7 @@ fn draw_mini_badge(ui: &mut Ui, bg: Color32, fg: Color32, dot: Option<Color32>, 
         .layout_no_wrap(text.to_string(), font_medium(10.5), fg);
     let left_pad = if dot.is_some() { 16.0 } else { 7.0 };
     let (r, _) = ui.allocate_exact_size(vec2(g.size().x + left_pad + 7.0, 19.0), Sense::hover());
-    ui.painter().rect_filled(r, Rounding::same(4.5), bg);
+    ui.painter().rect_filled(r, CornerRadius::same(4), bg);
     if let Some(dcol) = dot {
         ui.painter()
             .circle_filled(pos2(r.left() + 8.0, r.center().y), 2.8, dcol);
@@ -1433,14 +1437,14 @@ fn render_column_quick_add(
 ) {
     let s = strings(lang);
     let is_open = state.quick_add_col_opt.as_deref() == Some(opt_id);
-    let qa_gate_id = egui::Id::new(("col_qa_foc", opt_id, slot_tag));
+    let qa_gate_id = egui::Id::unique(("col_qa_foc", opt_id, slot_tag));
     if is_open {
-        let mut frame = egui::Frame::none()
+        let mut frame = egui::Frame::NONE
             .fill(p.bg_card)
             .stroke(Stroke::new(1.2_f32, p.accent))
-            .rounding(Rounding::same(9.0))
+            .corner_radius(CornerRadius::same(9))
             .shadow(p.shadow_elevated)
-            .inner_margin(Margin::same(10.0))
+            .inner_margin(Margin::same(10))
             .begin(ui);
         {
             let fui = &mut frame.content_ui;
@@ -1549,14 +1553,13 @@ fn render_column_quick_add(
         if hov > 0.01 {
             ui.painter().rect_filled(
                 rect,
-                Rounding::same(8.0),
+                CornerRadius::same(8),
                 with_alpha(p.bg_elevated, 0.75 * hov),
             );
             ui.painter().rect_stroke(
                 rect,
-                Rounding::same(8.0),
-                Stroke::new(1.0_f32, with_alpha(p.border_subtle, hov)),
-            );
+                CornerRadius::same(8),
+                Stroke::new(1.0_f32, with_alpha(p.border_subtle, hov)), egui::StrokeKind::Inside);
         }
         let fg = lerp_color(p.text_muted, p.text_primary, hov);
         draw_icon(
@@ -1593,13 +1596,13 @@ fn render_add_stage_column(
 ) {
     let s = strings(lang);
     let col_w = 236.0;
-    let st_gate_id = egui::Id::new("col_add_stage_foc");
+    let st_gate_id = egui::Id::unique("col_add_stage_foc");
     if state.adding_board_stage {
-        egui::Frame::none()
+        egui::Frame::NONE
             .fill(p.bg_sidebar)
             .stroke(Stroke::new(1.0_f32, p.accent))
-            .rounding(Rounding::same(10.0))
-            .inner_margin(Margin::same(12.0))
+            .corner_radius(CornerRadius::same(10))
+            .inner_margin(Margin::same(12))
             .show(ui, |ui| {
                 ui.set_width(col_w - 24.0);
                 let resp = styled_text_input(
@@ -1640,14 +1643,13 @@ fn render_add_stage_column(
         let hov = anim_bool_eased(ui.ctx(), resp.id.with("hov"), resp.hovered(), 0.11);
         ui.painter().rect_filled(
             rect,
-            Rounding::same(9.0),
+            CornerRadius::same(9),
             lerp_color(p.bg_sidebar, p.bg_hover, hov),
         );
         ui.painter().rect_stroke(
             rect,
-            Rounding::same(9.0),
-            Stroke::new(1.0_f32, lerp_color(p.border_hairline, p.border_subtle, hov)),
-        );
+            CornerRadius::same(9),
+            Stroke::new(1.0_f32, lerp_color(p.border_hairline, p.border_subtle, hov)), egui::StrokeKind::Inside);
         let g = ui.painter().layout_no_wrap(
             s.col_add_column.to_string(),
             font_medium(12.5),

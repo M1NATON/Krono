@@ -3,7 +3,7 @@ use crate::ui::components::{hairline_h, primary_button, secondary_button};
 use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::theme::{font_body, font_medium, font_mono, ThemePalette};
 use eframe::egui::{
-    self, vec2, Align, Align2, Color32, CursorIcon, Layout, Margin, Rounding, Sense, Stroke,
+    self, vec2, Align, Align2, Color32, CursorIcon, Layout, Margin, CornerRadius, Sense, Stroke,
 };
 use krono_core::bulk_edit::FileReplacePreview;
 use std::collections::HashSet;
@@ -49,16 +49,16 @@ fn bulk_modal_shell(
         return;
     }
 
-    let screen = ctx.screen_rect();
+    let screen = ctx.viewport_rect();
     let alpha = if p.is_dark { 145 } else { 85 };
-    egui::Area::new(egui::Id::new((id_salt, "backdrop")))
+    egui::Area::new(egui::Id::unique((id_salt, "backdrop")))
         .order(egui::Order::Middle)
         .fixed_pos(screen.min)
         .show(ctx, |ui| {
             let resp = ui.allocate_rect(screen, Sense::click());
             ui.painter().rect_filled(
                 screen,
-                Rounding::ZERO,
+                CornerRadius::ZERO,
                 Color32::from_rgba_unmultiplied(0, 0, 0, alpha),
             );
             if resp.clicked() {
@@ -66,16 +66,16 @@ fn bulk_modal_shell(
             }
         });
 
-    egui::Area::new(egui::Id::new((id_salt, "panel")))
+    egui::Area::new(egui::Id::unique((id_salt, "panel")))
         .order(egui::Order::Foreground)
         .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
         .show(ctx, |ui| {
-            egui::Frame::none()
+            egui::Frame::NONE
                 .fill(p.bg_elevated)
                 .stroke(Stroke::new(1.0_f32, p.border_subtle))
-                .rounding(Rounding::same(12.0))
+                .corner_radius(CornerRadius::same(12))
                 .shadow(p.shadow_floating)
-                .inner_margin(Margin::same(16.0))
+                .inner_margin(Margin::same(16))
                 .show(ui, |ui| {
                     ui.set_width(max_w.min((screen.width() - 32.0).max(300.0)));
                     add_contents(ui);
@@ -294,7 +294,7 @@ pub fn render_tag_rename_modal(
                                 .color(p.text_secondary),
                         )
                         .fill(p.bg_hover)
-                        .rounding(Rounding::same(5.0)),
+                        .corner_radius(CornerRadius::same(5)),
                     );
                     if chip.on_hover_cursor(CursorIcon::PointingHand).clicked() {
                         state.old_tag = tag.clone();
@@ -397,11 +397,11 @@ fn render_preview_list(
 
             for prev in previews {
                 let mut included = !excluded_paths.contains(&prev.path);
-                egui::Frame::none()
+                egui::Frame::NONE
                     .fill(p.bg_sidebar)
                     .stroke(Stroke::new(1.0_f32, p.border_hairline))
-                    .rounding(Rounding::same(8.0))
-                    .inner_margin(Margin::symmetric(10.0, 7.0))
+                    .corner_radius(CornerRadius::same(8))
+                    .inner_margin(Margin::symmetric(10, 7))
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
                             if ui.checkbox(&mut included, "").changed() {

@@ -2,7 +2,7 @@ use crate::i18n::{strings, Lang};
 use crate::ui::components::icon_button;
 use crate::ui::icons::Icon;
 use crate::ui::theme::{font_mono, ThemePalette};
-use eframe::egui::{self, pos2, vec2, CursorIcon, Pos2, Rect, Rounding, Stroke, Ui, Vec2};
+use eframe::egui::{self, pos2, vec2, CursorIcon, Pos2, Rect, CornerRadius, Stroke, Ui, Vec2};
 
 pub const MIN_ZOOM: f32 = 0.18;
 pub const MAX_ZOOM: f32 = 2.8;
@@ -239,12 +239,12 @@ pub fn render_zoom_hud(
     );
     hud_ui.set_clip_rect(ui.clip_rect().intersect(canvas_rect));
 
-    egui::Frame::none()
+    egui::Frame::NONE
         .fill(p.bg_elevated)
         .stroke(Stroke::new(1.0_f32, p.border_subtle))
-        .rounding(Rounding::same(8.0))
+        .corner_radius(CornerRadius::same(8))
         .shadow(p.shadow_elevated)
-        .inner_margin(egui::Margin::symmetric(6.0, 4.0))
+        .inner_margin(egui::Margin::symmetric(6, 4))
         .show(&mut hud_ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;

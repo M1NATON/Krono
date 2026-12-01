@@ -6,7 +6,7 @@ use crate::ui::motion::{anim_bool_eased, anim_value_smooth, with_alpha};
 use crate::ui::theme::{font_body, font_medium, font_mono, ThemePalette};
 use crate::ui::{CreateItemKind, SettingsTab, UiAction, ViewMode};
 use eframe::egui::{
-    self, pos2, vec2, Align2, Color32, CursorIcon, Margin, Rect, Rounding, Sense, Stroke,
+    self, pos2, vec2, Align2, Color32, CursorIcon, Margin, Rect, CornerRadius, Sense, Stroke,
 };
 use krono_core::path::VaultFileKind;
 
@@ -33,9 +33,9 @@ pub fn render_command_palette(
     hits: &[SearchHit],
     all_tags: &[(String, usize)],
 ) -> (bool /* query_changed */, Vec<UiAction>) {
-    let anim_t = anim_bool_eased(ctx, egui::Id::new("palette_open_anim"), *open, 0.14);
+    let anim_t = anim_bool_eased(ctx, egui::Id::unique("palette_open_anim"), *open, 0.14);
     if !*open && anim_t < 0.01 {
-        reset_focus_gate(ctx, egui::Id::new("palette_foc_gate"));
+        reset_focus_gate(ctx, egui::Id::unique("palette_foc_gate"));
         return (false, Vec::new());
     }
 
@@ -48,16 +48,16 @@ pub fn render_command_palette(
         return (false, actions);
     }
 
-    let screen = ctx.screen_rect();
+    let screen = ctx.viewport_rect();
     let backdrop_alpha = if p.is_dark { 145.0 } else { 85.0 };
-    egui::Area::new(egui::Id::new("palette_backdrop"))
+    egui::Area::new(egui::Id::unique("palette_backdrop"))
         .order(egui::Order::Middle)
         .fixed_pos(screen.min)
         .show(ctx, |ui| {
             let resp = ui.allocate_rect(screen, Sense::click());
             ui.painter().rect_filled(
                 screen,
-                Rounding::ZERO,
+                CornerRadius::ZERO,
                 Color32::from_rgba_unmultiplied(0, 0, 0, (backdrop_alpha * anim_t) as u8),
             );
             if resp.clicked() {
@@ -222,10 +222,10 @@ pub fn render_command_palette(
         },
     ];
 
-    let palette_input_id = egui::Id::new("palette_search_input");
+    let palette_input_id = egui::Id::unique("palette_search_input");
     let cursor_char_idx = egui::TextEdit::load_state(ctx, palette_input_id)
         .and_then(|st| st.cursor.char_range())
-        .map(|r| r.primary.index)
+        .map(|r| r.primary.index.0)
         .unwrap_or_else(|| query.chars().count());
     let active_tag_tok = krono_core::search::find_active_tag_token(query, cursor_char_idx);
     let tag_suggestions = active_tag_tok
@@ -241,8 +241,8 @@ pub fn render_command_palette(
             .as_ref()
             .map(|t| t.query.clone())
             .unwrap_or_default();
-        let q_mem_id = egui::Id::new("palette_tag_last_q");
-        let idx_mem_id = egui::Id::new("palette_tag_sel_idx");
+        let q_mem_id = egui::Id::unique("palette_tag_last_q");
+        let idx_mem_id = egui::Id::unique("palette_tag_sel_idx");
         let prev_q = ctx.data(|d| d.get_temp::<String>(q_mem_id));
         tag_sel_idx = if prev_q.as_deref() == Some(cur_q.as_str()) {
             ctx.data(|d| d.get_temp::<usize>(idx_mem_id)).unwrap_or(0)
@@ -304,7 +304,7 @@ pub fn render_command_palette(
             nav_moved = true;
         }
     }
-    let sel_mem_id = egui::Id::new("palette_prev_selected_idx");
+    let sel_mem_id = egui::Id::unique("palette_prev_selected_idx");
     let prev_sel = ctx.data(|d| d.get_temp::<usize>(sel_mem_id));
     if prev_sel != Some(*selected_idx) {
         ctx.data_mut(|d| d.insert_temp(sel_mem_id, *selected_idx));
@@ -314,7 +314,7 @@ pub fn render_command_palette(
 
     let glide_y = (if screen.width() < 600.0 { 44.0 } else { 86.0 }) - (1.0 - anim_t) * 12.0;
 
-    egui::Area::new(egui::Id::new("palette_modal"))
+    egui::Area::new(egui::Id::unique("palette_modal"))
         .order(egui::Order::Foreground)
         .anchor(Align2::CENTER_TOP, vec2(0.0, glide_y))
         .show(ctx, |ui| {
@@ -322,14 +322,14 @@ pub fn render_command_palette(
                 ui,
                 p,
                 crate::ui::empty_state::GlassTier::Thick,
-                Rounding::same(12.0),
-                Margin::same(0.0),
+                CornerRadius::same(12),
+                Margin::same(0),
                 anim_t,
                 |ui| {
                     ui.set_width(540.0_f32.min((screen.width() - 24.0).max(280.0)));
 
-                    egui::Frame::none()
-                        .inner_margin(Margin::symmetric(14.0, 12.0))
+                    egui::Frame::NONE
+                        .inner_margin(Margin::symmetric(14, 12))
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
                                 let (ir, _) =
@@ -344,13 +344,13 @@ pub fn render_command_palette(
                                     egui::TextEdit::singleline(query)
                                         .id(palette_input_id)
                                         .hint_text(s.palette_placeholder)
-                                        .frame(false)
+                                        .frame(egui::Frame::NONE)
                                         .font(font_body(15.0))
                                         .desired_width(ui.available_width() - 44.0),
                                 );
                                 focus_once(
                                     ui.ctx(),
-                                    egui::Id::new("palette_foc_gate"),
+                                    egui::Id::unique("palette_foc_gate"),
                                     *open,
                                     input_resp.id,
                                 );
@@ -382,7 +382,7 @@ pub fn render_command_palette(
                                                 .color(p.accent_text),
                                         )
                                         .fill(with_alpha(p.accent, 0.10))
-                                        .rounding(Rounding::same(5.0))
+                                        .corner_radius(CornerRadius::same(5))
                                         .min_size(vec2(0.0, 18.0)),
                                     );
                                     if chip.on_hover_cursor(CursorIcon::PointingHand).clicked() {
@@ -427,7 +427,7 @@ pub fn render_command_palette(
                                             )
                                             .fill(fill)
                                             .stroke(stroke)
-                                            .rounding(Rounding::same(5.0))
+                                            .corner_radius(CornerRadius::same(5))
                                             .min_size(vec2(0.0, 22.0)),
                                         );
                                         if btn.on_hover_cursor(CursorIcon::PointingHand).clicked() {
@@ -464,8 +464,8 @@ pub fn render_command_palette(
                         .id_salt("palette_list_scroll")
                         .max_height(360.0)
                         .show(ui, |ui| {
-                            egui::Frame::none()
-                                .inner_margin(Margin::symmetric(10.0, 8.0))
+                            egui::Frame::NONE
+                                .inner_margin(Margin::symmetric(10, 8))
                                 .show(ui, |ui| {
                                     if entries.is_empty() {
                                         ui.add_space(18.0);
@@ -570,13 +570,13 @@ pub fn render_command_palette(
                                         let rel_y = target.top() - content_top;
                                         let pill_rel_y = anim_value_smooth(
                                             ctx,
-                                            egui::Id::new("palette_pill_rel_y"),
+                                            egui::Id::unique("palette_pill_rel_y"),
                                             rel_y,
                                             0.10,
                                         );
                                         let pill_h = anim_value_smooth(
                                             ctx,
-                                            egui::Id::new("palette_pill_h"),
+                                            egui::Id::unique("palette_pill_h"),
                                             target.height(),
                                             0.10,
                                         );
@@ -586,7 +586,7 @@ pub fn render_command_palette(
                                         );
                                         ui.painter().rect_filled(
                                             pill_r,
-                                            Rounding::same(7.0),
+                                            CornerRadius::same(7),
                                             p.bg_selected,
                                         );
                                     }
@@ -601,7 +601,7 @@ pub fn render_command_palette(
                                         if !slot.is_sel && hov_t > 0.01 {
                                             ui.painter().rect_filled(
                                                 slot.rect,
-                                                Rounding::same(7.0),
+                                                CornerRadius::same(7),
                                                 with_alpha(p.bg_hover, hov_t),
                                             );
                                         }
@@ -651,7 +651,7 @@ pub fn render_command_palette(
                                                         break_anywhere: false,
                                                         overflow_character: Some('…'),
                                                     };
-                                                    ui.fonts(|f| f.layout_job(pjob))
+                                                    ui.fonts_mut(|f| f.layout_job(pjob))
                                                 });
                                                 let title_max_w = (rect.width()
                                                     - if let Some(ref pg) = path_g {
@@ -675,7 +675,7 @@ pub fn render_command_palette(
                                                     break_anywhere: false,
                                                     overflow_character: Some('…'),
                                                 };
-                                                let title_g = ui.fonts(|f| f.layout_job(tjob));
+                                                let title_g = ui.fonts_mut(|f| f.layout_job(tjob));
                                                 ui.painter().galley(
                                                     pos2(rect.left() + 34.0, rect.top() + 7.0),
                                                     title_g,
@@ -724,7 +724,7 @@ pub fn render_command_palette(
                                                         break_anywhere: true,
                                                         overflow_character: Some('…'),
                                                     };
-                                                    let sg = ui.fonts(|f| f.layout_job(sjob));
+                                                    let sg = ui.fonts_mut(|f| f.layout_job(sjob));
                                                     ui.painter().galley(
                                                         pos2(rect.left() + 34.0, rect.top() + 25.0),
                                                         sg,
@@ -810,15 +810,15 @@ pub fn render_command_palette(
                     } else {
                         anim_t
                     };
-                    egui::Frame::none()
+                    egui::Frame::NONE
                         .fill(with_alpha(p.bg_sidebar, footer_alpha))
-                        .rounding(Rounding {
-                            nw: 0.0,
-                            ne: 0.0,
-                            sw: 12.0,
-                            se: 12.0,
+                        .corner_radius(CornerRadius {
+                            nw: 0,
+                            ne: 0,
+                            sw: 12,
+                            se: 12,
                         })
-                        .inner_margin(Margin::symmetric(14.0, 8.0))
+                        .inner_margin(Margin::symmetric(14, 8))
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.horizontal_wrapped(|ui| {

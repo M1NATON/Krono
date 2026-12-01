@@ -4,7 +4,7 @@ use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::motion::{anim_bool_eased, with_alpha};
 use crate::ui::theme::{font_medium, font_mono, ThemePalette};
 use eframe::egui::{
-    self, pos2, vec2, Color32, CursorIcon, Margin, Pos2, Rect, Rounding, Sense, Stroke,
+    self, pos2, vec2, Color32, CursorIcon, Margin, Pos2, Rect, CornerRadius, Sense, Stroke,
 };
 use krono_core::note::NoteMeta;
 
@@ -636,7 +636,7 @@ pub fn render_assist_popup(
         *selected_idx = (*selected_idx + count - 1) % count;
     }
 
-    let screen = ctx.screen_rect();
+    let screen = ctx.viewport_rect();
     let popup_w = 290.0_f32.min((screen.width() - 24.0).max(220.0));
     let visible_rows = count.min(7);
     let est_h = (visible_rows as f32) * 34.0 + 30.0;
@@ -665,16 +665,16 @@ pub fn render_assist_popup(
         }
     };
 
-    egui::Area::new(egui::Id::new("krono_md_assist_popup"))
+    egui::Area::new(egui::Id::unique("krono_md_assist_popup"))
         .order(egui::Order::Foreground)
         .fixed_pos(pos2(pos_x, pos_y))
         .show(ctx, |ui| {
-            egui::Frame::none()
+            egui::Frame::NONE
                 .fill(p.bg_elevated)
                 .stroke(Stroke::new(1.0_f32, p.border_subtle))
-                .rounding(Rounding::same(10.0))
+                .corner_radius(CornerRadius::same(10))
                 .shadow(p.shadow_floating)
-                .inner_margin(Margin::same(6.0))
+                .inner_margin(Margin::same(6))
                 .show(ui, |ui| {
                     let inner_w = popup_w - 12.0;
                     ui.set_width(inner_w);
@@ -740,7 +740,7 @@ pub fn render_assist_popup(
                                             break_anywhere: false,
                                             overflow_character: Some('…'),
                                         };
-                                        let lg = ui.fonts(|f| f.layout_job(job));
+                                        let lg = ui.fonts_mut(|f| f.layout_job(job));
                                         ui.painter().galley(
                                             pos2(rect.left() + 31.0, rect.center().y - lg.size().y * 0.5),
                                             lg,
@@ -796,7 +796,7 @@ pub fn render_assist_popup(
                                             break_anywhere: false,
                                             overflow_character: Some('…'),
                                         };
-                                        let path_g = ui.fonts(|f| f.layout_job(pjob));
+                                        let path_g = ui.fonts_mut(|f| f.layout_job(pjob));
                                         let title_max_w =
                                             (inner_w - path_g.size().x - 44.0).max(70.0);
                                         let mut job = egui::text::LayoutJob::single_section(
@@ -813,7 +813,7 @@ pub fn render_assist_popup(
                                             break_anywhere: false,
                                             overflow_character: Some('…'),
                                         };
-                                        let tg = ui.fonts(|f| f.layout_job(job));
+                                        let tg = ui.fonts_mut(|f| f.layout_job(job));
                                         ui.painter().galley(
                                             pos2(rect.left() + 31.0, rect.center().y - tg.size().y * 0.5),
                                             tg,
@@ -866,12 +866,12 @@ fn paint_popup_row_bg(
         Color32::TRANSPARENT
     };
     if bg.a() > 0 {
-        ui.painter().rect_filled(rect, Rounding::same(6.0), bg);
+        ui.painter().rect_filled(rect, CornerRadius::same(6), bg);
     }
     if selected {
         ui.painter().rect_filled(
             Rect::from_center_size(pos2(rect.left() + 3.0, rect.center().y), vec2(2.5, 16.0)),
-            Rounding::same(1.5),
+            CornerRadius::same(2),
             p.accent,
         );
     }

@@ -5,7 +5,7 @@ use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::motion::{anim_bool_eased, with_alpha};
 use crate::ui::theme::{font_body, font_medium, font_mono, font_semibold, font_serif_bold, ThemePalette};
 use crate::ui::{LayoutClass, UiAction, ViewMode};
-use eframe::egui::{self, pos2, vec2, Align, Color32, CursorIcon, Layout, Margin, Rect, Rounding, Sense, Stroke, Ui};
+use eframe::egui::{self, pos2, vec2, Align, Color32, CursorIcon, Layout, Margin, Rect, CornerRadius, Sense, Stroke, Ui};
 use krono_core::{
     daily::SimpleDate,
     markdown::TaskPriority,
@@ -281,11 +281,11 @@ pub fn render_tasks_view(
                 }
                 if !state.completed_today_collapsed {
                     ui.add_space(8.0);
-                    egui::Frame::none()
+                    egui::Frame::NONE
                         .fill(p.bg_elevated)
                         .stroke(Stroke::new(1.0_f32, p.border_hairline))
-                        .rounding(Rounding::same(10.0))
-                        .inner_margin(Margin::symmetric(12.0, 6.0))
+                        .corner_radius(CornerRadius::same(10))
+                        .inner_margin(Margin::symmetric(12, 6))
                         .show(ui, |ui| {
                             for (idx, task) in completed_today.iter().enumerate() {
                                 if idx > 0 {
@@ -307,8 +307,8 @@ fn tab_pill(ui: &mut Ui, p: &ThemePalette, label: &str, active: bool, on_click: 
     let text_col = if active { p.accent_text } else { p.text_secondary };
     let g = ui.painter().layout_no_wrap(label.to_string(), font_medium(12.0), text_col);
     let (rect, resp) = ui.allocate_exact_size(vec2(g.size().x + 20.0, 28.0), Sense::click());
-    ui.painter().rect_filled(rect, Rounding::same(7.0), fill);
-    ui.painter().rect_stroke(rect, Rounding::same(7.0), Stroke::new(1.0_f32, border));
+    ui.painter().rect_filled(rect, CornerRadius::same(7), fill);
+    ui.painter().rect_stroke(rect, CornerRadius::same(7), Stroke::new(1.0_f32, border), egui::StrokeKind::Inside);
     ui.painter().galley(
         pos2(rect.left() + 10.0, rect.center().y - g.size().y * 0.5),
         g,
@@ -334,8 +334,8 @@ fn filter_toggle_pill(ui: &mut Ui, p: &ThemePalette, label: &str, active: &mut b
     let text_col = if *active { p.accent_text } else { p.text_secondary };
     let g = ui.painter().layout_no_wrap(label.to_string(), font_medium(12.0), text_col);
     let (rect, resp) = ui.allocate_exact_size(vec2(g.size().x + 20.0, 28.0), Sense::click());
-    ui.painter().rect_filled(rect, Rounding::same(7.0), fill);
-    ui.painter().rect_stroke(rect, Rounding::same(7.0), Stroke::new(1.0_f32, border));
+    ui.painter().rect_filled(rect, CornerRadius::same(7), fill);
+    ui.painter().rect_stroke(rect, CornerRadius::same(7), Stroke::new(1.0_f32, border), egui::StrokeKind::Inside);
     ui.painter().galley(
         pos2(rect.left() + 10.0, rect.center().y - g.size().y * 0.5),
         g,
@@ -373,11 +373,11 @@ fn render_task_section(
     });
     ui.add_space(8.0);
 
-    egui::Frame::none()
+    egui::Frame::NONE
         .fill(p.bg_elevated)
         .stroke(Stroke::new(1.0_f32, p.border_hairline))
-        .rounding(Rounding::same(10.0))
-        .inner_margin(Margin::symmetric(12.0, 6.0))
+        .corner_radius(CornerRadius::same(10))
+        .inner_margin(Margin::symmetric(12, 6))
         .show(ui, |ui| {
             for (idx, task) in items.iter().enumerate() {
                 if idx > 0 {
@@ -413,8 +413,8 @@ fn render_task_row(
             p.bg_input
         };
         let stroke_col = if task.done { p.accent } else { p.border_subtle };
-        ui.painter().rect_filled(box_r, Rounding::same(4.5), fill);
-        ui.painter().rect_stroke(box_r, Rounding::same(4.5), Stroke::new(1.2_f32, stroke_col));
+        ui.painter().rect_filled(box_r, CornerRadius::same(4), fill);
+        ui.painter().rect_stroke(box_r, CornerRadius::same(4), Stroke::new(1.2_f32, stroke_col), egui::StrokeKind::Inside);
         if task.done {
             draw_icon(
                 ui.painter(),
@@ -522,6 +522,6 @@ fn render_task_row(
 fn mini_pill(ui: &mut Ui, bg: Color32, fg: Color32, text: &str) {
     let g = ui.painter().layout_no_wrap(text.to_string(), font_mono(11.0), fg);
     let (r, _) = ui.allocate_exact_size(vec2(g.size().x + 12.0, 18.0), Sense::hover());
-    ui.painter().rect_filled(r, Rounding::same(5.0), bg);
+    ui.painter().rect_filled(r, CornerRadius::same(5), bg);
     ui.painter().galley(pos2(r.left() + 6.0, r.center().y - g.size().y * 0.5), g, fg);
 }

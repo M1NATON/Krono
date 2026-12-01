@@ -16,7 +16,7 @@ use crate::ui::theme::{font_body, font_medium, font_mono, font_semibold, ThemePa
 use crate::ui::{LayoutClass, UiAction};
 use eframe::egui::{
     self, pos2, vec2, Align, Align2, Color32, CursorIcon, Layout, Margin, PopupCloseBehavior, Rect,
-    Rounding, Sense, Stroke, Ui,
+    CornerRadius, Sense, Stroke, Ui,
 };
 use krono_core::{
     collection::{
@@ -303,11 +303,11 @@ fn render_external_conflict_banner(
     actions: &mut Vec<UiAction>,
 ) {
     let s = strings(lang);
-    egui::Frame::none()
+    egui::Frame::NONE
         .fill(p.warning_soft)
         .stroke(Stroke::new(1.0_f32, p.warning))
-        .rounding(Rounding::same(8.0))
-        .inner_margin(Margin::symmetric(12.0, 9.0))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::symmetric(12, 9))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
@@ -371,7 +371,7 @@ fn render_collection_header(
         };
         let resp = ui.add(
             egui::TextEdit::singleline(&mut title)
-                .frame(false)
+                .frame(egui::Frame::NONE)
                 .font(title_font)
                 .text_color(p.text_primary)
                 .hint_text(s.untitled_hint)
@@ -395,11 +395,11 @@ fn render_collection_header(
         }
 
         ui.add_space(2.0);
-        egui::Frame::none()
+        egui::Frame::NONE
             .fill(p.bg_elevated)
             .stroke(Stroke::new(1.0_f32, p.border_hairline))
-            .rounding(Rounding::same(10.0))
-            .inner_margin(Margin::symmetric(8.0, 2.0))
+            .corner_radius(CornerRadius::same(10))
+            .inner_margin(Margin::symmetric(8, 2))
             .show(ui, |ui| {
                 ui.label(
                     egui::RichText::new(format!("{} {}", state.doc.records.len(), s.col_items_unit))
@@ -492,20 +492,15 @@ fn render_collection_header(
                 Some(Icon::ChevronDown),
                 &format!("{}: {}", s.col_group_by, cur_name),
             );
-            if g_btn.clicked() {
-                ui.memory_mut(|m| m.toggle_popup(gid_pop));
-            }
             let mut chosen_gid: Option<String> = None;
             let opts: Vec<(String, String)> = select_cols
                 .iter()
                 .map(|c| (c.id.clone(), c.name.clone()))
                 .collect();
-            egui::popup_below_widget(
-                ui,
-                gid_pop,
-                &g_btn,
-                PopupCloseBehavior::CloseOnClickOutside,
-                |ui| {
+            egui::Popup::from_toggle_button_response(&g_btn)
+                .id(gid_pop)
+                .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
+                .show(|ui| {
                     ui.set_min_width(160.0);
                     for (cid, cname) in opts {
                         let sel = cid == current_gid;
@@ -519,11 +514,10 @@ fn render_collection_header(
                         .clicked()
                         {
                             chosen_gid = Some(cid);
-                            ui.memory_mut(|m| m.close_popup());
+                            ui.close();
                         }
                     }
-                },
-            );
+                });
             if let Some(cid) = chosen_gid {
                 state.doc.group_by_column = Some(cid);
                 actions.push(UiAction::MarkCollectionDirty);
@@ -571,9 +565,6 @@ fn render_collection_header(
                 }
             }
             let s_btn = secondary_button(ui, p, Some(Icon::ChevronDown), &sort_lbl);
-            if s_btn.clicked() {
-                ui.memory_mut(|m| m.toggle_popup(sort_pop));
-            }
             let mut chosen_sort: Option<Option<String>> = None;
             let cols_list: Vec<(String, String)> = state
                 .doc
@@ -582,12 +573,10 @@ fn render_collection_header(
                 .map(|c| (c.id.clone(), c.name.clone()))
                 .collect();
             let cur_key = state.sort.as_ref().map(|sr| sr.column_key.clone());
-            egui::popup_below_widget(
-                ui,
-                sort_pop,
-                &s_btn,
-                PopupCloseBehavior::CloseOnClickOutside,
-                |ui| {
+            egui::Popup::from_toggle_button_response(&s_btn)
+                .id(sort_pop)
+                .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
+                .show(|ui| {
                     ui.set_min_width(170.0);
                     let manual_lbl = if lang == Lang::Ru { "Ручной порядок" } else { "Manual order" };
                     if crate::ui::components::context_menu_row(
@@ -600,7 +589,7 @@ fn render_collection_header(
                     .clicked()
                     {
                         chosen_sort = Some(None);
-                        ui.memory_mut(|m| m.close_popup());
+                        ui.close();
                     }
                     if crate::ui::components::context_menu_row(
                         ui,
@@ -612,7 +601,7 @@ fn render_collection_header(
                     .clicked()
                     {
                         chosen_sort = Some(Some("__title".to_string()));
-                        ui.memory_mut(|m| m.close_popup());
+                        ui.close();
                     }
                     for (cid, cname) in cols_list {
                         let sel = cur_key.as_deref() == Some(cid.as_str());
@@ -626,11 +615,10 @@ fn render_collection_header(
                         .clicked()
                         {
                             chosen_sort = Some(Some(cid));
-                            ui.memory_mut(|m| m.close_popup());
+                            ui.close();
                         }
                     }
-                },
-            );
+                });
             if let Some(pick) = chosen_sort {
                 state.sort = pick.map(|column_key| CollectionSort {
                     column_key,
@@ -703,11 +691,11 @@ fn render_collection_header(
 
     if state.smart_filter_open {
         ui.add_space(6.0);
-        egui::Frame::none()
+        egui::Frame::NONE
             .fill(p.bg_sidebar)
             .stroke(Stroke::new(1.0_f32, p.border_hairline))
-            .rounding(Rounding::same(8.0))
-            .inner_margin(Margin::symmetric(10.0, 8.0))
+            .corner_radius(CornerRadius::same(8))
+            .inner_margin(Margin::symmetric(10, 8))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.vertical(|ui| {
@@ -926,7 +914,7 @@ fn render_media_collection_header(
         if ui
             .add(
                 egui::TextEdit::singleline(&mut title)
-                    .frame(false)
+                    .frame(egui::Frame::NONE)
                     .font(title_font)
                     .text_color(p.text_primary)
                     .hint_text(s.untitled_hint)
@@ -950,11 +938,11 @@ fn render_media_collection_header(
             actions.push(UiAction::TogglePin(rel_path.to_string()));
         }
 
-        egui::Frame::none()
+        egui::Frame::NONE
             .fill(p.bg_elevated)
             .stroke(Stroke::new(1.0_f32, p.border_hairline))
-            .rounding(Rounding::same(10.0))
-            .inner_margin(Margin::symmetric(7.0, 2.0))
+            .corner_radius(CornerRadius::same(10))
+            .inner_margin(Margin::symmetric(7, 2))
             .show(ui, |ui| {
                 ui.label(
                     egui::RichText::new(state.doc.records.len().to_string())
@@ -1045,15 +1033,10 @@ fn render_media_collection_header(
                 .as_deref()
                 .unwrap_or(s.media_genre_all);
             let g_btn = secondary_button(ui, p, Some(Icon::ChevronDown), g_lbl);
-            if g_btn.clicked() {
-                ui.memory_mut(|m| m.toggle_popup(genre_pop));
-            }
-            egui::popup_below_widget(
-                ui,
-                genre_pop,
-                &g_btn,
-                PopupCloseBehavior::CloseOnClickOutside,
-                |ui| {
+            egui::Popup::from_toggle_button_response(&g_btn)
+                .id(genre_pop)
+                .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
+                .show(|ui| {
                     ui.set_min_width(160.0);
                     egui::ScrollArea::vertical()
                         .max_height(260.0)
@@ -1072,7 +1055,7 @@ fn render_media_collection_header(
                             .clicked()
                             {
                                 state.genre_filter = None;
-                                ui.memory_mut(|m| m.close_popup());
+                                ui.close();
                             }
                             for g in all_genres {
                                 let sel = state
@@ -1089,12 +1072,11 @@ fn render_media_collection_header(
                                 .clicked()
                                 {
                                     state.genre_filter = if sel { None } else { Some(g) };
-                                    ui.memory_mut(|m| m.close_popup());
+                                    ui.close();
                                 }
                             }
                         });
-                },
-            );
+                });
         }
 
         styled_text_input(
@@ -1147,9 +1129,9 @@ fn smart_filter_pill(
         p.bg_card
     };
     let border = if active { p.accent } else { p.border_hairline };
-    ui.painter().rect_filled(rect, Rounding::same(6.0), fill);
+    ui.painter().rect_filled(rect, CornerRadius::same(6), fill);
     ui.painter()
-        .rect_stroke(rect, Rounding::same(6.0), Stroke::new(1.0_f32, border));
+        .rect_stroke(rect, CornerRadius::same(6), Stroke::new(1.0_f32, border), egui::StrokeKind::Inside);
     if let Some(ic) = icon {
         draw_icon(
             ui.painter(),
@@ -1186,12 +1168,11 @@ fn saved_view_chip(ui: &mut Ui, p: &ThemePalette, name: &str, active: bool) -> (
     } else {
         p.bg_card
     };
-    ui.painter().rect_filled(rect, Rounding::same(6.0), fill);
+    ui.painter().rect_filled(rect, CornerRadius::same(6), fill);
     ui.painter().rect_stroke(
         rect,
-        Rounding::same(6.0),
-        Stroke::new(1.0_f32, if active { p.accent } else { p.border_hairline }),
-    );
+        CornerRadius::same(6),
+        Stroke::new(1.0_f32, if active { p.accent } else { p.border_hairline }), egui::StrokeKind::Inside);
     ui.painter()
         .galley(pos2(rect.left() + 8.0, rect.center().y - g.size().y * 0.5), g, fg);
     draw_icon(
@@ -1307,11 +1288,11 @@ fn render_custom_table(
         .auto_shrink([false, false])
         .show(ui, |ui| {
             let table_w = total_w.max(ui.available_width());
-            egui::Frame::none()
+            egui::Frame::NONE
                 .fill(p.bg_sidebar)
                 .stroke(Stroke::new(1.0_f32, p.border_hairline))
-                .rounding(Rounding::same(10.0))
-                .inner_margin(Margin::symmetric(0.0, 4.0))
+                .corner_radius(CornerRadius::same(10))
+                .inner_margin(Margin::symmetric(0, 4))
                 .show(ui, |ui| {
                     ui.set_width(table_w);
 
@@ -1396,7 +1377,7 @@ fn render_custom_table(
                                             ui.add_space(10.0);
                                             let tr = ui.add(
                                                 egui::TextEdit::singleline(&mut rec.title)
-                                                    .frame(false)
+                                                    .frame(egui::Frame::NONE)
                                                     .hint_text(s.col_row_title_hint)
                                                     .font(font_medium(13.0))
                                                     .text_color(p.text_primary)
@@ -1521,7 +1502,7 @@ fn render_custom_table(
 fn render_col_resize_handle(
     ui: &mut Ui,
     p: &ThemePalette,
-    id_salt: impl Hash,
+    id_salt: impl Hash + std::fmt::Debug,
     height: f32,
 ) -> (f32, bool) {
     let (rect, _) = ui.allocate_exact_size(vec2(6.0, height), Sense::hover());
@@ -1557,7 +1538,7 @@ fn render_table_header_cell(
     let hov = anim_bool_eased(ui.ctx(), resp.id.with("hdr"), resp.hovered(), 0.10);
     if hov > 0.01 {
         ui.painter()
-            .rect_filled(rect, Rounding::same(4.0), with_alpha(p.bg_hover, hov));
+            .rect_filled(rect, CornerRadius::same(4), with_alpha(p.bg_hover, hov));
     }
 
     draw_icon(
@@ -1586,7 +1567,7 @@ fn render_table_header_cell(
         break_anywhere: false,
         overflow_character: Some('…'),
     };
-    let g = ui.fonts(|f| f.layout_job(job));
+    let g = ui.fonts_mut(|f| f.layout_job(job));
     ui.painter().galley(
         pos2(rect.left() + 28.0, rect.center().y - g.size().y * 0.5),
         g,
@@ -1637,11 +1618,11 @@ fn render_mobile_custom_table(
         .show(ui, |ui| {
             for &idx in indices {
                 let rec = &mut state.doc.records[idx];
-                egui::Frame::none()
+                egui::Frame::NONE
                     .fill(p.bg_card)
                     .stroke(Stroke::new(1.0_f32, p.border_hairline))
-                    .rounding(Rounding::same(9.0))
-                    .inner_margin(Margin::same(12.0))
+                    .corner_radius(CornerRadius::same(9))
+                    .inner_margin(Margin::same(12))
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.horizontal(|ui| {
@@ -1736,7 +1717,7 @@ fn render_inline_field_cell(
             let r = ui.add(
                 egui::TextEdit::singleline(&mut val)
                     .id(cell_id.with("txt"))
-                    .frame(false)
+                    .frame(egui::Frame::NONE)
                     .hint_text(hint)
                     .font(font)
                     .text_color(p.text_primary)
@@ -1756,7 +1737,7 @@ fn render_inline_field_cell(
             let r = ui.add(
                 egui::TextEdit::singleline(&mut txt)
                     .id(cell_id.with("num"))
-                    .frame(false)
+                    .frame(egui::Frame::NONE)
                     .hint_text("0")
                     .font(font_mono(12.5))
                     .text_color(p.text_primary)
@@ -1823,7 +1804,7 @@ pub(crate) fn render_select_pill_picker(
     ui: &mut Ui,
     p: &ThemePalette,
     lang: Lang,
-    id_salt: impl Hash,
+    id_salt: impl Hash + std::fmt::Debug,
     col: &ColumnDef,
     current_opt_id: &str,
 ) -> Option<String> {
@@ -1843,7 +1824,7 @@ pub(crate) fn render_select_pill_picker(
     let hov = anim_bool_eased(ui.ctx(), resp.id.with("hov"), resp.hovered(), 0.10);
     ui.painter().rect_filled(
         rect,
-        Rounding::same(11.0),
+        CornerRadius::same(11),
         lerp_color(pill_bg, p.bg_hover, hov * 0.35),
     );
     ui.painter()
@@ -1862,17 +1843,12 @@ pub(crate) fn render_select_pill_picker(
 
     let pop_id = ui.make_persistent_id(("sel_pop", id_salt));
     let resp = resp.on_hover_cursor(CursorIcon::PointingHand);
-    if resp.clicked() {
-        ui.memory_mut(|m| m.toggle_popup(pop_id));
-    }
 
     let mut chosen = None;
-    egui::popup_below_widget(
-        ui,
-        pop_id,
-        &resp,
-        PopupCloseBehavior::CloseOnClickOutside,
-        |ui| {
+    egui::Popup::from_toggle_button_response(&resp)
+        .id(pop_id)
+        .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
             ui.set_min_width(148.0);
             for o in &col.options {
                 let (obg, odot, otxt) = p.token_colors(o.color);
@@ -1880,7 +1856,7 @@ pub(crate) fn render_select_pill_picker(
                 let (r, b) = ui.allocate_exact_size(vec2(ui.available_width().max(136.0), 26.0), Sense::click());
                 if b.hovered() || is_sel {
                     ui.painter()
-                        .rect_filled(r, Rounding::same(5.0), if is_sel { obg } else { p.bg_hover });
+                        .rect_filled(r, CornerRadius::same(5), if is_sel { obg } else { p.bg_hover });
                 }
                 ui.painter()
                     .circle_filled(pos2(r.left() + 11.0, r.center().y), 3.2, odot);
@@ -1896,18 +1872,17 @@ pub(crate) fn render_select_pill_picker(
                 );
                 if b.on_hover_cursor(CursorIcon::PointingHand).clicked() {
                     chosen = Some(o.id.clone());
-                    ui.memory_mut(|m| m.close_popup());
+                    ui.close();
                 }
             }
-        },
-    );
+        });
     chosen
 }
 
 pub(crate) fn render_custom_checkbox(
     ui: &mut Ui,
     p: &ThemePalette,
-    id_salt: impl Hash,
+    id_salt: impl Hash + std::fmt::Debug,
     checked: &mut bool,
 ) -> bool {
     let (rect, resp) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::click());
@@ -1917,9 +1892,9 @@ pub(crate) fn render_custom_checkbox(
 
     let bg = lerp_color(p.bg_input, p.accent, t);
     let stroke = lerp_color(p.border_strong, p.accent, t);
-    ui.painter().rect_filled(rect, Rounding::same(4.5), bg);
+    ui.painter().rect_filled(rect, CornerRadius::same(4), bg);
     ui.painter()
-        .rect_stroke(rect, Rounding::same(4.5), Stroke::new(1.1_f32, stroke));
+        .rect_stroke(rect, CornerRadius::same(4), Stroke::new(1.1_f32, stroke), egui::StrokeKind::Inside);
     if t > 0.25 {
         draw_icon(
             ui.painter(),
@@ -1967,7 +1942,7 @@ pub(crate) fn render_note_link_picker(
     ui: &mut Ui,
     p: &ThemePalette,
     lang: Lang,
-    id_salt: impl Hash,
+    id_salt: impl Hash + std::fmt::Debug,
     current_val: &str,
     max_w: f32,
     all_notes: &[NoteMeta],
@@ -1989,7 +1964,7 @@ pub(crate) fn render_note_link_picker(
         let g = ui.painter().layout_no_wrap(label.to_string(), font_medium(11.5), fg);
         let pill_w = (g.size().x + 26.0).min((max_w - if has_val { 24.0 } else { 0.0 }).max(64.0));
         let (r, resp) = ui.allocate_exact_size(vec2(pill_w, 23.0), Sense::click());
-        ui.painter().rect_filled(r, Rounding::same(6.0), bg);
+        ui.painter().rect_filled(r, CornerRadius::same(6), bg);
         draw_icon(
             ui.painter(),
             Rect::from_center_size(pos2(r.left() + 10.0, r.center().y), vec2(11.5, 11.5)),
@@ -2002,9 +1977,6 @@ pub(crate) fn render_note_link_picker(
             fg,
         );
         let resp = resp.on_hover_cursor(CursorIcon::PointingHand);
-        if resp.clicked() {
-            ui.memory_mut(|m| m.toggle_popup(pop_id));
-        }
         trigger_rect_resp = Some(resp);
 
         if has_val
@@ -2015,12 +1987,10 @@ pub(crate) fn render_note_link_picker(
     });
 
     if let Some(ref anchor) = trigger_rect_resp {
-        egui::popup_below_widget(
-            ui,
-            pop_id,
-            anchor,
-            PopupCloseBehavior::CloseOnClickOutside,
-            |ui| {
+        egui::Popup::from_toggle_button_response(anchor)
+            .id(pop_id)
+            .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
+            .show(|ui| {
                 ui.set_min_width(220.0);
                 ui.set_max_width(250.0);
                 styled_text_input(
@@ -2053,7 +2023,7 @@ pub(crate) fn render_note_link_picker(
                             {
                                 result = Some(n.title.clone());
                                 filter_draft.clear();
-                                ui.memory_mut(|m| m.close_popup());
+                                ui.close();
                             }
                         }
                     });
@@ -2071,11 +2041,10 @@ pub(crate) fn render_note_link_picker(
                     .clicked()
                     {
                         result = Some(String::new());
-                        ui.memory_mut(|m| m.close_popup());
+                        ui.close();
                     }
                 }
-            },
-        );
+            });
     }
 
     result
@@ -2121,7 +2090,7 @@ fn render_record_detail_modal(
     let s = strings(lang);
     let is_media_col = has_media_columns(&state.doc);
 
-    let screen = ctx.screen_rect();
+    let screen = ctx.viewport_rect();
     let max_alpha = if p.is_dark { 135.0 } else { 75.0 };
     let mut close_modal = false;
 
@@ -2129,14 +2098,14 @@ fn render_record_detail_modal(
         close_modal = true;
     }
 
-    egui::Area::new(egui::Id::new("c_rec_modal_bg"))
+    egui::Area::new(egui::Id::unique("c_rec_modal_bg"))
         .order(egui::Order::Middle)
         .fixed_pos(screen.min)
         .show(ctx, |ui| {
             let r = ui.allocate_rect(screen, Sense::click());
             ui.painter().rect_filled(
                 screen,
-                Rounding::ZERO,
+                CornerRadius::ZERO,
                 Color32::from_rgba_unmultiplied(0, 0, 0, max_alpha as u8),
             );
             if r.clicked() {
@@ -2150,16 +2119,16 @@ fn render_record_detail_modal(
 
     let top_y = ((screen.height() - 560.0) * 0.5).clamp(20.0, 96.0);
 
-    egui::Area::new(egui::Id::new("c_rec_detail_win"))
+    egui::Area::new(egui::Id::unique("c_rec_detail_win"))
         .order(egui::Order::Foreground)
         .anchor(Align2::CENTER_TOP, vec2(0.0, top_y))
         .show(ctx, |ui| {
-            egui::Frame::none()
+            egui::Frame::NONE
                 .fill(p.bg_elevated)
                 .stroke(Stroke::new(1.0_f32, p.border_subtle))
-                .rounding(Rounding::same(12.0))
+                .corner_radius(CornerRadius::same(12))
                 .shadow(p.shadow_floating)
-                .inner_margin(Margin::same(20.0))
+                .inner_margin(Margin::same(20))
                 .show(ui, |ui| {
                     let target_w: f32 = if is_media_col { 640.0 } else { 560.0 };
                     let modal_w = target_w.min((screen.width() - 36.0).max(260.0));
@@ -2181,7 +2150,7 @@ fn render_record_detail_modal(
                     ui.horizontal(|ui| {
                         let r = ui.add(
                             egui::TextEdit::singleline(&mut rec.title)
-                                .frame(false)
+                                .frame(egui::Frame::NONE)
                                 .font(font_semibold(19.0))
                                 .text_color(p.text_primary)
                                 .hint_text(s.col_card_title_hint)
@@ -2449,13 +2418,13 @@ fn render_record_detail_modal(
                             .color(p.text_muted),
                     );
                     ui.add_space(4.0);
-                    egui::Frame::none()
+                    egui::Frame::NONE
                         .fill(p.bg_input)
                         .stroke(Stroke::new(1.0_f32, p.border_subtle))
-                        .rounding(Rounding::same(8.0))
-                        .inner_margin(Margin::same(10.0))
+                        .corner_radius(CornerRadius::same(8))
+                        .inner_margin(Margin::same(10))
                         .show(ui, |ui| {
-                            let ed_id = egui::Id::new(("col_rec_desc", &rec.id));
+                            let ed_id = egui::Id::unique(("col_rec_desc", &rec.id));
                             let (sc_changed, did_undo) =
                                 crate::ui::markdown_editor::handle_unicode_text_shortcuts(
                                     ui,
@@ -2465,7 +2434,7 @@ fn render_record_detail_modal(
                             let dr = ui.add(
                                 egui::TextEdit::multiline(&mut rec.description)
                                     .id(ed_id)
-                                    .frame(false)
+                                    .frame(egui::Frame::NONE)
                                     .desired_rows(3)
                                     .desired_width(f32::INFINITY)
                                     .hint_text(s.col_record_desc_hint)
@@ -2500,7 +2469,7 @@ fn render_record_detail_modal(
                             }
                             let cr = ui.add(
                                 egui::TextEdit::singleline(&mut item.text)
-                                    .frame(false)
+                                    .frame(egui::Frame::NONE)
                                     .font(font_body(13.0))
                                     .text_color(if item.done { p.text_muted } else { p.text_primary })
                                     .desired_width((modal_w - 86.0).max(120.0)),
@@ -2654,13 +2623,13 @@ fn render_record_props_list(
                     .get(&col.id)
                     .map(FieldValue::as_text)
                     .unwrap_or_default();
-                egui::Frame::none()
+                egui::Frame::NONE
                     .fill(p.bg_input)
                     .stroke(Stroke::new(1.0_f32, p.border_subtle))
-                    .rounding(Rounding::same(6.0))
-                    .inner_margin(Margin::same(8.0))
+                    .corner_radius(CornerRadius::same(6))
+                    .inner_margin(Margin::same(8))
                     .show(ui, |ui| {
-                        let ed_id = egui::Id::new(("col_rec_prop_ml", &rec.id, &col.id));
+                        let ed_id = egui::Id::unique(("col_rec_prop_ml", &rec.id, &col.id));
                         let (sc_changed, did_undo) =
                             crate::ui::markdown_editor::handle_unicode_text_shortcuts(
                                 ui,
@@ -2670,7 +2639,7 @@ fn render_record_props_list(
                         let r = ui.add(
                             egui::TextEdit::multiline(&mut val)
                                 .id(ed_id)
-                                .frame(false)
+                                .frame(egui::Frame::NONE)
                                 .desired_rows(3)
                                 .desired_width((col_w - 146.0).max(110.0))
                                 .hint_text(s.col_record_desc_hint)
@@ -2824,17 +2793,17 @@ fn render_column_schema_modal(
         return;
     }
 
-    let screen = ctx.screen_rect();
+    let screen = ctx.viewport_rect();
     let max_alpha = if p.is_dark { 135.0 } else { 75.0 };
     let mut close_modal = false;
-    egui::Area::new(egui::Id::new("c_col_modal_bg"))
+    egui::Area::new(egui::Id::unique("c_col_modal_bg"))
         .order(egui::Order::Middle)
         .fixed_pos(screen.min)
         .show(ctx, |ui| {
             let r = ui.allocate_rect(screen, Sense::click());
             ui.painter().rect_filled(
                 screen,
-                Rounding::ZERO,
+                CornerRadius::ZERO,
                 Color32::from_rgba_unmultiplied(0, 0, 0, max_alpha as u8),
             );
             if r.clicked() {
@@ -2849,16 +2818,16 @@ fn render_column_schema_modal(
     let mut delete_opt: Option<String> = None;
     let mut add_opt: Option<(String, ColorToken)> = None;
 
-    egui::Area::new(egui::Id::new("c_col_schema_win"))
+    egui::Area::new(egui::Id::unique("c_col_schema_win"))
         .order(egui::Order::Foreground)
         .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
         .show(ctx, |ui| {
-            egui::Frame::none()
+            egui::Frame::NONE
                 .fill(p.bg_elevated)
                 .stroke(Stroke::new(1.0_f32, p.border_subtle))
-                .rounding(Rounding::same(12.0))
+                .corner_radius(CornerRadius::same(12))
                 .shadow(p.shadow_floating)
-                .inner_margin(Margin::same(20.0))
+                .inner_margin(Margin::same(20))
                 .show(ui, |ui| {
             let modal_w = 420.0_f32.min((screen.width() - 40.0).max(260.0));
             ui.set_width(modal_w);
@@ -3042,7 +3011,7 @@ fn render_add_field_modal(
     state: &mut CollectionEditorState,
     actions: &mut Vec<UiAction>,
 ) {
-    let gate_id = egui::Id::new("col_add_field_foc_gate");
+    let gate_id = egui::Id::unique("col_add_field_foc_gate");
     if !state.adding_field_open {
         reset_focus_gate(ctx, gate_id);
         return;
@@ -3053,16 +3022,16 @@ fn render_add_field_modal(
         return;
     }
 
-    let screen = ctx.screen_rect();
+    let screen = ctx.viewport_rect();
     let max_alpha = if p.is_dark { 135.0 } else { 75.0 };
-    egui::Area::new(egui::Id::new("c_add_field_bg"))
+    egui::Area::new(egui::Id::unique("c_add_field_bg"))
         .order(egui::Order::Middle)
         .fixed_pos(screen.min)
         .show(ctx, |ui| {
             let r = ui.allocate_rect(screen, Sense::click());
             ui.painter().rect_filled(
                 screen,
-                Rounding::ZERO,
+                CornerRadius::ZERO,
                 Color32::from_rgba_unmultiplied(0, 0, 0, max_alpha as u8),
             );
             if r.clicked() {
@@ -3070,16 +3039,16 @@ fn render_add_field_modal(
             }
         });
 
-    egui::Area::new(egui::Id::new("c_add_field_win"))
+    egui::Area::new(egui::Id::unique("c_add_field_win"))
         .order(egui::Order::Foreground)
         .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
         .show(ctx, |ui| {
-            egui::Frame::none()
+            egui::Frame::NONE
                 .fill(p.bg_elevated)
                 .stroke(Stroke::new(1.0_f32, p.border_subtle))
-                .rounding(Rounding::same(12.0))
+                .corner_radius(CornerRadius::same(12))
                 .shadow(p.shadow_floating)
-                .inner_margin(Margin::same(20.0))
+                .inner_margin(Margin::same(20))
                 .show(ui, |ui| {
             let modal_w = 380.0_f32.min((screen.width() - 40.0).max(240.0));
             ui.set_width(modal_w);
@@ -3138,14 +3107,13 @@ fn render_column_type_picker(
             let (rect, resp) = ui.allocate_exact_size(vec2(tile_w, 28.0), Sense::click());
             ui.painter().rect_filled(
                 rect,
-                Rounding::same(6.0),
+                CornerRadius::same(6),
                 if active { p.accent_soft } else { p.bg_input },
             );
             ui.painter().rect_stroke(
                 rect,
-                Rounding::same(6.0),
-                Stroke::new(1.0_f32, if active { p.accent } else { p.border_hairline }),
-            );
+                CornerRadius::same(6),
+                Stroke::new(1.0_f32, if active { p.accent } else { p.border_hairline }), egui::StrokeKind::Inside);
             let fg = if active { p.accent_text } else { p.text_secondary };
             draw_icon(
                 ui.painter(),

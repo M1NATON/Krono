@@ -10,7 +10,7 @@ use crate::ui::theme::{
     font_serif_semibold, ThemePalette,
 };
 use eframe::egui::{
-    self, pos2, vec2, Color32, CursorIcon, Margin, PopupCloseBehavior, Rect, Rounding, Sense,
+    self, pos2, vec2, Color32, CursorIcon, Margin, PopupCloseBehavior, Rect, CornerRadius, Sense,
     Stroke, TextFormat, Ui,
 };
 use egui::text::LayoutJob;
@@ -276,14 +276,14 @@ fn render_markdown_preview_inner(
             }
             Block::Quote(spans) => {
                 let quote_max_w = (ui.available_width() - 30.0).max(80.0);
-                let mut frame = egui::Frame::none()
+                let mut frame = egui::Frame::NONE
                     .fill(p.bg_elevated)
-                    .rounding(Rounding::same(6.0))
+                    .corner_radius(CornerRadius::same(6))
                     .inner_margin(Margin {
-                        left: 16.0,
-                        right: 14.0,
-                        top: 9.0,
-                        bottom: 9.0,
+                        left: 16,
+                        right: 14,
+                        top: 9,
+                        bottom: 9,
                     })
                     .begin(ui);
                 frame.content_ui.set_width(quote_max_w);
@@ -305,7 +305,7 @@ fn render_markdown_preview_inner(
                     pos2(resp.rect.left(), resp.rect.top() + 3.0),
                     pos2(resp.rect.left() + 3.0, resp.rect.bottom() - 3.0),
                 );
-                ui.painter().rect_filled(bar, Rounding::same(2.0), p.accent);
+                ui.painter().rect_filled(bar, CornerRadius::same(2), p.accent);
                 ui.add_space(8.0);
             }
             Block::ListItem {
@@ -338,15 +338,14 @@ fn render_markdown_preview_inner(
                         let unchecked_bg = lerp_color(p.bg_input, p.bg_hover, hov_t);
                         let fill_col = lerp_color(unchecked_bg, p.accent, chk_t);
                         ui.painter()
-                            .rect_filled(box_rect, Rounding::same(4.0), fill_col);
+                            .rect_filled(box_rect, CornerRadius::same(4), fill_col);
                         if chk_t < 0.99 {
                             let border_base =
                                 lerp_color(p.border_strong, p.accent, hov_t * 0.85);
                             ui.painter().rect_stroke(
                                 box_rect,
-                                Rounding::same(4.0),
-                                Stroke::new(1.2_f32, with_alpha(border_base, 1.0 - chk_t)),
-                            );
+                                CornerRadius::same(4),
+                                Stroke::new(1.2_f32, with_alpha(border_base, 1.0 - chk_t)), egui::StrokeKind::Inside);
                         }
                         if chk_t > 0.05 {
                             let pop = ease_out_back(chk_t).max(0.1);
@@ -431,7 +430,7 @@ fn render_markdown_preview_inner(
                         let b_hov = b_resp.hovered();
                         if b_hov {
                             ui.painter()
-                                .rect_filled(b_rect, Rounding::same(5.0), p.bg_hover);
+                                .rect_filled(b_rect, CornerRadius::same(5), p.bg_hover);
                         }
                         draw_icon(
                             ui.painter(),
@@ -440,20 +439,13 @@ fn render_markdown_preview_inner(
                             if b_hov { p.accent_text } else { p.text_muted },
                         );
                         let pop_id = ui.make_persistent_id(("task_to_board_pop", task_idx));
-                        if b_resp
-                            .clone()
+                        let b_resp = b_resp
                             .on_hover_cursor(CursorIcon::PointingHand)
-                            .on_hover_text(s.task_send_board_tip)
-                            .clicked()
-                        {
-                            ui.memory_mut(|m| m.toggle_popup(pop_id));
-                        }
-                        egui::popup_below_widget(
-                            ui,
-                            pop_id,
-                            &b_resp,
-                            PopupCloseBehavior::CloseOnClickOutside,
-                            |ui| {
+                            .on_hover_text(s.task_send_board_tip);
+                        egui::Popup::from_toggle_button_response(&b_resp)
+                            .id(pop_id)
+                            .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
+                            .show(|ui| {
                                 ui.set_min_width(230.0);
                                 if available_boards.is_empty() {
                                     ui.label(
@@ -496,7 +488,7 @@ fn render_markdown_preview_inner(
                                                                 move_task: true,
                                                             },
                                                         );
-                                                        ui.memory_mut(|m| m.close_popup());
+                                                        ui.close();
                                                     }
                                                     if task_pop_btn(
                                                         ui,
@@ -513,7 +505,7 @@ fn render_markdown_preview_inner(
                                                                 move_task: false,
                                                             },
                                                         );
-                                                        ui.memory_mut(|m| m.close_popup());
+                                                        ui.close();
                                                     }
                                                 },
                                             );
@@ -521,8 +513,7 @@ fn render_markdown_preview_inner(
                                         ui.add_space(2.0);
                                     }
                                 }
-                            },
-                        );
+                            });
                     } else {
                         let marker = match ordered_num {
                             Some(n) => format!("{n}."),
@@ -565,11 +556,11 @@ fn render_markdown_preview_inner(
                 if code_lang.trim().eq_ignore_ascii_case("secret") {
                     let block = krono_core::crypto::parse_secret_block(code);
                     let s = strings(lang);
-                    egui::Frame::none()
+                    egui::Frame::NONE
                         .fill(p.bg_elevated)
                         .stroke(Stroke::new(1.0_f32, p.accent))
-                        .rounding(Rounding::same(8.0))
-                        .inner_margin(Margin::symmetric(14.0, 10.0))
+                        .corner_radius(CornerRadius::same(8))
+                        .inner_margin(Margin::symmetric(14, 10))
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.horizontal(|ui| {
@@ -633,11 +624,11 @@ fn render_markdown_preview_inner(
                 let s = strings(lang);
                 let code_hash = hash_str(code);
                 let just_copied = copied_code_hash == Some(code_hash);
-                egui::Frame::none()
+                egui::Frame::NONE
                     .fill(p.bg_code)
                     .stroke(Stroke::new(1.0_f32, p.border_hairline))
-                    .rounding(Rounding::same(8.0))
-                    .inner_margin(Margin::symmetric(14.0, 10.0))
+                    .corner_radius(CornerRadius::same(8))
+                    .inner_margin(Margin::symmetric(14, 10))
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.horizontal(|ui| {
@@ -676,7 +667,7 @@ fn render_markdown_preview_inner(
                                     if bresp.hovered() {
                                         ui.painter().rect_filled(
                                             brect,
-                                            Rounding::same(5.0),
+                                            CornerRadius::same(5),
                                             p.bg_hover,
                                         );
                                     }
@@ -762,9 +753,8 @@ fn render_markdown_preview_inner(
                     );
                     ui.painter().rect_stroke(
                         rect,
-                        Rounding::same(8.0),
-                        Stroke::new(1.0_f32, p.border_hairline),
-                    );
+                        CornerRadius::same(8),
+                        Stroke::new(1.0_f32, p.border_hairline), egui::StrokeKind::Inside);
                     if resp.on_hover_cursor(CursorIcon::ZoomIn).clicked() {
                         action = Some(PreviewAction::OpenImage(path.clone()));
                     }
@@ -778,11 +768,11 @@ fn render_markdown_preview_inner(
                         );
                     }
                 } else {
-                    egui::Frame::none()
+                    egui::Frame::NONE
                         .fill(p.bg_elevated)
                         .stroke(Stroke::new(1.0_f32, p.border_hairline))
-                        .rounding(Rounding::same(8.0))
-                        .inner_margin(Margin::symmetric(10.0, 8.0))
+                        .corner_radius(CornerRadius::same(8))
+                        .inner_margin(Margin::symmetric(10, 8))
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
                                 let (ir, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
@@ -815,11 +805,11 @@ fn render_markdown_preview_inner(
                         action = Some(PreviewAction::EmbeddedBoard(first));
                     }
                 } else {
-                    egui::Frame::none()
+                    egui::Frame::NONE
                         .fill(p.bg_elevated)
                         .stroke(Stroke::new(1.0_f32, p.border_hairline))
-                        .rounding(Rounding::same(8.0))
-                        .inner_margin(Margin::symmetric(10.0, 8.0))
+                        .corner_radius(CornerRadius::same(8))
+                        .inner_margin(Margin::symmetric(10, 8))
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
                                 let (ir, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
@@ -840,11 +830,11 @@ fn render_markdown_preview_inner(
                     let display_title = alias.as_deref().unwrap_or(&note.title);
                     match check_transclusion_guard(&note.path, visited, depth) {
                         TransclusionGuard::Cycle => {
-                            egui::Frame::none()
+                            egui::Frame::NONE
                                 .fill(p.bg_elevated)
                                 .stroke(Stroke::new(1.0_f32, p.warning))
-                                .rounding(Rounding::same(7.0))
-                                .inner_margin(Margin::symmetric(10.0, 7.0))
+                                .corner_radius(CornerRadius::same(7))
+                                .inner_margin(Margin::symmetric(10, 7))
                                 .show(ui, |ui| {
                                     ui.horizontal(|ui| {
                                         let (ir, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
@@ -873,7 +863,7 @@ fn render_markdown_preview_inner(
                                     )
                                     .fill(p.bg_elevated)
                                     .stroke(Stroke::new(1.0_f32, p.border_hairline))
-                                    .rounding(Rounding::same(7.0)),
+                                    .corner_radius(CornerRadius::same(7)),
                                 )
                                 .on_hover_cursor(CursorIcon::PointingHand);
                             if link_resp.clicked() {
@@ -883,15 +873,15 @@ fn render_markdown_preview_inner(
                         TransclusionGuard::Allowed => {
                             let key = note.path.to_lowercase();
                             visited.insert(key.clone());
-                            let frame_resp = egui::Frame::none()
+                            let frame_resp = egui::Frame::NONE
                                 .fill(p.bg_elevated)
                                 .stroke(Stroke::new(1.0_f32, p.border_hairline))
-                                .rounding(Rounding::same(8.0))
+                                .corner_radius(CornerRadius::same(8))
                                 .inner_margin(Margin {
-                                    left: 14.0,
-                                    right: 12.0,
-                                    top: 9.0,
-                                    bottom: 10.0,
+                                    left: 14,
+                                    right: 12,
+                                    top: 9,
+                                    bottom: 10,
                                 })
                                 .show(ui, |ui| {
                                     ui.horizontal(|ui| {
@@ -944,16 +934,16 @@ fn render_markdown_preview_inner(
                                     frame_resp.response.rect.bottom() - 4.0,
                                 ),
                             );
-                            ui.painter().rect_filled(accent_bar, Rounding::same(2.0), p.accent);
+                            ui.painter().rect_filled(accent_bar, CornerRadius::same(2), p.accent);
                             visited.remove(&key);
                         }
                     }
                 } else {
-                    let resp = egui::Frame::none()
+                    let resp = egui::Frame::NONE
                         .fill(p.bg_elevated)
                         .stroke(Stroke::new(1.0_f32, p.border_hairline))
-                        .rounding(Rounding::same(8.0))
-                        .inner_margin(Margin::symmetric(10.0, 8.0))
+                        .corner_radius(CornerRadius::same(8))
+                        .inner_margin(Margin::symmetric(10, 8))
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
                                 let (ir, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
@@ -1143,10 +1133,10 @@ fn render_md_table(
     };
 
     let mut draw_table = |ui: &mut Ui| {
-        egui::Frame::none()
+        egui::Frame::NONE
             .fill(p.bg_elevated)
             .stroke(Stroke::new(1.0_f32, p.border_subtle))
-            .rounding(Rounding::same(8.0_f32))
+            .corner_radius(CornerRadius::same(8))
             .inner_margin(Margin::ZERO)
             .show(ui, |ui| {
                 ui.set_width(table_w);
@@ -1162,8 +1152,8 @@ fn render_md_table(
                                     vec2(col_w, 0.0),
                                     egui::Layout::top_down(cell_align(c)),
                                     |ui| {
-                                        egui::Frame::none()
-                                            .inner_margin(Margin::symmetric(pad_x, pad_y))
+                                        egui::Frame::NONE
+                                            .inner_margin(Margin::symmetric((pad_x).round().clamp(-128.0, 127.0) as i8, (pad_y).round().clamp(-128.0, 127.0) as i8))
                                             .show(ui, |ui| {
                                                 let inner_w = (col_w - pad_x * 2.0).max(20.0);
                                                 ui.set_width(inner_w);
@@ -1196,11 +1186,11 @@ fn render_md_table(
                         bg_slot,
                         egui::Shape::rect_filled(
                             r,
-                            Rounding {
-                                nw: 8.0,
-                                ne: 8.0,
-                                sw: 0.0,
-                                se: 0.0,
+                            CornerRadius {
+                                nw: 8,
+                                ne: 8,
+                                sw: 0,
+                                se: 0,
                             },
                             p.bg_card,
                         ),
@@ -1229,8 +1219,8 @@ fn render_md_table(
                                     vec2(col_w, 0.0),
                                     egui::Layout::top_down(cell_align(c)),
                                     |ui| {
-                                        egui::Frame::none()
-                                            .inner_margin(Margin::symmetric(pad_x, pad_y))
+                                        egui::Frame::NONE
+                                            .inner_margin(Margin::symmetric((pad_x).round().clamp(-128.0, 127.0) as i8, (pad_y).round().clamp(-128.0, 127.0) as i8))
                                             .show(ui, |ui| {
                                                 let inner_w = (col_w - pad_x * 2.0).max(20.0);
                                                 ui.set_width(inner_w);
@@ -1264,7 +1254,7 @@ fn render_md_table(
                             bg_slot,
                             egui::Shape::rect_filled(
                                 r,
-                                Rounding::ZERO,
+                                CornerRadius::ZERO,
                                 with_alpha(p.bg_hover, 0.25),
                             ),
                         );
@@ -1363,16 +1353,15 @@ fn render_spans(
                         break_anywhere: false,
                         overflow_character: Some('…'),
                     };
-                    let g = ui.fonts(|f| f.layout_job(job));
+                    let g = ui.fonts_mut(|f| f.layout_job(job));
                     let (rect, resp) =
                         ui.allocate_exact_size(vec2(g.size().x + 8.0, font_size * 1.38), Sense::click());
-                    ui.painter().rect_filled(rect, Rounding::same(4.0), bg);
+                    ui.painter().rect_filled(rect, CornerRadius::same(4), bg);
                     if !exists {
                         ui.painter().rect_stroke(
                             rect,
-                            Rounding::same(4.0),
-                            Stroke::new(1.0_f32, p.border_hairline),
-                        );
+                            CornerRadius::same(4),
+                            Stroke::new(1.0_f32, p.border_hairline), egui::StrokeKind::Inside);
                     }
                     ui.painter().galley(
                         pos2(rect.left() + 4.0, rect.center().y - g.size().y * 0.5),
@@ -2095,7 +2084,7 @@ fn render_task_badge(ui: &mut Ui, icon: Option<Icon>, label: &str, bg: Color32, 
         .layout_no_wrap(label.to_string(), font_medium(11.0), fg);
     let w = g.size().x + icon_w + 12.0;
     let (rect, _) = ui.allocate_exact_size(vec2(w, 19.0), Sense::hover());
-    ui.painter().rect_filled(rect, Rounding::same(5.0), bg);
+    ui.painter().rect_filled(rect, CornerRadius::same(5), bg);
     if let Some(ic) = icon {
         draw_icon(
             ui.painter(),
@@ -2131,7 +2120,7 @@ fn task_pop_btn(ui: &mut Ui, p: &ThemePalette, label: &str, accent: bool) -> egu
     } else {
         p.bg_input
     };
-    ui.painter().rect_filled(rect, Rounding::same(5.0), bg);
+    ui.painter().rect_filled(rect, CornerRadius::same(5), bg);
     ui.painter().galley(
         pos2(rect.left() + 7.0, rect.center().y - g.size().y * 0.5),
         g,

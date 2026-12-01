@@ -1,7 +1,7 @@
 use crate::config::{AccentPreset, ThemePreset};
 use crate::ui::motion::{lerp_color, lerp_f32};
 use eframe::egui::{
-    self, epaint::Shadow, vec2, Color32, FontData, FontDefinitions, FontFamily, FontId, Rounding,
+    self, epaint::Shadow, Color32, FontData, FontDefinitions, FontFamily, FontId, CornerRadius,
     Stroke,
 };
 use krono_core::{collection::ColorToken, note::NoteStatus};
@@ -41,13 +41,16 @@ pub struct ThemePalette {
 impl ThemePalette {
     pub fn lerp(a: &Self, b: &Self, t: f32) -> Self {
         let t = t.clamp(0.0, 1.0);
+        let lerp_i8 = |a: i8, b: i8| -> i8 {
+            lerp_f32(a as f32, b as f32, t).round().clamp(-128.0, 127.0) as i8
+        };
+        let lerp_u8 = |a: u8, b: u8| -> u8 {
+            lerp_f32(a as f32, b as f32, t).round().clamp(0.0, 255.0) as u8
+        };
         let lerp_shadow = |sa: Shadow, sb: Shadow| Shadow {
-            offset: vec2(
-                lerp_f32(sa.offset.x, sb.offset.x, t),
-                lerp_f32(sa.offset.y, sb.offset.y, t),
-            ),
-            blur: lerp_f32(sa.blur, sb.blur, t),
-            spread: lerp_f32(sa.spread, sb.spread, t),
+            offset: [lerp_i8(sa.offset[0], sb.offset[0]), lerp_i8(sa.offset[1], sb.offset[1])],
+            blur: lerp_u8(sa.blur, sb.blur),
+            spread: lerp_u8(sa.spread, sb.spread),
             color: lerp_color(sa.color, sb.color, t),
         };
         Self {
@@ -105,15 +108,15 @@ impl ThemePalette {
             Color32::from_rgb(79, 168, 118),
             Color32::from_rgba_unmultiplied(79, 168, 118, 28),
             Shadow {
-                offset: vec2(0.0, 3.0),
-                blur: 10.0,
-                spread: 0.0,
+                offset: [0, 3],
+                blur: 10,
+                spread: 0,
                 color: Color32::from_rgba_unmultiplied(4, 4, 4, 110),
             },
             Shadow {
-                offset: vec2(0.0, 14.0),
-                blur: 28.0,
-                spread: 0.0,
+                offset: [0, 14],
+                blur: 28,
+                spread: 0,
                 color: Color32::from_rgba_unmultiplied(2, 2, 2, 175),
             },
         )
@@ -128,15 +131,15 @@ impl ThemePalette {
             Color32::from_rgb(32, 142, 82),
             Color32::from_rgba_unmultiplied(32, 142, 82, 22),
             Shadow {
-                offset: vec2(0.0, 2.0),
-                blur: 6.0,
-                spread: 0.0,
+                offset: [0, 2],
+                blur: 6,
+                spread: 0,
                 color: Color32::from_rgba_unmultiplied(26, 25, 23, 20),
             },
             Shadow {
-                offset: vec2(0.0, 10.0),
-                blur: 24.0,
-                spread: 0.0,
+                offset: [0, 10],
+                blur: 24,
+                spread: 0,
                 color: Color32::from_rgba_unmultiplied(26, 25, 23, 36),
             },
         )
@@ -698,35 +701,35 @@ pub fn setup_fonts(ctx: &egui::Context) {
 
     fonts.font_data.insert(
         "plex_sans_regular".to_owned(),
-        FontData::from_static(include_bytes!("../../assets/fonts/IBMPlexSans-Regular.ttf")),
+        std::sync::Arc::new(FontData::from_static(include_bytes!("../../assets/fonts/IBMPlexSans-Regular.ttf"))),
     );
     fonts.font_data.insert(
         "plex_sans_medium".to_owned(),
-        FontData::from_static(include_bytes!("../../assets/fonts/IBMPlexSans-Medium.ttf")),
+        std::sync::Arc::new(FontData::from_static(include_bytes!("../../assets/fonts/IBMPlexSans-Medium.ttf"))),
     );
     fonts.font_data.insert(
         "plex_sans_semibold".to_owned(),
-        FontData::from_static(include_bytes!("../../assets/fonts/IBMPlexSans-SemiBold.ttf")),
+        std::sync::Arc::new(FontData::from_static(include_bytes!("../../assets/fonts/IBMPlexSans-SemiBold.ttf"))),
     );
     fonts.font_data.insert(
         "plex_sans_bold".to_owned(),
-        FontData::from_static(include_bytes!("../../assets/fonts/IBMPlexSans-Bold.ttf")),
+        std::sync::Arc::new(FontData::from_static(include_bytes!("../../assets/fonts/IBMPlexSans-Bold.ttf"))),
     );
     fonts.font_data.insert(
         "plex_serif_semibold".to_owned(),
-        FontData::from_static(include_bytes!("../../assets/fonts/IBMPlexSerif-SemiBold.ttf")),
+        std::sync::Arc::new(FontData::from_static(include_bytes!("../../assets/fonts/IBMPlexSerif-SemiBold.ttf"))),
     );
     fonts.font_data.insert(
         "plex_serif_bold".to_owned(),
-        FontData::from_static(include_bytes!("../../assets/fonts/IBMPlexSerif-Bold.ttf")),
+        std::sync::Arc::new(FontData::from_static(include_bytes!("../../assets/fonts/IBMPlexSerif-Bold.ttf"))),
     );
     fonts.font_data.insert(
         "plex_mono".to_owned(),
-        FontData::from_static(include_bytes!("../../assets/fonts/IBMPlexMono-Regular.ttf")),
+        std::sync::Arc::new(FontData::from_static(include_bytes!("../../assets/fonts/IBMPlexMono-Regular.ttf"))),
     );
     fonts.font_data.insert(
         "lucide".to_owned(),
-        FontData::from_static(include_bytes!("../../assets/fonts/lucide.ttf")),
+        std::sync::Arc::new(FontData::from_static(include_bytes!("../../assets/fonts/lucide.ttf"))),
     );
 
     fonts
@@ -769,7 +772,7 @@ pub fn setup_fonts(ctx: &egui::Context) {
     if let Some(fallback_bytes) = load_system_ipa_fallback_font() {
         fonts.font_data.insert(
             "system_ipa_fallback".to_owned(),
-            FontData::from_owned(fallback_bytes),
+            std::sync::Arc::new(FontData::from_owned(fallback_bytes)),
         );
         for family in [
             FontFamily::Proportional,
@@ -830,12 +833,12 @@ pub fn apply_theme(ctx: &egui::Context, preset: ThemePreset, accent: AccentPrese
 }
 
 pub fn apply_palette(ctx: &egui::Context, p: &ThemePalette) {
-    let mut style = (*ctx.style()).clone();
+    let mut style = (*ctx.global_style()).clone();
 
     style.spacing.item_spacing = egui::vec2(8.0, 6.0);
     style.spacing.button_padding = egui::vec2(10.0, 5.0);
-    style.spacing.window_margin = egui::Margin::same(18.0);
-    style.spacing.menu_margin = egui::Margin::same(6.0);
+    style.spacing.window_margin = egui::Margin::same(18);
+    style.spacing.menu_margin = egui::Margin::same(6);
     style.spacing.scroll = egui::style::ScrollStyle {
         floating: true,
         bar_width: 4.5,
@@ -851,6 +854,7 @@ pub fn apply_palette(ctx: &egui::Context, p: &ThemePalette) {
         dormant_handle_opacity: 0.0,
         active_handle_opacity: 0.35,
         interact_handle_opacity: 0.65,
+        ..Default::default()
     };
 
     style.text_styles.insert(egui::TextStyle::Body, font_body(14.5));
@@ -869,41 +873,41 @@ pub fn apply_palette(ctx: &egui::Context, p: &ThemePalette) {
     v.window_fill = p.bg_elevated;
     v.extreme_bg_color = p.bg_input;
     v.faint_bg_color = p.bg_hover;
-    v.window_rounding = Rounding::same(10.0);
+    v.window_corner_radius = CornerRadius::same(10);
     v.window_stroke = Stroke::new(1.0_f32, p.border_subtle);
     v.window_shadow = p.shadow_floating;
     v.popup_shadow = p.shadow_elevated;
-    v.menu_rounding = Rounding::same(8.0);
+    v.menu_corner_radius = CornerRadius::same(8);
 
     v.widgets.noninteractive.bg_fill = p.bg_canvas;
     v.widgets.noninteractive.weak_bg_fill = p.bg_canvas;
     v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, p.border_hairline);
     v.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, p.text_primary);
-    v.widgets.noninteractive.rounding = Rounding::same(6.0);
+    v.widgets.noninteractive.corner_radius = CornerRadius::same(6);
 
     v.widgets.inactive.bg_fill = p.bg_elevated;
     v.widgets.inactive.weak_bg_fill = p.bg_elevated;
     v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, p.border_subtle);
     v.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, p.text_primary);
-    v.widgets.inactive.rounding = Rounding::same(6.0);
+    v.widgets.inactive.corner_radius = CornerRadius::same(6);
 
     v.widgets.hovered.bg_fill = p.bg_hover;
     v.widgets.hovered.weak_bg_fill = p.bg_hover;
     v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, p.border_strong);
     v.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, p.text_primary);
-    v.widgets.hovered.rounding = Rounding::same(6.0);
+    v.widgets.hovered.corner_radius = CornerRadius::same(6);
     v.widgets.hovered.expansion = 0.0;
 
     v.widgets.active.bg_fill = p.bg_selected;
     v.widgets.active.weak_bg_fill = p.bg_selected;
     v.widgets.active.bg_stroke = Stroke::new(1.0_f32, p.accent);
     v.widgets.active.fg_stroke = Stroke::new(1.0_f32, p.text_primary);
-    v.widgets.active.rounding = Rounding::same(6.0);
+    v.widgets.active.corner_radius = CornerRadius::same(6);
     v.widgets.active.expansion = 0.0;
 
     v.widgets.open.bg_fill = p.bg_hover;
     v.widgets.open.bg_stroke = Stroke::new(1.0_f32, p.border_subtle);
-    v.widgets.open.rounding = Rounding::same(6.0);
+    v.widgets.open.corner_radius = CornerRadius::same(6);
 
     v.selection.bg_fill = crate::ui::motion::with_alpha(p.accent, if p.is_dark { 0.36 } else { 0.26 });
     v.selection.stroke = Stroke::new(1.0_f32, p.accent);
@@ -912,7 +916,7 @@ pub fn apply_palette(ctx: &egui::Context, p: &ThemePalette) {
     v.text_cursor.off_duration = 0.45;
 
     style.visuals = v;
-    ctx.set_style(style);
+    ctx.set_global_style(style);
 }
 
 #[cfg(test)]

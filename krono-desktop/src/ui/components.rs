@@ -6,7 +6,7 @@ use crate::ui::motion::{
 use crate::ui::theme::{font_body, font_medium, font_mono, ThemePalette};
 use eframe::egui::{
     self, pos2, vec2, Align, Align2, Color32, CursorIcon, Layout, Margin, Painter,
-    PopupCloseBehavior, Pos2, Rect, Response, Rounding, Sense, Stroke, Ui,
+    PopupCloseBehavior, Pos2, Rect, Response, CornerRadius, Sense, Stroke, Ui,
 };
 use krono_core::note::NoteStatus;
 use std::{hash::Hash, time::Instant};
@@ -57,7 +57,7 @@ pub fn render_toasts(ctx: &egui::Context, p: &ThemePalette, toasts: &mut Vec<Toa
         .unwrap_or(120);
     ctx.request_repaint_after(std::time::Duration::from_millis(min_remaining));
 
-    egui::Area::new(egui::Id::new("krono_toasts_overlay"))
+    egui::Area::new(egui::Id::unique("krono_toasts_overlay"))
         .order(egui::Order::Foreground)
         .anchor(Align2::RIGHT_BOTTOM, vec2(-20.0, -20.0))
         .show(ctx, |ui| {
@@ -81,8 +81,8 @@ pub fn render_toasts(ctx: &egui::Context, p: &ThemePalette, toasts: &mut Vec<Toa
                         ui,
                         p,
                         crate::ui::empty_state::GlassTier::Thick,
-                        Rounding::same(10.0),
-                        Margin::symmetric(12.0, 9.0),
+                        CornerRadius::same(10),
+                        Margin::symmetric(12, 9),
                         alpha,
                         |ui| {
                             ui.set_max_width(360.0);
@@ -111,7 +111,7 @@ pub fn render_toasts(ctx: &egui::Context, p: &ThemePalette, toasts: &mut Vec<Toa
 pub fn draw_outer_right_border(ctx: &egui::Context, rect: Rect, p: &ThemePalette) {
     let painter = ctx.layer_painter(egui::LayerId::new(
         egui::Order::Background,
-        egui::Id::new("outer_borders_layer"),
+        egui::Id::unique("outer_borders_layer"),
     ));
     let x = rect.right().round();
     painter.line_segment(
@@ -123,7 +123,7 @@ pub fn draw_outer_right_border(ctx: &egui::Context, rect: Rect, p: &ThemePalette
 pub fn draw_outer_left_border(ctx: &egui::Context, rect: Rect, p: &ThemePalette) {
     let painter = ctx.layer_painter(egui::LayerId::new(
         egui::Order::Background,
-        egui::Id::new("outer_borders_layer"),
+        egui::Id::unique("outer_borders_layer"),
     ));
     let x = rect.left().round();
     painter.line_segment(
@@ -135,7 +135,7 @@ pub fn draw_outer_left_border(ctx: &egui::Context, rect: Rect, p: &ThemePalette)
 pub fn draw_outer_bottom_border(ctx: &egui::Context, rect: Rect, p: &ThemePalette) {
     let painter = ctx.layer_painter(egui::LayerId::new(
         egui::Order::Background,
-        egui::Id::new("outer_borders_layer"),
+        egui::Id::unique("outer_borders_layer"),
     ));
     let y = rect.bottom().round();
     painter.line_segment(
@@ -147,7 +147,7 @@ pub fn draw_outer_bottom_border(ctx: &egui::Context, rect: Rect, p: &ThemePalett
 pub fn draw_outer_top_border(ctx: &egui::Context, rect: Rect, p: &ThemePalette) {
     let painter = ctx.layer_painter(egui::LayerId::new(
         egui::Order::Background,
-        egui::Id::new("outer_borders_layer"),
+        egui::Id::unique("outer_borders_layer"),
     ));
     let y = rect.top().round();
     painter.line_segment(
@@ -193,7 +193,7 @@ pub fn icon_button(
     let bg = lerp_color(base_bg, target_bg, hover_t);
 
     if bg.a() > 0 {
-        ui.painter().rect_filled(vis_rect, Rounding::same(6.0), bg);
+        ui.painter().rect_filled(vis_rect, CornerRadius::same(6), bg);
     }
 
     let fg_rest = if active { p.text_primary } else { p.text_secondary };
@@ -237,7 +237,7 @@ pub fn primary_button(
     );
     let vis_rect = rect.shrink(press_t * 0.8);
     let bg = lerp_color(p.accent, p.accent_hover, hover_t);
-    ui.painter().rect_filled(vis_rect, Rounding::same(6.0), bg);
+    ui.painter().rect_filled(vis_rect, CornerRadius::same(6), bg);
 
     let start_x = vis_rect.center().x - content_w * 0.5;
     if let Some(ic) = icon {
@@ -275,9 +275,9 @@ pub fn secondary_button(
 
     let bg = lerp_color(p.bg_elevated, p.bg_hover, hover_t);
     let border = lerp_color(p.border_subtle, p.border_strong, hover_t);
-    ui.painter().rect_filled(vis_rect, Rounding::same(6.0), bg);
+    ui.painter().rect_filled(vis_rect, CornerRadius::same(6), bg);
     ui.painter()
-        .rect_stroke(vis_rect, Rounding::same(6.0), Stroke::new(1.0_f32, border));
+        .rect_stroke(vis_rect, CornerRadius::same(6), Stroke::new(1.0_f32, border), egui::StrokeKind::Inside);
 
     let mut x = vis_rect.left() + 10.0;
     if let Some(ic) = icon {
@@ -321,7 +321,7 @@ pub fn ghost_sync_button(
         with_alpha(p.bg_hover, hover_t)
     };
     if bg.a() > 0 {
-        ui.painter().rect_filled(rect, Rounding::same(6.0), bg);
+        ui.painter().rect_filled(rect, CornerRadius::same(6), bg);
     }
 
     let fg = if spinning {
@@ -358,7 +358,7 @@ pub fn compact_sync_icon_button(
         with_alpha(p.bg_hover, hov)
     };
     if bg.a() > 0 {
-        ui.painter().rect_filled(rect, Rounding::same(6.0), bg);
+        ui.painter().rect_filled(rect, CornerRadius::same(6), bg);
     }
     let fg = if spinning {
         p.accent_text
@@ -390,7 +390,7 @@ pub fn compact_sync_icon_button(
 pub fn segmented_control<T: Copy + PartialEq>(
     ui: &mut Ui,
     p: &ThemePalette,
-    id_salt: impl std::hash::Hash,
+    id_salt: impl std::hash::Hash + std::fmt::Debug,
     current: &mut T,
     items: &[(T, Option<Icon>, &str)],
 ) -> bool {
@@ -439,11 +439,11 @@ pub fn segmented_control<T: Copy + PartialEq>(
         outer_size,
         Layout::left_to_right(Align::Center),
         |ui| {
-            egui::Frame::none()
+            egui::Frame::NONE
                 .fill(p.bg_input)
                 .stroke(Stroke::new(1.0_f32, p.border_hairline))
-                .rounding(Rounding::same(8.0))
-                .inner_margin(Margin::same(3.0))
+                .corner_radius(CornerRadius::same(8))
+                .inner_margin(Margin::same(3))
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
 
@@ -495,9 +495,9 @@ pub fn segmented_control<T: Copy + PartialEq>(
                             vec2(aw.max(12.0), target_r.height()),
                         );
                         ui.painter()
-                            .add(p.shadow_elevated.as_shape(pill_r, Rounding::same(5.5)));
+                            .add(egui::Shape::Rect(p.shadow_elevated.as_shape(pill_r, CornerRadius::same(6))));
                         ui.painter()
-                            .rect_filled(pill_r, Rounding::same(5.5), p.bg_elevated);
+                            .rect_filled(pill_r, CornerRadius::same(6), p.bg_elevated);
                     }
 
                     for slot in slots {
@@ -510,7 +510,7 @@ pub fn segmented_control<T: Copy + PartialEq>(
                         if !slot.active && hover_t > 0.01 {
                             ui.painter().rect_filled(
                                 slot.rect,
-                                Rounding::same(5.0),
+                                CornerRadius::same(5),
                                 with_alpha(p.bg_hover, hover_t),
                             );
                         }
@@ -559,7 +559,7 @@ pub fn segmented_control<T: Copy + PartialEq>(
 pub fn sidebar_row(
     ui: &mut Ui,
     p: &ThemePalette,
-    id_salt: impl std::hash::Hash,
+    id_salt: impl std::hash::Hash + std::fmt::Debug,
     icon: Icon,
     label: &str,
     count_opt: Option<usize>,
@@ -573,11 +573,11 @@ pub fn sidebar_row(
 
     if selected {
         ui.painter()
-            .rect_filled(rect, Rounding::same(6.0), p.bg_selected);
+            .rect_filled(rect, CornerRadius::same(6), p.bg_selected);
     } else if hover_t > 0.01 {
         ui.painter().rect_filled(
             rect,
-            Rounding::same(6.0),
+            CornerRadius::same(6),
             with_alpha(p.bg_hover, hover_t),
         );
     }
@@ -619,7 +619,7 @@ pub fn sidebar_row(
         break_anywhere: true,
         overflow_character: Some('…'),
     };
-    let galley = ui.fonts(|f| f.layout_job(job));
+    let galley = ui.fonts_mut(|f| f.layout_job(job));
     ui.painter().galley(
         pos2(text_left, rect.center().y - galley.size().y * 0.5),
         galley,
@@ -650,7 +650,7 @@ pub fn status_pill_picker(
     ui: &mut Ui,
     p: &ThemePalette,
     lang: Lang,
-    id_salt: impl std::hash::Hash,
+    id_salt: impl std::hash::Hash + std::fmt::Debug,
     current: NoteStatus,
 ) -> Option<NoteStatus> {
     let (pill_bg, dot_col, text_col) = p.status_colors(current);
@@ -662,13 +662,12 @@ pub fn status_pill_picker(
     let (rect, resp) = ui.allocate_exact_size(vec2(w, 24.0), Sense::click());
     let hover_t = anim_bool_eased(ui.ctx(), resp.id.with("hov"), resp.hovered(), 0.10);
 
-    ui.painter().rect_filled(rect, Rounding::same(12.0), pill_bg);
+    ui.painter().rect_filled(rect, CornerRadius::same(12), pill_bg);
     if hover_t > 0.01 {
         ui.painter().rect_stroke(
             rect,
-            Rounding::same(12.0),
-            Stroke::new(1.0_f32, with_alpha(p.border_subtle, hover_t)),
-        );
+            CornerRadius::same(12),
+            Stroke::new(1.0_f32, with_alpha(p.border_subtle, hover_t)), egui::StrokeKind::Inside);
     }
     ui.painter()
         .circle_filled(pos2(rect.left() + 11.0, rect.center().y), 3.2, dot_col);
@@ -683,17 +682,12 @@ pub fn status_pill_picker(
 
     let popup_id = ui.make_persistent_id(id_salt);
     let resp = resp.on_hover_cursor(CursorIcon::PointingHand);
-    if resp.clicked() {
-        ui.memory_mut(|m| m.toggle_popup(popup_id));
-    }
 
     let mut chosen: Option<NoteStatus> = None;
-    egui::popup_below_widget(
-        ui,
-        popup_id,
-        &resp,
-        PopupCloseBehavior::CloseOnClick,
-        |ui| {
+    egui::Popup::from_toggle_button_response(&resp)
+        .id(popup_id)
+        .close_behavior(PopupCloseBehavior::CloseOnClick)
+        .show(|ui| {
             ui.set_min_width(152.0);
             ui.spacing_mut().item_spacing.y = 3.0;
             for opt in NoteStatus::ALL {
@@ -707,7 +701,7 @@ pub fn status_pill_picker(
                 if oresp.hovered() || opt == current {
                     ui.painter().rect_filled(
                         orect,
-                        Rounding::same(5.0),
+                        CornerRadius::same(5),
                         if opt == current { obg } else { p.bg_hover },
                     );
                 }
@@ -729,8 +723,7 @@ pub fn status_pill_picker(
                     chosen = Some(opt);
                 }
             }
-        },
-    );
+        });
     chosen
 }
 
@@ -739,7 +732,7 @@ pub fn optional_status_pill_picker(
     ui: &mut Ui,
     p: &ThemePalette,
     lang: Lang,
-    id_salt: impl std::hash::Hash,
+    id_salt: impl std::hash::Hash + std::fmt::Debug,
     current: Option<NoteStatus>,
 ) -> Option<Option<NoteStatus>> {
     let s = strings(lang);
@@ -758,7 +751,7 @@ pub fn optional_status_pill_picker(
     let (rect, resp) = ui.allocate_exact_size(vec2(w, 24.0), Sense::click());
     let hover_t = anim_bool_eased(ui.ctx(), resp.id.with("hov"), resp.hovered(), 0.10);
 
-    ui.painter().rect_filled(rect, Rounding::same(12.0), pill_bg);
+    ui.painter().rect_filled(rect, CornerRadius::same(12), pill_bg);
     if current.is_none() || hover_t > 0.01 {
         let stroke_col = if current.is_none() {
             lerp_color(p.border_hairline, p.border_subtle, hover_t)
@@ -766,7 +759,7 @@ pub fn optional_status_pill_picker(
             with_alpha(p.border_subtle, hover_t)
         };
         ui.painter()
-            .rect_stroke(rect, Rounding::same(12.0), Stroke::new(1.0_f32, stroke_col));
+            .rect_stroke(rect, CornerRadius::same(12), Stroke::new(1.0_f32, stroke_col), egui::StrokeKind::Inside);
     }
     let text_x = if let Some(dot) = dot_col {
         ui.painter()
@@ -786,17 +779,12 @@ pub fn optional_status_pill_picker(
 
     let popup_id = ui.make_persistent_id(id_salt);
     let resp = resp.on_hover_cursor(CursorIcon::PointingHand);
-    if resp.clicked() {
-        ui.memory_mut(|m| m.toggle_popup(popup_id));
-    }
 
     let mut chosen: Option<Option<NoteStatus>> = None;
-    egui::popup_below_widget(
-        ui,
-        popup_id,
-        &resp,
-        PopupCloseBehavior::CloseOnClick,
-        |ui| {
+    egui::Popup::from_toggle_button_response(&resp)
+        .id(popup_id)
+        .close_behavior(PopupCloseBehavior::CloseOnClick)
+        .show(|ui| {
             ui.set_min_width(156.0);
             ui.spacing_mut().item_spacing.y = 3.0;
             for opt in NoteStatus::ALL {
@@ -811,7 +799,7 @@ pub fn optional_status_pill_picker(
                 if oresp.hovered() || active {
                     ui.painter().rect_filled(
                         orect,
-                        Rounding::same(5.0),
+                        CornerRadius::same(5),
                         if active { obg } else { p.bg_hover },
                     );
                 }
@@ -846,7 +834,7 @@ pub fn optional_status_pill_picker(
                     ui.allocate_exact_size(vec2(150.0, 24.0), Sense::click());
                 if oresp.hovered() {
                     ui.painter()
-                        .rect_filled(orect, Rounding::same(5.0), p.bg_hover);
+                        .rect_filled(orect, CornerRadius::same(5), p.bg_hover);
                 }
                 ui.painter().galley(
                     pos2(orect.left() + 10.0, orect.center().y - og.size().y * 0.5),
@@ -861,8 +849,7 @@ pub fn optional_status_pill_picker(
                     chosen = Some(None);
                 }
             }
-        },
-    );
+        });
     chosen
 }
 
@@ -880,13 +867,12 @@ pub fn tag_chip(
     let (rect, resp) = ui.allocate_exact_size(vec2(w, 21.0), Sense::click());
     let hover_t = anim_bool_eased(ui.ctx(), resp.id.with("hov"), resp.hovered(), 0.10);
 
-    ui.painter().rect_filled(rect, Rounding::same(5.0), bg);
+    ui.painter().rect_filled(rect, CornerRadius::same(5), bg);
     if hover_t > 0.01 {
         ui.painter().rect_stroke(
             rect,
-            Rounding::same(5.0),
-            Stroke::new(1.0_f32, with_alpha(p.border_subtle, hover_t)),
-        );
+            CornerRadius::same(5),
+            Stroke::new(1.0_f32, with_alpha(p.border_subtle, hover_t)), egui::StrokeKind::Inside);
     }
     ui.painter().galley(
         pos2(rect.left() + 7.0, rect.center().y - galley.size().y * 0.5),
@@ -917,7 +903,7 @@ pub fn tag_chip(
 pub fn toggle_switch(
     ui: &mut Ui,
     p: &ThemePalette,
-    id_salt: impl Hash,
+    id_salt: impl Hash + std::fmt::Debug,
     checked: &mut bool,
 ) -> bool {
     let (rect, resp) = ui.allocate_exact_size(vec2(38.0, 21.0), Sense::click());
@@ -932,13 +918,12 @@ pub fn toggle_switch(
     let off_bg = lerp_color(p.bg_selected, p.bg_hover, hov_t * 0.6);
     let track_bg = lerp_color(off_bg, p.accent, t);
     ui.painter()
-        .rect_filled(rect, Rounding::same(10.5), track_bg);
+        .rect_filled(rect, CornerRadius::same(10), track_bg);
     if t < 0.99 {
         ui.painter().rect_stroke(
             rect,
-            Rounding::same(10.5),
-            Stroke::new(1.0_f32, with_alpha(p.border_subtle, 1.0 - t)),
-        );
+            CornerRadius::same(10),
+            Stroke::new(1.0_f32, with_alpha(p.border_subtle, 1.0 - t)), egui::StrokeKind::Inside);
     }
 
     let thumb_x = crate::ui::motion::lerp_f32(rect.left() + 10.5, rect.right() - 10.5, t);
@@ -947,7 +932,7 @@ pub fn toggle_switch(
     let stretch = (4.0 * raw * (1.0 - raw)).clamp(0.0, 1.0) * 3.5;
     let thumb_r = Rect::from_center_size(pos2(thumb_x, rect.center().y), vec2(15.0 + stretch, 15.0));
     ui.painter()
-        .rect_filled(thumb_r, Rounding::same(7.5), thumb_col);
+        .rect_filled(thumb_r, CornerRadius::same(8), thumb_col);
 
     if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
         *checked = !*checked;
@@ -987,12 +972,12 @@ pub fn styled_text_input(
         f32::INFINITY
     };
 
-    let frame_resp = egui::Frame::none()
-        .inner_margin(Margin::symmetric(10.0, 7.0))
+    let frame_resp = egui::Frame::NONE
+        .inner_margin(Margin::symmetric(10, 7))
         .show(ui, |ui| {
             ui.add(
                 egui::TextEdit::singleline(text)
-                    .frame(false)
+                    .frame(egui::Frame::NONE)
                     .password(password)
                     .hint_text(
                         egui::RichText::new(hint)
@@ -1029,19 +1014,17 @@ pub fn styled_text_input(
 
     ui.painter().set(
         bg_slot,
-        egui::Shape::rect_filled(outer_rect, Rounding::same(7.0), p.bg_input),
+        egui::Shape::rect_filled(outer_rect, CornerRadius::same(7), p.bg_input),
     );
     ui.painter().rect_stroke(
         outer_rect,
-        Rounding::same(7.0),
-        Stroke::new(stroke_w, stroke_col),
-    );
+        CornerRadius::same(7),
+        Stroke::new(stroke_w, stroke_col), egui::StrokeKind::Inside);
     if focus_t > 0.02 {
         ui.painter().rect_stroke(
             outer_rect.expand(1.5),
-            Rounding::same(8.5),
-            Stroke::new(2.0_f32, with_alpha(p.accent, 0.18 * focus_t)),
-        );
+            CornerRadius::same(8),
+            Stroke::new(2.0_f32, with_alpha(p.accent, 0.18 * focus_t)), egui::StrokeKind::Inside);
     }
     resp
 }
@@ -1060,7 +1043,7 @@ pub fn context_menu_row(
     if hov_t > 0.01 {
         let hover_bg = if danger { p.danger_soft } else { p.bg_hover };
         ui.painter()
-            .rect_filled(rect, Rounding::same(5.0), with_alpha(hover_bg, hov_t));
+            .rect_filled(rect, CornerRadius::same(5), with_alpha(hover_bg, hov_t));
     }
 
     let fg = if danger {
@@ -1092,12 +1075,11 @@ pub fn keycap_badge(ui: &mut Ui, p: &ThemePalette, text: &str) {
         .layout_no_wrap(text.to_string(), font_mono(11.0), p.text_secondary);
     let (rect, _) = ui.allocate_exact_size(vec2(g.size().x + 12.0, 20.0), Sense::hover());
     ui.painter()
-        .rect_filled(rect, Rounding::same(4.5), p.bg_input);
+        .rect_filled(rect, CornerRadius::same(4), p.bg_input);
     ui.painter().rect_stroke(
         rect,
-        Rounding::same(4.5),
-        Stroke::new(1.0_f32, p.border_subtle),
-    );
+        CornerRadius::same(4),
+        Stroke::new(1.0_f32, p.border_subtle), egui::StrokeKind::Inside);
     ui.painter().galley(
         pos2(
             rect.center().x - g.size().x * 0.5,
@@ -1206,7 +1188,7 @@ pub fn tag_autocomplete_input(
     ui: &mut Ui,
     p: &ThemePalette,
     lang: Lang,
-    id_salt: impl std::hash::Hash,
+    id_salt: impl std::hash::Hash + std::fmt::Debug,
     draft: &mut String,
     hint: &str,
     width: f32,
@@ -1238,14 +1220,14 @@ pub fn tag_autocomplete_input(
     }
 
     let bg_slot = ui.painter().add(egui::Shape::Noop);
-    let frame_resp = egui::Frame::none()
-        .inner_margin(Margin::symmetric(9.0, 5.0))
+    let frame_resp = egui::Frame::NONE
+        .inner_margin(Margin::symmetric(9, 5))
         .show(ui, |ui| {
             ui.add(
                 egui::TextEdit::singleline(draft)
                     .id(input_id)
                     .hint_text(hint)
-                    .frame(false)
+                    .frame(egui::Frame::NONE)
                     .font(font_body(12.5))
                     .desired_width(width),
             )
@@ -1289,13 +1271,12 @@ pub fn tag_autocomplete_input(
     let stroke_col = lerp_color(rest_stroke, p.accent, focus_t);
     ui.painter().set(
         bg_slot,
-        egui::Shape::rect_filled(outer_rect, Rounding::same(7.0), p.bg_input),
+        egui::Shape::rect_filled(outer_rect, CornerRadius::same(7), p.bg_input),
     );
     ui.painter().rect_stroke(
         outer_rect,
-        Rounding::same(7.0),
-        Stroke::new(1.0 + 0.25 * focus_t, stroke_col),
-    );
+        CornerRadius::same(7),
+        Stroke::new(1.0 + 0.25 * focus_t, stroke_col), egui::StrokeKind::Inside);
 
     if key_esc {
         ui.data_mut(|d| {
@@ -1357,7 +1338,7 @@ pub fn tag_autocomplete_input(
     if is_open && total_items > 0 {
         let pop_w = outer_rect.width().max(196.0);
         let est_h = (total_items as f32) * 27.0 + 10.0;
-        let screen_bottom = ui.ctx().screen_rect().bottom();
+        let screen_bottom = ui.ctx().viewport_rect().bottom();
         let pop_y = if outer_rect.bottom() + 4.0 + est_h > screen_bottom - 8.0
             && outer_rect.top() - 4.0 - est_h >= 8.0
         {
@@ -1370,12 +1351,12 @@ pub fn tag_autocomplete_input(
             .interactable(true)
             .fixed_pos(pos2(outer_rect.left(), pop_y))
             .show(ui.ctx(), |ui| {
-                egui::Frame::none()
+                egui::Frame::NONE
                     .fill(p.bg_elevated)
                     .stroke(Stroke::new(1.0_f32, p.border_subtle))
-                    .rounding(Rounding::same(8.0))
+                    .corner_radius(CornerRadius::same(8))
                     .shadow(p.shadow_floating)
-                    .inner_margin(Margin::same(4.0))
+                    .inner_margin(Margin::same(4))
                     .show(ui, |ui| {
                         ui.set_width(pop_w);
                         ui.spacing_mut().item_spacing.y = 2.0;
@@ -1391,7 +1372,7 @@ pub fn tag_autocomplete_input(
                             if active || r_resp.hovered() {
                                 ui.painter().rect_filled(
                                     r,
-                                    Rounding::same(5.0),
+                                    CornerRadius::same(5),
                                     if active { p.bg_selected } else { p.bg_hover },
                                 );
                             }
@@ -1399,7 +1380,7 @@ pub fn tag_autocomplete_input(
                                 pos2(r.left() + 12.0, r.center().y),
                                 vec2(8.0, 8.0),
                             );
-                            ui.painter().rect_filled(dot_r, Rounding::same(2.0), bg);
+                            ui.painter().rect_filled(dot_r, CornerRadius::same(2), bg);
                             ui.painter().circle_filled(dot_r.center(), 2.2, fg);
                             let g = ui.painter().layout_no_wrap(
                                 format!("#{tag}"),
@@ -1427,7 +1408,7 @@ pub fn tag_autocomplete_input(
                             if active || r_resp.hovered() {
                                 ui.painter().rect_filled(
                                     r,
-                                    Rounding::same(5.0),
+                                    CornerRadius::same(5),
                                     if active { p.accent_soft } else { p.bg_hover },
                                 );
                             }

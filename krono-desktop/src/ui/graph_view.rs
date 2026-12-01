@@ -10,7 +10,7 @@ use crate::ui::theme::{font_body, font_medium, font_mono, font_semibold, ThemePa
 use crate::ui::viewport_2d::{draw_dot_grid, render_zoom_hud, Viewport2D};
 use crate::ui::{LayoutClass, UiAction};
 use eframe::egui::{
-    self, pos2, vec2, Align2, Color32, CursorIcon, Margin, Pos2, Rect, Rounding, Sense, Stroke,
+    self, pos2, vec2, Align2, Color32, CursorIcon, Margin, Pos2, Rect, CornerRadius, Sense, Stroke,
     Ui, Vec2,
 };
 use krono_core::{
@@ -546,7 +546,7 @@ pub fn render_graph_view(
     );
 
     let painter = ui.painter_at(canvas_rect);
-    painter.rect_filled(canvas_rect, Rounding::ZERO, p.bg_canvas);
+    painter.rect_filled(canvas_rect, CornerRadius::ZERO, p.bg_canvas);
     crate::ui::empty_state::paint_ambient_bg_if_everywhere(ui, p, canvas_rect, 0.48);
     draw_dot_grid(
         &painter,
@@ -561,9 +561,9 @@ pub fn render_graph_view(
         pos2(canvas_rect.right() - 176.0, canvas_rect.bottom() - 54.0),
         canvas_rect.max,
     );
-    let prev_filter_block = ctx.data(|d| d.get_temp::<Rect>(egui::Id::new("g_hud_block_filter")));
+    let prev_filter_block = ctx.data(|d| d.get_temp::<Rect>(egui::Id::unique("g_hud_block_filter")));
     let prev_card_block = if state.selected_path.is_some() {
-        ctx.data(|d| d.get_temp::<Rect>(egui::Id::new("g_hud_block_card")))
+        ctx.data(|d| d.get_temp::<Rect>(egui::Id::unique("g_hud_block_card")))
     } else {
         None
     };
@@ -782,7 +782,7 @@ pub fn render_graph_view(
                         pos2(lpos.x - 4.0, lpos.y - 1.5),
                         vec2(galley.size().x + 8.0, galley.size().y + 3.0),
                     ),
-                    Rounding::same(4.0),
+                    CornerRadius::same(4),
                     with_alpha(p.bg_canvas, 0.78 * alpha),
                 );
                 painter.galley(lpos, galley, lbl_col);
@@ -809,12 +809,12 @@ pub fn render_graph_view(
     filter_ui.set_clip_rect(ui.clip_rect().intersect(canvas_rect));
 
     let filter_frame_resp = if !filters_open {
-        egui::Frame::none()
+        egui::Frame::NONE
             .fill(p.bg_elevated)
             .stroke(Stroke::new(1.0_f32, p.border_subtle))
-            .rounding(Rounding::same(8.0))
+            .corner_radius(CornerRadius::same(8))
             .shadow(p.shadow_elevated)
-            .inner_margin(Margin::symmetric(8.0, 5.0))
+            .inner_margin(Margin::symmetric(8, 5))
             .show(&mut filter_ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
@@ -829,12 +829,12 @@ pub fn render_graph_view(
                 });
             })
     } else {
-        egui::Frame::none()
+        egui::Frame::NONE
             .fill(p.bg_elevated)
             .stroke(Stroke::new(1.0_f32, p.border_subtle))
-            .rounding(Rounding::same(10.0))
+            .corner_radius(CornerRadius::same(10))
             .shadow(p.shadow_elevated)
-            .inner_margin(Margin::same(11.0))
+            .inner_margin(Margin::same(11))
             .show(&mut filter_ui, |ui| {
                 ui.set_width(panel_w - 22.0);
                 ui.horizontal(|ui| {
@@ -906,12 +906,12 @@ pub fn render_graph_view(
                             ui.allocate_exact_size(vec2(g.size().x + 20.0, 21.0), Sense::click());
                         ui.painter().rect_filled(
                             sr,
-                            Rounding::same(5.0),
+                            CornerRadius::same(5),
                             if active { bg } else { p.bg_input },
                         );
                         if active {
                             ui.painter()
-                                .rect_stroke(sr, Rounding::same(5.0), Stroke::new(1.0_f32, dot));
+                                .rect_stroke(sr, CornerRadius::same(5), Stroke::new(1.0_f32, dot), egui::StrokeKind::Inside);
                         }
                         ui.painter()
                             .circle_filled(pos2(sr.left() + 8.0, sr.center().y), 3.0, dot);
@@ -935,7 +935,7 @@ pub fn render_graph_view(
     };
     ctx.data_mut(|d| {
         d.insert_temp(
-            egui::Id::new("g_hud_block_filter"),
+            egui::Id::unique("g_hud_block_filter"),
             filter_frame_resp.response.rect,
         );
     });
@@ -958,12 +958,12 @@ pub fn render_graph_view(
                     .layout(egui::Layout::top_down(egui::Align::LEFT)),
             );
             card_ui.set_clip_rect(ui.clip_rect().intersect(canvas_rect));
-            let card_resp = egui::Frame::none()
+            let card_resp = egui::Frame::NONE
                 .fill(p.bg_elevated)
                 .stroke(Stroke::new(1.0_f32, p.border_subtle))
-                .rounding(Rounding::same(10.0))
+                .corner_radius(CornerRadius::same(10))
                 .shadow(p.shadow_elevated)
-                .inner_margin(Margin::symmetric(12.0, 9.0))
+                .inner_margin(Margin::symmetric(12, 9))
                 .show(&mut card_ui, |ui| {
                     ui.set_width(card_w - 24.0);
                     ui.horizontal(|ui| {
@@ -1012,7 +1012,7 @@ pub fn render_graph_view(
                     });
                 });
             ctx.data_mut(|d| {
-                d.insert_temp(egui::Id::new("g_hud_block_card"), card_resp.response.rect);
+                d.insert_temp(egui::Id::unique("g_hud_block_card"), card_resp.response.rect);
             });
         }
     }
@@ -1210,7 +1210,7 @@ pub fn render_local_graph(
                 let (rect, resp) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::click());
                 ui.painter().rect_filled(
                     rect,
-                    Rounding::same(5.0),
+                    CornerRadius::same(5),
                     if active { p.accent_soft } else { Color32::TRANSPARENT },
                 );
                 ui.painter().text(
@@ -1240,12 +1240,11 @@ pub fn render_local_graph(
     let card_h = 166.0;
     let (card_rect, card_resp) = ui.allocate_exact_size(vec2(card_w, card_h), Sense::click());
     ui.painter()
-        .rect_filled(card_rect, Rounding::same(8.0), p.bg_elevated);
+        .rect_filled(card_rect, CornerRadius::same(8), p.bg_elevated);
     ui.painter().rect_stroke(
         card_rect,
-        Rounding::same(8.0),
-        Stroke::new(1.0_f32, p.border_hairline),
-    );
+        CornerRadius::same(8),
+        Stroke::new(1.0_f32, p.border_hairline), egui::StrokeKind::Inside);
 
     if data.nodes.len() <= 1 {
         let center_pos = card_rect.center();
@@ -1486,14 +1485,15 @@ mod tests {
             crate::config::ThemePreset::Graphite,
             crate::config::AccentPreset::SteelBlue,
         );
-        let _ = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::SidePanel::right("test_narrow_insp")
-                .exact_width(96.0)
-                .show(ctx, |ui| {
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            egui::Panel::right("test_narrow_insp")
+                .exact_size(96.0)
+                .show(ui, |ui| {
                     let mut depth = 1;
                     let mut actions = Vec::new();
                     render_local_graph(ui, &p, Lang::Ru, &data, &mut depth, &mut actions);
                 });
         });
+        out.textures_delta.clear();
     }
 }

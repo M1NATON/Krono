@@ -5,7 +5,7 @@ use crate::ui::components::{
 use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::theme::{font_body, font_medium, font_semibold, ThemePalette};
 use eframe::egui::{
-    self, pos2, vec2, Margin, Rounding, Sense, Stroke, ViewportBuilder, ViewportClass,
+    self, pos2, vec2, Margin, CornerRadius, Sense, Stroke, ViewportBuilder, ViewportClass,
     ViewportCommand, ViewportId,
 };
 
@@ -75,7 +75,8 @@ pub fn render_scratchpad_viewport(
         builder = builder.with_position(pos);
     }
 
-    ctx.show_viewport_immediate(scratchpad_viewport_id(), builder, |vp_ctx, class| {
+    ctx.show_viewport_immediate(scratchpad_viewport_id(), builder, |vp_ui, class| {
+        let vp_ctx = &vp_ui.ctx().clone();
         if vp_ctx.input(|i| i.viewport().close_requested()) {
             vp_ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             action = Some(ScratchpadAction::Close);
@@ -100,19 +101,19 @@ pub fn render_scratchpad_viewport(
             vp_ctx.send_viewport_cmd(ViewportCommand::Focus);
         }
 
-        if class == ViewportClass::Embedded {
+        if class == ViewportClass::EmbeddedWindow {
             egui::Window::new(s.scratchpad_title)
-                .id(egui::Id::new("scratchpad_embedded_window"))
+                .id(egui::Id::unique("scratchpad_embedded_window"))
                 .title_bar(false)
                 .collapsible(false)
                 .resizable(true)
                 .default_size(SCRATCHPAD_DEFAULT_SIZE)
                 .frame(
-                    egui::Frame::none()
+                    egui::Frame::NONE
                         .fill(p.bg_elevated)
                         .stroke(Stroke::new(1.0_f32, p.border_strong))
-                        .rounding(Rounding::same(12.0_f32))
-                        .inner_margin(Margin::same(14.0)),
+                        .corner_radius(CornerRadius::same(12))
+                        .inner_margin(Margin::same(14)),
                 )
                 .show(vp_ctx, |ui| {
                     render_scratchpad_contents(
@@ -129,13 +130,13 @@ pub fn render_scratchpad_viewport(
         } else {
             egui::CentralPanel::default()
                 .frame(
-                    egui::Frame::none()
+                    egui::Frame::NONE
                         .fill(p.bg_elevated)
                         .stroke(Stroke::new(1.0_f32, p.border_strong))
-                        .rounding(Rounding::same(8.0_f32))
-                        .inner_margin(Margin::same(14.0)),
+                        .corner_radius(CornerRadius::same(8))
+                        .inner_margin(Margin::same(14)),
                 )
-                .show(vp_ctx, |ui| {
+                .show(vp_ui, |ui| {
                     render_scratchpad_contents(
                         ui,
                         vp_ctx,
@@ -211,18 +212,18 @@ fn render_scratchpad_contents(
     let footer_reserved = 42.0;
     let editor_height = (ui.available_height() - footer_reserved).max(96.0);
 
-    let editor_frame = egui::Frame::none()
+    let editor_frame = egui::Frame::NONE
         .fill(p.bg_canvas)
         .stroke(Stroke::new(1.0_f32, p.border_subtle))
-        .rounding(Rounding::same(8.0_f32))
-        .inner_margin(Margin::symmetric(12.0, 10.0));
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::symmetric(12, 10));
 
     editor_frame.show(ui, |ui| {
         ui.set_min_height(editor_height - 20.0);
         egui::ScrollArea::vertical()
             .max_height(editor_height - 20.0)
             .show(ui, |ui| {
-                let ed_id = egui::Id::new("scratchpad_text_input");
+                let ed_id = egui::Id::unique("scratchpad_text_input");
                 let (sc_changed, did_undo) =
                     crate::ui::markdown_editor::handle_unicode_text_shortcuts(
                         ui,
@@ -233,7 +234,7 @@ fn render_scratchpad_contents(
                     .id(ed_id)
                     .desired_width(f32::INFINITY)
                     .desired_rows(6)
-                    .frame(false)
+                    .frame(egui::Frame::NONE)
                     .font(font_body(14.0))
                     .text_color(p.text_primary)
                     .hint_text(
@@ -277,7 +278,7 @@ fn render_scratchpad_contents(
                         .color(if has_text { p.accent_on_fill } else { p.text_muted }),
                 )
                 .fill(if has_text { p.accent } else { p.bg_input })
-                .rounding(Rounding::same(7.0))
+                .corner_radius(CornerRadius::same(7))
                 .min_size(vec2(108.0, 30.0)),
             )
             .clicked()

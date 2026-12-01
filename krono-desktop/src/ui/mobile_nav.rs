@@ -7,29 +7,30 @@ use crate::ui::motion::{anim_bool_eased, anim_value_smooth, lerp_color, with_alp
 use crate::ui::sidebar::{render_pages_and_tags_tree, render_search_trigger};
 use crate::ui::theme::{font_body, font_medium, ThemePalette};
 use crate::ui::{CalendarUiState, PagesTreeUiState, SettingsTab, UiAction, ViewMode};
-use eframe::egui::{self, pos2, vec2, CursorIcon, Margin, Rect, Rounding, Sense, Stroke, Ui};
+use eframe::egui::{self, pos2, vec2, CursorIcon, Margin, Rect, CornerRadius, Sense, Stroke, Ui};
 use krono_core::note::NoteMeta;
 use std::collections::HashSet;
 
 pub fn render_mobile_bottom_bar(
-    ctx: &egui::Context,
+    ui: &mut egui::Ui,
     p: &ThemePalette,
     lang: Lang,
     view_mode: ViewMode,
     mobile_showing_list: bool,
 ) -> Vec<UiAction> {
+    let ctx = &ui.ctx().clone();
     let s = strings(lang);
     let mut actions = Vec::new();
 
-    let panel_resp = egui::TopBottomPanel::bottom("krono_mobile_bottom_bar")
+    let panel_resp = egui::Panel::bottom("krono_mobile_bottom_bar")
         .show_separator_line(false)
-        .exact_height(56.0)
+        .exact_size(56.0)
         .frame(
-            egui::Frame::none()
+            egui::Frame::NONE
                 .fill(p.bg_sidebar)
-                .inner_margin(Margin::symmetric(8.0, 4.0)),
+                .inner_margin(Margin::symmetric(8, 4)),
         )
-        .show(ctx, |ui| {
+        .show(ui, |ui| {
             let tabs = [
                 (ViewMode::Editor, Icon::Notes, s.nav_notes),
                 (ViewMode::Table, Icon::Table, s.nav_table),
@@ -78,14 +79,14 @@ pub fn render_mobile_bottom_bar(
             if let Some(target_cx) = active_center_x {
                 let cx = anim_value_smooth(
                     ctx,
-                    egui::Id::new("mobile_tab_ind_cx"),
+                    egui::Id::unique("mobile_tab_ind_cx"),
                     target_cx,
                     0.16,
                 );
                 let top_y = slots.first().map(|sl| sl.rect.top()).unwrap_or(0.0);
                 let ind_r = Rect::from_center_size(pos2(cx, top_y + 1.5), vec2(28.0, 2.5));
                 ui.painter()
-                    .rect_filled(ind_r, Rounding::same(1.5), p.accent);
+                    .rect_filled(ind_r, CornerRadius::same(2), p.accent);
             }
 
             for slot in slots {
@@ -107,7 +108,7 @@ pub fn render_mobile_bottom_bar(
                     let pill_r = Rect::from_center_size(icon_center, vec2(38.0, 23.0));
                     ui.painter().rect_filled(
                         pill_r,
-                        Rounding::same(11.5),
+                        CornerRadius::same(12),
                         with_alpha(p.accent_soft, sel_t),
                     );
                 }
@@ -209,7 +210,7 @@ pub fn render_mobile_notes_list(
                         let (rect, resp) =
                             ui.allocate_exact_size(vec2(g.size().x + 14.0, 21.0), Sense::click());
                         ui.painter()
-                            .rect_filled(rect, Rounding::same(5.0), p.accent_soft);
+                            .rect_filled(rect, CornerRadius::same(5), p.accent_soft);
                         ui.painter().galley(
                             pos2(
                                 rect.center().x - g.size().x * 0.5,
@@ -228,9 +229,8 @@ pub fn render_mobile_notes_list(
                         if selected {
                             ui.painter().rect_stroke(
                                 resp.rect,
-                                Rounding::same(5.0),
-                                Stroke::new(1.5_f32, p.accent),
-                            );
+                                CornerRadius::same(5),
+                                Stroke::new(1.5_f32, p.accent), egui::StrokeKind::Inside);
                         }
                         if resp.clicked() {
                             actions.push(UiAction::ToggleTagFilter(tag.clone()));

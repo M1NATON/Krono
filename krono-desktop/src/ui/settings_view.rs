@@ -18,7 +18,7 @@ use crate::ui::theme::{
 };
 use crate::ui::{SettingsTab, UiAction, VaultCounts};
 use eframe::egui::{
-    self, pos2, vec2, Align, CursorIcon, Layout, Margin, Rect, Rounding, Sense, Stroke, Ui,
+    self, pos2, vec2, Align, CursorIcon, Layout, Margin, Rect, CornerRadius, Sense, Stroke, Ui,
 };
 use std::path::Path;
 
@@ -130,7 +130,7 @@ pub fn render_settings_view(
                         ui.set_width(nav_w);
                         ui.spacing_mut().item_spacing.y = 3.0;
 
-                        let search_id = egui::Id::new("settings_search_query");
+                        let search_id = egui::Id::unique("settings_search_query");
                         let mut search_q = ui
                             .ctx()
                             .data(|d| d.get_temp::<String>(search_id))
@@ -175,7 +175,7 @@ pub fn render_settings_view(
                                     if resp.hovered() {
                                         ui.painter().rect_filled(
                                             rect,
-                                            Rounding::same(7.0),
+                                            CornerRadius::same(7),
                                             p.bg_hover,
                                         );
                                     }
@@ -287,20 +287,20 @@ pub fn render_settings_view(
                             if let Some(target) = active_rect {
                                 let pill_y = anim_value_smooth(
                                     ui.ctx(),
-                                    egui::Id::new("settings_nav_pill_y"),
+                                    egui::Id::unique("settings_nav_pill_y"),
                                     target.top(),
                                     0.16,
                                 );
                                 let pill_r =
                                     Rect::from_min_size(pos2(target.left(), pill_y), target.size());
                                 ui.painter()
-                                    .rect_filled(pill_r, Rounding::same(7.0), p.bg_selected);
+                                    .rect_filled(pill_r, CornerRadius::same(7), p.bg_selected);
                                 let bar_r = Rect::from_center_size(
                                     pos2(pill_r.left() + 3.0, pill_r.center().y),
                                     vec2(2.5, 16.0),
                                 );
                                 ui.painter()
-                                    .rect_filled(bar_r, Rounding::same(1.5), p.accent);
+                                    .rect_filled(bar_r, CornerRadius::same(2), p.accent);
                             }
 
                             for slot in slots {
@@ -313,7 +313,7 @@ pub fn render_settings_view(
                                 if !slot.active && hov_t > 0.01 {
                                     ui.painter().rect_filled(
                                         slot.rect,
-                                        Rounding::same(7.0),
+                                        CornerRadius::same(7),
                                         with_alpha(p.bg_hover, hov_t * 0.85),
                                     );
                                 }
@@ -679,7 +679,7 @@ fn render_tab_scroll(
                                             1.0_f32,
                                             if active { p.accent } else { p.border_hairline },
                                         ))
-                                        .rounding(Rounding::same(6.0));
+                                        .corner_radius(CornerRadius::same(6));
                                         if ui.add(btn).clicked() {
                                             cfg.study_language = (*id).to_string();
                                             actions.push(UiAction::ConfigChanged);
@@ -795,6 +795,46 @@ fn render_tab_scroll(
                             },
                         );
 
+                        if cfg.glass_ui_enabled {
+                            ui.add_space(12.0);
+                            hairline_h(ui, p);
+                            ui.add_space(12.0);
+
+                            setting_row(
+                                ui,
+                                p,
+                                s.settings_bg_art_blur_radius,
+                                s.settings_bg_art_blur_radius_desc,
+                                210.0,
+                                |ui| {
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().slider_width = 140.0;
+                                        if ui
+                                            .add(
+                                                egui::Slider::new(
+                                                    &mut cfg.bg_art_blur_radius,
+                                                    1.0..=14.0,
+                                                )
+                                                .step_by(0.5)
+                                                .show_value(false),
+                                            )
+                                            .changed()
+                                        {
+                                            actions.push(UiAction::ConfigChanged);
+                                        }
+                                        ui.label(
+                                            egui::RichText::new(format!(
+                                                "{:.1} px",
+                                                cfg.bg_art_blur_radius
+                                            ))
+                                            .font(font_mono(12.0))
+                                            .color(p.text_secondary),
+                                        );
+                                    });
+                                },
+                            );
+                        }
+
                         ui.add_space(12.0);
                         hairline_h(ui, p);
                         ui.add_space(12.0);
@@ -880,67 +920,6 @@ fn render_tab_scroll(
                                 },
                             );
 
-                            ui.add_space(12.0);
-                            hairline_h(ui, p);
-                            ui.add_space(12.0);
-
-                            setting_row(
-                                ui,
-                                p,
-                                s.settings_bg_art_blur,
-                                s.settings_bg_art_blur_desc,
-                                56.0,
-                                |ui| {
-                                    if toggle_switch(
-                                        ui,
-                                        p,
-                                        "sw_bg_art_blur",
-                                        &mut cfg.bg_art_blur_enabled,
-                                    ) {
-                                        actions.push(UiAction::ConfigChanged);
-                                    }
-                                },
-                            );
-
-                            if cfg.bg_art_blur_enabled {
-                                ui.add_space(12.0);
-                                hairline_h(ui, p);
-                                ui.add_space(12.0);
-
-                                setting_row(
-                                    ui,
-                                    p,
-                                    s.settings_bg_art_blur_radius,
-                                    s.settings_bg_art_blur_radius_desc,
-                                    210.0,
-                                    |ui| {
-                                        ui.horizontal(|ui| {
-                                            ui.spacing_mut().slider_width = 140.0;
-                                            if ui
-                                                .add(
-                                                    egui::Slider::new(
-                                                        &mut cfg.bg_art_blur_radius,
-                                                        1.0..=14.0,
-                                                    )
-                                                    .step_by(0.5)
-                                                    .show_value(false),
-                                                )
-                                                .changed()
-                                            {
-                                                actions.push(UiAction::ConfigChanged);
-                                            }
-                                            ui.label(
-                                                egui::RichText::new(format!(
-                                                    "{:.1} px",
-                                                    cfg.bg_art_blur_radius
-                                                ))
-                                                .font(font_mono(12.0))
-                                                .color(p.text_secondary),
-                                            );
-                                        });
-                                    },
-                                );
-                            }
                         }
                     });
 
@@ -1464,16 +1443,16 @@ fn render_tab_scroll(
                             );
                         });
                         ui.add_space(6.0);
-                        egui::Frame::none()
+                        egui::Frame::NONE
                             .fill(p.bg_input)
                             .stroke(Stroke::new(1.0_f32, p.border_subtle))
-                            .rounding(Rounding::same(7.0))
-                            .inner_margin(Margin::symmetric(10.0, 6.0))
+                            .corner_radius(CornerRadius::same(7))
+                            .inner_margin(Margin::symmetric(10, 6))
                             .show(ui, |ui| {
                                 ui.add(
                                     egui::TextEdit::multiline(snippet_content)
                                         .hint_text(s.md_snippet_content_hint)
-                                        .frame(false)
+                                        .frame(egui::Frame::NONE)
                                         .font(font_mono(12.0))
                                         .desired_rows(3)
                                         .desired_width(f32::INFINITY),
@@ -1724,11 +1703,11 @@ fn render_tab_scroll(
                                 .show(ui, |ui| {
                                     for entry in filtered {
                                         let orphan = entry.ref_count == 0;
-                                        egui::Frame::none()
+                                        egui::Frame::NONE
                                             .fill(p.bg_elevated)
                                             .stroke(Stroke::new(1.0_f32, p.border_hairline))
-                                            .rounding(Rounding::same(8.0))
-                                            .inner_margin(Margin::symmetric(8.0, 6.0))
+                                            .corner_radius(CornerRadius::same(8))
+                                            .inner_margin(Margin::symmetric(8, 6))
                                             .show(ui, |ui| {
                                                 ui.horizontal(|ui| {
                                                     ui.spacing_mut().item_spacing.x = 8.0;
@@ -1738,7 +1717,7 @@ fn render_tab_scroll(
                                                     );
                                                     ui.painter().rect_filled(
                                                         trect,
-                                                        Rounding::same(5.0),
+                                                        CornerRadius::same(5),
                                                         p.bg_input,
                                                     );
                                                     if let Some((tex_id, _)) =
@@ -1844,7 +1823,7 @@ fn render_tab_scroll(
                                                             );
                                                             ui.painter().rect_filled(
                                                                 br,
-                                                                Rounding::same(5.0),
+                                                                CornerRadius::same(5),
                                                                 bg,
                                                             );
                                                             ui.painter().galley(
@@ -1930,11 +1909,11 @@ fn render_tab_scroll(
 
                         if let Some(upd) = update_ui.available {
                             ui.add_space(10.0);
-                            egui::Frame::none()
+                            egui::Frame::NONE
                                 .fill(p.accent_soft)
                                 .stroke(Stroke::new(1.0_f32, p.accent))
-                                .rounding(Rounding::same(8.0))
-                                .inner_margin(Margin::symmetric(12.0, 10.0))
+                                .corner_radius(CornerRadius::same(8))
+                                .inner_margin(Margin::symmetric(12, 10))
                                 .show(ui, |ui| {
                                     ui.set_width(ui.available_width());
                                     ui.horizontal(|ui| {
@@ -2168,10 +2147,10 @@ fn render_tab_scroll(
                         if has_saved_token && !*token_replace_mode {
                             ui.horizontal_wrapped(|ui| {
                                 ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
-                                egui::Frame::none()
+                                egui::Frame::NONE
                                     .fill(p.success_soft)
-                                    .rounding(Rounding::same(6.0))
-                                    .inner_margin(Margin::symmetric(10.0, 5.0))
+                                    .corner_radius(CornerRadius::same(6))
+                                    .inner_margin(Margin::symmetric(10, 5))
                                     .show(ui, |ui| {
                                         ui.horizontal(|ui| {
                                             ui.spacing_mut().item_spacing.x = 6.0;
@@ -2271,10 +2250,10 @@ fn render_tab_scroll(
 
                         if let Some((ok, msg)) = test_feedback {
                             ui.add_space(12.0);
-                            egui::Frame::none()
+                            egui::Frame::NONE
                                 .fill(if *ok { p.success_soft } else { p.danger_soft })
-                                .rounding(Rounding::same(7.0))
-                                .inner_margin(Margin::symmetric(12.0, 8.0))
+                                .corner_radius(CornerRadius::same(7))
+                                .inner_margin(Margin::symmetric(12, 8))
                                 .show(ui, |ui| {
                                     ui.set_width(ui.available_width());
                                     ui.horizontal(|ui| {
@@ -2548,11 +2527,11 @@ fn render_tab_scroll(
                     ui.add_space(12.0);
 
                     if !conflicts.is_empty() {
-                        egui::Frame::none()
+                        egui::Frame::NONE
                             .fill(with_alpha(p.danger, 0.12))
                             .stroke(Stroke::new(1.2_f32, p.danger))
-                            .rounding(Rounding::same(8.0))
-                            .inner_margin(Margin::symmetric(12.0, 10.0))
+                            .corner_radius(CornerRadius::same(8))
+                            .inner_margin(Margin::symmetric(12, 10))
                             .show(ui, |ui| {
                                 ui.set_width(ui.available_width());
                                 ui.horizontal(|ui| {
@@ -2608,14 +2587,14 @@ fn render_tab_scroll(
                                 let combo = cfg.keybindings.combo_for(action);
 
                                 let row_frame = if is_conflict {
-                                    egui::Frame::none()
+                                    egui::Frame::NONE
                                         .fill(with_alpha(p.danger, 0.08))
                                         .stroke(Stroke::new(1.2_f32, p.danger))
-                                        .rounding(Rounding::same(7.0))
-                                        .inner_margin(Margin::symmetric(8.0, 6.0))
+                                        .corner_radius(CornerRadius::same(7))
+                                        .inner_margin(Margin::symmetric(8, 6))
                                 } else {
-                                    egui::Frame::none()
-                                        .inner_margin(Margin::symmetric(2.0, 2.0))
+                                    egui::Frame::NONE
+                                        .inner_margin(Margin::symmetric(2, 2))
                                 };
 
                                 row_frame.show(ui, |ui| {
@@ -2704,7 +2683,7 @@ fn render_tab_scroll(
                                                 )
                                                 .fill(btn_fill)
                                                 .stroke(btn_stroke)
-                                                .rounding(Rounding::same(6.0))
+                                                .corner_radius(CornerRadius::same(6))
                                                 .min_size(vec2(96.0, 26.0)),
                                             );
                                             if key_btn
@@ -2765,11 +2744,11 @@ fn render_markdown_cheatsheet_tab(
     section_intro(ui, p, s.settings_tab_md_help, s.md_help_desc);
     ui.add_space(10.0);
 
-    egui::Frame::none()
+    egui::Frame::NONE
         .fill(p.accent_soft)
         .stroke(Stroke::new(1.0_f32, p.accent))
-        .rounding(Rounding::same(8.0))
-        .inner_margin(Margin::symmetric(12.0, 8.0))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::symmetric(12, 8))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
@@ -2860,11 +2839,11 @@ fn cheat_syntax_box(ui: &mut Ui, p: &ThemePalette, hdr: &str, syntax: &str, widt
             .color(p.text_muted),
     );
     ui.add_space(4.0);
-    egui::Frame::none()
+    egui::Frame::NONE
         .fill(p.bg_code)
         .stroke(Stroke::new(1.0_f32, p.border_hairline))
-        .rounding(Rounding::same(6.0))
-        .inner_margin(Margin::symmetric(10.0, 8.0))
+        .corner_radius(CornerRadius::same(6))
+        .inner_margin(Margin::symmetric(10, 8))
         .show(ui, |ui| {
             ui.set_width((width - 20.0).max(80.0));
             ui.add(
@@ -2893,11 +2872,11 @@ fn cheat_preview_box(
             .color(p.text_muted),
     );
     ui.add_space(4.0);
-    egui::Frame::none()
+    egui::Frame::NONE
         .fill(p.bg_elevated)
         .stroke(Stroke::new(1.0_f32, p.border_hairline))
-        .rounding(Rounding::same(6.0))
-        .inner_margin(Margin::symmetric(10.0, 8.0))
+        .corner_radius(CornerRadius::same(6))
+        .inner_margin(Margin::symmetric(10, 8))
         .show(ui, |ui| {
             ui.set_width((width - 20.0).max(80.0));
             match kind {
@@ -2919,10 +2898,10 @@ fn cheat_preview_box(
                         ui.label(egui::RichText::new("Bold").font(font_bold(12.5)).color(p.text_primary));
                         ui.label(egui::RichText::new("Italic").font(font_body(12.5)).italics().color(p.text_primary));
                         ui.label(egui::RichText::new("Strike").font(font_body(12.5)).strikethrough().color(p.text_muted));
-                        egui::Frame::none()
+                        egui::Frame::NONE
                             .fill(p.bg_code)
-                            .rounding(Rounding::same(4.0))
-                            .inner_margin(Margin::symmetric(5.0, 1.0))
+                            .corner_radius(CornerRadius::same(4))
+                            .inner_margin(Margin::symmetric(5, 1))
                             .show(ui, |ui| {
                                 ui.label(egui::RichText::new("code").font(font_mono(11.5)).color(p.accent_text));
                             });
@@ -2947,7 +2926,7 @@ fn cheat_preview_box(
                 "quote" => {
                     ui.horizontal(|ui| {
                         let (r, _) = ui.allocate_exact_size(vec2(3.0, 20.0), Sense::hover());
-                        ui.painter().rect_filled(r, Rounding::same(1.5), p.accent);
+                        ui.painter().rect_filled(r, CornerRadius::same(2), p.accent);
                         ui.label(
                             egui::RichText::new(if lang == Lang::Ru { "Важная мысль" } else { "Highlighted note" })
                                 .font(font_body(12.5))
@@ -2966,10 +2945,10 @@ fn cheat_preview_box(
                 "link" => {
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing = vec2(6.0, 4.0);
-                        egui::Frame::none()
+                        egui::Frame::NONE
                             .fill(p.accent_soft)
-                            .rounding(Rounding::same(4.0))
-                            .inner_margin(Margin::symmetric(6.0, 2.0))
+                            .corner_radius(CornerRadius::same(4))
+                            .inner_margin(Margin::symmetric(6, 2))
                             .show(ui, |ui| {
                                 ui.label(egui::RichText::new("Architecture").font(font_medium(12.0)).color(p.accent_text));
                             });
@@ -3012,8 +2991,8 @@ fn settings_card(ui: &mut Ui, p: &ThemePalette, add_contents: impl FnOnce(&mut U
         ui,
         p,
         crate::ui::empty_state::GlassTier::Regular,
-        Rounding::same(10.0),
-        Margin::symmetric(pad_x, 14.0),
+        CornerRadius::same(10),
+        Margin::symmetric((pad_x as f32).round().clamp(-128.0, 127.0) as i8, 14),
         1.0,
         |ui| {
             ui.set_width(ui.available_width());
@@ -3147,12 +3126,11 @@ fn theme_preview_card(
     let border_w = 1.0 + 0.8 * sel_t;
 
     ui.painter()
-        .rect_filled(rect, Rounding::same(9.0), outer_bg);
+        .rect_filled(rect, CornerRadius::same(9), outer_bg);
     ui.painter().rect_stroke(
         rect,
-        Rounding::same(9.0),
-        Stroke::new(border_w, border_col),
-    );
+        CornerRadius::same(9),
+        Stroke::new(border_w, border_col), egui::StrokeKind::Inside);
 
     // Miniature Krono UI window preview inside 6px padding
     let preview_rect = Rect::from_min_max(
@@ -3160,7 +3138,7 @@ fn theme_preview_card(
         pos2(rect.right() - 6.0, rect.bottom() - 32.0),
     );
     ui.painter()
-        .rect_filled(preview_rect, Rounding::same(5.5), tp.bg_canvas);
+        .rect_filled(preview_rect, CornerRadius::same(6), tp.bg_canvas);
 
     let sb_w = (preview_rect.width() * 0.29).max(24.0);
     let sb_rect = Rect::from_min_max(
@@ -3169,11 +3147,11 @@ fn theme_preview_card(
     );
     ui.painter().rect_filled(
         sb_rect,
-        Rounding {
-            nw: 5.5,
-            ne: 0.0,
-            sw: 5.5,
-            se: 0.0,
+        CornerRadius {
+            nw: 6,
+            ne: 0,
+            sw: 6,
+            se: 0,
         },
         tp.bg_sidebar,
     );
@@ -3193,7 +3171,7 @@ fn theme_preview_card(
             pos2(sb_rect.left() + 6.0, y),
             vec2((sb_w - 12.0).max(8.0), 5.0),
         );
-        ui.painter().rect_filled(row_r, Rounding::same(2.0), fill);
+        ui.painter().rect_filled(row_r, CornerRadius::same(2), fill);
     }
 
     // Canvas skeleton content (title bar, accent pill, 2 lines)
@@ -3201,26 +3179,25 @@ fn theme_preview_card(
     let cw = (preview_rect.right() - 10.0 - cx).max(20.0);
     let title_r = Rect::from_min_size(pos2(cx, preview_rect.top() + 12.0), vec2(cw * 0.56, 6.0));
     ui.painter()
-        .rect_filled(title_r, Rounding::same(2.0), tp.text_primary);
+        .rect_filled(title_r, CornerRadius::same(2), tp.text_primary);
 
     let pill_r = Rect::from_min_size(pos2(cx, preview_rect.top() + 24.0), vec2(cw * 0.30, 8.0));
     ui.painter()
-        .rect_filled(pill_r, Rounding::same(4.0), tp.accent_soft);
+        .rect_filled(pill_r, CornerRadius::same(4), tp.accent_soft);
     ui.painter()
         .circle_filled(pos2(pill_r.left() + 4.5, pill_r.center().y), 2.0, tp.accent);
 
     let line1_r = Rect::from_min_size(pos2(cx, preview_rect.top() + 40.0), vec2(cw * 0.88, 3.5));
     let line2_r = Rect::from_min_size(pos2(cx, preview_rect.top() + 48.0), vec2(cw * 0.68, 3.5));
     ui.painter()
-        .rect_filled(line1_r, Rounding::same(1.5), tp.text_secondary);
+        .rect_filled(line1_r, CornerRadius::same(2), tp.text_secondary);
     ui.painter()
-        .rect_filled(line2_r, Rounding::same(1.5), tp.text_muted);
+        .rect_filled(line2_r, CornerRadius::same(2), tp.text_muted);
 
     ui.painter().rect_stroke(
         preview_rect,
-        Rounding::same(5.5),
-        Stroke::new(1.0_f32, tp.border_subtle),
-    );
+        CornerRadius::same(6),
+        Stroke::new(1.0_f32, tp.border_subtle), egui::StrokeKind::Inside);
 
     // Bottom label & animated check indicator
     let label_y = preview_rect.bottom() + 16.0;
@@ -3314,11 +3291,11 @@ fn accent_swatch_button(
 }
 
 fn stat_tile_str(ui: &mut Ui, p: &ThemePalette, value: &str, label: &str) {
-    egui::Frame::none()
+    egui::Frame::NONE
         .fill(p.bg_input)
         .stroke(Stroke::new(1.0_f32, p.border_hairline))
-        .rounding(Rounding::same(8.0))
-        .inner_margin(Margin::symmetric(12.0, 10.0))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::symmetric(12, 10))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(
@@ -3371,12 +3348,11 @@ fn segmented_filter_btn(
     } else {
         p.bg_input
     };
-    ui.painter().rect_filled(rect, Rounding::same(6.0), bg);
+    ui.painter().rect_filled(rect, CornerRadius::same(6), bg);
     ui.painter().rect_stroke(
         rect,
-        Rounding::same(6.0),
-        Stroke::new(1.0_f32, if active { p.accent } else { p.border_hairline }),
-    );
+        CornerRadius::same(6),
+        Stroke::new(1.0_f32, if active { p.accent } else { p.border_hairline }), egui::StrokeKind::Inside);
     ui.painter().galley(
         pos2(rect.left() + 9.0, rect.center().y - g.size().y * 0.5),
         g,

@@ -10,12 +10,12 @@ use crate::ui::{
     EditorMode, LayoutClass, NavTarget, RecentTabItem, SettingsTab, SyncUiState, TopbarDocContext,
     UiAction, ViewMode,
 };
-use eframe::egui::{self, pos2, vec2, Align, CursorIcon, Layout, Margin, Rect, Rounding, Sense};
+use eframe::egui::{self, pos2, vec2, Align, CursorIcon, Layout, Margin, Rect, CornerRadius, Sense};
 use krono_core::{collection::CollectionViewKind, path::VaultFileKind};
 
 #[allow(clippy::too_many_arguments)]
 pub fn render_topbar(
-    ctx: &egui::Context,
+    root_ui: &mut egui::Ui,
     p: &ThemePalette,
     lang: Lang,
     layout: LayoutClass,
@@ -29,21 +29,22 @@ pub fn render_topbar(
     can_back: bool,
     can_forward: bool,
 ) -> Vec<UiAction> {
+    let ctx = &root_ui.ctx().clone();
     let s = strings(lang);
     let mut actions = Vec::new();
     let is_mobile = layout.is_mobile();
     let height = if is_mobile { 46.0 } else { 42.0 };
-    let h_margin = if is_mobile { 10.0 } else { 16.0 };
+    let h_margin: f32 = if is_mobile { 10.0 } else { 16.0 };
 
-    let panel_resp = egui::TopBottomPanel::top("krono_topbar")
+    let panel_resp = egui::Panel::top("krono_topbar")
         .show_separator_line(false)
-        .exact_height(height)
+        .exact_size(height)
         .frame(
-            egui::Frame::none()
+            egui::Frame::NONE
                 .fill(p.bg_canvas)
-                .inner_margin(Margin::symmetric(h_margin, 6.0)),
+                .inner_margin(Margin::symmetric((h_margin).round().clamp(-128.0, 127.0) as i8, 6)),
         )
-        .show(ctx, |ui| {
+        .show(root_ui, |ui| {
             let inner = ui.max_rect();
             let outer_rect = Rect::from_min_max(
                 pos2(inner.left() - h_margin, inner.top() - 6.0),
@@ -68,7 +69,7 @@ pub fn render_topbar(
                 return;
             }
 
-            let screen_w = ctx.screen_rect().width();
+            let screen_w = ctx.viewport_rect().width();
             let compact = layout == LayoutClass::Compact;
             let show_sidebar_btn = !sidebar_open || compact;
             let show_folder_crumb = !compact && screen_w >= 760.0;
@@ -741,10 +742,10 @@ fn render_mobile_topbar(
 }
 
 fn render_unsaved_pill(ui: &mut egui::Ui, p: &ThemePalette, label: &str) {
-    egui::Frame::none()
+    egui::Frame::NONE
         .fill(p.warning_soft)
-        .rounding(Rounding::same(10.0))
-        .inner_margin(Margin::symmetric(8.0, 2.0))
+        .corner_radius(CornerRadius::same(10))
+        .inner_margin(Margin::symmetric(8, 2))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 5.0;
@@ -766,7 +767,7 @@ fn compact_save_button(ui: &mut egui::Ui, p: &ThemePalette, label: &str) -> egui
     let (brect, bresp) = ui.allocate_exact_size(vec2(g.size().x + 14.0, 24.0), Sense::click());
     ui.painter().rect_filled(
         brect,
-        Rounding::same(5.0),
+        CornerRadius::same(5),
         if bresp.hovered() {
             p.accent_hover
         } else {
@@ -801,7 +802,7 @@ fn back_pill_button(
     let hov = anim_bool_eased(ctx, bresp.id.with("hov"), bresp.hovered(), 0.10);
     if hov > 0.01 {
         ui.painter()
-            .rect_filled(brect, Rounding::same(6.0), with_alpha(p.bg_hover, hov));
+            .rect_filled(brect, CornerRadius::same(6), with_alpha(p.bg_hover, hov));
     }
     let fg = if bresp.hovered() {
         p.text_primary
@@ -832,7 +833,7 @@ fn nav_arrow_button(
     let sense = if enabled { Sense::click() } else { Sense::hover() };
     let (rect, resp) = ui.allocate_exact_size(vec2(24.0, 24.0), sense);
     if enabled && resp.hovered() {
-        ui.painter().rect_filled(rect, Rounding::same(6.0), p.bg_hover);
+        ui.painter().rect_filled(rect, CornerRadius::same(6), p.bg_hover);
     }
     let col = if !enabled {
         with_alpha(p.text_muted, 0.42)
@@ -867,7 +868,7 @@ struct TabDragState {
 }
 
 pub fn render_recent_tabs_bar(
-    ctx: &egui::Context,
+    root_ui: &mut egui::Ui,
     p: &ThemePalette,
     lang: Lang,
     layout: LayoutClass,
@@ -883,8 +884,9 @@ pub fn render_recent_tabs_bar(
         return actions;
     }
 
+    let ctx = &root_ui.ctx().clone();
     let s = strings(lang);
-    let drag_id = egui::Id::new("krono_tab_drag");
+    let drag_id = egui::Id::unique("krono_tab_drag");
     let mut drag_state = ctx.data(|d| d.get_temp::<TabDragState>(drag_id));
     let mut tab_rects: Vec<(usize, bool, Rect)> = Vec::with_capacity(recent_tabs.len());
 
@@ -898,15 +900,15 @@ pub fn render_recent_tabs_bar(
             .count()
     });
 
-    let panel_resp = egui::TopBottomPanel::top("krono_recent_tabs")
+    let panel_resp = egui::Panel::top("krono_recent_tabs")
         .show_separator_line(false)
-        .exact_height(31.0)
+        .exact_size(31.0)
         .frame(
-            egui::Frame::none()
+            egui::Frame::NONE
                 .fill(p.bg_sidebar)
-                .inner_margin(Margin::symmetric(12.0, 3.0)),
+                .inner_margin(Margin::symmetric(12, 3)),
         )
-        .show(ctx, |ui| {
+        .show(root_ui, |ui| {
             let inner = ui.max_rect();
             let outer_rect = Rect::from_min_max(
                 pos2(inner.left() - 12.0, inner.top() - 3.0),
@@ -1011,14 +1013,13 @@ pub fn render_recent_tabs_bar(
                                     egui::Color32::TRANSPARENT
                                 };
                                 if bg.a() > 0 {
-                                    ui.painter().rect_filled(rect, Rounding::same(6.0), bg);
+                                    ui.painter().rect_filled(rect, CornerRadius::same(6), bg);
                                 }
                                 if tab.active {
                                     ui.painter().rect_stroke(
                                         rect,
-                                        Rounding::same(6.0),
-                                        egui::Stroke::new(1.0_f32, p.border_subtle),
-                                    );
+                                        CornerRadius::same(6),
+                                        egui::Stroke::new(1.0_f32, p.border_subtle), egui::StrokeKind::Inside);
                                 }
                                 draw_icon(
                                     ui.painter(),
@@ -1066,7 +1067,7 @@ pub fn render_recent_tabs_bar(
                                     if close_hov {
                                         ui.painter().rect_filled(
                                             close_r,
-                                            Rounding::same(4.0),
+                                            CornerRadius::same(4),
                                             p.bg_hover,
                                         );
                                     }
@@ -1105,7 +1106,7 @@ pub fn render_recent_tabs_bar(
                                 let pin_icon = if is_pinned { Icon::PinOff } else { Icon::Pin };
                                 if context_menu_row(ui, p, pin_icon, pin_lbl, false).clicked() {
                                     actions.push(UiAction::TogglePinTab(tab_target_ctx.clone()));
-                                    ui.close_menu();
+                                    ui.close();
                                 }
                                 if can_split
                                     && context_menu_row(
@@ -1118,7 +1119,7 @@ pub fn render_recent_tabs_bar(
                                     .clicked()
                                 {
                                     actions.push(UiAction::OpenInSplit(tab_target_ctx.clone()));
-                                    ui.close_menu();
+                                    ui.close();
                                 }
                                 if !is_pinned {
                                     ui.add_space(3.0);
@@ -1134,7 +1135,7 @@ pub fn render_recent_tabs_bar(
                                     .clicked()
                                     {
                                         actions.push(UiAction::CloseRecentTab(tab_target_ctx));
-                                        ui.close_menu();
+                                        ui.close();
                                     }
                                 }
                             });
@@ -1192,7 +1193,7 @@ pub fn render_recent_tabs_bar(
                             };
                             let ph_x = crate::ui::motion::anim_value_smooth(
                                 ctx,
-                                egui::Id::new("rtab_ph_x"),
+                                egui::Id::unique("rtab_ph_x"),
                                 target_ph_x,
                                 0.11,
                             );
@@ -1202,18 +1203,17 @@ pub fn render_recent_tabs_bar(
                             );
                             let ph_p = ctx.layer_painter(egui::LayerId::new(
                                 egui::Order::Foreground,
-                                egui::Id::new("krono_tab_ph_layer"),
+                                egui::Id::unique("krono_tab_ph_layer"),
                             ));
                             ph_p.rect_filled(
                                 ph_r,
-                                Rounding::same(6.0),
+                                CornerRadius::same(6),
                                 with_alpha(p.accent, 0.10),
                             );
                             ph_p.rect_stroke(
                                 ph_r,
-                                Rounding::same(6.0),
-                                egui::Stroke::new(1.0_f32, with_alpha(p.accent, 0.45)),
-                            );
+                                CornerRadius::same(6),
+                                egui::Stroke::new(1.0_f32, with_alpha(p.accent, 0.45)), egui::StrokeKind::Inside);
                         }
 
                         // Draw floating lifted ghost pill following cursor horizontally
@@ -1225,20 +1225,19 @@ pub fn render_recent_tabs_bar(
                             let ghost_r = Rect::from_min_size(pos2(ghost_x, ghost_y), vec2(st.tab_w, 23.0));
                             let gp = ctx.layer_painter(egui::LayerId::new(
                                 egui::Order::Tooltip,
-                                egui::Id::new("krono_tab_drag_ghost"),
+                                egui::Id::unique("krono_tab_drag_ghost"),
                             ));
                             // Soft shadow under lifted pill
                             gp.rect_filled(
                                 ghost_r.translate(vec2(0.0, 3.0)),
-                                Rounding::same(7.0),
+                                CornerRadius::same(7),
                                 egui::Color32::from_rgba_unmultiplied(0, 0, 0, 55),
                             );
-                            gp.rect_filled(ghost_r, Rounding::same(6.0), p.bg_elevated);
+                            gp.rect_filled(ghost_r, CornerRadius::same(6), p.bg_elevated);
                             gp.rect_stroke(
                                 ghost_r,
-                                Rounding::same(6.0),
-                                egui::Stroke::new(1.2_f32, p.accent),
-                            );
+                                CornerRadius::same(6),
+                                egui::Stroke::new(1.2_f32, p.accent), egui::StrokeKind::Inside);
 
                             let icon = match tab.kind {
                                 VaultFileKind::Board => Icon::Board,
@@ -1262,7 +1261,7 @@ pub fn render_recent_tabs_bar(
                             } else {
                                 label
                             };
-                            let gg = ctx.fonts(|f| {
+                            let gg = ctx.fonts_mut(|f| {
                                 f.layout_no_wrap(title_show, font_medium(11.5), p.text_primary)
                             });
                             let text_x = ghost_r.left() + if tab.pinned { 34.0 } else { 21.0 };

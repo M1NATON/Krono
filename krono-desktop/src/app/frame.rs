@@ -31,7 +31,8 @@ use krono_core::path::VaultFileKind;
 use std::time::Instant;
 
 impl KronoApp {
-    pub(super) fn render_workspace_frame(&mut self, ctx: &egui::Context) {
+    pub(super) fn render_workspace_frame(&mut self, root_ui: &mut egui::Ui) {
+        let ctx = &root_ui.ctx().clone();
         self.poll_tmdb_events();
         self.spellchecker.poll_ready();
         let titlebar_sub = match self.view_mode {
@@ -46,7 +47,7 @@ impl KronoApp {
                 .unwrap_or_default(),
         };
         crate::ui::titlebar::render_custom_titlebar(
-            ctx,
+            root_ui,
             &self.palette,
             self.config.language,
             &titlebar_sub,
@@ -74,7 +75,7 @@ impl KronoApp {
         } else {
             std::collections::HashMap::new()
         };
-        let layout = LayoutClass::from_width(ctx.screen_rect().width());
+        let layout = LayoutClass::from_width(ctx.viewport_rect().width());
         if layout != self.last_layout_class {
             self.drawer_sidebar_open = false;
             self.drawer_inspector_open = false;
@@ -83,25 +84,25 @@ impl KronoApp {
 
         let desktop_sidebar_t = anim_bool_eased(
             ctx,
-            egui::Id::new("krono_sidebar_anim"),
+            egui::Id::unique("krono_sidebar_anim"),
             layout.is_desktop() && self.config.sidebar_open,
             0.18,
         );
         let drawer_sidebar_t = anim_bool_eased(
             ctx,
-            egui::Id::new("krono_sidebar_drawer_anim"),
+            egui::Id::unique("krono_sidebar_drawer_anim"),
             layout == LayoutClass::Compact && self.drawer_sidebar_open,
             0.18,
         );
         let desktop_inspector_t = anim_bool_eased(
             ctx,
-            egui::Id::new("krono_inspector_anim"),
+            egui::Id::unique("krono_inspector_anim"),
             layout.is_desktop() && self.view_mode == ViewMode::Editor && self.config.inspector_open,
             0.18,
         );
         let drawer_inspector_t = anim_bool_eased(
             ctx,
-            egui::Id::new("krono_inspector_drawer_anim"),
+            egui::Id::unique("krono_inspector_drawer_anim"),
             !layout.is_desktop()
                 && self.view_mode == ViewMode::Editor
                 && self.drawer_inspector_open,
@@ -163,7 +164,7 @@ impl KronoApp {
                 daily_dates: &self.daily_dates,
             };
             actions.extend(render_sidebar(
-                ctx,
+                root_ui,
                 &palette,
                 lang,
                 &mut sb_w,
@@ -203,7 +204,7 @@ impl KronoApp {
         // 2. Mobile Bottom Tab Bar (declared BEFORE CentralPanel so it reserves bottom inset)
         if layout.is_mobile() {
             actions.extend(render_mobile_bottom_bar(
-                ctx,
+                root_ui,
                 &palette,
                 lang,
                 self.view_mode,
@@ -236,7 +237,7 @@ impl KronoApp {
         };
         if !self.zen_mode {
             actions.extend(render_topbar(
-                ctx,
+                root_ui,
                 &palette,
                 lang,
                 layout,
@@ -252,7 +253,7 @@ impl KronoApp {
             ));
 
             actions.extend(render_recent_tabs_bar(
-                ctx,
+                root_ui,
                 &palette,
                 lang,
                 layout,
@@ -267,7 +268,7 @@ impl KronoApp {
         if !self.zen_mode && layout.is_desktop() && desktop_inspector_t > 0.02 {
             let current_full_md = self.current_doc.serialize();
             actions.extend(render_inspector(
-                ctx,
+                root_ui,
                 &palette,
                 lang,
                 desktop_inspector_t,
@@ -286,41 +287,41 @@ impl KronoApp {
         // 5. Central Panel
         let inner_pad = match layout {
             LayoutClass::Mobile => match self.view_mode {
-                ViewMode::Editor if self.mobile_showing_list => Margin::symmetric(12.0, 10.0),
-                ViewMode::Editor => Margin::symmetric(14.0, 8.0),
-                ViewMode::Graph | ViewMode::Canvas | ViewMode::Overview => Margin::same(0.0),
+                ViewMode::Editor if self.mobile_showing_list => Margin::symmetric(12, 10),
+                ViewMode::Editor => Margin::symmetric(14, 8),
+                ViewMode::Graph | ViewMode::Canvas | ViewMode::Overview => Margin::same(0),
                 ViewMode::Board | ViewMode::Collection => Margin {
-                    left: 12.0,
-                    right: 12.0,
-                    top: 10.0,
-                    bottom: 4.0,
+                    left: 12,
+                    right: 12,
+                    top: 10,
+                    bottom: 4,
                 },
-                ViewMode::Table | ViewMode::Tasks => Margin::symmetric(12.0, 10.0),
-                ViewMode::Settings => Margin::symmetric(10.0, 10.0),
+                ViewMode::Table | ViewMode::Tasks => Margin::symmetric(12, 10),
+                ViewMode::Settings => Margin::symmetric(10, 10),
             },
             LayoutClass::Compact => match self.view_mode {
-                ViewMode::Editor => Margin::symmetric(16.0, 12.0),
-                ViewMode::Graph | ViewMode::Canvas | ViewMode::Overview => Margin::same(0.0),
+                ViewMode::Editor => Margin::symmetric(16, 12),
+                ViewMode::Graph | ViewMode::Canvas | ViewMode::Overview => Margin::same(0),
                 ViewMode::Board | ViewMode::Collection => Margin {
-                    left: 16.0,
-                    right: 16.0,
-                    top: 14.0,
-                    bottom: 6.0,
+                    left: 16,
+                    right: 16,
+                    top: 14,
+                    bottom: 6,
                 },
-                ViewMode::Table | ViewMode::Tasks => Margin::same(16.0),
-                ViewMode::Settings => Margin::symmetric(16.0, 14.0),
+                ViewMode::Table | ViewMode::Tasks => Margin::same(16),
+                ViewMode::Settings => Margin::symmetric(16, 14),
             },
             LayoutClass::Desktop => match self.view_mode {
-                ViewMode::Editor => Margin::symmetric(20.0, 14.0),
-                ViewMode::Graph | ViewMode::Canvas | ViewMode::Overview => Margin::same(0.0),
+                ViewMode::Editor => Margin::symmetric(20, 14),
+                ViewMode::Graph | ViewMode::Canvas | ViewMode::Overview => Margin::same(0),
                 ViewMode::Board | ViewMode::Collection => Margin {
-                    left: 22.0,
-                    right: 22.0,
-                    top: 18.0,
-                    bottom: 6.0,
+                    left: 22,
+                    right: 22,
+                    top: 18,
+                    bottom: 6,
                 },
-                ViewMode::Table | ViewMode::Tasks => Margin::same(22.0),
-                ViewMode::Settings => Margin::symmetric(24.0, 20.0),
+                ViewMode::Table | ViewMode::Tasks => Margin::same(22),
+                ViewMode::Settings => Margin::symmetric(24, 20),
             },
         };
         let prefs = EditorPrefs {
@@ -361,15 +362,15 @@ impl KronoApp {
         if self.zen_mode {
             let (words, _) = krono_core::markdown::count_words(&self.current_doc.body);
             let goal = self.config.zen_daily_word_goal;
-            egui::TopBottomPanel::bottom("krono_zen_footer")
+            egui::Panel::bottom("krono_zen_footer")
                 .show_separator_line(false)
-                .exact_height(32.0)
+                .exact_size(32.0)
                 .frame(
-                    egui::Frame::none()
+                    egui::Frame::NONE
                         .fill(palette.bg_canvas)
-                        .inner_margin(Margin::symmetric(20.0, 6.0)),
+                        .inner_margin(Margin::symmetric(20, 6)),
                 )
-                .show(ctx, |ui| {
+                .show(root_ui, |ui| {
                     ui.horizontal(|ui| {
                         let w_label = if lang == crate::i18n::Lang::Ru {
                             format!("{words} слов")
@@ -389,7 +390,7 @@ impl KronoApp {
                                 ui.allocate_exact_size(egui::vec2(120.0, 6.0), egui::Sense::hover());
                             ui.painter().rect_filled(
                                 bar_r,
-                                egui::Rounding::same(3.0),
+                                egui::CornerRadius::same(3),
                                 palette.bg_hover,
                             );
                             if ratio > 0.0 {
@@ -404,7 +405,7 @@ impl KronoApp {
                                 };
                                 ui.painter().rect_filled(
                                     fill_r,
-                                    egui::Rounding::same(3.0),
+                                    egui::CornerRadius::same(3),
                                     bar_col,
                                 );
                             }
@@ -433,7 +434,7 @@ impl KronoApp {
                                             .color(palette.text_secondary),
                                     )
                                     .fill(palette.bg_elevated)
-                                    .rounding(egui::Rounding::same(6.0)),
+                                    .corner_radius(egui::CornerRadius::same(6)),
                                 )
                                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                                 .clicked()
@@ -471,29 +472,29 @@ impl KronoApp {
             };
 
         let panel_margin = if split_active {
-            Margin::same(6.0)
+            Margin::same(6)
         } else if is_empty_state {
-            Margin::same(0.0)
+            Margin::same(0)
         } else {
             inner_pad
         };
 
         egui::CentralPanel::default()
             .frame(
-                egui::Frame::none()
+                egui::Frame::NONE
                     .fill(palette.bg_canvas)
                     .inner_margin(panel_margin),
             )
-            .show(ctx, |ui| {
+            .show(root_ui, |ui| {
                 let inner_rect = ui.max_rect();
                 let panel_outer = egui::Rect::from_min_max(
                     egui::pos2(
-                        inner_rect.left() - panel_margin.left,
-                        inner_rect.top() - panel_margin.top,
+                        inner_rect.left() - panel_margin.left as f32,
+                        inner_rect.top() - panel_margin.top as f32,
                     ),
                     egui::pos2(
-                        inner_rect.right() + panel_margin.right,
-                        inner_rect.bottom() + panel_margin.bottom,
+                        inner_rect.right() + panel_margin.right as f32,
+                        inner_rect.bottom() + panel_margin.bottom as f32,
                     ),
                 );
                 let bg_scale = if is_empty_state { 1.0 } else { 0.52 };
@@ -526,7 +527,7 @@ impl KronoApp {
                     let sep_resp = ui
                         .interact(
                             s_rect,
-                            egui::Id::new("krono_split_divider"),
+                            egui::Id::unique("krono_split_divider"),
                             egui::Sense::drag(),
                         )
                         .on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
@@ -862,7 +863,7 @@ impl KronoApp {
                     egui::Stroke::new(1.0_f32, palette.border_hairline)
                 };
                 ui.painter()
-                    .rect_stroke(l_rect, egui::Rounding::same(6.0), l_stroke);
+                    .rect_stroke(l_rect, egui::CornerRadius::same(6), l_stroke, egui::StrokeKind::Inside);
                 if is_left_active {
                     ui.painter().line_segment(
                         [
@@ -1050,7 +1051,7 @@ impl KronoApp {
                     egui::Stroke::new(1.0_f32, palette.border_hairline)
                 };
                 ui.painter()
-                    .rect_stroke(r_rect, egui::Rounding::same(6.0), r_stroke);
+                    .rect_stroke(r_rect, egui::CornerRadius::same(6), r_stroke, egui::StrokeKind::Inside);
                 if !is_left_active {
                     ui.painter().line_segment(
                         [
@@ -1285,15 +1286,15 @@ impl KronoApp {
         // Compact Vault Status / Clipboard Countdown Pill
         let clip_secs = self.vault_crypto.clipboard_seconds_left();
         if self.vault_crypto.is_unlocked() || clip_secs.is_some() {
-            egui::Area::new(egui::Id::new("vault_status_pill"))
+            egui::Area::new(egui::Id::unique("vault_status_pill"))
                 .order(egui::Order::Foreground)
                 .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-16.0, -14.0))
                 .show(ctx, |ui| {
-                    egui::Frame::none()
+                    egui::Frame::NONE
                         .fill(palette.bg_elevated)
                         .stroke(egui::Stroke::new(1.0_f32, palette.border_subtle))
-                        .rounding(egui::Rounding::same(8.0))
-                        .inner_margin(egui::Margin::symmetric(10.0, 6.0))
+                        .corner_radius(egui::CornerRadius::same(8))
+                        .inner_margin(egui::Margin::symmetric(10, 6))
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = 8.0;

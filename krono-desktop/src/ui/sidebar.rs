@@ -14,7 +14,7 @@ use crate::ui::{
     SyncUiState, TagFilterMode, UiAction, ViewMode,
 };
 use eframe::egui::{
-    self, pos2, vec2, Color32, CursorIcon, Margin, Rect, Rounding, Sense, Stroke, Ui,
+    self, pos2, vec2, Color32, CursorIcon, Margin, Rect, CornerRadius, Sense, Stroke, Ui,
 };
 use krono_core::{
     daily::is_daily_hub_path,
@@ -146,7 +146,7 @@ const SIDEBAR_MAX_W: f32 = 380.0;
 
 #[allow(clippy::too_many_arguments)]
 pub fn render_sidebar(
-    ctx: &egui::Context,
+    root_ui: &mut egui::Ui,
     p: &ThemePalette,
     lang: Lang,
     sidebar_width: &mut f32,
@@ -169,29 +169,30 @@ pub fn render_sidebar(
     due_tasks_badge: usize,
     modules: SidebarModulesState,
 ) -> Vec<UiAction> {
+    let ctx = &root_ui.ctx().clone();
     let mut actions = Vec::new();
     let target_w = (*sidebar_width).clamp(SIDEBAR_MIN_W, SIDEBAR_MAX_W);
     let current_w = (target_w * anim_t).max(1.0);
     let settled = anim_t > 0.99;
     let h_pad = 8.0 + ((target_w - SIDEBAR_MIN_W) / 60.0).clamp(0.0, 1.0) * 4.0;
 
-    let mut panel = egui::SidePanel::left("krono_sidebar")
+    let mut panel = egui::Panel::left("krono_sidebar")
         .show_separator_line(false)
         .resizable(settled)
         .frame(
-            egui::Frame::none()
+            egui::Frame::NONE
                 .fill(p.bg_sidebar)
-                .inner_margin(Margin::symmetric(h_pad, 12.0)),
+                .inner_margin(Margin::symmetric((h_pad).round().clamp(-128.0, 127.0) as i8, 12)),
         );
     panel = if settled {
         panel
-            .default_width(target_w)
-            .width_range(SIDEBAR_MIN_W..=SIDEBAR_MAX_W)
+            .default_size(target_w)
+            .size_range(SIDEBAR_MIN_W..=SIDEBAR_MAX_W)
     } else {
-        panel.exact_width(current_w)
+        panel.exact_size(current_w)
     };
 
-    let panel_resp = panel.show(ctx, |ui| {
+    let panel_resp = panel.show(root_ui, |ui| {
         if anim_t < 0.35 {
             return;
         }
@@ -262,17 +263,17 @@ pub fn render_sidebar_drawer(
 ) -> (Vec<UiAction>, bool) {
     let mut actions = Vec::new();
     let mut dismiss = false;
-    let screen = ctx.screen_rect();
+    let screen = ctx.viewport_rect();
 
     let max_alpha = if p.is_dark { 135.0 } else { 75.0 };
-    egui::Area::new(egui::Id::new("krono_sidebar_drawer_backdrop"))
+    egui::Area::new(egui::Id::unique("krono_sidebar_drawer_backdrop"))
         .order(egui::Order::Middle)
         .fixed_pos(screen.min)
         .show(ctx, |ui| {
             let resp = ui.allocate_rect(screen, Sense::click());
             ui.painter().rect_filled(
                 screen,
-                Rounding::ZERO,
+                CornerRadius::ZERO,
                 Color32::from_rgba_unmultiplied(0, 0, 0, (max_alpha * anim_t).round() as u8),
             );
             if resp.clicked() {
@@ -285,14 +286,14 @@ pub fn render_sidebar_drawer(
     let mut sh = p.shadow_floating;
     sh.color = with_alpha(sh.color, anim_t);
 
-    let area_resp = egui::Area::new(egui::Id::new("krono_sidebar_drawer"))
+    let area_resp = egui::Area::new(egui::Id::unique("krono_sidebar_drawer"))
         .order(egui::Order::Foreground)
         .fixed_pos(pos2(x, screen.top()))
         .show(ctx, |ui| {
-            egui::Frame::none()
+            egui::Frame::NONE
                 .fill(p.bg_sidebar)
                 .shadow(sh)
-                .inner_margin(Margin::symmetric(12.0, 12.0))
+                .inner_margin(Margin::symmetric(12, 12))
                 .show(ui, |ui| {
                     let inner_w = (drawer_w - 24.0).max(160.0);
                     let inner_h = (screen.height() - 24.0).max(200.0);
@@ -337,7 +338,7 @@ pub fn render_sidebar_drawer(
     let dr = area_resp.response.rect;
     ctx.layer_painter(egui::LayerId::new(
         egui::Order::Foreground,
-        egui::Id::new("krono_sidebar_drawer_border"),
+        egui::Id::unique("krono_sidebar_drawer_border"),
     ))
     .line_segment(
         [pos2(dr.right().round(), dr.top()), pos2(dr.right().round(), dr.bottom())],
@@ -448,20 +449,34 @@ fn render_sidebar_contents(
 
     ui.add_space(8.0);
 
-    // 2. Compact Single-Row Horizontal Icon Navigation (~34px, wraps on narrow sidebar)
-    let compact_nav = ui.available_width() < 215.0;
-    let nav_btn_sz = if compact_nav { 24.0 } else { 28.0 };
+    // 2. Clean Primary Icon Navigation Bar (evenly distributed, no modules/settings clutter)
+    let avail_nav_w = ui.available_width().max(120.0);
+    let compact_nav = avail_nav_w < 215.0;
+    let nav_gap = if compact_nav { 3.0 } else { 4.0 };
+    let nav_count = 2usize
+        + usize::from(modules.nav_tasks)
+        + usize::from(modules.nav_graph)
+        + usize::from(modules.nav_overview);
+    let nav_btn_w = ((avail_nav_w - nav_gap * (nav_count.saturating_sub(1) as f32))
+        / (nav_count as f32))
+        .clamp(24.0, 48.0);
+    let nav_btn_h = if compact_nav { 26.0 } else { 28.0 };
     let nav_icon_sz = if compact_nav { 13.5 } else { 15.0 };
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(if compact_nav { 2.0 } else { 3.0 }, 3.0);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing = vec2(nav_gap, 3.0);
         let nav_icon_btn = |ui: &mut Ui, icon: Icon, tip: &str, active: bool, badge: bool| -> egui::Response {
-            let (rect, resp) = ui.allocate_exact_size(vec2(nav_btn_sz, nav_btn_sz), Sense::click());
+            let (rect, resp) = ui.allocate_exact_size(vec2(nav_btn_w, nav_btn_h), Sense::click());
             let hov = anim_bool_eased(ctx, resp.id.with("hov"), resp.hovered(), 0.10);
             if active {
-                ui.painter().rect_filled(rect, Rounding::same(6.0), p.accent_soft);
-                ui.painter().rect_stroke(rect, Rounding::same(6.0), Stroke::new(1.0_f32, with_alpha(p.accent, 0.55)));
+                ui.painter().rect_filled(rect, CornerRadius::same(6), p.accent_soft);
+                ui.painter().rect_stroke(
+                    rect,
+                    CornerRadius::same(6),
+                    Stroke::new(1.0_f32, with_alpha(p.accent, 0.55)),
+                    egui::StrokeKind::Inside,
+                );
             } else if hov > 0.01 {
-                ui.painter().rect_filled(rect, Rounding::same(6.0), with_alpha(p.bg_hover, hov));
+                ui.painter().rect_filled(rect, CornerRadius::same(6), with_alpha(p.bg_hover, hov));
             }
             let col = if active {
                 p.accent_text
@@ -482,11 +497,7 @@ fn render_sidebar_contents(
 
         let notes_active = matches!(view_mode, ViewMode::Editor | ViewMode::Collection | ViewMode::Canvas);
         if nav_icon_btn(ui, Icon::Notes, s.nav_notes, notes_active, false).clicked() {
-            if !notes_active {
-                actions.push(UiAction::ReturnToNotesTab);
-            } else {
-                actions.push(UiAction::SetViewMode(ViewMode::Editor));
-            }
+            actions.push(UiAction::ReturnToNotesTab);
         }
         if modules.nav_tasks {
             if nav_icon_btn(ui, Icon::Task, s.nav_tasks, view_mode == ViewMode::Tasks, due_tasks_badge > 0).clicked() {
@@ -506,88 +517,65 @@ fn render_sidebar_contents(
                 actions.push(UiAction::SetViewMode(ViewMode::Overview));
             }
         }
-
-        if modules.show_block && (modules.show_media_library || modules.show_english) {
-            let (sep_r, _) = ui.allocate_exact_size(vec2(5.0, nav_btn_sz - 4.0), Sense::hover());
-            ui.painter().line_segment(
-                [pos2(sep_r.center().x, sep_r.top() + 3.0), pos2(sep_r.center().x, sep_r.bottom() - 3.0)],
-                Stroke::new(1.0_f32, p.border_hairline),
-            );
-            if modules.show_media_library {
-                if nav_icon_btn(ui, Icon::Image, s.sb_module_media, false, false).clicked() {
-                    actions.push(UiAction::OpenSidebarModule(SidebarModule::MediaLibrary));
-                }
-            }
-            if modules.show_english {
-                if nav_icon_btn(ui, Icon::Globe, s.sb_module_english, false, false).clicked() {
-                    actions.push(UiAction::OpenSidebarModule(SidebarModule::English));
-                }
-            }
-        }
-
-        let cfg_pop = ui.make_persistent_id("sb_modules_cfg_pop");
-        let cfg_btn = if compact_nav {
-            nav_icon_btn(ui, Icon::Settings, s.sb_modules_title, false, false)
-        } else {
-            let mut btn_resp = None;
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                btn_resp = Some(icon_button(ui, p, Icon::Settings, s.sb_modules_title, false));
-            });
-            btn_resp.expect("right_to_left always runs")
-        };
-        if cfg_btn.clicked() {
-            ui.memory_mut(|m| m.toggle_popup(cfg_pop));
-        }
-        egui::popup_below_widget(
-            ui,
-            cfg_pop,
-            &cfg_btn,
-            egui::PopupCloseBehavior::CloseOnClickOutside,
-            |ui| {
-                ui.set_min_width(205.0);
-                let mut next = modules.clone();
-                let mut changed = false;
-                if ui.checkbox(&mut next.show_media_library, s.sb_module_media).changed() {
-                    changed = true;
-                }
-                if ui.checkbox(&mut next.show_english, s.sb_module_english).changed() {
-                    changed = true;
-                }
-                if next.show_english {
-                    ui.add_space(4.0);
-                    ui.label(
-                        egui::RichText::new(s.settings_study_lang_label)
-                            .font(font_body(11.0))
-                            .color(p.text_muted),
-                    );
-                    ui.horizontal_wrapped(|ui| {
-                        ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
-                        for (id, ru, en) in crate::config::STUDY_LANGUAGE_PRESETS {
-                            let lbl = if lang == Lang::Ru { *ru } else { *en };
-                            let active = next.study_language.eq_ignore_ascii_case(id)
-                                || next.study_language.eq_ignore_ascii_case(ru);
-                            if ui.selectable_label(active, lbl).clicked() {
-                                next.study_language = (*id).to_string();
-                                changed = true;
-                            }
-                        }
-                    });
-                    let r = ui.add(
-                        egui::TextEdit::singleline(&mut next.study_language)
-                            .hint_text(s.settings_study_lang_hint)
-                            .desired_width(185.0),
-                    );
-                    if r.changed() {
-                        changed = true;
-                    }
-                }
-                if changed {
-                    next.show_block = true;
-                    actions.push(UiAction::SetSidebarModules(next));
-                }
-            },
-        );
     });
+
+    ui.add_space(7.0);
+
+    // 2b. Full-width Create CTA button (theme- & glass-aware)
+    {
+        let btn_w = ui.available_width().max(80.0);
+        let (crect, cresp) = ui.allocate_exact_size(vec2(btn_w, 30.0), Sense::click());
+        let chov = anim_bool_eased(ctx, cresp.id.with("hov"), cresp.hovered(), 0.11);
+        let fill = lerp_color(
+            p.accent_soft,
+            with_alpha(p.accent, if p.is_dark { 0.34 } else { 0.24 }),
+            chov,
+        );
+        let border = with_alpha(p.accent, 0.36 + 0.34 * chov);
+        ui.painter().rect_filled(crect, CornerRadius::same(6), fill);
+        ui.painter().rect_stroke(
+            crect,
+            CornerRadius::same(6),
+            Stroke::new(1.0_f32, border),
+            egui::StrokeKind::Inside,
+        );
+        draw_icon(
+            ui.painter(),
+            Rect::from_center_size(pos2(crect.left() + 14.0, crect.center().y), vec2(13.0, 13.0)),
+            Icon::Plus,
+            p.accent_text,
+        );
+        let create_lbl = if lang == Lang::Ru { "Создать" } else { "Create" };
+        let cg = ui.painter().layout_no_wrap(
+            create_lbl.to_string(),
+            font_medium(12.5),
+            p.accent_text,
+        );
+        ui.painter().galley(
+            pos2(crect.left() + 27.0, crect.center().y - cg.size().y * 0.5),
+            cg,
+            p.accent_text,
+        );
+        if btn_w >= 140.0 {
+            let sc_g = ui.painter().layout_no_wrap(
+                shortcut_label("N"),
+                font_mono(10.5),
+                with_alpha(p.accent_text, 0.72),
+            );
+            ui.painter().galley(
+                pos2(crect.right() - 10.0 - sc_g.size().x, crect.center().y - sc_g.size().y * 0.5),
+                sc_g,
+                with_alpha(p.accent_text, 0.72),
+            );
+        }
+        if cresp
+            .on_hover_cursor(CursorIcon::PointingHand)
+            .on_hover_text(s.action_new_note)
+            .clicked()
+        {
+            actions.push(UiAction::OpenCreateModal(None));
+        }
+    }
 
     ui.add_space(6.0);
     hairline_h(ui, p);
@@ -608,6 +596,83 @@ fn render_sidebar_contents(
         actions,
     );
 
+    if modules.show_block && (modules.show_media_library || modules.show_english) {
+        ui.add_space(6.0);
+        hairline_h(ui, p);
+        ui.add_space(5.0);
+
+        let spaces_hdr = if lang == Lang::Ru {
+            "ПРОСТРАНСТВА"
+        } else {
+            "SPACES"
+        };
+        ui.label(
+            egui::RichText::new(spaces_hdr)
+                .font(font_medium(10.0))
+                .color(p.text_muted),
+        );
+        ui.add_space(3.0);
+
+        let row_w = ui.available_width().max(80.0);
+        let space_row = |ui: &mut Ui, id_salt: &str, icon: Icon, label: &str| -> bool {
+            let (r, resp) = ui.allocate_exact_size(vec2(row_w, 26.0), Sense::click());
+            let hov = anim_bool_eased(ctx, resp.id.with(id_salt), resp.hovered(), 0.10);
+            if hov > 0.01 {
+                ui.painter()
+                    .rect_filled(r, CornerRadius::same(6), with_alpha(p.bg_hover, hov));
+            }
+            let icon_col = lerp_color(p.text_secondary, p.accent_text, 0.45 + 0.55 * hov);
+            draw_icon(
+                ui.painter(),
+                Rect::from_center_size(pos2(r.left() + 12.0, r.center().y), vec2(14.0, 14.0)),
+                icon,
+                icon_col,
+            );
+            let fg = lerp_color(p.text_secondary, p.text_primary, 0.65 + 0.35 * hov);
+            let lg = ui
+                .painter()
+                .layout_no_wrap(label.to_string(), font_medium(12.5), fg);
+            ui.painter().galley(
+                pos2(r.left() + 26.0, r.center().y - lg.size().y * 0.5),
+                lg,
+                fg,
+            );
+            resp.on_hover_cursor(CursorIcon::PointingHand).clicked()
+        };
+
+        if modules.show_media_library {
+            if space_row(ui, "mod_media", Icon::Image, s.sb_module_media) {
+                actions.push(UiAction::OpenSidebarModule(SidebarModule::MediaLibrary));
+            }
+        }
+        if modules.show_english {
+            let lang_label = {
+                let raw = modules.study_language.trim();
+                if raw.is_empty() {
+                    s.sb_module_english.to_string()
+                } else if let Some((_, ru, en)) = crate::config::STUDY_LANGUAGE_PRESETS
+                    .iter()
+                    .find(|(id, ru, en)| {
+                        id.eq_ignore_ascii_case(raw)
+                            || ru.eq_ignore_ascii_case(raw)
+                            || en.eq_ignore_ascii_case(raw)
+                    })
+                {
+                    if lang == Lang::Ru {
+                        (*ru).to_string()
+                    } else {
+                        (*en).to_string()
+                    }
+                } else {
+                    raw.to_string()
+                }
+            };
+            if space_row(ui, "mod_lang", Icon::Globe, &lang_label) {
+                actions.push(UiAction::OpenSidebarModule(SidebarModule::English));
+            }
+        }
+    }
+
     ui.add_space(6.0);
     hairline_h(ui, p);
     ui.add_space(6.0);
@@ -623,7 +688,7 @@ fn render_sidebar_contents(
         if filter_active || fresp.hovered() {
             ui.painter().rect_filled(
                 fr,
-                Rounding::same(5.0),
+                CornerRadius::same(5),
                 if *pages_ui.filter != PagesKindFilter::All { p.accent_soft } else { p.bg_hover },
             );
         }
@@ -647,7 +712,7 @@ fn render_sidebar_contents(
             if sresp.hovered() || *pages_ui.sort != PagesSortOrder::NameAsc {
                 ui.painter().rect_filled(
                     sr,
-                    Rounding::same(5.0),
+                    CornerRadius::same(5),
                     if *pages_ui.sort != PagesSortOrder::NameAsc { p.accent_soft } else { p.bg_hover },
                 );
             }
@@ -669,7 +734,7 @@ fn render_sidebar_contents(
             if sresp.hovered() || *pages_ui.sort != PagesSortOrder::NameAsc {
                 ui.painter().rect_filled(
                     sr,
-                    Rounding::same(5.0),
+                    CornerRadius::same(5),
                     if *pages_ui.sort != PagesSortOrder::NameAsc { p.accent_soft } else { p.bg_hover },
                 );
             }
@@ -697,7 +762,7 @@ fn render_sidebar_contents(
         if !expanded_folders.is_empty() {
             let (cr, cresp) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::click());
             if cresp.hovered() {
-                ui.painter().rect_filled(cr, Rounding::same(4.0), p.bg_hover);
+                ui.painter().rect_filled(cr, CornerRadius::same(4), p.bg_hover);
             }
             let cc = cr.center();
             let col = if cresp.hovered() { p.text_primary } else { p.text_muted };
@@ -709,24 +774,6 @@ fn render_sidebar_contents(
             if cresp.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(col_tip).clicked() {
                 actions.push(UiAction::CollapseAllFolders);
             }
-        }
-
-        let (pr, presp) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::click());
-        if presp.hovered() {
-            ui.painter().rect_filled(pr, Rounding::same(4.0), p.bg_hover);
-        }
-        draw_icon(
-            ui.painter(),
-            Rect::from_center_size(pr.center(), vec2(12.0, 12.0)),
-            Icon::Plus,
-            if presp.hovered() { p.accent_text } else { p.text_secondary },
-        );
-        if presp
-            .on_hover_cursor(CursorIcon::PointingHand)
-            .on_hover_text(s.action_new_note)
-            .clicked()
-        {
-            actions.push(UiAction::OpenCreateModal(Some(CreateItemKind::Note)));
         }
     };
 
@@ -743,9 +790,9 @@ fn render_sidebar_contents(
             let g = ui.painter().layout_no_wrap(lbl.to_string(), tab_font.clone(), fg);
             let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + tab_pad, 22.0), Sense::click());
             if active {
-                ui.painter().rect_filled(r, Rounding::same(6.0), p.bg_selected);
+                ui.painter().rect_filled(r, CornerRadius::same(6), p.bg_selected);
             } else if resp.hovered() {
-                ui.painter().rect_filled(r, Rounding::same(6.0), p.bg_hover);
+                ui.painter().rect_filled(r, CornerRadius::same(6), p.bg_hover);
             }
             ui.painter().galley(pos2(r.center().x - g.size().x * 0.5, r.center().y - g.size().y * 0.5), g, fg);
             if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
@@ -834,7 +881,7 @@ fn render_sidebar_contents(
             if hov > 0.01 {
                 ui.painter().rect_filled(
                     rect,
-                    Rounding::same(6.0),
+                    CornerRadius::same(6),
                     with_alpha(p.bg_hover, hov),
                 );
             }
@@ -881,7 +928,7 @@ fn render_sidebar_contents(
                     break_anywhere: true,
                     overflow_character: Some('…'),
                 };
-                let g = ui.fonts(|f| f.layout_job(job));
+                let g = ui.fonts_mut(|f| f.layout_job(job));
                 ui.painter().galley(
                     pos2(rect.left() + 21.0, rect.center().y - g.size().y * 0.5),
                     g,
@@ -930,7 +977,7 @@ fn render_sidebar_contents(
                     if lhov > 0.01 {
                         ui.painter().rect_filled(
                             lrect,
-                            Rounding::same(6.0),
+                            CornerRadius::same(6),
                             with_alpha(p.bg_hover, lhov),
                         );
                     }
@@ -986,17 +1033,16 @@ fn render_search_trigger_with_width(
     let s_hov = anim_bool_eased(ctx, sresp.id.with("hov"), sresp.hovered(), 0.11);
     ui.painter().rect_filled(
         srect,
-        Rounding::same(if show_shortcut { 6.0 } else { 8.0 }),
+        CornerRadius::same((if show_shortcut { 6.0_f32 } else { 8.0_f32 }).round().clamp(0.0, 255.0) as u8),
         lerp_color(p.bg_elevated, p.bg_hover, s_hov),
     );
     ui.painter().rect_stroke(
         srect,
-        Rounding::same(if show_shortcut { 6.0 } else { 8.0 }),
+        CornerRadius::same((if show_shortcut { 6.0_f32 } else { 8.0_f32 }).round().clamp(0.0, 255.0) as u8),
         Stroke::new(
             1.0_f32,
             lerp_color(p.border_hairline, p.border_subtle, s_hov),
-        ),
-    );
+        ), egui::StrokeKind::Inside);
     let ir = Rect::from_center_size(
         pos2(srect.left() + 13.0, srect.center().y),
         vec2(13.0, 13.0),
@@ -1027,7 +1073,7 @@ fn render_search_trigger_with_width(
         break_anywhere: false,
         overflow_character: Some('…'),
     };
-    let sg = ui.fonts(|f| f.layout_job(sjob));
+    let sg = ui.fonts_mut(|f| f.layout_job(sjob));
     ui.painter().galley(
         pos2(srect.left() + 25.0, srect.center().y - sg.size().y * 0.5),
         sg,
@@ -1106,7 +1152,7 @@ fn render_tags_tab_list(
                         .color(p.accent_text),
                 )
                 .fill(p.accent_soft)
-                .rounding(Rounding::same(5.0))
+                .corner_radius(CornerRadius::same(5))
                 .min_size(vec2(0.0, 20.0)),
             );
             if mode_btn.on_hover_cursor(CursorIcon::PointingHand).clicked() {
@@ -1147,9 +1193,8 @@ fn render_tags_tab_list(
             if selected {
                 ui.painter().rect_stroke(
                     resp.rect,
-                    Rounding::same(5.0),
-                    Stroke::new(1.5_f32, p.accent),
-                );
+                    CornerRadius::same(5),
+                    Stroke::new(1.5_f32, p.accent), egui::StrokeKind::Inside);
             }
             if resp.clicked() {
                 actions.push(UiAction::ToggleTagFilter(tag.clone()));
@@ -1158,7 +1203,7 @@ fn render_tags_tab_list(
             resp.context_menu(|ui| {
                 if context_menu_row(ui, p, Icon::Sparkles, s.tag_rename_ctx, false).clicked() {
                     actions.push(UiAction::OpenTagRename(Some(tag_ctx)));
-                    ui.close_menu();
+                    ui.close();
                 }
             });
         }
@@ -1364,7 +1409,7 @@ fn render_pages_and_tags_tree_inner(
                 if filter_active || fresp.hovered() {
                     ui.painter().rect_filled(
                         fr,
-                        Rounding::same(5.0),
+                        CornerRadius::same(5),
                         if *pages_ui.filter != PagesKindFilter::All {
                             p.accent_soft
                         } else {
@@ -1403,7 +1448,7 @@ fn render_pages_and_tags_tree_inner(
                 if sresp.hovered() || *pages_ui.sort != PagesSortOrder::NameAsc {
                     ui.painter().rect_filled(
                         sr,
-                        Rounding::same(5.0),
+                        CornerRadius::same(5),
                         if *pages_ui.sort != PagesSortOrder::NameAsc {
                             p.accent_soft
                         } else {
@@ -1438,7 +1483,7 @@ fn render_pages_and_tags_tree_inner(
                     let (cr, cresp) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::click());
                     if cresp.hovered() {
                         ui.painter()
-                            .rect_filled(cr, Rounding::same(4.0), p.bg_hover);
+                            .rect_filled(cr, CornerRadius::same(4), p.bg_hover);
                     }
                     let cc = cr.center();
                     let col = if cresp.hovered() {
@@ -1485,7 +1530,7 @@ fn render_pages_and_tags_tree_inner(
 
                 let (pr, presp) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::click());
                 if presp.hovered() {
-                    ui.painter().rect_filled(pr, Rounding::same(4.0), p.bg_hover);
+                    ui.painter().rect_filled(pr, CornerRadius::same(4), p.bg_hover);
                 }
                 draw_icon(
                     ui.painter(),
@@ -1525,7 +1570,7 @@ fn render_pages_and_tags_tree_inner(
                 let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + 11.0, 19.0), Sense::click());
                 ui.painter().rect_filled(
                     r,
-                    Rounding::same(5.0),
+                    CornerRadius::same(5),
                     if sel {
                         p.accent_soft
                     } else if resp.hovered() {
@@ -1536,7 +1581,7 @@ fn render_pages_and_tags_tree_inner(
                 );
                 if sel {
                     ui.painter()
-                        .rect_stroke(r, Rounding::same(5.0), Stroke::new(1.0_f32, p.accent));
+                        .rect_stroke(r, CornerRadius::same(5), Stroke::new(1.0_f32, p.accent), egui::StrokeKind::Inside);
                 }
                 ui.painter()
                     .galley(pos2(r.center().x - g.size().x * 0.5, r.center().y - g.size().y * 0.5), g, fg);
@@ -1548,7 +1593,7 @@ fn render_pages_and_tags_tree_inner(
     }
     ui.add_space(4.0);
 
-    let item_drag_id = egui::Id::new("krono_item_drag");
+    let item_drag_id = egui::Id::unique("krono_item_drag");
     let mut item_drag = ui
         .ctx()
         .data(|d| d.get_temp::<ItemDragState>(item_drag_id));
@@ -1571,8 +1616,8 @@ fn render_pages_and_tags_tree_inner(
 
     let mut kb_moved = false;
     let kb_active =
-        !compact_touch && pages_ui.kb_nav.focus_zone == FocusZone::Sidebar && !ui.ctx().wants_keyboard_input();
-    let kb_rows_id = egui::Id::new("krono_sidebar_kb_rows");
+        !compact_touch && pages_ui.kb_nav.focus_zone == FocusZone::Sidebar && !ui.ctx().egui_wants_keyboard_input();
+    let kb_rows_id = egui::Id::unique("krono_sidebar_kb_rows");
     if kb_active {
         let prev_rows: Vec<SidebarKbRow> =
             ui.ctx().data(|d| d.get_temp(kb_rows_id)).unwrap_or_default();
@@ -1685,7 +1730,7 @@ fn render_pages_and_tags_tree_inner(
             }
             ui.painter().rect_filled(
                 root_rect,
-                Rounding::same(6.0),
+                CornerRadius::same(6),
                 if root_hovered {
                     with_alpha(p.accent, 0.16)
                 } else {
@@ -1694,7 +1739,7 @@ fn render_pages_and_tags_tree_inner(
             );
             ui.painter().rect_stroke(
                 root_rect,
-                Rounding::same(6.0),
+                CornerRadius::same(6),
                 Stroke::new(
                     if root_hovered { 1.4_f32 } else { 1.0_f32 },
                     if root_hovered {
@@ -1702,8 +1747,7 @@ fn render_pages_and_tags_tree_inner(
                     } else {
                         p.border_hairline
                     },
-                ),
-            );
+                ), egui::StrokeKind::Inside);
             let root_lbl = if lang == Lang::Ru {
                 "В корень хранилища"
             } else {
@@ -1738,9 +1782,9 @@ fn render_pages_and_tags_tree_inner(
                 if let Some(pos) = ptr_pos {
                     let gp = ui.ctx().layer_painter(egui::LayerId::new(
                         egui::Order::Tooltip,
-                        egui::Id::new("krono_item_drag_ghost"),
+                        egui::Id::unique("krono_item_drag_ghost"),
                     ));
-                    let gg = ui.ctx().fonts(|f| {
+                    let gg = ui.ctx().fonts_mut(|f| {
                         f.layout_no_wrap(st.label.clone(), font_medium(12.0), p.text_primary)
                     });
                     let ghost_w = (gg.size().x + 36.0).clamp(100.0, 220.0);
@@ -1748,15 +1792,14 @@ fn render_pages_and_tags_tree_inner(
                         Rect::from_min_size(pos + vec2(10.0, -12.0), vec2(ghost_w, 26.0));
                     gp.rect_filled(
                         ghost_r.translate(vec2(0.0, 3.0)),
-                        Rounding::same(7.0),
+                        CornerRadius::same(7),
                         Color32::from_rgba_unmultiplied(0, 0, 0, 55),
                     );
-                    gp.rect_filled(ghost_r, Rounding::same(6.0), p.bg_elevated);
+                    gp.rect_filled(ghost_r, CornerRadius::same(6), p.bg_elevated);
                     gp.rect_stroke(
                         ghost_r,
-                        Rounding::same(6.0),
-                        Stroke::new(1.2_f32, p.accent),
-                    );
+                        CornerRadius::same(6),
+                        Stroke::new(1.2_f32, p.accent), egui::StrokeKind::Inside);
                     draw_icon(
                         &gp,
                         Rect::from_center_size(
@@ -1821,9 +1864,8 @@ fn render_pages_and_tags_tree_inner(
                 if selected {
                     ui.painter().rect_stroke(
                         resp.rect,
-                        Rounding::same(5.0),
-                        Stroke::new(1.5_f32, p.accent),
-                    );
+                        CornerRadius::same(5),
+                        Stroke::new(1.5_f32, p.accent), egui::StrokeKind::Inside);
                 }
                 if resp.clicked() {
                     actions.push(UiAction::ToggleTagFilter(tag.clone()));
@@ -1832,7 +1874,7 @@ fn render_pages_and_tags_tree_inner(
                 resp.context_menu(|ui| {
                     if context_menu_row(ui, p, Icon::Sparkles, s.tag_rename_ctx, false).clicked() {
                         actions.push(UiAction::OpenTagRename(Some(tag_ctx)));
-                        ui.close_menu();
+                        ui.close();
                     }
                 });
             }
@@ -1943,7 +1985,7 @@ fn render_folder_node(
         });
     }
 
-    let folder_drag_id = egui::Id::new("krono_folder_drag");
+    let folder_drag_id = egui::Id::unique("krono_folder_drag");
     let mut drag_state = ui
         .ctx()
         .data(|d| d.get_temp::<FolderDragState>(folder_drag_id));
@@ -2079,7 +2121,7 @@ fn render_folder_node(
             if hov > 0.01 {
                 ui.painter().rect_filled(
                     rect,
-                    Rounding::same(6.0),
+                    CornerRadius::same(6),
                     with_alpha(p.bg_hover, hov),
                 );
             }
@@ -2151,14 +2193,13 @@ fn render_folder_node(
                         *drop_target = Some(folder_path.clone());
                         ui.painter().rect_filled(
                             rect,
-                            Rounding::same(6.0),
+                            CornerRadius::same(6),
                             with_alpha(p.accent, 0.16),
                         );
                         ui.painter().rect_stroke(
                             rect,
-                            Rounding::same(6.0),
-                            Stroke::new(1.5_f32, p.accent),
-                        );
+                            CornerRadius::same(6),
+                            Stroke::new(1.5_f32, p.accent), egui::StrokeKind::Inside);
                     }
                 }
             }
@@ -2171,9 +2212,8 @@ fn render_folder_node(
             if sel_k == folder_path {
                 ui.painter().rect_stroke(
                     rect,
-                    Rounding::same(6.0),
-                    Stroke::new(1.5_f32, p.accent),
-                );
+                    CornerRadius::same(6),
+                    Stroke::new(1.5_f32, p.accent), egui::StrokeKind::Inside);
                 if moved {
                     resp.scroll_to_me(Some(egui::Align::Center));
                 }
@@ -2199,7 +2239,7 @@ fn render_folder_node(
                 let pin_ic = if is_pinned { Icon::PinOff } else { Icon::Pin };
                 if context_menu_row(ui, p, pin_ic, pin_lbl, false).clicked() {
                     actions.push(UiAction::TogglePinFolder(folder_ctx.clone()));
-                    ui.close_menu();
+                    ui.close();
                 }
                 if !is_daily_root {
                     ui.add_space(3.0);
@@ -2210,28 +2250,28 @@ fn render_folder_node(
                             folder: folder_ctx.clone(),
                             kind: CreateItemKind::Note,
                         });
-                        ui.close_menu();
+                        ui.close();
                     }
                     if context_menu_row(ui, p, Icon::Board, s.folder_ctx_new_board, false).clicked() {
                         actions.push(UiAction::CreateInFolder {
                             folder: folder_ctx.clone(),
                             kind: CreateItemKind::Board,
                         });
-                        ui.close_menu();
+                        ui.close();
                     }
                     if context_menu_row(ui, p, Icon::Table, s.folder_ctx_new_table, false).clicked() {
                         actions.push(UiAction::CreateInFolder {
                             folder: folder_ctx.clone(),
                             kind: CreateItemKind::Table,
                         });
-                        ui.close_menu();
+                        ui.close();
                     }
                     if context_menu_row(ui, p, Icon::Canvas, s.folder_ctx_new_canvas, false).clicked() {
                         actions.push(UiAction::CreateInFolder {
                             folder: folder_ctx.clone(),
                             kind: CreateItemKind::Canvas,
                         });
-                        ui.close_menu();
+                        ui.close();
                     }
                     ui.add_space(3.0);
                     hairline_h(ui, p);
@@ -2240,14 +2280,14 @@ fn render_folder_node(
                         .clicked()
                     {
                         actions.push(UiAction::StartCreateSubfolder(folder_ctx.clone()));
-                        ui.close_menu();
+                        ui.close();
                     }
                     ui.add_space(3.0);
                     hairline_h(ui, p);
                     ui.add_space(3.0);
                     if context_menu_row(ui, p, Icon::Trash, s.folder_ctx_delete, true).clicked() {
                         actions.push(UiAction::DeleteFolder(folder_ctx));
-                        ui.close_menu();
+                        ui.close();
                     }
                 }
             });
@@ -2394,7 +2434,7 @@ fn render_folder_node(
                             if let Some((_, target_r)) = group.get(st.target_in_group) {
                                 let ph_y = crate::ui::motion::anim_value_smooth(
                                     ui.ctx(),
-                                    egui::Id::new("fld_ph_y"),
+                                    egui::Id::unique("fld_ph_y"),
                                     target_r.top(),
                                     0.11,
                                 );
@@ -2404,14 +2444,13 @@ fn render_folder_node(
                                 );
                                 ui.painter().rect_filled(
                                     ph_r,
-                                    Rounding::same(6.0),
+                                    CornerRadius::same(6),
                                     with_alpha(p.accent, 0.10),
                                 );
                                 ui.painter().rect_stroke(
                                     ph_r,
-                                    Rounding::same(6.0),
-                                    Stroke::new(1.0_f32, with_alpha(p.accent, 0.45)),
-                                );
+                                    CornerRadius::same(6),
+                                    Stroke::new(1.0_f32, with_alpha(p.accent, 0.45)), egui::StrokeKind::Inside);
                             }
 
                             // Floating lifted ghost folder row under cursor
@@ -2424,19 +2463,18 @@ fn render_folder_node(
                             );
                             let gp = ui.ctx().layer_painter(egui::LayerId::new(
                                 egui::Order::Tooltip,
-                                egui::Id::new("krono_folder_drag_ghost"),
+                                egui::Id::unique("krono_folder_drag_ghost"),
                             ));
                             gp.rect_filled(
                                 ghost_r.translate(vec2(0.0, 3.0)),
-                                Rounding::same(7.0),
+                                CornerRadius::same(7),
                                 Color32::from_rgba_unmultiplied(0, 0, 0, 55),
                             );
-                            gp.rect_filled(ghost_r, Rounding::same(6.0), p.bg_elevated);
+                            gp.rect_filled(ghost_r, CornerRadius::same(6), p.bg_elevated);
                             gp.rect_stroke(
                                 ghost_r,
-                                Rounding::same(6.0),
-                                Stroke::new(1.2_f32, p.accent),
-                            );
+                                CornerRadius::same(6),
+                                Stroke::new(1.2_f32, p.accent), egui::StrokeKind::Inside);
                             draw_icon(
                                 &gp,
                                 Rect::from_center_size(
@@ -2450,7 +2488,7 @@ fn render_folder_node(
                                 },
                                 p.accent_text,
                             );
-                            let gg = ui.ctx().fonts(|f| {
+                            let gg = ui.ctx().fonts_mut(|f| {
                                 f.layout_no_wrap(st.label.clone(), font_medium(12.5), p.text_primary)
                             });
                             gp.galley(
@@ -2609,7 +2647,7 @@ fn render_entry_row_with_menu_kb(
     if !compact_touch && !in_pinned && resp.drag_started() {
         let folder_drag_active = ui
             .ctx()
-            .data(|d| d.get_temp::<FolderDragState>(egui::Id::new("krono_folder_drag")))
+            .data(|d| d.get_temp::<FolderDragState>(egui::Id::unique("krono_folder_drag")))
             .is_some();
         if !folder_drag_active {
             if let Some(pos) = ui
@@ -2619,7 +2657,7 @@ fn render_entry_row_with_menu_kb(
             {
                 ui.ctx().data_mut(|d| {
                     d.insert_temp(
-                        egui::Id::new("krono_item_drag"),
+                        egui::Id::unique("krono_item_drag"),
                         ItemDragState {
                             path: entry.path().to_string(),
                             label: entry.title().to_string(),
@@ -2635,9 +2673,8 @@ fn render_entry_row_with_menu_kb(
     if let Some(moved) = kb_moved {
         ui.painter().rect_stroke(
             resp.rect,
-            Rounding::same(6.0),
-            Stroke::new(1.5_f32, p.accent),
-        );
+            CornerRadius::same(6),
+            Stroke::new(1.5_f32, p.accent), egui::StrokeKind::Inside);
         if moved {
             resp.scroll_to_me(Some(egui::Align::Center));
         }
@@ -2650,7 +2687,7 @@ fn render_entry_row_with_menu_kb(
         ui.spacing_mut().item_spacing.y = 2.0;
         if context_menu_row(ui, p, entry.icon(false), s.open_btn, false).clicked() {
             entry.push_open(actions);
-            ui.close_menu();
+            ui.close();
         }
         let split_target = match entry {
             TreeEntry::Note(n) => Some(crate::ui::NavTarget::Note(n.path.clone())),
@@ -2662,7 +2699,7 @@ fn render_entry_row_with_menu_kb(
         if let Some(st) = split_target {
             if context_menu_row(ui, p, Icon::Split, s.sidebar_ctx_open_right, false).clicked() {
                 actions.push(UiAction::OpenInSplit(st));
-                ui.close_menu();
+                ui.close();
             }
         }
         let pinned = entry.pinned();
@@ -2680,22 +2717,22 @@ fn render_entry_row_with_menu_kb(
         .clicked()
         {
             actions.push(UiAction::TogglePin(entry.path().to_string()));
-            ui.close_menu();
+            ui.close();
         }
         if context_menu_row(ui, p, Icon::Edit, s.rename_btn, false).clicked() {
             actions.push(UiAction::StartRename(entry.path().to_string()));
-            ui.close_menu();
+            ui.close();
         }
         if context_menu_row(ui, p, Icon::Copy, s.duplicate_btn, false).clicked() {
             actions.push(UiAction::DuplicateNote(entry.path().to_string()));
-            ui.close_menu();
+            ui.close();
         }
         ui.add_space(2.0);
         hairline_h(ui, p);
         ui.add_space(2.0);
         if context_menu_row(ui, p, Icon::Trash, s.delete_btn, true).clicked() {
             actions.push(UiAction::RequestDelete(entry.path().to_string()));
-            ui.close_menu();
+            ui.close();
         }
     });
 }
@@ -2721,7 +2758,7 @@ fn touch_entry_row(
         Color32::TRANSPARENT
     };
     if bg.a() > 0 {
-        ui.painter().rect_filled(rect, Rounding::same(7.0), bg);
+        ui.painter().rect_filled(rect, CornerRadius::same(7), bg);
     }
 
     let icon_x = rect.left() + 8.0 + indent_px;
@@ -2756,7 +2793,7 @@ fn touch_entry_row(
         break_anywhere: false,
         overflow_character: Some('…'),
     };
-    let title_g = ui.fonts(|f| f.layout_job(job));
+    let title_g = ui.fonts_mut(|f| f.layout_job(job));
     ui.painter().galley(
         pos2(text_left, rect.center().y - title_g.size().y * 0.5),
         title_g,

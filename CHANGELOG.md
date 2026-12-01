@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.3 (2026-12-01)
+
+### Highlights
+- **egui / eframe 0.37 Migration**: upgraded the desktop UI engine from `0.29` to `0.37` with the new `skrifa` + `vello_cpu` text renderer, updated `Panel`/`Popup`/`CornerRadius`/`ScrollSource` APIs, and cleaner high-DPI rendering.
+- **Unified Liquid Glass UI**: seamless screen-space frosted glass across the sidebar, custom titlebar, topbar, inspector, main workspace background, cards, and modals, with a single Liquid Glass toggle + real-time blur-radius slider and 4-slot GPU texture caching (zero frame lag).
+- **Refreshed Sidebar & Navigation**: clean evenly-spaced primary icon dock (removed duplicate settings gear), full-width theme-adaptive `+ Create` (`Ctrl+N`) CTA button, dedicated `Spaces` section for Media Library and Language study, and clicking the Notes icon opens the clean Start / Empty page.
+- **Visual README**: updated English `README.md` with fresh `egui 0.37` Chronos & Paper screenshots.
+
 ## 0.3.1 (2026-11-22)
 
 ### Highlights

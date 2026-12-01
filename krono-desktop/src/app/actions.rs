@@ -198,19 +198,17 @@ impl KronoApp {
                     }
                 }
                 UiAction::ReturnToNotesTab => {
-                    let target = match self.last_notes_tab_mode {
-                        ViewMode::Canvas if self.active_canvas.path.is_some() => ViewMode::Canvas,
-                        ViewMode::Collection if self.active_collection.path.is_some() => {
-                            ViewMode::Collection
-                        }
-                        _ => ViewMode::Editor,
-                    };
-                    if self.view_mode != target {
+                    self.save_current_note();
+                    let was_empty = self.view_mode == ViewMode::Editor
+                        && self.selected_path.is_none()
+                        && self.split.right.is_none();
+                    self.enter_empty_state();
+                    if !was_empty {
                         self.view_anim_at = Some(Instant::now());
                     }
-                    self.view_mode = target;
-                    self.previous_view_mode = target;
-                    self.mobile_showing_list = self.last_notes_showing_list;
+                    self.previous_view_mode = ViewMode::Editor;
+                    self.last_notes_tab_mode = ViewMode::Editor;
+                    self.mobile_showing_list = false;
                     self.drawer_sidebar_open = false;
                     self.drawer_inspector_open = false;
                 }
@@ -535,7 +533,7 @@ impl KronoApp {
                 UiAction::CopyText(text) => {
                     self.copied_code_hash = Some(hash_str(&text));
                     self.copied_code_at = Some(Instant::now());
-                    ctx.output_mut(|o| o.copied_text = text);
+                    ctx.copy_text(text);
                 }
                 UiAction::ApplyVaultDir(dir) => self.switch_vault(&dir),
                 UiAction::OpenVaultFolder => {
@@ -684,7 +682,7 @@ impl KronoApp {
                 UiAction::OpenGraphForNode(path) => {
                     self.graph_state
                         .sync_if_needed(&self.notes, &self.collections, &self.all_links);
-                    self.graph_state.focus_node(&path, ctx.screen_rect());
+                    self.graph_state.focus_node(&path, ctx.viewport_rect());
                     if self.view_mode != ViewMode::Graph {
                         self.view_anim_at = Some(Instant::now());
                     }

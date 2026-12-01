@@ -198,16 +198,16 @@ impl KronoApp {
             return;
         }
         let editor_id = if self.editor_mode == EditorMode::Split {
-            egui::Id::new("krono_md_editor_split")
+            egui::Id::unique("krono_md_editor_split")
         } else {
-            egui::Id::new("krono_md_editor_main")
+            egui::Id::unique("krono_md_editor_main")
         };
         let char_count = self.current_doc.body.chars().count();
         let mut inserted = false;
 
         if let Some(mut state) = egui::TextEdit::load_state(ctx, editor_id) {
             if let Some(range) = state.cursor.char_range() {
-                let char_pos = range.primary.index.min(char_count);
+                let char_pos = range.primary.index.0.min(char_count);
                 let byte_pos = self
                     .current_doc
                     .body
@@ -434,13 +434,14 @@ impl KronoApp {
         };
 
         for (idx, df) in dropped.into_iter().enumerate() {
-            if let Some(path) = df.path {
+            let path = df.path();
+            if path.is_file() {
                 if !is_image_ext(&path.to_string_lossy()) {
                     continue;
                 }
                 let existing = self.existing_paths_set();
                 self.watcher.mark_internal_change();
-                match import_image_file_to_assets(&self.config.vault_dir, &path, &existing) {
+                match import_image_file_to_assets(&self.config.vault_dir, path, &existing) {
                     Ok((rel_path, bytes, modified, size)) => {
                         let dims = image_dimensions_from_bytes(&bytes);
                         self.handle_imported_image(
@@ -456,11 +457,15 @@ impl KronoApp {
                     }
                     Err(e) => self.push_toast(e, ToastKind::Error),
                 }
-            } else if let Some(bytes) = df.bytes {
-                let name = if df.name.is_empty() {
+            } else if let Ok(bytes) = df.bytes() {
+                let raw_name = path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("dropped.png");
+                let name = if raw_name.is_empty() {
                     "dropped.png".to_string()
                 } else {
-                    df.name
+                    raw_name.to_string()
                 };
                 if !is_image_ext(&name) {
                     continue;

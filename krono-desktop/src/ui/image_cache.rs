@@ -4,7 +4,7 @@ use crate::ui::components::icon_button;
 use crate::ui::icons::Icon;
 use crate::ui::theme::{font_medium, font_mono, ThemePalette};
 use eframe::egui::{
-    self, pos2, vec2, Align2, Color32, CursorIcon, Rect, Rounding, Sense, Stroke, TextureHandle,
+    self, pos2, vec2, Align2, Color32, CursorIcon, Rect, CornerRadius, Sense, Stroke, TextureHandle,
     TextureId, TextureOptions, Vec2,
 };
 use image::{codecs::png::PngEncoder, ImageEncoder};
@@ -160,34 +160,34 @@ pub fn render_image_lightbox(
     }
 
     let s = strings(lang);
-    let screen = ctx.screen_rect();
+    let screen = ctx.viewport_rect();
     let tex_info = cache.get_or_load(ctx, vault_dir, &rel_path);
 
-    egui::Area::new(egui::Id::new("krono_image_lightbox_backdrop"))
+    egui::Area::new(egui::Id::unique("krono_image_lightbox_backdrop"))
         .order(egui::Order::Foreground)
         .fixed_pos(screen.min)
         .show(ctx, |ui| {
             let resp = ui.allocate_response(screen.size(), Sense::click());
             ui.painter()
-                .rect_filled(screen, Rounding::ZERO, Color32::from_rgba_unmultiplied(8, 8, 10, 214));
+                .rect_filled(screen, CornerRadius::ZERO, Color32::from_rgba_unmultiplied(8, 8, 10, 214));
             if resp.clicked() {
                 *open_path = None;
             }
         });
 
-    egui::Area::new(egui::Id::new("krono_image_lightbox_card"))
+    egui::Area::new(egui::Id::unique("krono_image_lightbox_card"))
         .order(egui::Order::Foreground)
         .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
         .show(ctx, |ui| {
             let max_w = (screen.width() * 0.88).max(240.0);
             let max_h = (screen.height() * 0.86).max(200.0);
 
-            egui::Frame::none()
+            egui::Frame::NONE
                 .fill(p.bg_elevated)
                 .stroke(Stroke::new(1.0_f32, p.border_subtle))
-                .rounding(Rounding::same(12.0))
+                .corner_radius(CornerRadius::same(12))
                 .shadow(p.shadow_floating)
-                .inner_margin(egui::Margin::same(14.0))
+                .inner_margin(egui::Margin::same(14))
                 .show(ui, |ui| {
                     let body_max_w = (max_w - 28.0).max(200.0);
                     let body_max_h = (max_h - 72.0).max(120.0);
@@ -225,9 +225,8 @@ pub fn render_image_lightbox(
                         );
                         ui.painter().rect_stroke(
                             img_rect,
-                            Rounding::same(6.0),
-                            Stroke::new(1.0_f32, p.border_hairline),
-                        );
+                            CornerRadius::same(6),
+                            Stroke::new(1.0_f32, p.border_hairline), egui::StrokeKind::Inside);
                         if img_resp.on_hover_cursor(CursorIcon::ZoomOut).clicked() {
                             *open_path = None;
                         }

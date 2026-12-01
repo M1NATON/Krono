@@ -6,7 +6,7 @@ use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::motion::{anim_bool_eased, with_alpha};
 use crate::ui::theme::{font_body, font_medium, font_mono, font_semibold, ThemePalette};
 use eframe::egui::{
-    self, pos2, vec2, Align, Color32, CursorIcon, Margin, Rect, Rounding, Sense, Stroke, Ui,
+    self, pos2, vec2, Align, Color32, CursorIcon, Margin, Rect, CornerRadius, Sense, Stroke, Ui,
 };
 use krono_core::collection::{CollectionDoc, ColumnDef, ColumnType, RecordItem};
 use std::collections::HashMap;
@@ -70,11 +70,11 @@ pub fn render_embedded_board_widget(
         .unwrap_or_default();
 
     let Some(group_col) = find_group_column(doc) else {
-        egui::Frame::none()
+        egui::Frame::NONE
             .fill(p.bg_card)
             .stroke(Stroke::new(1.0_f32, p.border_subtle))
-            .rounding(Rounding::same(10.0))
-            .inner_margin(Margin::same(12.0))
+            .corner_radius(CornerRadius::same(10))
+            .inner_margin(Margin::same(12))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(
@@ -123,11 +123,11 @@ pub fn render_embedded_board_widget(
         .map(|v| v.len())
         .unwrap_or(0);
 
-    egui::Frame::none()
+    egui::Frame::NONE
         .fill(p.bg_card)
         .stroke(Stroke::new(1.0_f32, p.border_subtle))
-        .rounding(Rounding::same(10.0))
-        .inner_margin(Margin::same(12.0))
+        .corner_radius(CornerRadius::same(10))
+        .inner_margin(Margin::same(12))
         .show(ui, |ui| {
             let full_w = ui.available_width().max(220.0);
             ui.set_width(full_w);
@@ -146,7 +146,7 @@ pub fn render_embedded_board_widget(
                     .painter()
                     .layout_no_wrap(prog_txt, font_mono(10.5), p.text_secondary);
                 let (pr, _) = ui.allocate_exact_size(vec2(pg.size().x + 12.0, 18.0), Sense::hover());
-                ui.painter().rect_filled(pr, Rounding::same(9.0), p.bg_input);
+                ui.painter().rect_filled(pr, CornerRadius::same(9), p.bg_input);
                 ui.painter().galley(
                     pos2(pr.center().x - pg.size().x * 0.5, pr.center().y - pg.size().y * 0.5),
                     pg,
@@ -166,14 +166,14 @@ pub fn render_embedded_board_widget(
             if total_cards > 0 {
                 ui.add_space(6.0);
                 let (bar_r, _) = ui.allocate_exact_size(vec2(full_w, 3.0), Sense::hover());
-                ui.painter().rect_filled(bar_r, Rounding::same(1.5), p.bg_input);
+                ui.painter().rect_filled(bar_r, CornerRadius::same(2), p.bg_input);
                 let ratio = (done_cards as f32 / total_cards as f32).clamp(0.0, 1.0);
                 if ratio > 0.0 {
                     let fill_r = Rect::from_min_size(
                         bar_r.min,
                         vec2((bar_r.width() * ratio).max(4.0), bar_r.height()),
                     );
-                    ui.painter().rect_filled(fill_r, Rounding::same(1.5), p.success);
+                    ui.painter().rect_filled(fill_r, CornerRadius::same(2), p.success);
                 }
             }
 
@@ -201,11 +201,11 @@ pub fn render_embedded_board_widget(
                                 ui.set_width(ideal_col_w);
                                 ui.set_max_width(ideal_col_w);
 
-                                egui::Frame::none()
+                                egui::Frame::NONE
                                     .fill(p.bg_sidebar)
                                     .stroke(Stroke::new(1.0_f32, p.border_hairline))
-                                    .rounding(Rounding::same(8.0))
-                                    .inner_margin(Margin::same(8.0))
+                                    .corner_radius(CornerRadius::same(8))
+                                    .inner_margin(Margin::same(8))
                                     .show(ui, |ui| {
                                         let inner_w = (ideal_col_w - 16.0).max(120.0);
                                         ui.set_width(inner_w);
@@ -236,11 +236,11 @@ pub fn render_embedded_board_widget(
                                         // Cards
                                         let col_len = cards.len();
                                         for (card_idx, rec) in cards.iter().enumerate() {
-                                            egui::Frame::none()
+                                            egui::Frame::NONE
                                                 .fill(p.bg_card)
                                                 .stroke(Stroke::new(1.0_f32, p.border_hairline))
-                                                .rounding(Rounding::same(7.0))
-                                                .inner_margin(Margin::symmetric(8.0, 7.0))
+                                                .corner_radius(CornerRadius::same(7))
+                                                .inner_margin(Margin::symmetric(8, 7))
                                                 .show(ui, |ui| {
                                                     let cw = (inner_w - 16.0).max(96.0);
                                                     ui.set_width(cw);
@@ -402,7 +402,7 @@ pub fn render_embedded_board_widget(
                                             if ahov > 0.01 {
                                                 ui.painter().rect_filled(
                                                     ar,
-                                                    Rounding::same(5.0),
+                                                    CornerRadius::same(5),
                                                     with_alpha(p.bg_hover, ahov),
                                                 );
                                             }
@@ -471,7 +471,7 @@ fn mini_pill_btn(
     } else {
         p.text_muted
     };
-    ui.painter().rect_filled(rect, Rounding::same(4.0), bg);
+    ui.painter().rect_filled(rect, CornerRadius::same(4), bg);
     let g = ui
         .painter()
         .layout_no_wrap(label.to_string(), font_mono(10.5), fg);

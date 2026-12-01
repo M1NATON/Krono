@@ -21,7 +21,7 @@ use crate::ui::theme::{
 };
 use crate::ui::{EditorPrefs, SettingsTab, UiAction};
 use eframe::egui::{
-    self, pos2, vec2, Color32, CursorIcon, FontId, Pos2, Rect, Rounding, Sense, Stroke,
+    self, pos2, vec2, Color32, CursorIcon, FontId, Pos2, Rect, CornerRadius, Sense, Stroke,
     TextFormat, Ui,
 };
 use egui::text::LayoutJob;
@@ -373,7 +373,7 @@ pub fn render_markdown_editor_chunk(
         let (primary, secondary) = st
             .cursor
             .char_range()
-            .map(|r| (r.primary.index.min(total), r.secondary.index.min(total)))
+            .map(|r| (r.primary.index.0.min(total), r.secondary.index.0.min(total)))
             .unwrap_or((total, total));
         let next_primary = if word_nav_dir < 0 {
             prev_word_boundary_char(body, primary)
@@ -591,11 +591,11 @@ pub fn render_markdown_editor_chunk(
         ui.data(|d| d.get_temp::<(usize, usize, String)>(paste_hint_id))
     {
         let mut clear_hint = false;
-        egui::Frame::none()
+        egui::Frame::NONE
             .fill(p.bg_elevated)
             .stroke(Stroke::new(1.0_f32, p.border_subtle))
-            .rounding(Rounding::same(7.0))
-            .inner_margin(egui::Margin::symmetric(10.0, 5.0))
+            .corner_radius(CornerRadius::same(7))
+            .inner_margin(egui::Margin::symmetric(10, 5))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(
@@ -611,7 +611,7 @@ pub fn render_markdown_editor_chunk(
                                     .color(p.accent_text),
                             )
                             .fill(p.accent_soft)
-                            .rounding(Rounding::same(5.0)),
+                            .corner_radius(CornerRadius::same(5)),
                         )
                         .clicked()
                     {
@@ -681,9 +681,9 @@ pub fn render_markdown_editor_chunk(
     let font_size = prefs.font_size;
     let heading_serif = prefs.heading_serif;
     let palette = *p;
-    let mut layouter = |ui: &Ui, text: &str, wrap_width: f32| {
-        let job = build_editor_layout_job(text, wrap_width, font_size, heading_serif, &palette);
-        ui.fonts(|f| f.layout_job(job))
+    let mut layouter = |ui: &Ui, text: &dyn egui::TextBuffer, wrap_width: f32| {
+        let job = build_editor_layout_job(text.as_str(), wrap_width, font_size, heading_serif, &palette);
+        ui.fonts_mut(|f| f.layout_job(job))
     };
 
     let prev_body = ui
@@ -695,22 +695,19 @@ pub fn render_markdown_editor_chunk(
     ui.visuals_mut().text_cursor.blink = false;
     let mut output = egui::TextEdit::multiline(body)
         .id(editor_id)
-        .frame(false)
+        .frame(egui::Frame::NONE)
         .desired_width(f32::INFINITY)
         .desired_rows(desired_rows)
-        .margin(egui::Margin::symmetric(0.0, 4.0))
+        .margin(egui::Margin::symmetric(0, 4))
         .layouter(&mut layouter)
         .show(ui);
     ui.visuals_mut().text_cursor = prev_cursor_vis;
 
     if did_undo_redo || word_nav_dir != 0 || word_del_dir != 0 {
         if let Some(cr) = output.state.cursor.char_range() {
-            let caret_c = output
-                .galley
-                .from_ccursor(egui::text::CCursor::new(cr.primary.index));
             let caret_rect = output
                 .galley
-                .pos_from_cursor(&caret_c)
+                .pos_from_cursor(cr.primary)
                 .translate(output.galley_pos.to_vec2())
                 .expand2(vec2(8.0, 24.0));
             ui.scroll_to_rect(caret_rect, None);
@@ -782,7 +779,7 @@ pub fn render_markdown_editor_chunk(
             .state
             .cursor
             .char_range()
-            .map(|r| r.primary.index)
+            .map(|r| r.primary.index.0)
             .unwrap_or_else(|| body.chars().count());
         if !(was_popup_open && (pop_enter || pop_tab)) {
             let mut next_cursor: Option<usize> = None;
@@ -812,8 +809,8 @@ pub fn render_markdown_editor_chunk(
         .cursor
         .char_range()
         .map(|r| {
-            let a = r.primary.index;
-            let b = r.secondary.index;
+            let a = r.primary.index.0;
+            let b = r.secondary.index.0;
             if a <= b { (a, b) } else { (b, a) }
         })
         .unwrap_or((0, 0));
@@ -830,7 +827,7 @@ pub fn render_markdown_editor_chunk(
         .state
         .cursor
         .char_range()
-        .map(|r| r.primary.index);
+        .map(|r| r.primary.index.0);
     let spell_ctx_id = editor_id.with("spell_ctx_word");
     let spell_alt_id = editor_id.with("spell_alt_popup");
     let mut misspelled_rects: Vec<(SpellWordSpan, Vec<Rect>)> = Vec::new();
@@ -909,12 +906,12 @@ pub fn render_markdown_editor_chunk(
             .order(egui::Order::Foreground)
             .fixed_pos(popup_pos)
             .show(ui.ctx(), |ui| {
-                egui::Frame::none()
+                egui::Frame::NONE
                     .fill(p.bg_elevated)
                     .stroke(Stroke::new(1.0_f32, p.border_subtle))
-                    .rounding(Rounding::same(8.0))
+                    .corner_radius(CornerRadius::same(8))
                     .shadow(p.shadow_floating)
-                    .inner_margin(egui::Margin::same(6.0))
+                    .inner_margin(egui::Margin::same(6))
                     .show(ui, |ui| {
                         ui.set_width(190.0);
                         if sugs.is_empty() {
@@ -987,7 +984,7 @@ pub fn render_markdown_editor_chunk(
                     {
                         replace_char_span_in_body(ui, editor_id, body, cs, ce, sug);
                         changed = true;
-                        ui.close_menu();
+                        ui.close();
                     }
                 }
             }
@@ -1001,7 +998,7 @@ pub fn render_markdown_editor_chunk(
             .clicked()
             {
                 extra_action = Some(UiAction::AddWordToDictionary(word));
-                ui.close_menu();
+                ui.close();
             }
             crate::ui::components::hairline_h(ui, p);
         }
@@ -1018,7 +1015,7 @@ pub fn render_markdown_editor_chunk(
             if apply_smart_cleanup(ui, editor_id, body, cleanup_lang) {
                 changed = true;
             }
-            ui.close_menu();
+            ui.close();
         }
         if sel_a_ctx < sel_b_ctx
             && crate::ui::components::context_menu_row(
@@ -1034,7 +1031,7 @@ pub fn render_markdown_editor_chunk(
                 start_char: sel_a_ctx,
                 end_char: sel_b_ctx,
             });
-            ui.close_menu();
+            ui.close();
         }
     });
 
@@ -1074,7 +1071,7 @@ pub fn render_markdown_editor_chunk(
             .state
             .cursor
             .char_range()
-            .map(|r| r.primary.index)
+            .map(|r| r.primary.index.0)
             .unwrap_or(0);
 
         if let Some(trigger) = detect_assist_trigger(
@@ -1110,10 +1107,9 @@ pub fn render_markdown_editor_chunk(
 
                 let has_candidates = !slash_items.is_empty() || !note_items.is_empty();
                 if has_candidates {
-                    let caret_cursor = output
+                    let local_rect = output
                         .galley
-                        .from_ccursor(egui::text::CCursor::new(cursor_char));
-                    let local_rect = output.galley.pos_from_cursor(&caret_cursor);
+                        .pos_from_cursor(egui::text::CCursor::new(cursor_char));
                     let anchor = output.galley_pos
                         + vec2(local_rect.left(), local_rect.bottom().max(local_rect.top() + font_size));
 
@@ -1241,10 +1237,8 @@ fn word_galley_rects(
     if start_char >= end_char {
         return Vec::new();
     }
-    let c0 = galley.from_ccursor(egui::text::CCursor::new(start_char));
-    let c1 = galley.from_ccursor(egui::text::CCursor::new(end_char));
-    let p0 = galley.pos_from_cursor(&c0);
-    let p1 = galley.pos_from_cursor(&c1);
+    let p0 = galley.pos_from_cursor(egui::text::CCursor::new(start_char));
+    let p1 = galley.pos_from_cursor(egui::text::CCursor::new(end_char));
     if (p0.min.y - p1.min.y).abs() < 2.0 {
         let min_x = galley_pos.x + p0.min.x.min(p1.min.x);
         let max_x = galley_pos.x + p0.min.x.max(p1.min.x);
@@ -1291,8 +1285,8 @@ fn raw_state_selection_range(ui: &Ui, editor_id: egui::Id, body: &str) -> (usize
         .cursor
         .char_range()
         .map(|r| {
-            let a = r.primary.index.min(total);
-            let b = r.secondary.index.min(total);
+            let a = r.primary.index.0.min(total);
+            let b = r.secondary.index.0.min(total);
             if a <= b { (a, b) } else { (b, a) }
         })
         .unwrap_or((total, total))
@@ -1362,7 +1356,7 @@ fn apply_smart_cleanup(
         let cur = state
             .cursor
             .char_range()
-            .map(|r| r.primary.index.min(end_c))
+            .map(|r| r.primary.index.0.min(end_c))
             .unwrap_or(end_c);
         state.cursor.set_char_range(Some(egui::text::CCursorRange::one(
             egui::text::CCursor::new(cur),
@@ -1398,7 +1392,7 @@ fn toolbar_icon_chip(
         with_alpha(p.bg_hover, hov)
     };
     if bg.a() > 0 {
-        ui.painter().rect_filled(rect, Rounding::same(5.0), bg);
+        ui.painter().rect_filled(rect, CornerRadius::same(5), bg);
     }
 
     let fg = if accented {
@@ -1995,7 +1989,7 @@ pub fn handle_unicode_text_shortcuts(
         let (primary, secondary) = st
             .cursor
             .char_range()
-            .map(|r| (r.primary.index.min(total), r.secondary.index.min(total)))
+            .map(|r| (r.primary.index.0.min(total), r.secondary.index.0.min(total)))
             .unwrap_or((total, total));
         let next_primary = if word_nav_dir < 0 {
             prev_word_boundary_char(text, primary)
@@ -2147,8 +2141,7 @@ pub fn paint_smooth_caret(
         return;
     };
 
-    let caret_c = output.galley.from_ccursor(cr.primary);
-    let target_local = output.galley.pos_from_cursor(&caret_c);
+    let target_local = output.galley.pos_from_cursor(cr.primary);
     let now_secs = ui.input(|i| i.time);
     let dt = ui.input(|i| i.unstable_dt);
 
@@ -2172,7 +2165,7 @@ pub fn paint_smooth_caret(
     let painter = ui.painter().with_clip_rect(clip);
     painter.rect_filled(
         caret_rect,
-        Rounding::same(0.9),
+        CornerRadius::same(1),
         with_alpha(p.accent, alpha),
     );
 

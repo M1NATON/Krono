@@ -6,13 +6,13 @@ use crate::ui::theme::{font_body, font_medium, font_mono, font_semibold, ThemePa
 use crate::ui::{CreateItemKind, NavTarget, UiAction};
 use eframe::egui::{
     self, epaint::{Mesh, RectShape, Vertex}, pos2, vec2, Color32, CursorIcon, InnerResponse,
-    Margin, Pos2, Rect, Rounding, Sense, Shape, Stroke, TextureId,
+    Margin, Pos2, Rect, CornerRadius, Sense, Shape, Stroke, TextureId,
 };
 use std::sync::OnceLock;
 
 const EMPTY_BG_CHRONOS_BYTES: &[u8] = include_bytes!("../../assets/empty_bg_chronos.jpg");
 const EMPTY_BG_TEX_KEY: &str = "krono_empty_chronos_bg_tex_v2";
-const GLASS_FROST_TEX_KEY: &str = "krono_glass_frost_bg_tex";
+const GLASS_FROST_TEX_KEY: &str = "krono_glass_frost_bg_tex_v2";
 const BG_ART_SETTINGS_KEY: &str = "krono_bg_art_settings";
 
 struct DecodedChronosMask {
@@ -27,11 +27,11 @@ struct DecodedChronosMask {
 static DECODED_MASK: OnceLock<Option<DecodedChronosMask>> = OnceLock::new();
 
 pub fn set_frame_bg_art(ctx: &egui::Context, settings: BgArtSettings) {
-    ctx.data_mut(|d| d.insert_temp(egui::Id::new(BG_ART_SETTINGS_KEY), settings));
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique(BG_ART_SETTINGS_KEY), settings));
 }
 
 pub fn get_frame_bg_art(ctx: &egui::Context) -> BgArtSettings {
-    ctx.data(|d| d.get_temp::<BgArtSettings>(egui::Id::new(BG_ART_SETTINGS_KEY)))
+    ctx.data(|d| d.get_temp::<BgArtSettings>(egui::Id::unique(BG_ART_SETTINGS_KEY)))
         .unwrap_or_default()
 }
 
@@ -141,6 +141,44 @@ fn box_blur_alpha_3pass(src: &[u8], w: usize, h: usize, radius: usize) -> Vec<u8
     cur
 }
 
+fn get_or_load_frosted_glass_bg(
+    ctx: &egui::Context,
+    blur_radius: f32,
+) -> Option<egui::TextureHandle> {
+    let r = ((blur_radius.clamp(1.0, 14.0) * 2.5).round() as usize).clamp(3, 28);
+    let key = r as u16;
+    let id = egui::Id::unique(GLASS_FROST_TEX_KEY);
+    if let Some(cached) = ctx.data(|d| d.get_temp::<Vec<(u16, Option<egui::TextureHandle>)>>(id)) {
+        if let Some((_, tex)) = cached.iter().find(|(k, _)| *k == key) {
+            return tex.clone();
+        }
+    }
+
+    let mask = DECODED_MASK
+        .get_or_init(|| decode_chronos_raw_mask(EMPTY_BG_CHRONOS_BYTES))
+        .as_ref()?;
+    let blurred = box_blur_alpha_3pass(&mask.half_alpha, mask.half_w, mask.half_h, r);
+    let color_img = alpha_to_color_image(mask.half_w, mask.half_h, &blurred);
+    let tex = ctx.load_texture(
+        "krono_glass_frost_bg",
+        color_img,
+        egui::TextureOptions::LINEAR,
+    );
+    let out = Some(tex);
+    ctx.data_mut(|d| {
+        let mut entries = d
+            .get_temp::<Vec<(u16, Option<egui::TextureHandle>)>>(id)
+            .unwrap_or_default();
+        entries.retain(|(k, _)| *k != key);
+        if entries.len() >= 4 {
+            entries.remove(0);
+        }
+        entries.push((key, out.clone()));
+        d.insert_temp(id, entries);
+    });
+    out
+}
+
 fn get_or_load_chronos_bg(
     ctx: &egui::Context,
     settings: BgArtSettings,
@@ -150,12 +188,10 @@ fn get_or_load_chronos_bg(
     } else {
         0
     };
-    let id = egui::Id::new(EMPTY_BG_TEX_KEY);
-    if let Some((cached_key, cached_tex)) =
-        ctx.data(|d| d.get_temp::<(u16, Option<egui::TextureHandle>)>(id))
-    {
-        if cached_key == blur_key {
-            return cached_tex;
+    let id = egui::Id::unique(EMPTY_BG_TEX_KEY);
+    if let Some(cached) = ctx.data(|d| d.get_temp::<Vec<(u16, Option<egui::TextureHandle>)>>(id)) {
+        if let Some((_, tex)) = cached.iter().find(|(k, _)| *k == blur_key) {
+            return tex.clone();
         }
     }
 
@@ -177,27 +213,17 @@ fn get_or_load_chronos_bg(
         egui::TextureOptions::LINEAR,
     );
     let out = Some(tex);
-    ctx.data_mut(|d| d.insert_temp(id, (blur_key, out.clone())));
-    out
-}
-
-fn get_or_load_frosted_glass_bg(ctx: &egui::Context) -> Option<egui::TextureHandle> {
-    let id = egui::Id::new(GLASS_FROST_TEX_KEY);
-    if let Some(cached) = ctx.data(|d| d.get_temp::<Option<egui::TextureHandle>>(id)) {
-        return cached;
-    }
-    let mask = DECODED_MASK
-        .get_or_init(|| decode_chronos_raw_mask(EMPTY_BG_CHRONOS_BYTES))
-        .as_ref()?;
-    let blurred = box_blur_alpha_3pass(&mask.half_alpha, mask.half_w, mask.half_h, 10);
-    let color_img = alpha_to_color_image(mask.half_w, mask.half_h, &blurred);
-    let tex = ctx.load_texture(
-        "krono_glass_frost_bg",
-        color_img,
-        egui::TextureOptions::LINEAR,
-    );
-    let out = Some(tex);
-    ctx.data_mut(|d| d.insert_temp(id, out.clone()));
+    ctx.data_mut(|d| {
+        let mut entries = d
+            .get_temp::<Vec<(u16, Option<egui::TextureHandle>)>>(id)
+            .unwrap_or_default();
+        entries.retain(|(k, _)| *k != blur_key);
+        if entries.len() >= 4 {
+            entries.remove(0);
+        }
+        entries.push((blur_key, out.clone()));
+        d.insert_temp(id, entries);
+    });
     out
 }
 
@@ -207,12 +233,12 @@ pub enum GlassTier {
     Thick,
 }
 
-fn rounded_rect_perimeter(rect: Rect, rounding: Rounding) -> Vec<Pos2> {
+fn rounded_rect_perimeter(rect: Rect, rounding: CornerRadius) -> Vec<Pos2> {
     let max_r = (rect.width().min(rect.height()) * 0.5).max(0.0);
-    let r_nw = rounding.nw.clamp(0.0, max_r);
-    let r_ne = rounding.ne.clamp(0.0, max_r);
-    let r_se = rounding.se.clamp(0.0, max_r);
-    let r_sw = rounding.sw.clamp(0.0, max_r);
+    let r_nw = (rounding.nw as f32).clamp(0.0, max_r);
+    let r_ne = (rounding.ne as f32).clamp(0.0, max_r);
+    let r_se = (rounding.se as f32).clamp(0.0, max_r);
+    let r_sw = (rounding.sw as f32).clamp(0.0, max_r);
 
     let mut pts = Vec::with_capacity(28);
     let mut push_arc = |center: Pos2, r: f32, a0: f32, a1: f32| {
@@ -239,7 +265,7 @@ fn rounded_rect_perimeter(rect: Rect, rounding: Rounding) -> Vec<Pos2> {
 
 fn build_rounded_image_mesh(
     rect: Rect,
-    rounding: Rounding,
+    rounding: CornerRadius,
     tex_id: TextureId,
     uv_rect: Rect,
     tint: Color32,
@@ -284,18 +310,18 @@ fn build_rounded_image_mesh(
     mesh
 }
 
-fn build_top_sheen_mesh(rect: Rect, rounding: Rounding, top_color: Color32) -> Mesh {
+fn build_top_sheen_mesh(rect: Rect, rounding: CornerRadius, top_color: Color32) -> Mesh {
     let mut mesh = Mesh::default();
     if !rect.is_positive() || top_color.a() == 0 {
         return mesh;
     }
     let h_sheen = (rect.height() * 0.44).clamp(12.0, 96.0).min(rect.height());
     let sheen_rect = Rect::from_min_size(rect.min, vec2(rect.width(), h_sheen));
-    let sheen_round = Rounding {
+    let sheen_round = CornerRadius {
         nw: rounding.nw,
         ne: rounding.ne,
-        sw: 0.0,
-        se: 0.0,
+        sw: 0,
+        se: 0,
     };
     let pts = rounded_rect_perimeter(sheen_rect, sheen_round);
     if pts.len() < 3 {
@@ -333,22 +359,23 @@ fn build_top_sheen_mesh(rect: Rect, rounding: Rounding, top_color: Color32) -> M
     mesh
 }
 
-fn build_top_specular_glint(
+fn build_horizontal_glint(
     rect: Rect,
-    rounding: Rounding,
+    r_left: f32,
+    r_right: f32,
+    y0: f32,
+    y1: f32,
     peak_color: Color32,
 ) -> Option<Mesh> {
     if !rect.is_positive() || peak_color.a() == 0 {
         return None;
     }
-    let x0 = rect.left() + rounding.nw.max(6.0);
-    let x1 = rect.right() - rounding.ne.max(6.0);
+    let x0 = rect.left() + r_left.max(6.0);
+    let x1 = rect.right() - r_right.max(6.0);
     let span = x1 - x0;
     if span < 12.0 {
         return None;
     }
-    let y0 = rect.top() + 0.5;
-    let y1 = y0 + 1.0;
     let xs = [x0, x0 + span * 0.22, x0 + span * 0.78, x1];
     let zero_col = Color32::from_rgba_unmultiplied(peak_color.r(), peak_color.g(), peak_color.b(), 0);
     let cols = [zero_col, peak_color, peak_color, zero_col];
@@ -373,6 +400,15 @@ fn build_top_specular_glint(
     Some(mesh)
 }
 
+fn build_top_specular_glint(
+    rect: Rect,
+    rounding: CornerRadius,
+    peak_color: Color32,
+) -> Option<Mesh> {
+    let y0 = rect.top() + 0.5;
+    build_horizontal_glint(rect, rounding.nw as f32, rounding.ne as f32, y0, y0 + 1.0, peak_color)
+}
+
 fn sub_uv_for_rect(screen: Rect, surface: Rect, full_uv: Rect) -> Rect {
     let sw = screen.width().max(1.0);
     let sh = screen.height().max(1.0);
@@ -392,6 +428,37 @@ fn sub_uv_for_rect(screen: Rect, surface: Rect, full_uv: Rect) -> Rect {
     )
 }
 
+fn paint_frosted_screen_layer(
+    ui: &egui::Ui,
+    p: &ThemePalette,
+    rect: Rect,
+    settings: BgArtSettings,
+    intensity_scale: f32,
+) {
+    if !settings.enabled || !rect.is_positive() {
+        return;
+    }
+    let Some(tex) = get_or_load_frosted_glass_bg(ui.ctx(), settings.blur_radius) else {
+        return;
+    };
+    let screen = ui.ctx().viewport_rect();
+    let full_uv = aspect_fill_uv_biased(tex.size(), screen.size(), 0.5);
+    let uv = sub_uv_for_rect(screen, rect, full_uv);
+    let frost_alpha = if p.is_dark {
+        (settings.opacity * 0.72 * intensity_scale).clamp(0.10, 0.30)
+    } else {
+        (settings.opacity * 0.25 * intensity_scale).clamp(0.03, 0.10)
+    };
+    let frost_base = if p.is_dark {
+        lerp_color(p.text_secondary, p.accent_text, 0.30)
+    } else {
+        p.text_muted
+    };
+    ui.painter()
+        .with_clip_rect(rect)
+        .image(tex.id(), rect, uv, with_alpha(frost_base, frost_alpha));
+}
+
 pub fn paint_chrome_glass_overlay(
     ui: &egui::Ui,
     p: &ThemePalette,
@@ -403,32 +470,15 @@ pub fn paint_chrome_glass_overlay(
         return;
     }
     let painter = ui.painter().with_clip_rect(rect);
-    let screen = ui.ctx().screen_rect();
 
-    if settings.enabled {
-        if let Some(tex) = get_or_load_frosted_glass_bg(ui.ctx()) {
-            let full_uv = aspect_fill_uv_biased(tex.size(), screen.size(), 0.5);
-            let uv = sub_uv_for_rect(screen, rect, full_uv);
-            let frost_alpha = if p.is_dark {
-                (settings.opacity * 0.72).clamp(0.10, 0.30)
-            } else {
-                (settings.opacity * 0.25).clamp(0.03, 0.10)
-            };
-            let frost_base = if p.is_dark {
-                lerp_color(p.text_secondary, p.accent_text, 0.30)
-            } else {
-                p.text_muted
-            };
-            painter.image(tex.id(), rect, uv, with_alpha(frost_base, frost_alpha));
-        }
-    }
+    paint_frosted_screen_layer(ui, p, rect, settings, 1.0);
 
     let sheen_h = (rect.height() * 0.32).clamp(14.0, 56.0);
     let sheen_rect = Rect::from_min_size(rect.min, vec2(rect.width(), sheen_h));
     let sheen_alpha = if p.is_dark { 0.035 } else { 0.22 };
     painter.add(Shape::mesh(build_top_sheen_mesh(
         sheen_rect,
-        Rounding::ZERO,
+        CornerRadius::ZERO,
         with_alpha(Color32::WHITE, sheen_alpha),
     )));
 
@@ -450,7 +500,7 @@ pub fn glass_frame<R>(
     ui: &mut egui::Ui,
     p: &ThemePalette,
     tier: GlassTier,
-    rounding: Rounding,
+    rounding: CornerRadius,
     margin: Margin,
     alpha_mul: f32,
     add_contents: impl FnOnce(&mut egui::Ui) -> R,
@@ -459,18 +509,18 @@ pub fn glass_frame<R>(
     let a = alpha_mul.clamp(0.0, 1.0);
     if !settings.glass_ui {
         let frame = match tier {
-            GlassTier::Regular => egui::Frame::none()
+            GlassTier::Regular => egui::Frame::NONE
                 .fill(with_alpha(p.bg_card, a))
                 .stroke(Stroke::new(1.0_f32, with_alpha(p.border_hairline, a)))
-                .rounding(rounding)
+                .corner_radius(rounding)
                 .inner_margin(margin),
             GlassTier::Thick => {
                 let mut sh = p.shadow_floating;
                 sh.color = with_alpha(sh.color, a);
-                egui::Frame::none()
+                egui::Frame::NONE
                     .fill(with_alpha(p.bg_elevated, a))
                     .stroke(Stroke::new(1.0_f32, with_alpha(p.border_strong, a)))
-                    .rounding(rounding)
+                    .corner_radius(rounding)
                     .shadow(sh)
                     .inner_margin(margin)
             }
@@ -479,7 +529,7 @@ pub fn glass_frame<R>(
     }
 
     let bg_idx = ui.painter().add(Shape::Noop);
-    let inner = egui::Frame::none().inner_margin(margin).show(ui, add_contents);
+    let inner = egui::Frame::NONE.inner_margin(margin).show(ui, add_contents);
     let rect = inner.response.rect;
     if !rect.is_positive() || a <= 0.005 {
         return inner;
@@ -506,8 +556,8 @@ pub fn glass_frame<R>(
     shapes.push(Shape::rect_filled(rect, rounding, with_alpha(base_col, base_alpha)));
 
     if settings.enabled {
-        if let Some(tex) = get_or_load_frosted_glass_bg(ui.ctx()) {
-            let screen = ui.ctx().screen_rect();
+        if let Some(tex) = get_or_load_frosted_glass_bg(ui.ctx(), settings.blur_radius) {
+            let screen = ui.ctx().viewport_rect();
             let full_uv = aspect_fill_uv_biased(tex.size(), screen.size(), 0.5);
             let uv = sub_uv_for_rect(screen, rect, full_uv);
             let tint = if p.is_dark {
@@ -559,6 +609,7 @@ pub fn glass_frame<R>(
         rect,
         rounding,
         Stroke::new(1.0_f32, rim_col),
+        egui::StrokeKind::Inside,
     )));
 
     let glint_alpha = match (tier, p.is_dark) {
@@ -636,7 +687,22 @@ pub fn paint_ambient_bg_if_everywhere(
 ) {
     let settings = get_frame_bg_art(ui.ctx());
     if settings.enabled && settings.scope == BgArtScope::Everywhere {
-        paint_chronos_layer(ui, p, rect, settings, intensity_scale, 0.5);
+        if settings.glass_ui && rect.is_positive() {
+            let scale = intensity_scale.clamp(0.72, 1.0);
+            paint_frosted_screen_layer(ui, p, rect, settings, scale);
+            let sheen_h = (rect.height() * 0.24).clamp(18.0, 64.0);
+            let sheen_rect = Rect::from_min_size(rect.min, vec2(rect.width(), sheen_h));
+            let sheen_alpha = if p.is_dark { 0.035 } else { 0.18 };
+            ui.painter()
+                .with_clip_rect(rect)
+                .add(Shape::mesh(build_top_sheen_mesh(
+                    sheen_rect,
+                    CornerRadius::ZERO,
+                    with_alpha(Color32::WHITE, sheen_alpha),
+                )));
+        } else {
+            paint_chronos_layer(ui, p, rect, settings, intensity_scale, 0.5);
+        }
     }
 }
 
@@ -662,7 +728,11 @@ fn paint_empty_background(
         return;
     }
     if settings.scope == BgArtScope::EmptyOnly {
-        paint_chronos_layer(ui, p, bg_rect, settings, 1.0, 0.5);
+        if settings.glass_ui {
+            paint_frosted_screen_layer(ui, p, bg_rect, settings, 1.0);
+        } else {
+            paint_chronos_layer(ui, p, bg_rect, settings, 1.0, 0.5);
+        }
     }
 
     // Soft readability scrim behind the centered menu, blending into p.bg_canvas.
@@ -675,7 +745,7 @@ fn paint_empty_background(
     for (expand, radius, alpha) in scrim_layers {
         painter.rect_filled(
             menu_rect.expand2(expand),
-            Rounding::same(radius),
+            CornerRadius::same((radius as f32).round().clamp(0.0, 255.0) as u8),
             with_alpha(p.bg_canvas, alpha),
         );
     }
@@ -790,14 +860,13 @@ pub fn render_empty_state(
                         ui.allocate_exact_size(vec2(badge_sz, badge_sz), Sense::hover());
                     ui.painter().rect_filled(
                         b_rect,
-                        Rounding::same(7.0),
+                        CornerRadius::same(7),
                         with_alpha(p.accent_soft, 0.55),
                     );
                     ui.painter().rect_stroke(
                         b_rect,
-                        Rounding::same(7.0),
-                        Stroke::new(1.0_f32, with_alpha(p.border_subtle, 0.9)),
-                    );
+                        CornerRadius::same(7),
+                        Stroke::new(1.0_f32, with_alpha(p.border_subtle, 0.9)), egui::StrokeKind::Inside);
                     let kg = ui.painter().layout_no_wrap(
                         "K".to_string(),
                         font_semibold(14.0),
@@ -835,7 +904,7 @@ pub fn render_empty_state(
                     if hov > 0.01 {
                         ui.painter().rect_filled(
                             rect,
-                            Rounding::same(7.0),
+                            CornerRadius::same(7),
                             with_alpha(p.bg_hover, hov * 0.88),
                         );
                     }
@@ -909,7 +978,7 @@ pub fn render_empty_state(
                         if hov > 0.01 {
                             ui.painter().rect_filled(
                                 rect,
-                                Rounding::same(6.0),
+                                CornerRadius::same(6),
                                 with_alpha(p.bg_hover, hov * 0.88),
                             );
                         }
@@ -1036,7 +1105,7 @@ mod tests {
         let uv_rect = Rect::from_min_max(pos2(0.1, 0.2), pos2(0.8, 0.9));
         let mesh = build_rounded_image_mesh(
             rect,
-            Rounding::same(12.0),
+            CornerRadius::same(12),
             TextureId::default(),
             uv_rect,
             Color32::WHITE,
@@ -1057,10 +1126,10 @@ mod tests {
     #[test]
     fn top_specular_glint_skips_tiny_rects_and_builds_for_normal() {
         let tiny = Rect::from_min_size(pos2(0.0, 0.0), vec2(8.0, 20.0));
-        assert!(build_top_specular_glint(tiny, Rounding::same(6.0), Color32::WHITE).is_none());
+        assert!(build_top_specular_glint(tiny, CornerRadius::same(6), Color32::WHITE).is_none());
 
         let normal = Rect::from_min_size(pos2(0.0, 0.0), vec2(200.0, 60.0));
-        let mesh = build_top_specular_glint(normal, Rounding::same(10.0), Color32::WHITE)
+        let mesh = build_top_specular_glint(normal, CornerRadius::same(10), Color32::WHITE)
             .expect("normal rect should produce specular glint mesh");
         assert_eq!(mesh.vertices.len(), 8);
         assert_eq!(mesh.indices.len(), 18);

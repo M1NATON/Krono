@@ -3,16 +3,17 @@ use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::theme::{font_body, font_medium, ThemePalette};
 use eframe::egui::{
     self, pos2, vec2, Align, Color32, CursorIcon, Layout, Margin, Rect, ResizeDirection,
-    Rounding, Sense, Stroke,
+    CornerRadius, Sense, Stroke,
 };
 
 pub fn render_custom_titlebar(
-    ctx: &egui::Context,
+    ui: &mut egui::Ui,
     p: &ThemePalette,
     lang: Lang,
     subtitle: &str,
     custom_titlebar: bool,
 ) {
+    let ctx = &ui.ctx().clone();
     if !custom_titlebar {
         return;
     }
@@ -24,7 +25,7 @@ pub fn render_custom_titlebar(
     if !is_maximized {
         const EDGE: f32 = 6.0;
         const CORNER: f32 = 10.0;
-        let screen = ctx.screen_rect();
+        let screen = ctx.viewport_rect();
         if let Some(pos) = ctx.input(|i| i.pointer.hover_pos()) {
             let left = pos.x <= screen.left() + EDGE;
             let right = pos.x >= screen.right() - EDGE;
@@ -57,7 +58,7 @@ pub fn render_custom_titlebar(
             };
 
             if let Some((dir, cursor)) = dir_and_cursor {
-                if !ctx.is_using_pointer() {
+                if !ctx.egui_is_using_pointer() {
                     ctx.set_cursor_icon(cursor);
                     if ctx.input(|i| i.pointer.primary_pressed()) {
                         ctx.send_viewport_cmd(egui::ViewportCommand::BeginResize(dir));
@@ -68,21 +69,26 @@ pub fn render_custom_titlebar(
     }
 
     let s = strings(lang);
-    let bar_resp = egui::TopBottomPanel::top("krono_custom_titlebar")
+    let bar_resp = egui::Panel::top("krono_custom_titlebar")
         .show_separator_line(false)
-        .exact_height(32.0)
+        .exact_size(32.0)
         .frame(
-            egui::Frame::none()
+            egui::Frame::NONE
                 .fill(p.bg_sidebar)
                 .inner_margin(Margin {
-                    left: 10.0,
-                    right: 0.0,
-                    top: 0.0,
-                    bottom: 0.0,
+                    left: 10,
+                    right: 0,
+                    top: 0,
+                    bottom: 0,
                 }),
         )
-        .show(ctx, |ui| {
+        .show(ui, |ui| {
             let full_r = ui.max_rect();
+            let outer_r = Rect::from_min_max(
+                pos2(full_r.left() - 10.0, full_r.top()),
+                full_r.max,
+            );
+            crate::ui::empty_state::paint_chrome_glass_overlay(ui, p, outer_r, true);
             ui.horizontal_centered(|ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
 
@@ -148,7 +154,7 @@ pub fn render_custom_titlebar(
                     if close_resp.hovered() {
                         ui.painter().rect_filled(
                             close_r,
-                            Rounding::ZERO,
+                            CornerRadius::ZERO,
                             Color32::from_rgb(232, 17, 35),
                         );
                     }
@@ -179,7 +185,7 @@ pub fn render_custom_titlebar(
                         ui.allocate_exact_size(vec2(44.0, 32.0), Sense::click());
                     if max_resp.hovered() {
                         ui.painter()
-                            .rect_filled(max_r, Rounding::ZERO, p.bg_hover);
+                            .rect_filled(max_r, CornerRadius::ZERO, p.bg_hover);
                     }
                     let mc = max_r.center();
                     let m_col = if max_resp.hovered() {
@@ -190,7 +196,7 @@ pub fn render_custom_titlebar(
                     if is_maximized {
                         let front = Rect::from_center_size(pos2(mc.x - 1.2, mc.y + 1.2), vec2(7.5, 7.5));
                         ui.painter()
-                            .rect_stroke(front, Rounding::ZERO, Stroke::new(1.2_f32, m_col));
+                            .rect_stroke(front, CornerRadius::ZERO, Stroke::new(1.2_f32, m_col), egui::StrokeKind::Inside);
                         ui.painter().line_segment(
                             [pos2(mc.x - 2.0, mc.y - 4.2), pos2(mc.x + 4.5, mc.y - 4.2)],
                             Stroke::new(1.2_f32, m_col),
@@ -202,7 +208,7 @@ pub fn render_custom_titlebar(
                     } else {
                         let box_r = Rect::from_center_size(mc, vec2(9.0, 9.0));
                         ui.painter()
-                            .rect_stroke(box_r, Rounding::ZERO, Stroke::new(1.2_f32, m_col));
+                            .rect_stroke(box_r, CornerRadius::ZERO, Stroke::new(1.2_f32, m_col), egui::StrokeKind::Inside);
                     }
                     let max_tip = if is_maximized {
                         s.titlebar_restore
@@ -222,7 +228,7 @@ pub fn render_custom_titlebar(
                         ui.allocate_exact_size(vec2(44.0, 32.0), Sense::click());
                     if min_resp.hovered() {
                         ui.painter()
-                            .rect_filled(min_r, Rounding::ZERO, p.bg_hover);
+                            .rect_filled(min_r, CornerRadius::ZERO, p.bg_hover);
                     }
                     let nc = min_r.center();
                     let n_col = if min_resp.hovered() {
@@ -248,7 +254,7 @@ pub fn render_custom_titlebar(
     let r = bar_resp.response.rect;
     ctx.layer_painter(egui::LayerId::new(
         egui::Order::Foreground,
-        egui::Id::new("krono_titlebar_border"),
+        egui::Id::unique("krono_titlebar_border"),
     ))
     .line_segment(
         [pos2(r.left(), r.bottom()), pos2(r.right(), r.bottom())],

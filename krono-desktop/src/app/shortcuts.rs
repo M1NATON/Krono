@@ -9,15 +9,15 @@ impl KronoApp {
         if self.view_mode == ViewMode::Settings && self.recording_shortcut.is_some() {
             return;
         }
-        let title_focused = ctx.memory(|m| m.has_focus(egui::Id::new("krono_doc_title_input")));
-        let wants_text = ctx.wants_keyboard_input();
+        let title_focused = ctx.memory(|m| m.has_focus(egui::Id::unique("krono_doc_title_input")));
+        let wants_text = ctx.egui_wants_keyboard_input();
         let kb = self.config.keybindings.clone();
         let canvas_paste_ready = self.view_mode == ViewMode::Canvas
             && self.active_canvas.path.is_some()
             && self.active_canvas.editing_node_id.is_none()
             && !self.active_canvas.search_open
             && !self.active_canvas.file_picker_open
-            && !ctx.wants_keyboard_input();
+            && !ctx.egui_wants_keyboard_input();
         let mut paste_image_requested = false;
         let mut tab_delta: Option<isize> = None;
         let mut tab_index: Option<usize> = None;

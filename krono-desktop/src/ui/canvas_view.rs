@@ -14,7 +14,7 @@ use crate::ui::theme::{font_body, font_medium, font_mono, font_semibold, ThemePa
 use crate::ui::viewport_2d::{draw_dot_grid, render_zoom_hud, Viewport2D};
 use crate::ui::{LayoutClass, UiAction};
 use eframe::egui::{
-    self, pos2, vec2, Align, Align2, Color32, CursorIcon, Layout, Margin, Pos2, Rect, Rounding,
+    self, pos2, vec2, Align, Align2, Color32, CursorIcon, Layout, Margin, Pos2, Rect, CornerRadius,
     Sense, Stroke, Ui, Vec2,
 };
 use krono_core::{
@@ -633,7 +633,7 @@ pub fn render_canvas_view(
         Sense::click_and_drag(),
     );
     let painter = ui.painter_at(canvas_rect);
-    painter.rect_filled(canvas_rect, Rounding::ZERO, p.bg_canvas);
+    painter.rect_filled(canvas_rect, CornerRadius::ZERO, p.bg_canvas);
     crate::ui::empty_state::paint_ambient_bg_if_everywhere(ui, p, canvas_rect, 0.48);
     draw_dot_grid(
         &painter,
@@ -649,7 +649,7 @@ pub fn render_canvas_view(
     if state.editing_node_id.is_none()
         && !state.file_picker_open
         && state.convert_card_modal.is_none()
-        && !ctx.wants_keyboard_input()
+        && !ctx.egui_wants_keyboard_input()
     {
         let mut undo_hit = false;
         let mut redo_hit = false;
@@ -780,11 +780,11 @@ pub fn render_canvas_view(
         pos2(canvas_rect.right() - 210.0, canvas_rect.bottom() - 54.0),
         canvas_rect.max,
     );
-    let edge_pill_block = ctx.data(|d| d.get_temp::<Rect>(egui::Id::new("c_hud_block_edge")));
-    let minimap_block = ctx.data(|d| d.get_temp::<Rect>(egui::Id::new("c_hud_block_minimap")));
-    let ctx_menu_block = ctx.data(|d| d.get_temp::<Rect>(egui::Id::new("c_hud_block_ctx")));
-    let prev_tb_block = ctx.data(|d| d.get_temp::<Rect>(egui::Id::new("c_hud_block_tb")));
-    let search_block = ctx.data(|d| d.get_temp::<Rect>(egui::Id::new("c_hud_block_search")));
+    let edge_pill_block = ctx.data(|d| d.get_temp::<Rect>(egui::Id::unique("c_hud_block_edge")));
+    let minimap_block = ctx.data(|d| d.get_temp::<Rect>(egui::Id::unique("c_hud_block_minimap")));
+    let ctx_menu_block = ctx.data(|d| d.get_temp::<Rect>(egui::Id::unique("c_hud_block_ctx")));
+    let prev_tb_block = ctx.data(|d| d.get_temp::<Rect>(egui::Id::unique("c_hud_block_tb")));
+    let search_block = ctx.data(|d| d.get_temp::<Rect>(egui::Id::unique("c_hud_block_search")));
     let pointer_blocked_by_hud = |mp: Pos2| -> bool {
         state.file_picker_open
             || state.convert_card_modal.is_some()
@@ -963,15 +963,14 @@ pub fn render_canvas_view(
         let selected = state.is_node_selected(&node.id);
         let fill = with_alpha(accent, if p.is_dark { 0.08 } else { 0.07 });
         let border = if selected { p.accent } else { with_alpha(accent, 0.52) };
-        painter.rect_filled(srect, Rounding::same((10.0 * zoom).clamp(4.0, 14.0)), fill);
+        painter.rect_filled(srect, CornerRadius::same(((10.0 * zoom).clamp(4.0, 14.0)).round().clamp(0.0, 255.0) as u8), fill);
         painter.rect_stroke(
             srect,
-            Rounding::same((10.0 * zoom).clamp(4.0, 14.0)),
-            Stroke::new(if selected { 1.8_f32 } else { 1.2_f32 }, border),
-        );
+            CornerRadius::same(((10.0 * zoom).clamp(4.0, 14.0)).round().clamp(0.0, 255.0) as u8),
+            Stroke::new(if selected { 1.8_f32 } else { 1.2_f32 }, border), egui::StrokeKind::Inside);
 
         let header_h = (28.0 * zoom).clamp(18.0, 32.0);
-        let grp_foc_gate = egui::Id::new(("canvas_grp_foc", &state.doc.nodes[gi].id));
+        let grp_foc_gate = egui::Id::unique(("canvas_grp_foc", &state.doc.nodes[gi].id));
 
         if active_edit_id.as_deref() == Some(&state.doc.nodes[gi].id) {
             let edit_r = Rect::from_min_size(
@@ -983,7 +982,7 @@ pub fn render_canvas_view(
             let label_buf = state.doc.nodes[gi].label.get_or_insert_with(String::new);
             let resp = child.add(
                 egui::TextEdit::singleline(label_buf)
-                    .frame(false)
+                    .frame(egui::Frame::NONE)
                     .font(font_semibold(12.5))
                     .text_color(p.text_primary)
                     .desired_width(edit_r.width()),
@@ -1008,8 +1007,8 @@ pub fn render_canvas_view(
                 pos2(srect.left() + 8.0 * zoom, srect.top() - 11.0 * zoom),
                 vec2(g.size().x + 14.0, g.size().y + 6.0),
             );
-            painter.rect_filled(pill_r, Rounding::same(6.0), pill_fill);
-            painter.rect_stroke(pill_r, Rounding::same(6.0), Stroke::new(1.0_f32, border));
+            painter.rect_filled(pill_r, CornerRadius::same(6), pill_fill);
+            painter.rect_stroke(pill_r, CornerRadius::same(6), Stroke::new(1.0_f32, border), egui::StrokeKind::Inside);
             painter.galley(
                 pos2(pill_r.left() + 7.0, pill_r.center().y - g.size().y * 0.5),
                 g,
@@ -1136,8 +1135,8 @@ pub fn render_canvas_view(
                     font_medium((11.0 * zoom).clamp(9.5, 13.0)),
                     p.text_secondary,
                 );
-                painter.rect_filled(lr, Rounding::same(6.0), p.bg_elevated);
-                painter.rect_stroke(lr, Rounding::same(6.0), Stroke::new(1.0_f32, stroke_col));
+                painter.rect_filled(lr, CornerRadius::same(6), p.bg_elevated);
+                painter.rect_stroke(lr, CornerRadius::same(6), Stroke::new(1.0_f32, stroke_col), egui::StrokeKind::Inside);
                 painter.galley(
                     pos2(lr.center().x - g.size().x * 0.5, lr.center().y - g.size().y * 0.5),
                     g,
@@ -1192,18 +1191,17 @@ pub fn render_canvas_view(
             accent.unwrap_or(p.border_subtle)
         };
         let rad = (9.0 * zoom).clamp(4.0, 13.0);
-        painter.rect_filled(srect, Rounding::same(rad), card_fill);
+        painter.rect_filled(srect, CornerRadius::same((rad).round().clamp(0.0, 255.0) as u8), card_fill);
         painter.rect_stroke(
             srect,
-            Rounding::same(rad),
-            Stroke::new(if selected { 2.0_f32 } else { 1.1_f32 }, border_col),
-        );
+            CornerRadius::same((rad).round().clamp(0.0, 255.0) as u8),
+            Stroke::new(if selected { 2.0_f32 } else { 1.1_f32 }, border_col), egui::StrokeKind::Inside);
 
         let pad = (11.0 * zoom).clamp(6.0, 15.0);
         let inner = srect.shrink(pad);
 
         let card_painter = painter.with_clip_rect(canvas_rect.intersect(srect.shrink(2.5)));
-        let card_foc_gate = egui::Id::new(("canvas_card_foc", &node.id));
+        let card_foc_gate = egui::Id::unique(("canvas_card_foc", &node.id));
 
         if node.kind == CanvasNodeKind::File && zoom >= 0.40 {
             if let Some(fp) = node.file.as_deref() {
@@ -1226,14 +1224,13 @@ pub fn render_canvas_view(
                         let lbl_hov = pointer_pos.is_some_and(|mp| pill_r.contains(mp));
                         painter.rect_filled(
                             pill_r,
-                            Rounding::same(5.0),
+                            CornerRadius::same(5),
                             if lbl_hov { p.bg_hover } else { p.bg_elevated },
                         );
                         painter.rect_stroke(
                             pill_r,
-                            Rounding::same(5.0),
-                            Stroke::new(1.0_f32, if selected || lbl_hov { p.accent } else { p.border_hairline }),
-                        );
+                            CornerRadius::same(5),
+                            Stroke::new(1.0_f32, if selected || lbl_hov { p.accent } else { p.border_hairline }), egui::StrokeKind::Inside);
                         let ic_r = Rect::from_center_size(
                             pos2(pill_r.left() + 10.0, pill_r.center().y),
                             vec2(11.0, 11.0),
@@ -1291,14 +1288,14 @@ pub fn render_canvas_view(
                     .layout(Layout::top_down(Align::LEFT)),
             );
             child.set_clip_rect(canvas_rect.intersect(srect));
-            let ed_id = egui::Id::new(("canvas_text_edit", node.id.clone()));
+            let ed_id = egui::Id::unique(("canvas_text_edit", node.id.clone()));
             let text_buf = state.doc.nodes[ci].text.get_or_insert_with(String::new);
             let (sc_changed, did_undo) =
                 crate::ui::markdown_editor::handle_unicode_text_shortcuts(ui, ed_id, text_buf);
             let r = child.add(
                 egui::TextEdit::multiline(text_buf)
                     .id(ed_id)
-                    .frame(false)
+                    .frame(egui::Frame::NONE)
                     .font(font_body((12.5 * zoom).clamp(11.0, 16.0)))
                     .text_color(p.text_primary)
                     .desired_width(inner.width().max(40.0)),
@@ -1350,7 +1347,7 @@ pub fn render_canvas_view(
                                 );
                                 card_painter.rect_filled(
                                     cap_r,
-                                    Rounding::same(4.0),
+                                    CornerRadius::same(4),
                                     with_alpha(p.bg_elevated, 0.85),
                                 );
                                 card_painter.galley(pos2(cap_r.left() + 5.0, cap_r.top() + 2.0), ng, p.text_primary);
@@ -1366,7 +1363,7 @@ pub fn render_canvas_view(
                             );
                             card_painter.rect_filled(
                                 open_r,
-                                Rounding::same(4.0),
+                                CornerRadius::same(4),
                                 with_alpha(p.bg_elevated, 0.85),
                             );
                             draw_icon(&card_painter, open_r.shrink(3.0), Icon::Maximize, p.accent_text);
@@ -1394,7 +1391,7 @@ pub fn render_canvas_view(
                                 let scroll_w = content_rect.width().max(32.0);
                                 egui::ScrollArea::vertical()
                                     .id_salt(("canvas_md_scroll", &node.id))
-                                    .enable_scrolling(card_scroll_active)
+                                    .scroll(egui::Vec2b::new(card_scroll_active, card_scroll_active))
                                     .max_height(scroll_h)
                                     .show(&mut child, |ui| {
                                         ui.set_width(scroll_w);
@@ -2026,14 +2023,13 @@ pub fn render_canvas_view(
         if primary_down {
             painter.rect_filled(
                 screen_box,
-                Rounding::same(3.0),
+                CornerRadius::same(3),
                 with_alpha(p.accent, 0.14),
             );
             painter.rect_stroke(
                 screen_box,
-                Rounding::same(3.0),
-                Stroke::new(1.2_f32, p.accent),
-            );
+                CornerRadius::same(3),
+                Stroke::new(1.2_f32, p.accent), egui::StrokeKind::Inside);
             ctx.set_cursor_icon(CursorIcon::Crosshair);
         } else {
             if world_box.width() > 4.0 || world_box.height() > 4.0 {
@@ -2091,11 +2087,11 @@ pub fn render_canvas_view(
         );
         let mut b_ui = ui.new_child(egui::UiBuilder::new().max_rect(banner_r));
         b_ui.set_clip_rect(ui.clip_rect().intersect(canvas_rect));
-        egui::Frame::none()
+        egui::Frame::NONE
             .fill(p.warning_soft)
             .stroke(Stroke::new(1.0_f32, p.warning))
-            .rounding(Rounding::same(8.0))
-            .inner_margin(Margin::symmetric(12.0, 6.0))
+            .corner_radius(CornerRadius::same(8))
+            .inner_margin(Margin::symmetric(12, 6))
             .show(&mut b_ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(
@@ -2133,12 +2129,12 @@ pub fn render_canvas_view(
     tb_ui.set_clip_rect(ui.clip_rect().intersect(canvas_rect));
     tb_ui.spacing_mut().item_spacing.x = 5.0;
 
-    let tb_frame_resp = egui::Frame::none()
+    let tb_frame_resp = egui::Frame::NONE
         .fill(p.bg_elevated)
         .stroke(Stroke::new(1.0_f32, p.border_subtle))
-        .rounding(Rounding::same(10.0))
+        .corner_radius(CornerRadius::same(10))
         .shadow(p.shadow_elevated)
-        .inner_margin(Margin::symmetric(8.0, 5.0))
+        .inner_margin(Margin::symmetric(8, 5))
         .show(&mut tb_ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 5.0;
@@ -2325,7 +2321,7 @@ pub fn render_canvas_view(
                 }
             });
         });
-    ctx.data_mut(|d| d.insert_temp(egui::Id::new("c_hud_block_tb"), tb_frame_resp.response.rect));
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("c_hud_block_tb"), tb_frame_resp.response.rect));
 
     // 6b. Compact/Mobile floating selection action pill below toolbar
     if compact_tb && (has_sel_node || has_sel_edge) {
@@ -2335,12 +2331,12 @@ pub fn render_canvas_view(
         );
         let mut sel_ui = ui.new_child(egui::UiBuilder::new().max_rect(sel_r));
         sel_ui.set_clip_rect(ui.clip_rect().intersect(canvas_rect));
-        egui::Frame::none()
+        egui::Frame::NONE
             .fill(p.bg_elevated)
             .stroke(Stroke::new(1.0_f32, p.border_subtle))
-            .rounding(Rounding::same(9.0))
+            .corner_radius(CornerRadius::same(9))
             .shadow(p.shadow_elevated)
-            .inner_margin(Margin::symmetric(8.0, 4.0))
+            .inner_margin(Margin::symmetric(8, 4))
             .show(&mut sel_ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
@@ -2418,12 +2414,12 @@ pub fn render_canvas_view(
         );
         let mut ep_ui = ui.new_child(egui::UiBuilder::new().max_rect(ep_rect));
         ep_ui.set_clip_rect(ui.clip_rect().intersect(canvas_rect));
-        let ep_resp = egui::Frame::none()
+        let ep_resp = egui::Frame::NONE
             .fill(p.bg_elevated)
             .stroke(Stroke::new(1.0_f32, p.border_subtle))
-            .rounding(Rounding::same(9.0))
+            .corner_radius(CornerRadius::same(9))
             .shadow(p.shadow_elevated)
-            .inner_margin(Margin::symmetric(8.0, 5.0))
+            .inner_margin(Margin::symmetric(8, 5))
             .show(&mut ep_ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 5.0;
@@ -2468,7 +2464,7 @@ pub fn render_canvas_view(
                             let (br, bresp) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::click());
                             ui.painter().rect_filled(
                                 br,
-                                Rounding::same(5.0),
+                                CornerRadius::same(5),
                                 if active {
                                     p.accent_soft
                                 } else if bresp.hovered() {
@@ -2540,7 +2536,7 @@ pub fn render_canvas_view(
                     }
                 });
             });
-        ctx.data_mut(|d| d.insert_temp(egui::Id::new("c_hud_block_edge"), ep_resp.response.rect));
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique("c_hud_block_edge"), ep_resp.response.rect));
     } else {
         let multi_ids = state.selected_node_ids_vec();
         if multi_ids.len() > 1 {
@@ -2554,12 +2550,12 @@ pub fn render_canvas_view(
             );
             let mut mp_ui = ui.new_child(egui::UiBuilder::new().max_rect(mp_rect));
             mp_ui.set_clip_rect(ui.clip_rect().intersect(canvas_rect));
-            let mp_resp = egui::Frame::none()
+            let mp_resp = egui::Frame::NONE
                 .fill(p.bg_elevated)
                 .stroke(Stroke::new(1.0_f32, p.border_subtle))
-                .rounding(Rounding::same(9.0))
+                .corner_radius(CornerRadius::same(9))
                 .shadow(p.shadow_elevated)
-                .inner_margin(Margin::symmetric(8.0, 5.0))
+                .inner_margin(Margin::symmetric(8, 5))
                 .show(&mut mp_ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 6.0;
@@ -2617,15 +2613,15 @@ pub fn render_canvas_view(
                     });
                 });
             ctx.data_mut(|d| {
-                d.insert_temp(egui::Id::new("c_hud_block_edge"), mp_resp.response.rect)
+                d.insert_temp(egui::Id::unique("c_hud_block_edge"), mp_resp.response.rect)
             });
         } else {
-            ctx.data_mut(|d| d.remove::<Rect>(egui::Id::new("c_hud_block_edge")));
+            ctx.data_mut(|d| d.remove::<Rect>(egui::Id::unique("c_hud_block_edge")));
         }
     }
 
     // 7b. Floating Top-Right Canvas Node Search (Ctrl+F)
-    let search_gate = egui::Id::new("canvas_search_foc_gate");
+    let search_gate = egui::Id::unique("canvas_search_foc_gate");
     if state.search_open {
         let sw = 246.0_f32.min((canvas_rect.width() - 28.0).max(180.0));
         let srect = Rect::from_min_size(
@@ -2634,12 +2630,12 @@ pub fn render_canvas_view(
         );
         let mut s_ui = ui.new_child(egui::UiBuilder::new().max_rect(srect));
         s_ui.set_clip_rect(ui.clip_rect().intersect(canvas_rect));
-        let s_resp = egui::Frame::none()
+        let s_resp = egui::Frame::NONE
             .fill(p.bg_elevated)
             .stroke(Stroke::new(1.0_f32, p.border_subtle))
-            .rounding(Rounding::same(9.0))
+            .corner_radius(CornerRadius::same(9))
             .shadow(p.shadow_elevated)
-            .inner_margin(Margin::same(8.0))
+            .inner_margin(Margin::same(8))
             .show(&mut s_ui, |ui| {
                 ui.set_width(sw - 16.0);
                 ui.horizontal(|ui| {
@@ -2683,9 +2679,8 @@ pub fn render_canvas_view(
                         if sel {
                             ui.painter().rect_stroke(
                                 row_resp.rect,
-                                Rounding::same(5.0),
-                                Stroke::new(1.0_f32, p.accent),
-                            );
+                                CornerRadius::same(5),
+                                Stroke::new(1.0_f32, p.accent), egui::StrokeKind::Inside);
                         }
                         if row_resp.clicked() || (enter && idx == 0) {
                             state.select_single_node(nid);
@@ -2695,10 +2690,10 @@ pub fn render_canvas_view(
                     }
                 }
             });
-        ctx.data_mut(|d| d.insert_temp(egui::Id::new("c_hud_block_search"), s_resp.response.rect));
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique("c_hud_block_search"), s_resp.response.rect));
     } else {
         reset_focus_gate(ctx, search_gate);
-        ctx.data_mut(|d| d.remove::<Rect>(egui::Id::new("c_hud_block_search")));
+        ctx.data_mut(|d| d.remove::<Rect>(egui::Id::unique("c_hud_block_search")));
     }
 
     // 8. Bottom-Right Zoom HUD + Interactive Mini-Map
@@ -2706,7 +2701,7 @@ pub fn render_canvas_view(
     if !layout.is_mobile() && state.show_minimap && !state.doc.nodes.is_empty() {
         render_canvas_minimap(ui, canvas_rect, p, state, bounds);
     } else {
-        ctx.data_mut(|d| d.remove::<Rect>(egui::Id::new("c_hud_block_minimap")));
+        ctx.data_mut(|d| d.remove::<Rect>(egui::Id::unique("c_hud_block_minimap")));
     }
 
     // 8b. Right-Click Context Menu
@@ -2715,11 +2710,11 @@ pub fn render_canvas_view(
             dirty = true;
         }
     } else {
-        ctx.data_mut(|d| d.remove::<Rect>(egui::Id::new("c_hud_block_ctx")));
+        ctx.data_mut(|d| d.remove::<Rect>(egui::Id::unique("c_hud_block_ctx")));
     }
 
     // 9. File Picker Overlay (drop Note / Board / Table onto Canvas)
-    let fp_gate_id = egui::Id::new("canvas_fp_foc_gate");
+    let fp_gate_id = egui::Id::unique("canvas_fp_foc_gate");
     if state.file_picker_open {
         if render_file_picker_modal(ctx, p, lang, state, notes, collections, fp_gate_id) {
             dirty = true;
@@ -2729,7 +2724,7 @@ pub fn render_canvas_view(
     }
 
     // 10. Convert Text Card to Note Modal
-    let convert_gate_id = egui::Id::new("canvas_convert_card_foc_gate");
+    let convert_gate_id = egui::Id::unique("canvas_convert_card_foc_gate");
     if let Some((node_id, mut title_draft)) = state.convert_card_modal.clone() {
         let mut keep_open = true;
         let mut confirm = false;
@@ -2744,12 +2739,12 @@ pub fn render_canvas_view(
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
             .fixed_size(vec2(360.0, 0.0))
             .frame(
-                egui::Frame::window(&ctx.style())
+                egui::Frame::window(&ctx.global_style())
                     .fill(p.bg_elevated)
                     .stroke(Stroke::new(1.0_f32, p.border_subtle))
-                    .rounding(Rounding::same(12.0))
+                    .corner_radius(CornerRadius::same(12))
                     .shadow(p.shadow_floating)
-                    .inner_margin(Margin::same(16.0)),
+                    .inner_margin(Margin::same(16)),
             )
             .show(ctx, |ui| {
                 ui.label(
@@ -2831,10 +2826,10 @@ fn render_text_card_body(
             let box_sz = (11.5 * zoom).clamp(8.5, 14.0);
             let box_r = Rect::from_min_size(pos2(inner.left(), y + 2.0 * zoom), vec2(box_sz, box_sz));
             if done {
-                painter.rect_filled(box_r, Rounding::same(2.5), p.accent);
+                painter.rect_filled(box_r, CornerRadius::same(2), p.accent);
                 draw_icon(painter, box_r.shrink(1.5), Icon::Check, Color32::WHITE);
             } else {
-                painter.rect_stroke(box_r, Rounding::same(2.5), Stroke::new(1.1_f32, p.border_strong));
+                painter.rect_stroke(box_r, CornerRadius::same(2), Stroke::new(1.1_f32, p.border_strong), egui::StrokeKind::Inside);
             }
             let text_col = if done { p.text_muted } else { p.text_secondary };
             let indent_x = box_sz + 6.0 * zoom;
@@ -2894,12 +2889,12 @@ fn render_canvas_minimap(
         vec2(map_w, map_h),
     );
     ui.ctx()
-        .data_mut(|d| d.insert_temp(egui::Id::new("c_hud_block_minimap"), map_rect.expand(2.0)));
+        .data_mut(|d| d.insert_temp(egui::Id::unique("c_hud_block_minimap"), map_rect.expand(2.0)));
 
     let painter = ui.painter_at(canvas_rect);
-    painter.add(p.shadow_elevated.as_shape(map_rect, Rounding::same(8.0)));
-    painter.rect_filled(map_rect, Rounding::same(8.0), with_alpha(p.bg_elevated, 0.92));
-    painter.rect_stroke(map_rect, Rounding::same(8.0), Stroke::new(1.0_f32, p.border_subtle));
+    painter.add(p.shadow_elevated.as_shape(map_rect, CornerRadius::same(8)));
+    painter.rect_filled(map_rect, CornerRadius::same(8), with_alpha(p.bg_elevated, 0.92));
+    painter.rect_stroke(map_rect, CornerRadius::same(8), Stroke::new(1.0_f32, p.border_subtle), egui::StrokeKind::Inside);
 
     let view_world = Rect::from_center_size(
         state.viewport.pan.to_pos2(),
@@ -2924,12 +2919,12 @@ fn render_canvas_minimap(
         let mr = Rect::from_min_max(to_mini(nr.min), to_mini(nr.max));
         let acc = canvas_accent_color(p, n.color.as_deref()).unwrap_or(p.text_muted);
         if n.kind == CanvasNodeKind::Group {
-            painter.rect_stroke(mr, Rounding::same(2.0), Stroke::new(1.0_f32, with_alpha(acc, 0.6)));
+            painter.rect_stroke(mr, CornerRadius::same(2), Stroke::new(1.0_f32, with_alpha(acc, 0.6)), egui::StrokeKind::Inside);
         } else {
             let is_sel = state.is_node_selected(&n.id);
             painter.rect_filled(
                 mr,
-                Rounding::same(2.0),
+                CornerRadius::same(2),
                 if is_sel { p.accent } else { with_alpha(acc, 0.72) },
             );
         }
@@ -2937,11 +2932,11 @@ fn render_canvas_minimap(
 
     let vr = Rect::from_min_max(to_mini(view_world.min), to_mini(view_world.max)).intersect(inner);
     if vr.width() > 2.0 && vr.height() > 2.0 {
-        painter.rect_filled(vr, Rounding::same(2.0), with_alpha(p.accent, 0.10));
-        painter.rect_stroke(vr, Rounding::same(2.0), Stroke::new(1.2_f32, p.accent));
+        painter.rect_filled(vr, CornerRadius::same(2), with_alpha(p.accent, 0.10));
+        painter.rect_stroke(vr, CornerRadius::same(2), Stroke::new(1.2_f32, p.accent), egui::StrokeKind::Inside);
     }
 
-    let resp = ui.interact(map_rect, egui::Id::new("krono_canvas_minimap_hit"), Sense::click_and_drag());
+    let resp = ui.interact(map_rect, egui::Id::unique("krono_canvas_minimap_hit"), Sense::click_and_drag());
     if (resp.clicked() || resp.dragged()) && resp.interact_pointer_pos().is_some() {
         if let Some(mp) = resp.interact_pointer_pos() {
             state.viewport.pan = vec2((mp.x - off.x) / scale, (mp.y - off.y) / scale);
@@ -2961,23 +2956,23 @@ fn render_canvas_context_menu(
         return false;
     };
     let s = strings(lang);
-    let screen = ctx.screen_rect();
+    let screen = ctx.viewport_rect();
     let menu_w = 186.0;
     let mx = pos.x.clamp(screen.left() + 8.0, (screen.right() - menu_w - 8.0).max(screen.left() + 8.0));
     let my = pos.y.clamp(screen.top() + 8.0, (screen.bottom() - 220.0).max(screen.top() + 8.0));
     let mut dirty = false;
     let mut close = false;
 
-    let area_resp = egui::Area::new(egui::Id::new("canvas_ctx_menu_area"))
+    let area_resp = egui::Area::new(egui::Id::unique("canvas_ctx_menu_area"))
         .order(egui::Order::Foreground)
         .fixed_pos(pos2(mx, my))
         .show(ctx, |ui| {
-            egui::Frame::none()
+            egui::Frame::NONE
                 .fill(p.bg_elevated)
                 .stroke(Stroke::new(1.0_f32, p.border_subtle))
-                .rounding(Rounding::same(9.0))
+                .corner_radius(CornerRadius::same(9))
                 .shadow(p.shadow_floating)
-                .inner_margin(Margin::same(6.0))
+                .inner_margin(Margin::same(6))
                 .show(ui, |ui| {
                     ui.set_width(menu_w - 12.0);
                     ui.spacing_mut().item_spacing.y = 2.0;
@@ -3178,7 +3173,7 @@ fn render_canvas_context_menu(
                 });
         });
 
-    ctx.data_mut(|d| d.insert_temp(egui::Id::new("c_hud_block_ctx"), area_resp.response.rect));
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("c_hud_block_ctx"), area_resp.response.rect));
     if close {
         state.context_menu_pos = None;
     }
@@ -3195,16 +3190,16 @@ fn render_file_picker_modal(
     fp_gate_id: egui::Id,
 ) -> bool {
     let s = strings(lang);
-    let screen = ctx.screen_rect();
+    let screen = ctx.viewport_rect();
     let max_alpha = if p.is_dark { 135.0 } else { 75.0 };
-    egui::Area::new(egui::Id::new("canvas_file_picker_bg"))
+    egui::Area::new(egui::Id::unique("canvas_file_picker_bg"))
         .order(egui::Order::Middle)
         .fixed_pos(screen.min)
         .show(ctx, |ui| {
             let r = ui.allocate_rect(screen, Sense::click());
             ui.painter().rect_filled(
                 screen,
-                Rounding::ZERO,
+                CornerRadius::ZERO,
                 Color32::from_rgba_unmultiplied(0, 0, 0, max_alpha as u8),
             );
             if r.clicked() {
@@ -3214,16 +3209,16 @@ fn render_file_picker_modal(
 
     let mut inserted = false;
     let top_y = ((screen.height() - 420.0) * 0.5).clamp(24.0, 96.0);
-    egui::Area::new(egui::Id::new("canvas_file_picker_win"))
+    egui::Area::new(egui::Id::unique("canvas_file_picker_win"))
         .order(egui::Order::Foreground)
         .anchor(Align2::CENTER_TOP, vec2(0.0, top_y))
         .show(ctx, |ui| {
-            egui::Frame::none()
+            egui::Frame::NONE
                 .fill(p.bg_elevated)
                 .stroke(Stroke::new(1.0_f32, p.border_subtle))
-                .rounding(Rounding::same(12.0))
+                .corner_radius(CornerRadius::same(12))
                 .shadow(p.shadow_floating)
-                .inner_margin(Margin::same(16.0))
+                .inner_margin(Margin::same(16))
                 .show(ui, |ui| {
                     let mw = 400.0_f32.min((screen.width() - 36.0).max(240.0));
                     ui.set_width(mw);
@@ -3282,7 +3277,7 @@ fn render_file_picker_modal(
                                 let (row_r, row_resp) =
                                     ui.allocate_exact_size(vec2(mw, 32.0), Sense::click());
                                 if row_resp.hovered() {
-                                    ui.painter().rect_filled(row_r, Rounding::same(6.0), p.bg_hover);
+                                    ui.painter().rect_filled(row_r, CornerRadius::same(6), p.bg_hover);
                                 }
                                 draw_icon(
                                     ui.painter(),

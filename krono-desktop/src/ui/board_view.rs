@@ -13,7 +13,7 @@ use crate::ui::{
     note_matches_tag_filters, BoardSort, LayoutClass, TagFilterMode, UiAction, ViewMode,
 };
 use eframe::egui::{
-    self, pos2, vec2, Align, Color32, CursorIcon, Layout, Margin, Order, Rect, Rounding, Sense,
+    self, pos2, vec2, Align, Color32, CursorIcon, Layout, Margin, Order, Rect, CornerRadius, Sense,
     Stroke, Ui,
 };
 use krono_core::{
@@ -163,7 +163,7 @@ pub fn render_board_view(
         });
     }
 
-    let qa_top_id = egui::Id::new("board_qa_at_top_st");
+    let qa_top_id = egui::Id::unique("board_qa_at_top_st");
     let mut qa_at_top = ui.ctx().data(|d| d.get_temp::<bool>(qa_top_id)).unwrap_or(false);
     if quick_add_status.is_none() {
         qa_at_top = false;
@@ -195,11 +195,11 @@ pub fn render_board_view(
                 0.12,
             );
 
-            let mut col_frame = egui::Frame::none()
+            let mut col_frame = egui::Frame::NONE
                 .fill(Color32::TRANSPARENT)
                 .stroke(Stroke::NONE)
-                .rounding(Rounding::same(12.0))
-                .inner_margin(Margin::symmetric(10.0, 8.0))
+                .corner_radius(CornerRadius::same(12))
+                .inner_margin(Margin::symmetric(10, 8))
                 .begin(col_ui);
 
             let mut col_base_cards: Vec<(String, f32, f32)> = Vec::with_capacity(items.len());
@@ -212,10 +212,10 @@ pub fn render_board_view(
 
                 // Column Header
                 cui.horizontal(|ui| {
-                    egui::Frame::none()
+                    egui::Frame::NONE
                         .fill(pill_bg)
-                        .rounding(Rounding::same(10.0))
-                        .inner_margin(Margin::symmetric(9.0, 3.0))
+                        .corner_radius(CornerRadius::same(10))
+                        .inner_margin(Margin::symmetric(9, 3))
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = 6.0;
@@ -291,13 +291,20 @@ pub fn render_board_view(
                 } else {
                     reset_focus_gate(
                         cui.ctx(),
-                        egui::Id::new(("board_qa_foc", status, "top")),
+                        egui::Id::unique(("board_qa_foc", status, "top")),
                     );
                 }
 
                 let mut v_sa = egui::ScrollArea::vertical()
                     .id_salt(("kanban_col", status.sort_rank()))
-                    .drag_to_scroll(!dnd.is_dragging())
+                    .scroll_source(egui::scroll_area::ScrollSource {
+                        drag: if dnd.is_dragging() {
+                            egui::scroll_area::DragScroll::Never
+                        } else {
+                            egui::scroll_area::DragScroll::OnTouch
+                        },
+                        ..Default::default()
+                    })
                     .auto_shrink([false, true])
                     .max_height((board_bottom - cui.cursor().top() - 8.0).max(160.0));
                 if let Some(next_y) = dnd.vertical_autoscroll_offset(cui.ctx(), &col_id) {
@@ -337,7 +344,7 @@ pub fn render_board_view(
                                 if dnd.is_active_target_slot(&col_id, slot_idx) {
                                     ui.painter().rect_filled(
                                         ph,
-                                        Rounding::same(10.0),
+                                        CornerRadius::same(10),
                                         with_alpha(p.accent, gap_t * 0.08),
                                     );
                                     let bar_y = ph.center().y;
@@ -361,7 +368,7 @@ pub fn render_board_view(
                                 } else {
                                     ui.painter().rect_filled(
                                         ph,
-                                        Rounding::same(10.0),
+                                        CornerRadius::same(10),
                                         with_alpha(p.bg_elevated, gap_t * 0.24),
                                     );
                                     draw_dashed_board_rect(
@@ -467,9 +474,8 @@ pub fn render_board_view(
                                 ui.allocate_exact_size(vec2(inner_w, 56.0), Sense::hover());
                             ui.painter().rect_stroke(
                                 hint_rect,
-                                Rounding::same(8.0),
-                                Stroke::new(1.0_f32, with_alpha(p.accent, 0.65)),
-                            );
+                                CornerRadius::same(8),
+                                Stroke::new(1.0_f32, with_alpha(p.accent, 0.65)), egui::StrokeKind::Inside);
                             let g = ui.painter().layout_no_wrap(
                                 s.drop_here_hint.to_string(),
                                 font_body(12.0),
@@ -508,7 +514,7 @@ pub fn render_board_view(
                         ui.add_space(10.0);
                     });
                 col_scroll_rect = v_out.inner_rect;
-                col_scroll_offset_y = v_out.state.offset.y;
+                col_scroll_offset_y = v_out.state.clamped_offset().y;
             }
 
             let col_resp = col_frame.allocate_space(col_ui);
@@ -608,12 +614,11 @@ fn render_mobile_tabbed_board(
     // 3-tab status switcher with gliding pill indicator
     let (bar_rect, _) = ui.allocate_exact_size(vec2(avail_w, 34.0), Sense::hover());
     ui.painter()
-        .rect_filled(bar_rect, Rounding::same(8.0), p.bg_sidebar);
+        .rect_filled(bar_rect, CornerRadius::same(8), p.bg_sidebar);
     ui.painter().rect_stroke(
         bar_rect,
-        Rounding::same(8.0),
-        Stroke::new(1.0_f32, p.border_hairline),
-    );
+        CornerRadius::same(8),
+        Stroke::new(1.0_f32, p.border_hairline), egui::StrokeKind::Inside);
 
     let pad = 3.0;
     let seg_w = ((bar_rect.width() - pad * 2.0) / 3.0).max(40.0);
@@ -622,12 +627,11 @@ fn render_mobile_tabbed_board(
         vec2(seg_w, bar_rect.height() - pad * 2.0),
     );
     ui.painter()
-        .rect_filled(pill_rect, Rounding::same(6.0), p.bg_elevated);
+        .rect_filled(pill_rect, CornerRadius::same(6), p.bg_elevated);
     ui.painter().rect_stroke(
         pill_rect,
-        Rounding::same(6.0),
-        Stroke::new(1.0_f32, p.border_subtle),
-    );
+        CornerRadius::same(6),
+        Stroke::new(1.0_f32, p.border_subtle), egui::StrokeKind::Inside);
 
     for (idx, status) in statuses.into_iter().enumerate() {
         let tab_rect = egui::Rect::from_min_size(
@@ -691,11 +695,11 @@ fn render_mobile_tabbed_board(
         .show(ui, |ui| {
             let card_w = ui.available_width().max(220.0);
             if items.is_empty() {
-                egui::Frame::none()
+                egui::Frame::NONE
                     .fill(p.bg_sidebar)
                     .stroke(Stroke::new(1.0_f32, p.border_hairline))
-                    .rounding(Rounding::same(10.0))
-                    .inner_margin(Margin::symmetric(16.0, 24.0))
+                    .corner_radius(CornerRadius::same(10))
+                    .inner_margin(Margin::symmetric(16, 24))
                     .show(ui, |ui| {
                         ui.set_width((card_w - 32.0).max(160.0));
                         ui.vertical_centered(|ui| {
@@ -757,11 +761,11 @@ fn render_mobile_board_card(
     actions: &mut Vec<UiAction>,
 ) {
     let content_w = (card_w - 24.0).max(160.0);
-    egui::Frame::none()
+    egui::Frame::NONE
         .fill(p.bg_card)
         .stroke(Stroke::new(1.0_f32, p.border_hairline))
-        .rounding(Rounding::same(10.0))
-        .inner_margin(Margin::same(12.0))
+        .corner_radius(CornerRadius::same(10))
+        .inner_margin(Margin::same(12))
         .show(ui, |ui| {
             ui.set_width(content_w);
             ui.horizontal_top(|ui| {
@@ -847,12 +851,11 @@ fn render_mobile_board_card(
 fn mobile_shift_btn(ui: &mut Ui, p: &ThemePalette, glyph: &str) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(22.0, 20.0), Sense::click());
     let bg = if resp.hovered() { p.bg_hover } else { p.bg_elevated };
-    ui.painter().rect_filled(rect, Rounding::same(5.0), bg);
+    ui.painter().rect_filled(rect, CornerRadius::same(5), bg);
     ui.painter().rect_stroke(
         rect,
-        Rounding::same(5.0),
-        Stroke::new(1.0_f32, p.border_hairline),
-    );
+        CornerRadius::same(5),
+        Stroke::new(1.0_f32, p.border_hairline), egui::StrokeKind::Inside);
     let fg = if resp.hovered() { p.text_primary } else { p.text_secondary };
     let g = ui.painter().layout_no_wrap(glyph.to_string(), font_mono(11.0), fg);
     ui.painter().galley(
@@ -880,14 +883,14 @@ fn render_quick_add_control(
     available_tags: &[String],
     actions: &mut Vec<UiAction>,
 ) {
-    let qa_gate_id = egui::Id::new(("board_qa_foc", status, slot_tag));
+    let qa_gate_id = egui::Id::unique(("board_qa_foc", status, slot_tag));
     if *quick_add_status == Some(status) {
-        let mut composer = egui::Frame::none()
+        let mut composer = egui::Frame::NONE
             .fill(p.bg_card)
             .stroke(Stroke::new(1.2_f32, p.accent))
-            .rounding(Rounding::same(9.0))
+            .corner_radius(CornerRadius::same(9))
             .shadow(p.shadow_elevated)
-            .inner_margin(Margin::same(10.0))
+            .inner_margin(Margin::same(10))
             .begin(ui);
         {
             let fui = &mut composer.content_ui;
@@ -989,14 +992,13 @@ fn render_quick_add_control(
         if hov > 0.01 {
             ui.painter().rect_filled(
                 add_rect,
-                Rounding::same(8.0),
+                CornerRadius::same(8),
                 with_alpha(p.bg_elevated, 0.75 * hov),
             );
             ui.painter().rect_stroke(
                 add_rect,
-                Rounding::same(8.0),
-                Stroke::new(1.0_f32, with_alpha(p.border_subtle, hov)),
-            );
+                CornerRadius::same(8),
+                Stroke::new(1.0_f32, with_alpha(p.border_subtle, hov)), egui::StrokeKind::Inside);
         }
         let fg = lerp_color(p.text_muted, p.text_primary, hov);
         draw_icon(
@@ -1056,12 +1058,12 @@ fn paint_card_contents(
         spread: p.shadow_elevated.spread,
         color: with_alpha(p.shadow_elevated.color, 0.55 + 0.45 * hover_t),
     };
-    let frame = egui::Frame::none()
+    let frame = egui::Frame::NONE
         .fill(fill)
         .stroke(Stroke::new(if floating { 1.5_f32 } else { 1.0_f32 }, border))
-        .rounding(Rounding::same(10.0))
+        .corner_radius(CornerRadius::same(10))
         .shadow(if floating { p.shadow_floating } else { rest_shadow })
-        .inner_margin(Margin::symmetric(14.0, 12.0));
+        .inner_margin(Margin::symmetric(14, 12));
 
     let content_w = (card_w - 28.0).max(80.0);
 
@@ -1142,14 +1144,13 @@ fn paint_card_contents(
                     );
                     ui.painter().rect_filled(
                         backdrop,
-                        Rounding::same(6.0),
+                        CornerRadius::same(6),
                         with_alpha(p.bg_elevated, 0.92 * alpha),
                     );
                     ui.painter().rect_stroke(
                         backdrop,
-                        Rounding::same(6.0),
-                        Stroke::new(1.0_f32, with_alpha(p.border_subtle, 0.75 * alpha)),
-                    );
+                        CornerRadius::same(6),
+                        Stroke::new(1.0_f32, with_alpha(p.border_subtle, 0.75 * alpha)), egui::StrokeKind::Inside);
 
                     for &(enabled, delta, lbl) in &[(can_down, 1isize, "↓"), (can_up, -1isize, "↑")] {
                         if !enabled {
@@ -1163,7 +1164,7 @@ fn paint_card_contents(
                             Sense::click(),
                         );
                         if bresp.hovered() {
-                            ui.painter().rect_filled(br, Rounding::same(4.5), p.accent_soft);
+                            ui.painter().rect_filled(br, CornerRadius::same(4), p.accent_soft);
                         }
                         let fg = if bresp.hovered() {
                             p.accent_text
@@ -1212,7 +1213,7 @@ fn muted_board_icon_btn(
         } else {
             with_alpha(p.bg_hover, hov)
         };
-        ui.painter().rect_filled(rect, Rounding::same(6.0), fill);
+        ui.painter().rect_filled(rect, CornerRadius::same(6), fill);
     }
     let alpha = vis_alpha.max(hov);
     if active || alpha >= 0.02 {

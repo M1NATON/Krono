@@ -670,7 +670,8 @@ impl KronoApp {
 }
 
 impl eframe::App for KronoApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = &ui.ctx().clone();
         self.poll_background_events(ctx);
         self.history.reset_for_path(self.selected_path.as_deref());
         self.poll_history_channels(ctx);
@@ -686,7 +687,7 @@ impl eframe::App for KronoApp {
             let palette = self.palette;
             let lang = self.config.language;
             crate::ui::titlebar::render_custom_titlebar(
-                ctx,
+                ui,
                 &palette,
                 lang,
                 "",
@@ -694,8 +695,8 @@ impl eframe::App for KronoApp {
             );
             let mut first_run_action = None;
             egui::CentralPanel::default()
-                .frame(egui::Frame::none().fill(palette.bg_canvas))
-                .show(ctx, |ui| {
+                .frame(egui::Frame::NONE.fill(palette.bg_canvas))
+                .show(ui, |ui| {
                     first_run_action = render_first_run_screen(
                         ui,
                         &palette,
@@ -857,7 +858,7 @@ impl eframe::App for KronoApp {
         }
 
 
-        self.render_workspace_frame(ctx);
+        self.render_workspace_frame(ui);
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {

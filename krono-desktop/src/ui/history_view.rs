@@ -5,7 +5,7 @@ use crate::ui::icons::Icon;
 use crate::ui::motion::with_alpha;
 use crate::ui::theme::{font_body, font_medium, font_mono, ThemePalette};
 use crate::ui::UiAction;
-use eframe::egui::{self, vec2, CursorIcon, Margin, Rounding, Sense, Stroke, Ui};
+use eframe::egui::{self, vec2, CursorIcon, Margin, CornerRadius, Sense, Stroke, Ui};
 use krono_core::diff::{diff_lines, DiffOp};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -94,11 +94,11 @@ pub fn render_history_panel(
                 } else {
                     Stroke::NONE
                 };
-                let frame_resp = egui::Frame::none()
+                let frame_resp = egui::Frame::NONE
                     .fill(fill)
                     .stroke(stroke)
-                    .rounding(Rounding::same(6.0))
-                    .inner_margin(Margin::symmetric(8.0, 5.0))
+                    .corner_radius(CornerRadius::same(6))
+                    .inner_margin(Margin::symmetric(8, 5))
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.horizontal(|ui| {
@@ -201,11 +201,11 @@ pub fn render_history_panel(
     });
     ui.add_space(4.0);
 
-    egui::Frame::none()
+    egui::Frame::NONE
         .fill(p.bg_elevated)
         .stroke(Stroke::new(1.0_f32, p.border_hairline))
-        .rounding(Rounding::same(6.0))
-        .inner_margin(Margin::same(6.0))
+        .corner_radius(CornerRadius::same(6))
+        .inner_margin(Margin::same(6))
         .show(ui, |ui| {
             egui::ScrollArea::vertical()
                 .id_salt("history_diff_scroll")
@@ -230,9 +230,9 @@ pub fn render_history_panel(
                                 p.text_muted,
                             ),
                         };
-                        egui::Frame::none()
+                        egui::Frame::NONE
                             .fill(bg)
-                            .inner_margin(Margin::symmetric(4.0, 1.0))
+                            .inner_margin(Margin::symmetric(4, 1))
                             .show(ui, |ui| {
                                 ui.set_width(ui.available_width());
                                 ui.add(

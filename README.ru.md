@@ -1,30 +1,83 @@
 <div align="center">
 
-<img src="packaging/icons/krono.png" alt="Krono Logo" width="108" height="108" />
+<img src="packaging/icons/krono.png" alt="Krono Logo" width="104" height="104" />
 
 # Krono
 
 **Быстрое локальное рабочее пространство для заметок и знаний на Rust.**  
-Заметки в Markdown, канбан-доски, кастомные таблицы, бесконечный Canvas, граф связей, карта хранилища, календарь-дневник и приватная синхронизация с GitHub — всё хранится в обычных файлах у вас на диске.
+Заметки в Markdown, канбан-доски, кастомные таблицы, бесконечный Canvas, граф связей, карта хранилища, календарь-дневник, шифрованные заметки, локальный AI MCP-сервер и приватная синхронизация с GitHub — всё хранится в обычных файлах у вас на диске.
 
 <p>
+  <img src="https://img.shields.io/badge/status-early%20alpha-E06C75?style=flat-square" alt="Ранняя альфа" />
   <a href="../../actions/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-Windows%20%7C%20Linux%20%7C%20macOS-5A8BE0?style=flat-square&logo=githubactions&logoColor=white" alt="CI" /></a>
-  <a href="../../releases"><img src="https://img.shields.io/badge/release-v0.2.0--beta.1-4FA876?style=flat-square" alt="Release" /></a>
-  <img src="https://img.shields.io/badge/Rust-eframe%20%2B%20SQLite%20FTS5-D99B43?style=flat-square&logo=rust&logoColor=white" alt="Rust" />
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-8C8980?style=flat-square" alt="License" /></a>
+  <a href="../../releases"><img src="https://img.shields.io/badge/release-v0.3.3-4FA876?style=flat-square" alt="Release v0.3.3" /></a>
+  <img src="https://img.shields.io/badge/Rust-eframe%200.37%20%2B%20SQLite%20FTS5-D99B43?style=flat-square&logo=rust&logoColor=white" alt="Rust eframe + SQLite FTS5" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-8C8980?style=flat-square" alt="Лицензия MIT" /></a>
 </p>
 
 <p>
-  <a href="README.md">English</a> &nbsp;·&nbsp; <strong>Русский</strong>
+  <a href="README.md">English</a> &nbsp;·&nbsp; <strong>Русский</strong> &nbsp;·&nbsp; <a href="docs/mcp.md">Локальный AI MCP-сервер</a> &nbsp;·&nbsp; <a href="../../releases">Скачать</a>
 </p>
+
+<br />
+
+<img src="docs/screenshots/editor-chronos.png" alt="Krono: сплит-редактор Markdown в теме Chronos с Liquid Glass" width="100%" />
+
+<sub><em>Сплит-редактор Markdown и живой инспектор в теме <strong>Chronos</strong> с включённым эффектом <strong>Liquid Glass</strong>.</em></sub>
 
 </div>
+
+> [!WARNING]
+> **Ранняя альфа-версия:** Krono находится на раннем этапе активной разработки. Функциональность, интерфейс и форматы настроек ещё меняются, возможны баги и несовместимые обновления. Регулярно делайте резервные копии хранилища или включите синхронизацию с GitHub.
 
 ---
 
 ## Почему Krono?
 
-Большинство приложений для заметок либо тяжеловесные (Electron), либо привязывают ваши данные к закрытому облаку. **Krono** — это нативное OpenGL-приложение на Rust (`eframe`/`egui` + SQLite FTS5): мгновенный запуск, минимальное потребление памяти, открытые файлы `.md` / `.json` / `.canvas` на диске и опциональная синхронизация через ваш приватный репозиторий GitHub.
+Большинство приложений для заметок либо тяжеловесные (Electron), либо привязывают ваши данные к закрытому облаку. **Krono** — это нативное OpenGL-приложение на Rust (`eframe`/`egui 0.37` с рендерингом текста `skrifa` + SQLite FTS5), которое запускается мгновенно, хранит все заметки, доски и холсты в открытых файлах на диске и синхронизируется приватно через ваш репозиторий GitHub.
+
+- **Никакого vendor lock-in:** обычные `.md`-файлы с YAML frontmatter, коллекции `.board.json` / `.table.json` и холсты `.canvas`.
+- **Нативная скорость:** чёткая типографика, плавные анимации 60–144 Гц, скользящая каретка и мгновенный полнотекстовый поиск через SQLite FTS5.
+- **Приватность по умолчанию:** offline-first хранилище, опциональное шифрование заметок AES-GCM (`.md.enc`), хранение токенов в системном keychain и прямая синхронизация через GitHub Git Data API.
+
+---
+
+## Визуальный обзор
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/canvas.png" alt="Krono: бесконечный Canvas в теме Everforest" width="100%" />
+      <p align="center"><strong>Бесконечный Canvas · <em>Everforest</em></strong><br /><sub>Текстовые карточки, привязанные заметки, группы, вставка картинок из буфера, подписанные стрелки, рамка выделения, умные направляющие и мини-карта.</sub></p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/kanban.png" alt="Krono: канбан-доска в теме Warm Espresso" width="100%" />
+      <p align="center"><strong>Канбан-доски и коллекции · <em>Warm Espresso</em></strong><br /><sub>Перетаскивание карточек с FLIP-анимациями, кастомные поля (<code>Select</code>, <code>Date</code>, <code>Checkbox</code>, <code>Number</code>, <code>NoteLink</code>), умные фильтры и сохранённые виды.</sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/graph.png" alt="Krono: граф связей в теме Obsidian OLED" width="100%" />
+      <p align="center"><strong>Граф связей · <em>Obsidian OLED</em></strong><br /><sub>Интерактивный глобальный и локальный граф с фильтрацией связей, глубиной окружения и мгновенным предпросмотром заметок.</sub></p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/overview.png" alt="Krono: карта хранилища в теме Editorial Sand" width="100%" />
+      <p align="center"><strong>Карта хранилища · <em>Editorial Sand</em></strong><br /><sub>Пространственный обзор всех папок, досок, таблиц и межпапочных связей в виде перетаскиваемых кластеров.</sub></p>
+    </td>
+  </tr>
+</table>
+
+---
+
+## Темы и Liquid Glass
+
+В Krono встроены **7 проработанных тёмных и светлых тем** — `Chronos`, `Graphite`, `Obsidian OLED`, `Everforest`, `Warm Espresso`, `Paper` и `Editorial Sand` — а также режим **Liquid Glass** с регулируемым в реальном времени матовым размытием и атмосферной фоновой гравюрой.
+
+<div align="center">
+  <img src="docs/screenshots/editor-paper.png" alt="Krono: светлая тема Paper" width="92%" />
+  <br />
+  <sub><em>Чистый светлый режим в теме <strong>Paper</strong> — темы и акцентные цвета плавно переключаются в Настройках.</em></sub>
+</div>
 
 ---
 
@@ -32,20 +85,21 @@
 
 | Раздел | Что внутри |
 | --- | --- |
-| **Markdown-хранилище и поиск** | Обычные `.md` файлы с YAML frontmatter (`title`, `status`, `tags`, `pinned`, `order`), мгновенный полнотекстовый поиск SQLite FTS5, обратные ссылки, автообновление `[[wikilinks]]` при переименовании и безопасное удаление в `.trash/`. |
-| **Умный редактор** | Режимы **Редактор / Сплит / Чтение**, слеш-меню (`/`) с блоками и пользовательскими сниппетами, автодополнение `[[ссылок]]`, бейджи сроков и приоритета у задач (`@YYYY-MM-DD`, `@today`, `!high`/`!med`/`!low`) и отправка задач прямо на любую канбан-доску. |
-| **Канбан-доски и таблицы** | Встроенная «Доска задач» с плавным перетаскиванием и FLIP-анимациями, а также кастомные `.board.json` / `.table.json` с произвольными полями (`Select`, `Date`, `Checkbox`, `Number`, `NoteLink`), умными фильтрами и **сохранёнными видами**. |
-| **Бесконечный Canvas** | Пространственные холсты `.canvas`: карточки, привязанные заметки, группы, вставка картинок из буфера (`Ctrl/Cmd+V`), подписанные стрелки, поиск `Ctrl+F`, мульти-выделение рамкой (`Shift+Drag` или `V`), Smart-направляющие выравнивания, мини-карта, Undo/Redo и экспорт в `.md`. |
-| **Граф и карта хранилища** | Глобальный и локальный **Граф связей**, а также вкладка **Обзор** — интерактивная карта всех папок хранилища с карточками и связями. |
-| **Дневник и архив вложений** | Иерархия дневника (`daily/YYYY/MM/`) и дневниковых досок (`daily/boards/YYYY/MM/`), виджет календаря со стриком, плюс **Архив вложений (`assets/`)** для поиска и очистки неиспользуемых изображений. |
-| **Навигация и оформление** | История переходов `Назад` / `Вперёд` (`Alt+←` / `Alt+→`), панель быстрых вкладок, 6 проработанных тем (`Graphite`, `Paper`, `Obsidian OLED`, `Editorial Sand`, `Warm Espresso`, `Everforest`) и интерфейс на **русском / английском**. |
-| **Синхронизация через GitHub** | Прямой 3-way merge через Git Data API (без локального git и серверов), нормализация LF, трекинг `blob_sha` в SQLite и защита от потери внешних изменений. |
+| **Markdown-хранилище и FTS5** | Обычные `.md`-файлы с YAML frontmatter (`title`, `status`, `tags`, `pinned`, `order`), мгновенный поиск SQLite FTS5 (`Ctrl+K`), обратные ссылки, автообновление `[[wikilinks]]` при переименовании и безопасное удаление в `.trash/`. |
+| **Интерактивный редактор** | Режимы **Редактор / Сплит / Чтение**, боковые сплит-панели, **Zen-режим**, плавная скользящая каретка, слеш-меню (`/`) у курсора, свои сниппеты, автодополнение `[[ссылок]]`, живые таблицы, проверка орфографии и бейджи задач (`@YYYY-MM-DD`, `@today`, `!high`/`!med`/`!low`). |
+| **Канбан, таблицы и медиатека** | Встроенная «Доска задач» и кастомные `.board.json` / `.table.json` в режимах таблицы, доски и галереи (с постерами и поиском в TMDB для кинотеки/библиотеки), умные фильтры и **сохранённые виды**. |
+| **Бесконечный Canvas** | Пространственные холсты `.canvas`: карточки, привязанные файлы, группы, вставка картинок (`Ctrl/Cmd+V`), подписанные стрелки, поиск `Ctrl+F`, рамка выделения (`Shift+Drag` или `V`), умные направляющие, мини-карта, Undo/Redo и экспорт в `.md`. |
+| **Граф и карта хранилища** | Глобальный и локальный **Граф связей**, а также **Обзор** — интерактивная карта всех папок хранилища с карточками и связями. |
+| **Дневник и задачи** | Автоматическая иерархия дневника (`daily/YYYY/MM/`), виджет календаря со стриком, единый раздел «Задачи» и системные напоминания. |
+| **Приватность, синк и экспорт** | Опциональное шифрование отдельных заметок (`.md.enc`), хранение токенов в системном keychain, прямой 3-way merge через GitHub Git Data API с нормализацией LF и защитой от конфликтов, **экспорт в PDF** и **Архив вложений (`assets/`)**. |
+| **Локальный AI MCP-сервер** | Встроенный `krono-mcp` (stdio) для безопасного подключения локальных AI-ассистентов (Claude Desktop, Cursor и др.) к вашему хранилищу без открытых сетевых портов — см. [docs/mcp.md](docs/mcp.md). |
+| **Навигация и локализация** | История `Назад` / `Вперёд` (`Alt+←` / `Alt+→`), панель вкладок, плавающий быстрый блокнот Scratchpad, системный трей и глобальный хоткей, полный интерфейс на **RU / EN**. |
 
 ---
 
 ## Скачивание и установка
 
-Готовые сборки бета-версии доступны на странице **[GitHub Releases](../../releases)**:
+Готовые сборки альфа-версии доступны на странице **[GitHub Releases](../../releases)**:
 
 | Система | Пакет | Установка |
 | --- | --- | --- |
@@ -54,7 +108,7 @@
 | **macOS (Intel, 10.13+)** | `krono-<tag>-macos-x86_64.dmg` | Откройте `.dmg` и перетащите **Krono.app** в **Программы (Applications)**. |
 | **Linux (x86_64)** | `krono-<tag>-linux-x86_64.AppImage` *(или `.tar.gz`)* | Сделайте `chmod +x` и запускайте AppImage напрямую, либо распакуйте `.tar.gz` и выполните `./install.sh`. |
 
-> **Заметка для macOS (бета):** бета-сборки подписаны локальной ad-hoc подписью (`codesign -s -`). Если macOS Gatekeeper заблокирует первый запуск, выполните один раз в Терминале:
+> **Заметка для macOS (альфа):** ранние сборки подписаны локальной ad-hoc подписью (`codesign -s -`). Если macOS Gatekeeper заблокирует первый запуск, выполните один раз в Терминале:
 > ```sh
 > xattr -cr /Applications/Krono.app
 > ```
@@ -94,7 +148,7 @@ cargo build --release --locked -p krono-desktop
 ### Linux (Ubuntu / Debian)
 ```sh
 sudo apt-get install -y pkg-config libxkbcommon-dev libwayland-dev libx11-dev \
-  libxi-dev libxcursor-dev libxrandr-dev libxinerama-dev libgl1-mesa-dev libegl1-mesa-dev
+  libxi-dev libxcursor-dev libxrandr-dev libxinerama-dev libgl1-mesa-dev libegl1-mesa-dev libdbus-1-dev
 cargo test --workspace --locked
 cargo build --release --locked -p krono-desktop
 ```
@@ -111,11 +165,11 @@ MACOSX_DEPLOYMENT_TARGET=10.13 cargo build --release --locked --target x86_64-ap
 
 Workflow-файлы лежат в [.github/workflows](.github/workflows):
 - **`ci.yml`** — проверяет тесты и релизную сборку при каждом пуше и PR на Windows, Linux, macOS Apple Silicon и macOS Intel.
-- **`release.yml`** — при пуше тега `v*` автоматически собирает `.zip`, `.tar.gz`, `.dmg` (`arm64` и `x86_64`) + `SHA256SUMS.txt` и публикует GitHub Release:
+- **`release.yml`** — при пуше тега `v*` автоматически собирает установщик/ZIP для Windows, AppImage/tar.gz для Linux и `.dmg` (`arm64` и `x86_64`) для macOS и публикует GitHub Release:
 
 ```sh
-git tag v0.2.0-beta.1
-git push origin v0.2.0-beta.1
+git tag v0.3.3
+git push origin v0.3.3
 ```
 
 ---

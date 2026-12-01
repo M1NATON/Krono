@@ -186,6 +186,7 @@ pub struct KronoApp {
     rename_draft: String,
     pub(crate) delete_target: Option<String>,
     first_run_open: bool,
+    first_run_seed_examples: bool,
     pub(crate) vault_folders: Vec<String>,
     create_subfolder_parent: Option<String>,
     create_subfolder_draft: String,
@@ -461,6 +462,7 @@ impl KronoApp {
             rename_draft: String::new(),
             delete_target: None,
             first_run_open,
+            first_run_seed_examples: true,
             vault_folders: Vec::new(),
             create_subfolder_parent: None,
             create_subfolder_draft: String::new(),
@@ -694,21 +696,44 @@ impl eframe::App for KronoApp {
             egui::CentralPanel::default()
                 .frame(egui::Frame::none().fill(palette.bg_canvas))
                 .show(ctx, |ui| {
-                    first_run_action =
-                        render_first_run_screen(ui, &palette, lang, &mut self.vault_draft);
+                    first_run_action = render_first_run_screen(
+                        ui,
+                        &palette,
+                        lang,
+                        &mut self.vault_draft,
+                        &mut self.first_run_seed_examples,
+                    );
                 });
             render_toasts(ctx, &palette, &mut self.toasts);
             if let Some(act) = first_run_action {
-                let target = self.vault_draft.trim().to_string();
-                if !target.is_empty() {
-                    let target_path = std::path::PathBuf::from(&target);
-                    let _ = ensure_starter_vault(&target_path, self.config.language);
-                    self.first_run_open = false;
-                    self.switch_vault(&target);
-                    let _ = self.config.save();
-                    if act == FirstRunAction::StartAndConfigureSync {
-                        self.view_mode = ViewMode::Settings;
-                        self.settings_tab = SettingsTab::GitHub;
+                match act {
+                    FirstRunAction::SetLang(next_lang) => {
+                        self.config.language = next_lang;
+                    }
+                    FirstRunAction::StartWorkspace | FirstRunAction::StartAndConfigureSync => {
+                        let target = self.vault_draft.trim().to_string();
+                        if !target.is_empty() {
+                            let target_path = std::path::PathBuf::from(&target);
+                            let prep_res = if self.first_run_seed_examples {
+                                ensure_starter_vault(&target_path, self.config.language)
+                            } else {
+                                std::fs::create_dir_all(&target_path).map_err(|e| e.to_string())
+                            };
+                            match prep_res {
+                                Ok(()) => {
+                                    self.first_run_open = false;
+                                    self.switch_vault(&target);
+                                    let _ = self.config.save();
+                                    if act == FirstRunAction::StartAndConfigureSync {
+                                        self.view_mode = ViewMode::Settings;
+                                        self.settings_tab = SettingsTab::GitHub;
+                                    }
+                                }
+                                Err(err) => {
+                                    self.push_toast(err, ToastKind::Error);
+                                }
+                            }
+                        }
                     }
                 }
             }

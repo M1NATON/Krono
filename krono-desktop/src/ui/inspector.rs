@@ -55,6 +55,9 @@ pub fn render_inspector(
             if anim_t < 0.35 {
                 return;
             }
+            let outer_rect = ui.max_rect().expand(14.0);
+            crate::ui::empty_state::paint_sidebar_ambient_bg(ui, p, outer_rect);
+            crate::ui::empty_state::paint_chrome_glass_overlay(ui, p, outer_rect, false);
             ui.set_clip_rect(ui.max_rect().expand(4.0));
             render_inspector_contents(
                 ctx,

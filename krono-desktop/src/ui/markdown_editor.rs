@@ -11,7 +11,8 @@ use crate::ui::markdown_assist::{
 };
 use krono_core::smart_text::{
     classify_smart_paste, delete_word_backward, delete_word_forward, html_to_clean_markdown,
-    smart_markdown_cleanup, CleanupLang, SmartPasteOutcome,
+    next_word_boundary_char, prev_word_boundary_char, smart_markdown_cleanup, CleanupLang,
+    SmartPasteOutcome,
 };
 use crate::ui::motion::{anim_bool_eased, lerp_color, with_alpha};
 use crate::ui::theme::{
@@ -26,6 +27,113 @@ use eframe::egui::{
 use egui::text::LayoutJob;
 use krono_core::{daily::SimpleDate, note::NoteMeta};
 use std::collections::HashSet;
+use std::time::{Duration, Instant};
+
+const MAX_UNDO_STEPS: usize = 150;
+
+#[derive(Clone, Default)]
+struct EditorUndoHistory {
+    undo: Vec<(String, usize)>,
+    redo: Vec<(String, usize)>,
+    last_text: String,
+    last_cursor: usize,
+    last_edit_at: Option<Instant>,
+    last_op_was_delete: bool,
+}
+
+impl EditorUndoHistory {
+    fn sync_external(&mut self, body: &str, cursor: usize) {
+        if self.last_text != body {
+            self.undo.clear();
+            self.redo.clear();
+            self.last_text = body.to_string();
+            self.last_cursor = cursor;
+            self.last_edit_at = None;
+            self.last_op_was_delete = false;
+        }
+    }
+
+    fn checkpoint(&mut self, body: &str, cursor: usize) {
+        if self.undo.last().map(|(t, _)| t.as_str()) != Some(body) {
+            self.undo.push((body.to_string(), cursor));
+            if self.undo.len() > MAX_UNDO_STEPS {
+                let overflow = self.undo.len() - MAX_UNDO_STEPS;
+                self.undo.drain(0..overflow);
+            }
+        }
+        self.redo.clear();
+        self.last_text = body.to_string();
+        self.last_cursor = cursor;
+        self.last_edit_at = None;
+    }
+
+    fn sync_after_mutation(&mut self, body: &str, cursor: usize) {
+        self.last_text = body.to_string();
+        self.last_cursor = cursor;
+        self.last_edit_at = None;
+    }
+
+    fn record_typing(
+        &mut self,
+        prev_body: &str,
+        new_body: &str,
+        prev_cursor: usize,
+        new_cursor: usize,
+        now: Instant,
+    ) {
+        if prev_body == new_body {
+            return;
+        }
+        let is_delete = new_body.len() < prev_body.len();
+        let pause = self
+            .last_edit_at
+            .is_none_or(|t| now.duration_since(t) >= Duration::from_millis(450));
+        let kind_changed = is_delete != self.last_op_was_delete;
+        let big_delta = prev_body.chars().count().abs_diff(new_body.chars().count()) > 2;
+        let inserted_word_sep = !is_delete
+            && new_body.len() == prev_body.len() + 1
+            && new_cursor > 0
+            && matches!(
+                new_body
+                    .as_bytes()
+                    .get(char_to_byte(new_body, new_cursor.saturating_sub(1))),
+                Some(b' ' | b'\n')
+            );
+
+        if self.undo.is_empty() || pause || kind_changed || big_delta || inserted_word_sep {
+            if self.undo.last().map(|(t, _)| t.as_str()) != Some(prev_body) {
+                self.undo.push((prev_body.to_string(), prev_cursor));
+                if self.undo.len() > MAX_UNDO_STEPS {
+                    let overflow = self.undo.len() - MAX_UNDO_STEPS;
+                    self.undo.drain(0..overflow);
+                }
+            }
+            self.redo.clear();
+        }
+        self.last_text = new_body.to_string();
+        self.last_cursor = new_cursor;
+        self.last_edit_at = Some(now);
+        self.last_op_was_delete = is_delete;
+    }
+
+    fn undo(&mut self, current_body: &str, current_cursor: usize) -> Option<(String, usize)> {
+        let (prev_text, prev_cursor) = self.undo.pop()?;
+        self.redo.push((current_body.to_string(), current_cursor));
+        self.last_text = prev_text.clone();
+        self.last_cursor = prev_cursor;
+        self.last_edit_at = None;
+        Some((prev_text, prev_cursor))
+    }
+
+    fn redo(&mut self, current_body: &str, current_cursor: usize) -> Option<(String, usize)> {
+        let (next_text, next_cursor) = self.redo.pop()?;
+        self.undo.push((current_body.to_string(), current_cursor));
+        self.last_text = next_text.clone();
+        self.last_cursor = next_cursor;
+        self.last_edit_at = None;
+        Some((next_text, next_cursor))
+    }
+}
 
 #[derive(Clone, Copy)]
 enum InlineFmt {
@@ -59,6 +167,41 @@ pub fn render_markdown_editor(
     focus_body: bool,
     spellchecker: &mut SpellChecker,
 ) -> (bool, Option<UiAction>) {
+    render_markdown_editor_chunk(
+        ui,
+        p,
+        lang,
+        today,
+        body,
+        editor_id,
+        prefs,
+        custom_snippets,
+        all_notes,
+        resolved_titles,
+        focus_body,
+        spellchecker,
+        true,
+        20,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn render_markdown_editor_chunk(
+    ui: &mut Ui,
+    p: &ThemePalette,
+    lang: Lang,
+    today: SimpleDate,
+    body: &mut String,
+    editor_id: egui::Id,
+    prefs: EditorPrefs,
+    custom_snippets: &[CustomSlashSnippet],
+    all_notes: &[NoteMeta],
+    resolved_titles: &HashSet<String>,
+    focus_body: bool,
+    spellchecker: &mut SpellChecker,
+    show_tail: bool,
+    desired_rows: usize,
+) -> (bool, Option<UiAction>) {
     let s = strings(lang);
     let mut changed = false;
     let mut extra_action: Option<UiAction> = None;
@@ -68,6 +211,13 @@ pub fn render_markdown_editor(
     let dismissed_at_id = editor_id.with("assist_dismissed");
     let prev_body_id = editor_id.with("prev_body");
     let last_sel_id = editor_id.with("last_selection");
+    let undo_hist_id = editor_id.with("undo_history");
+
+    let mut undo_hist = ui
+        .data(|d| d.get_temp::<EditorUndoHistory>(undo_hist_id))
+        .unwrap_or_default();
+    let pre_cursor = raw_state_selection_range(ui, editor_id, body).0;
+    undo_hist.sync_external(body, pre_cursor);
 
     let was_popup_open = ui.data(|d| d.get_temp::<bool>(popup_open_id)).unwrap_or(false);
     let had_focus = ui.ctx().memory(|m| m.has_focus(editor_id));
@@ -84,61 +234,177 @@ pub fn render_markdown_editor(
         });
     }
 
+    let mut undo_dir: i8 = 0; // -1 = undo, +1 = redo
     let mut word_del_dir: i8 = 0; // -1 = backward (Ctrl+Backspace), +1 = forward (Ctrl+Delete)
+    let mut word_nav_dir: i8 = 0; // -1 = Ctrl+Left, +1 = Ctrl+Right
+    let mut word_nav_select = false;
     let mut shortcut_fmt: Option<InlineFmt> = None;
     let mut run_smart_cleanup = false;
     let mut run_clean_html_paste = false;
     if had_focus {
         ui.input_mut(|i| {
-            let word_mod = i.modifiers.ctrl && !i.modifiers.alt && !i.modifiers.shift;
-            if word_mod && i.consume_key(egui::Modifiers::CTRL, egui::Key::Backspace) {
-                i.events.retain(|ev| {
-                    !matches!(
-                        ev,
-                        egui::Event::Key {
-                            key: egui::Key::Backspace,
-                            pressed: true,
-                            ..
+            let mut has_undo = false;
+            let mut has_redo = false;
+            let mut has_word_back = false;
+            let mut has_word_fwd = false;
+            let mut has_nav_left = false;
+            let mut has_nav_right = false;
+            let mut nav_shift = false;
+
+            for ev in &i.events {
+                if let egui::Event::Key {
+                    key,
+                    physical_key,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } = ev
+                {
+                    let eff = physical_key.unwrap_or(*key);
+                    let cmd = modifiers.ctrl || modifiers.command;
+                    if cmd && !modifiers.alt && !modifiers.shift {
+                        match eff {
+                            egui::Key::Z => has_undo = true,
+                            egui::Key::Y => has_redo = true,
+                            egui::Key::Backspace => has_word_back = true,
+                            egui::Key::Delete => has_word_fwd = true,
+                            egui::Key::ArrowLeft => has_nav_left = true,
+                            egui::Key::ArrowRight => has_nav_right = true,
+                            egui::Key::B => shortcut_fmt = Some(InlineFmt::Bold),
+                            egui::Key::I => shortcut_fmt = Some(InlineFmt::Italic),
+                            egui::Key::E => shortcut_fmt = Some(InlineFmt::Code),
+                            _ => {}
                         }
-                    )
+                    } else if cmd && modifiers.shift && !modifiers.alt {
+                        match eff {
+                            egui::Key::Z => has_redo = true,
+                            egui::Key::ArrowLeft => {
+                                has_nav_left = true;
+                                nav_shift = true;
+                            }
+                            egui::Key::ArrowRight => {
+                                has_nav_right = true;
+                                nav_shift = true;
+                            }
+                            egui::Key::M => run_smart_cleanup = true,
+                            egui::Key::V => run_clean_html_paste = true,
+                            egui::Key::D => shortcut_fmt = Some(InlineFmt::TodayDate),
+                            _ => {}
+                        }
+                    }
+                }
+            }
+
+            let key_is = |ev: &egui::Event, target: egui::Key| -> bool {
+                matches!(
+                    ev,
+                    egui::Event::Key { key, physical_key, pressed: true, .. }
+                        if *key == target || *physical_key == Some(target)
+                )
+            };
+
+            if has_undo {
+                i.events.retain(|ev| {
+                    !key_is(ev, egui::Key::Z) && !matches!(ev, egui::Event::Text(t) if t == "\u{1a}")
+                });
+                undo_dir = -1;
+            } else if has_redo {
+                i.events.retain(|ev| {
+                    !key_is(ev, egui::Key::Z)
+                        && !key_is(ev, egui::Key::Y)
+                        && !matches!(ev, egui::Event::Text(t) if t == "\u{19}")
+                });
+                undo_dir = 1;
+            } else if has_word_back {
+                i.events.retain(|ev| {
+                    !key_is(ev, egui::Key::Backspace)
+                        && !matches!(ev, egui::Event::Text(t) if t == "\u{7f}" || t == "\u{8}")
                 });
                 word_del_dir = -1;
-            } else if word_mod && i.consume_key(egui::Modifiers::CTRL, egui::Key::Delete) {
-                i.events.retain(|ev| {
-                    !matches!(
-                        ev,
-                        egui::Event::Key {
-                            key: egui::Key::Delete,
-                            pressed: true,
-                            ..
-                        }
-                    )
-                });
+            } else if has_word_fwd {
+                i.events.retain(|ev| !key_is(ev, egui::Key::Delete));
                 word_del_dir = 1;
-            } else if i.modifiers.command && i.modifiers.shift && i.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::M) {
-                run_smart_cleanup = true;
-            } else if i.modifiers.command && i.modifiers.shift && i.key_pressed(egui::Key::V) {
-                run_clean_html_paste = true;
-            } else if i.modifiers.command && i.modifiers.shift && i.key_pressed(egui::Key::D) {
-                shortcut_fmt = Some(InlineFmt::TodayDate);
-            } else if i.consume_key(egui::Modifiers::COMMAND, egui::Key::B) {
-                shortcut_fmt = Some(InlineFmt::Bold);
-            } else if i.consume_key(egui::Modifiers::COMMAND, egui::Key::I) {
-                shortcut_fmt = Some(InlineFmt::Italic);
-            } else if i.consume_key(egui::Modifiers::COMMAND, egui::Key::E) {
-                shortcut_fmt = Some(InlineFmt::Code);
+            } else if has_nav_left || has_nav_right {
+                i.events.retain(|ev| !key_is(ev, egui::Key::ArrowLeft) && !key_is(ev, egui::Key::ArrowRight));
+                word_nav_dir = if has_nav_left { -1 } else { 1 };
+                word_nav_select = nav_shift;
+            } else if run_smart_cleanup {
+                i.events.retain(|ev| !key_is(ev, egui::Key::M));
+            } else if run_clean_html_paste {
+                i.events.retain(|ev| !key_is(ev, egui::Key::V));
+            } else if let Some(fmt) = shortcut_fmt {
+                let target = match fmt {
+                    InlineFmt::TodayDate => egui::Key::D,
+                    InlineFmt::Bold => egui::Key::B,
+                    InlineFmt::Italic => egui::Key::I,
+                    InlineFmt::Code => egui::Key::E,
+                    _ => egui::Key::B,
+                };
+                i.events.retain(|ev| !key_is(ev, target));
             }
         });
     }
 
-    if word_del_dir != 0 {
+    let mut did_undo_redo = false;
+    if undo_dir != 0 {
+        let res = if undo_dir < 0 {
+            undo_hist.undo(body, pre_cursor)
+        } else {
+            undo_hist.redo(body, pre_cursor)
+        };
+        if let Some((next_text, next_cursor)) = res {
+            *body = next_text;
+            let clamped = next_cursor.min(body.chars().count());
+            let mut st = egui::TextEdit::load_state(ui.ctx(), editor_id).unwrap_or_default();
+            st.cursor.set_char_range(Some(egui::text::CCursorRange::one(
+                egui::text::CCursor::new(clamped),
+            )));
+            st.store(ui.ctx(), editor_id);
+            ui.data_mut(|d| d.remove::<(usize, usize)>(last_sel_id));
+            ui.memory_mut(|m| m.request_focus(editor_id));
+            changed = true;
+            did_undo_redo = true;
+        }
+    }
+
+    if !did_undo_redo && word_nav_dir != 0 {
+        let total = body.chars().count();
+        let mut st = egui::TextEdit::load_state(ui.ctx(), editor_id).unwrap_or_default();
+        let (primary, secondary) = st
+            .cursor
+            .char_range()
+            .map(|r| (r.primary.index.min(total), r.secondary.index.min(total)))
+            .unwrap_or((total, total));
+        let next_primary = if word_nav_dir < 0 {
+            prev_word_boundary_char(body, primary)
+        } else {
+            next_word_boundary_char(body, primary)
+        };
+        let next_range = if word_nav_select {
+            egui::text::CCursorRange::two(
+                egui::text::CCursor::new(secondary),
+                egui::text::CCursor::new(next_primary),
+            )
+        } else {
+            ui.data_mut(|d| d.remove::<(usize, usize)>(last_sel_id));
+            egui::text::CCursorRange::one(egui::text::CCursor::new(next_primary))
+        };
+        st.cursor.set_char_range(Some(next_range));
+        st.store(ui.ctx(), editor_id);
+        ui.memory_mut(|m| m.request_focus(editor_id));
+    }
+
+    if !did_undo_redo && word_del_dir != 0 {
         let (sel_a, sel_b) = raw_state_selection_range(ui, editor_id, body);
+        let snap = body.clone();
         let next_c = if word_del_dir < 0 {
             delete_word_backward(body, sel_a, sel_b)
         } else {
             delete_word_forward(body, sel_a, sel_b)
         };
         if let Some(nc) = next_c {
+            undo_hist.checkpoint(&snap, sel_a);
+            undo_hist.sync_after_mutation(body, nc);
             let mut st = egui::TextEdit::load_state(ui.ctx(), editor_id).unwrap_or_default();
             st.cursor.set_char_range(Some(egui::text::CCursorRange::one(
                 egui::text::CCursor::new(nc),
@@ -156,7 +422,7 @@ pub fn render_markdown_editor(
     };
     let paste_hint_id = editor_id.with("paste_wikilink_hint");
 
-    if run_clean_html_paste {
+    if !did_undo_redo && run_clean_html_paste {
         ui.input_mut(|i| {
             i.events.retain(|ev| !matches!(ev, egui::Event::Paste(_)));
         });
@@ -165,12 +431,15 @@ pub fn render_markdown_editor(
             if let Some(raw) = raw_clip {
                 let md = html_to_clean_markdown(&raw, cleanup_lang);
                 if !md.is_empty() {
+                    undo_hist.checkpoint(body, pre_cursor);
                     replace_editor_selection(ui, editor_id, body, &md);
+                    let nc = raw_state_selection_range(ui, editor_id, body).0;
+                    undo_hist.sync_after_mutation(body, nc);
                     changed = true;
                 }
             }
         }
-    } else if had_focus {
+    } else if !did_undo_redo && had_focus {
         let pasted_text = ui.input(|i| {
             i.events.iter().find_map(|ev| match ev {
                 egui::Event::Paste(t) => Some(t.clone()),
@@ -188,7 +457,10 @@ pub fn render_markdown_editor(
                     ui.input_mut(|i| {
                         i.events.retain(|ev| !matches!(ev, egui::Event::Paste(_)));
                     });
+                    undo_hist.checkpoint(body, sel_a);
                     replace_editor_selection(ui, editor_id, body, &md_link);
+                    let nc = raw_state_selection_range(ui, editor_id, body).0;
+                    undo_hist.sync_after_mutation(body, nc);
                     changed = true;
                 }
                 SmartPasteOutcome::SuggestWikilink { note_title } => {
@@ -296,8 +568,12 @@ pub fn render_markdown_editor(
         ui.add_space(8.0);
     }
 
-    if run_smart_cleanup {
+    if !did_undo_redo && run_smart_cleanup {
+        let snap = body.clone();
         if apply_smart_cleanup(ui, editor_id, body, cleanup_lang) {
+            undo_hist.checkpoint(&snap, pre_cursor);
+            let nc = raw_state_selection_range(ui, editor_id, body).0;
+            undo_hist.sync_after_mutation(body, nc);
             changed = true;
         }
     }
@@ -342,9 +618,11 @@ pub fn render_markdown_editor(
                         let bs = char_to_byte(body, h_start);
                         let be = char_to_byte(body, h_end);
                         if bs < be && be <= body.len() {
+                            undo_hist.checkpoint(body, h_start);
                             let link = format!("[[{note_title}]]");
                             body.replace_range(bs..be, &link);
                             let nc = h_start + link.chars().count();
+                            undo_hist.sync_after_mutation(body, nc);
                             let mut st = egui::TextEdit::load_state(ui.ctx(), editor_id)
                                 .unwrap_or_default();
                             st.cursor.set_char_range(Some(egui::text::CCursorRange::one(
@@ -376,10 +654,16 @@ pub fn render_markdown_editor(
         }
     }
 
-    let had_toolbar_action = pending_fmt.is_some() || run_smart_cleanup || request_extract_selection;
-    if let Some(fmt) = pending_fmt {
-        apply_toolbar_format(ui, editor_id, body, fmt, lang, today);
-        changed = true;
+    let had_toolbar_action =
+        !did_undo_redo && (pending_fmt.is_some() || run_smart_cleanup || request_extract_selection);
+    if !did_undo_redo {
+        if let Some(fmt) = pending_fmt {
+            undo_hist.checkpoint(body, pre_cursor);
+            apply_toolbar_format(ui, editor_id, body, fmt, lang, today);
+            let nc = raw_state_selection_range(ui, editor_id, body).0;
+            undo_hist.sync_after_mutation(body, nc);
+            changed = true;
+        }
     }
 
     if focus_body {
@@ -406,14 +690,32 @@ pub fn render_markdown_editor(
         .data(|d| d.get_temp::<String>(prev_body_id))
         .unwrap_or_else(|| body.clone());
 
+    let prev_cursor_vis = ui.visuals().text_cursor.clone();
+    ui.visuals_mut().text_cursor.stroke = Stroke::NONE;
+    ui.visuals_mut().text_cursor.blink = false;
     let mut output = egui::TextEdit::multiline(body)
         .id(editor_id)
         .frame(false)
         .desired_width(f32::INFINITY)
-        .desired_rows(20)
+        .desired_rows(desired_rows)
         .margin(egui::Margin::symmetric(0.0, 4.0))
         .layouter(&mut layouter)
         .show(ui);
+    ui.visuals_mut().text_cursor = prev_cursor_vis;
+
+    if did_undo_redo || word_nav_dir != 0 || word_del_dir != 0 {
+        if let Some(cr) = output.state.cursor.char_range() {
+            let caret_c = output
+                .galley
+                .from_ccursor(egui::text::CCursor::new(cr.primary.index));
+            let caret_rect = output
+                .galley
+                .pos_from_cursor(&caret_c)
+                .translate(output.galley_pos.to_vec2())
+                .expand2(vec2(8.0, 24.0));
+            ui.scroll_to_rect(caret_rect, None);
+        }
+    }
 
     let is_drag_selecting = ui.ctx().is_being_dragged(editor_id);
     let drag_just_stopped = ui.ctx().drag_stopped_id() == Some(editor_id);
@@ -473,16 +775,16 @@ pub fn render_markdown_editor(
         ui.data_mut(|d| d.remove::<(usize, usize)>(drag_range_id));
     }
 
-    if output.response.changed() {
+    if output.response.changed() && !did_undo_redo {
         changed = true;
         ui.data_mut(|d| d.remove::<(usize, usize, String)>(paste_hint_id));
+        let mut cur_idx = output
+            .state
+            .cursor
+            .char_range()
+            .map(|r| r.primary.index)
+            .unwrap_or_else(|| body.chars().count());
         if !(was_popup_open && (pop_enter || pop_tab)) {
-            let cur_idx = output
-                .state
-                .cursor
-                .char_range()
-                .map(|r| r.primary.index)
-                .unwrap_or_else(|| body.chars().count());
             let mut next_cursor: Option<usize> = None;
             if prefs.md_auto_lists {
                 next_cursor = handle_auto_list_on_enter(&prev_body, body, cur_idx);
@@ -497,9 +799,13 @@ pub fn render_markdown_editor(
                     .cursor
                     .set_char_range(Some(egui::text::CCursorRange::one(cc)));
                 output.state.clone().store(ui.ctx(), editor_id);
+                cur_idx = nc;
             }
         }
+        undo_hist.record_typing(&prev_body, body, pre_cursor, cur_idx, Instant::now());
     }
+
+    paint_smooth_caret(ui, p, editor_id, &output);
 
     let (sel_a_ctx, sel_b_ctx) = output
         .state
@@ -732,29 +1038,31 @@ pub fn render_markdown_editor(
         }
     });
 
-    // Quiet empty space below the last line: clicking places caret at end of note
-    let (tail_rect, tail_resp) =
-        ui.allocate_exact_size(vec2(ui.available_width().max(60.0), 110.0), Sense::click());
-    let tail_press_inside = ui.ctx().input(|i| {
-        i.pointer
-            .press_origin()
-            .is_some_and(|pos| tail_rect.contains(pos))
-    });
-    if tail_resp.on_hover_cursor(CursorIcon::Text).clicked()
-        && tail_press_inside
-        && sel_a_ctx == sel_b_ctx
-        && !ui.ctx().input(|i| i.pointer.is_decidedly_dragging())
-    {
-        let end_c = body.chars().count();
-        let cc = egui::text::CCursor::new(end_c);
-        output
-            .state
-            .cursor
-            .set_char_range(Some(egui::text::CCursorRange::one(cc)));
-        output.state.clone().store(ui.ctx(), editor_id);
-        ui.memory_mut(|m| m.request_focus(editor_id));
+    if show_tail {
+        // Quiet empty space below the last line: clicking places caret at end of note
+        let (tail_rect, tail_resp) =
+            ui.allocate_exact_size(vec2(ui.available_width().max(60.0), 110.0), Sense::click());
+        let tail_press_inside = ui.ctx().input(|i| {
+            i.pointer
+                .press_origin()
+                .is_some_and(|pos| tail_rect.contains(pos))
+        });
+        if tail_resp.on_hover_cursor(CursorIcon::Text).clicked()
+            && tail_press_inside
+            && sel_a_ctx == sel_b_ctx
+            && !ui.ctx().input(|i| i.pointer.is_decidedly_dragging())
+        {
+            let end_c = body.chars().count();
+            let cc = egui::text::CCursor::new(end_c);
+            output
+                .state
+                .cursor
+                .set_char_range(Some(egui::text::CCursorRange::one(cc)));
+            output.state.clone().store(ui.ctx(), editor_id);
+            ui.memory_mut(|m| m.request_focus(editor_id));
+        }
+        let _ = tail_rect;
     }
-    let _ = tail_rect;
 
     ui.data_mut(|d| d.insert_temp(prev_body_id, body.clone()));
 
@@ -830,6 +1138,7 @@ pub fn render_markdown_editor(
 
                     match act {
                         Some(AssistPopupAction::AcceptSlash(cmd)) => {
+                            undo_hist.checkpoint(body, cursor_char);
                             let new_c = apply_slash_replacement(
                                 body,
                                 trig_start,
@@ -837,6 +1146,7 @@ pub fn render_markdown_editor(
                                 &cmd.insert_text,
                                 cmd.cursor_offset_chars,
                             );
+                            undo_hist.sync_after_mutation(body, new_c);
                             let cc = egui::text::CCursor::new(new_c);
                             output
                                 .state
@@ -852,6 +1162,7 @@ pub fn render_markdown_editor(
                             }
                         }
                         Some(AssistPopupAction::AcceptWikiLink { target_title }) => {
+                            undo_hist.checkpoint(body, cursor_char);
                             let has_close = matches!(
                                 trigger,
                                 AssistTrigger::WikiLink {
@@ -866,6 +1177,7 @@ pub fn render_markdown_editor(
                                 has_close,
                                 &target_title,
                             );
+                            undo_hist.sync_after_mutation(body, new_c);
                             let cc = egui::text::CCursor::new(new_c);
                             output
                                 .state
@@ -894,6 +1206,7 @@ pub fn render_markdown_editor(
     ui.data_mut(|d| d.insert_temp(popup_open_id, next_popup_open));
     let _ = resolved_titles;
 
+    ui.data_mut(|d| d.insert_temp(undo_hist_id, undo_hist));
     (changed, extra_action)
 }
 
@@ -1543,4 +1856,409 @@ fn muted_marker(base: &TextFormat, p: &ThemePalette) -> TextFormat {
     let mut f = base.clone();
     f.color = p.text_muted;
     f
+}
+
+/// Shared Unicode Ctrl+Backspace / Ctrl+Delete / Ctrl+Left/Right / Ctrl+Z / Redo handler
+/// for secondary `egui::TextEdit::multiline` inputs (Scratchpad, Canvas, LiveTable, Modals).
+/// Returns `(text_mutated, did_undo_redo)`.
+pub fn handle_unicode_text_shortcuts(
+    ui: &Ui,
+    editor_id: egui::Id,
+    text: &mut String,
+) -> (bool, bool) {
+    let undo_hist_id = editor_id.with("undo_history");
+    let aux_prev_id = editor_id.with("aux_prev");
+
+    let mut undo_hist = ui
+        .data(|d| d.get_temp::<EditorUndoHistory>(undo_hist_id))
+        .unwrap_or_default();
+    let pre_cursor = raw_state_selection_range(ui, editor_id, text).0;
+    undo_hist.sync_external(text, pre_cursor);
+
+    let had_focus = ui.ctx().memory(|m| m.has_focus(editor_id));
+    let mut undo_dir: i8 = 0;
+    let mut word_del_dir: i8 = 0;
+    let mut word_nav_dir: i8 = 0;
+    let mut word_nav_select = false;
+
+    if had_focus {
+        ui.input_mut(|i| {
+            let mut has_undo = false;
+            let mut has_redo = false;
+            let mut has_word_back = false;
+            let mut has_word_fwd = false;
+            let mut has_nav_left = false;
+            let mut has_nav_right = false;
+            let mut nav_shift = false;
+
+            for ev in &i.events {
+                if let egui::Event::Key {
+                    key,
+                    physical_key,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } = ev
+                {
+                    let eff = physical_key.unwrap_or(*key);
+                    let cmd = modifiers.ctrl || modifiers.command;
+                    if cmd && !modifiers.alt && !modifiers.shift {
+                        match eff {
+                            egui::Key::Z => has_undo = true,
+                            egui::Key::Y => has_redo = true,
+                            egui::Key::Backspace => has_word_back = true,
+                            egui::Key::Delete => has_word_fwd = true,
+                            egui::Key::ArrowLeft => has_nav_left = true,
+                            egui::Key::ArrowRight => has_nav_right = true,
+                            _ => {}
+                        }
+                    } else if cmd && modifiers.shift && !modifiers.alt {
+                        match eff {
+                            egui::Key::Z => has_redo = true,
+                            egui::Key::ArrowLeft => {
+                                has_nav_left = true;
+                                nav_shift = true;
+                            }
+                            egui::Key::ArrowRight => {
+                                has_nav_right = true;
+                                nav_shift = true;
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+
+            let key_is = |ev: &egui::Event, target: egui::Key| -> bool {
+                matches!(
+                    ev,
+                    egui::Event::Key { key, physical_key, pressed: true, .. }
+                        if *key == target || *physical_key == Some(target)
+                )
+            };
+
+            if has_undo {
+                i.events.retain(|ev| {
+                    !key_is(ev, egui::Key::Z)
+                        && !matches!(ev, egui::Event::Text(t) if t == "\u{1a}")
+                });
+                undo_dir = -1;
+            } else if has_redo {
+                i.events.retain(|ev| {
+                    !key_is(ev, egui::Key::Z)
+                        && !key_is(ev, egui::Key::Y)
+                        && !matches!(ev, egui::Event::Text(t) if t == "\u{19}")
+                });
+                undo_dir = 1;
+            } else if has_word_back {
+                i.events.retain(|ev| {
+                    !key_is(ev, egui::Key::Backspace)
+                        && !matches!(ev, egui::Event::Text(t) if t == "\u{7f}" || t == "\u{8}")
+                });
+                word_del_dir = -1;
+            } else if has_word_fwd {
+                i.events.retain(|ev| !key_is(ev, egui::Key::Delete));
+                word_del_dir = 1;
+            } else if has_nav_left || has_nav_right {
+                i.events
+                    .retain(|ev| !key_is(ev, egui::Key::ArrowLeft) && !key_is(ev, egui::Key::ArrowRight));
+                word_nav_dir = if has_nav_left { -1 } else { 1 };
+                word_nav_select = nav_shift;
+            }
+        });
+    }
+
+    let mut mutated = false;
+    let mut did_undo_redo = false;
+
+    if undo_dir != 0 {
+        let res = if undo_dir < 0 {
+            undo_hist.undo(text, pre_cursor)
+        } else {
+            undo_hist.redo(text, pre_cursor)
+        };
+        if let Some((next_text, next_cursor)) = res {
+            *text = next_text;
+            let clamped = next_cursor.min(text.chars().count());
+            let mut st = egui::TextEdit::load_state(ui.ctx(), editor_id).unwrap_or_default();
+            st.cursor.set_char_range(Some(egui::text::CCursorRange::one(
+                egui::text::CCursor::new(clamped),
+            )));
+            st.store(ui.ctx(), editor_id);
+            ui.memory_mut(|m| m.request_focus(editor_id));
+            mutated = true;
+            did_undo_redo = true;
+        }
+    } else if word_nav_dir != 0 {
+        let total = text.chars().count();
+        let mut st = egui::TextEdit::load_state(ui.ctx(), editor_id).unwrap_or_default();
+        let (primary, secondary) = st
+            .cursor
+            .char_range()
+            .map(|r| (r.primary.index.min(total), r.secondary.index.min(total)))
+            .unwrap_or((total, total));
+        let next_primary = if word_nav_dir < 0 {
+            prev_word_boundary_char(text, primary)
+        } else {
+            next_word_boundary_char(text, primary)
+        };
+        let next_range = if word_nav_select {
+            egui::text::CCursorRange::two(
+                egui::text::CCursor::new(secondary),
+                egui::text::CCursor::new(next_primary),
+            )
+        } else {
+            egui::text::CCursorRange::one(egui::text::CCursor::new(next_primary))
+        };
+        st.cursor.set_char_range(Some(next_range));
+        st.store(ui.ctx(), editor_id);
+        ui.memory_mut(|m| m.request_focus(editor_id));
+    } else if word_del_dir != 0 {
+        let (sel_a, sel_b) = raw_state_selection_range(ui, editor_id, text);
+        let snap = text.clone();
+        let next_c = if word_del_dir < 0 {
+            delete_word_backward(text, sel_a, sel_b)
+        } else {
+            delete_word_forward(text, sel_a, sel_b)
+        };
+        if let Some(nc) = next_c {
+            undo_hist.checkpoint(&snap, sel_a);
+            undo_hist.sync_after_mutation(text, nc);
+            let mut st = egui::TextEdit::load_state(ui.ctx(), editor_id).unwrap_or_default();
+            st.cursor.set_char_range(Some(egui::text::CCursorRange::one(
+                egui::text::CCursor::new(nc),
+            )));
+            st.store(ui.ctx(), editor_id);
+            ui.memory_mut(|m| m.request_focus(editor_id));
+            mutated = true;
+        }
+    }
+
+    ui.data_mut(|d| {
+        d.insert_temp(undo_hist_id, undo_hist);
+        d.insert_temp(aux_prev_id, (text.clone(), pre_cursor));
+    });
+    (mutated, did_undo_redo)
+}
+
+pub fn finish_unicode_text_shortcuts(
+    ui: &Ui,
+    editor_id: egui::Id,
+    text: &str,
+    resp_changed: bool,
+    did_undo_redo: bool,
+) {
+    if !resp_changed || did_undo_redo {
+        return;
+    }
+    let undo_hist_id = editor_id.with("undo_history");
+    let aux_prev_id = editor_id.with("aux_prev");
+    let Some((prev_text, pre_cursor)) = ui.data(|d| d.get_temp::<(String, usize)>(aux_prev_id))
+    else {
+        return;
+    };
+    let mut undo_hist = ui
+        .data(|d| d.get_temp::<EditorUndoHistory>(undo_hist_id))
+        .unwrap_or_default();
+    let cur_idx = raw_state_selection_range(ui, editor_id, text).0;
+    undo_hist.record_typing(&prev_text, text, pre_cursor, cur_idx, Instant::now());
+    ui.data_mut(|d| d.insert_temp(undo_hist_id, undo_hist));
+}
+
+#[derive(Clone, Copy)]
+struct SmoothCaretState {
+    local_pos: Pos2,
+    height: f32,
+    target_pos: Pos2,
+    last_move_t: f64,
+    initialized: bool,
+}
+
+impl Default for SmoothCaretState {
+    fn default() -> Self {
+        Self {
+            local_pos: Pos2::ZERO,
+            height: 18.0,
+            target_pos: Pos2::ZERO,
+            last_move_t: 0.0,
+            initialized: false,
+        }
+    }
+}
+
+fn caret_breath_alpha(idle_secs: f64) -> f32 {
+    if idle_secs < 0.45 {
+        1.0
+    } else {
+        let phase = (idle_secs - 0.45) * std::f64::consts::TAU / 1.15;
+        0.22 + 0.78 * (0.5 + 0.5 * phase.cos()) as f32
+    }
+}
+
+fn step_smooth_caret(
+    state: &mut SmoothCaretState,
+    target_local: Rect,
+    now_secs: f64,
+    dt: f32,
+) -> (Rect, f32, bool) {
+    let target_h = target_local.height().max(12.0);
+    if !state.initialized {
+        state.local_pos = target_local.min;
+        state.height = target_h;
+        state.target_pos = target_local.min;
+        state.last_move_t = now_secs;
+        state.initialized = true;
+    } else {
+        if (target_local.min - state.target_pos).length_sq() > 0.25 {
+            state.target_pos = target_local.min;
+            state.last_move_t = now_secs;
+            if (target_local.min - state.local_pos).length() > 420.0 {
+                state.local_pos = state.local_pos.lerp(target_local.min, 0.65);
+            }
+        }
+        let k = 1.0 - (-24.0_f32 * dt.clamp(0.0005, 0.05)).exp();
+        state.local_pos = state.local_pos.lerp(target_local.min, k);
+        state.height += (target_h - state.height) * k;
+    }
+    let moving = (target_local.min - state.local_pos).length_sq() > 0.08
+        || (target_h - state.height).abs() > 0.25;
+    let alpha = caret_breath_alpha((now_secs - state.last_move_t).max(0.0));
+    (
+        Rect::from_min_size(state.local_pos, vec2(1.8, state.height)),
+        alpha,
+        moving,
+    )
+}
+
+/// Paints a smooth-gliding, breathing pill caret over a focused `TextEdit`.
+pub fn paint_smooth_caret(
+    ui: &Ui,
+    p: &ThemePalette,
+    editor_id: egui::Id,
+    output: &egui::text_edit::TextEditOutput,
+) {
+    let caret_id = editor_id.with("smooth_caret");
+    let has_focus = output.response.has_focus() || ui.ctx().memory(|m| m.has_focus(editor_id));
+    if !has_focus {
+        ui.data_mut(|d| d.remove::<SmoothCaretState>(caret_id));
+        return;
+    }
+    let Some(cr) = output.state.cursor.char_range() else {
+        return;
+    };
+
+    let caret_c = output.galley.from_ccursor(cr.primary);
+    let target_local = output.galley.pos_from_cursor(&caret_c);
+    let now_secs = ui.input(|i| i.time);
+    let dt = ui.input(|i| i.unstable_dt);
+
+    let mut state = ui
+        .data(|d| d.get_temp::<SmoothCaretState>(caret_id))
+        .unwrap_or_default();
+    let (local_rect, mut alpha, moving) = step_smooth_caret(&mut state, target_local, now_secs, dt);
+    ui.data_mut(|d| d.insert_temp(caret_id, state));
+
+    if cr.primary.index != cr.secondary.index {
+        alpha *= 0.65;
+    }
+
+    let mut caret_rect = local_rect.translate(output.galley_pos.to_vec2());
+    if caret_rect.height() > 14.0 {
+        caret_rect.min.y += 1.0;
+        caret_rect.max.y -= 1.0;
+    }
+
+    let clip = ui.clip_rect().intersect(output.response.rect.expand(4.0));
+    let painter = ui.painter().with_clip_rect(clip);
+    painter.rect_filled(
+        caret_rect,
+        Rounding::same(0.9),
+        with_alpha(p.accent, alpha),
+    );
+
+    if moving {
+        ui.ctx().request_repaint();
+    } else {
+        ui.ctx().request_repaint_after(Duration::from_millis(33));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn undo_history_splits_words_and_restores_step_by_step() {
+        let mut h = EditorUndoHistory::default();
+        let t0 = Instant::now();
+        h.sync_external("", 0);
+
+        h.record_typing("", "П", 0, 1, t0);
+        h.record_typing("П", "Пр", 1, 2, t0 + Duration::from_millis(50));
+        h.record_typing("Пр", "При", 2, 3, t0 + Duration::from_millis(100));
+        h.record_typing("При", "При ", 3, 4, t0 + Duration::from_millis(150));
+        h.record_typing("При ", "При м", 4, 5, t0 + Duration::from_millis(200));
+        h.record_typing("При м", "При ми", 5, 6, t0 + Duration::from_millis(230));
+        h.record_typing("При ми", "При мир", 6, 7, t0 + Duration::from_millis(260));
+
+        let (u1, _) = h.undo("При мир", 7).unwrap();
+        assert_eq!(u1, "При");
+        let (u2, _) = h.undo(&u1, 3).unwrap();
+        assert_eq!(u2, "");
+        assert!(h.undo(&u2, 0).is_none());
+    }
+
+    #[test]
+    fn undo_history_checkpoint_reverts_word_delete_and_redoes() {
+        let mut h = EditorUndoHistory::default();
+        h.sync_external("Привет мир", 10);
+
+        let mut text = "Привет мир".to_string();
+        h.checkpoint(&text, 10);
+        let nc = delete_word_backward(&mut text, 10, 10).unwrap();
+        h.sync_after_mutation(&text, nc);
+        assert_eq!(text, "Привет ");
+
+        let (reverted, rc) = h.undo(&text, nc).unwrap();
+        assert_eq!(reverted, "Привет мир");
+        assert_eq!(rc, 10);
+
+        let (redone, rdc) = h.redo(&reverted, rc).unwrap();
+        assert_eq!(redone, "Привет ");
+        assert_eq!(rdc, nc);
+    }
+
+    #[test]
+    fn undo_history_checkpoint_reverts_wrap_link() {
+        let mut h = EditorUndoHistory::default();
+        h.sync_external("заметка", 7);
+
+        h.checkpoint("заметка", 0);
+        let next = "[[заметка]]".to_string();
+        h.sync_after_mutation(&next, next.chars().count());
+
+        let (reverted, rc) = h.undo(&next, 11).unwrap();
+        assert_eq!(reverted, "заметка");
+        assert_eq!(rc, 0);
+    }
+
+    #[test]
+    fn smooth_caret_glides_and_breathes_without_nan() {
+        let mut st = SmoothCaretState::default();
+        let start = Rect::from_min_size(pos2(10.0, 20.0), vec2(1.0, 18.0));
+        let (r0, a0, m0) = step_smooth_caret(&mut st, start, 1.0, 1.0 / 60.0);
+        assert!(!m0);
+        assert!((a0 - 1.0).abs() < 1e-5);
+        assert!((r0.min.x - 10.0).abs() < 1e-3);
+
+        let next = Rect::from_min_size(pos2(110.0, 20.0), vec2(1.0, 24.0));
+        let (r1, a1, m1) = step_smooth_caret(&mut st, next, 1.02, 1.0 / 60.0);
+        assert!(m1);
+        assert!((a1 - 1.0).abs() < 1e-5);
+        assert!(r1.min.x > 10.0 && r1.min.x < 110.0);
+        assert!(r1.height() > 18.0 && r1.height() < 24.0);
+
+        let a_idle = caret_breath_alpha(1.0);
+        assert!(a_idle.is_finite() && (0.22..=1.0).contains(&a_idle));
+    }
 }

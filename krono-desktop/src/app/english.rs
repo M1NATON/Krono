@@ -22,7 +22,9 @@ pub fn is_english_canvas_path(rel_path: &str) -> bool {
     let norm = rel_path.replace('\\', "/").to_lowercase();
     norm.ends_with(".canvas")
         && (norm.ends_with("карта обучения.canvas")
+            || norm.ends_with("карта-обучения.canvas")
             || norm.ends_with("learning map.canvas")
+            || norm.ends_with("learning-map.canvas")
             || norm.starts_with("английский/")
             || norm.starts_with("english/"))
 }
@@ -78,33 +80,44 @@ pub fn find_existing_vocabulary_table(
 }
 
 impl KronoApp {
-    fn english_paths(&self) -> (String, String, String, String) {
+    fn english_display_name(&self) -> String {
         let is_ru = self.config.language == Lang::Ru;
-        let base_dir: String = self
+        let display: String = self
             .config
             .localized_study_language()
             .replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], " ")
             .trim()
             .to_string();
-        let base_dir = if base_dir.is_empty() {
+        if display.is_empty() {
             if is_ru { "Английский" } else { "English" }.to_string()
         } else {
-            base_dir
+            display
+        }
+    }
+
+    fn english_paths(&self) -> (String, String, String, String) {
+        let is_ru = self.config.language == Lang::Ru;
+        let display = self.english_display_name();
+        let slug = krono_core::path::slugify_title(&display);
+        let base_dir = if slug.is_empty() {
+            if is_ru { "английский" } else { "english" }.to_string()
+        } else {
+            slug
         };
         let lessons_dir = if is_ru {
-            format!("{base_dir}/Уроки")
+            format!("{base_dir}/уроки")
         } else {
-            format!("{base_dir}/Lessons")
+            format!("{base_dir}/lessons")
         };
         let vocab_rel = if is_ru {
-            format!("{base_dir}/Словарь.table.json")
+            format!("{base_dir}/словарь.table.json")
         } else {
-            format!("{base_dir}/Vocabulary.table.json")
+            format!("{base_dir}/vocabulary.table.json")
         };
         let canvas_rel = if is_ru {
-            format!("{base_dir}/Карта обучения.canvas")
+            format!("{base_dir}/карта-обучения.canvas")
         } else {
-            format!("{base_dir}/Learning Map.canvas")
+            format!("{base_dir}/learning-map.canvas")
         };
         (base_dir, lessons_dir, vocab_rel, canvas_rel)
     }
@@ -112,8 +125,9 @@ impl KronoApp {
     pub(crate) fn open_or_create_english_workspace(&mut self) {
         self.flush_unsaved_documents();
         let is_ru = self.config.language == Lang::Ru;
+        let display_lang = self.english_display_name();
         let (base_dir, lessons_dir, default_vocab, default_canvas) = self.english_paths();
-        let base_prefix = format!("{base_dir}/");
+        let base_prefix_lower = format!("{base_dir}/").to_lowercase();
 
         // 1. Ensure Vocabulary table exists in this study language folder
         let mut all_col_paths: Vec<String> =
@@ -159,11 +173,16 @@ impl KronoApp {
         };
 
         // 2. Ensure at least 1 lesson note exists under lessons_dir/
-        let lessons_prefix = format!("{lessons_dir}/");
+        let lessons_prefix_lower = format!("{lessons_dir}/").to_lowercase();
         let mut lesson_paths: Vec<String> = self
             .notes
             .iter()
-            .filter(|n| n.path.starts_with(&lessons_prefix))
+            .filter(|n| {
+                n.path
+                    .replace('\\', "/")
+                    .to_lowercase()
+                    .starts_with(&lessons_prefix_lower)
+            })
             .map(|n| n.path.clone())
             .collect();
         lesson_paths.sort();
@@ -198,15 +217,21 @@ impl KronoApp {
         let existing_canvas = self
             .collections
             .iter()
-            .find(|c| c.path.starts_with(&base_prefix) && is_english_canvas_path(&c.path))
+            .find(|c| {
+                c.path
+                    .replace('\\', "/")
+                    .to_lowercase()
+                    .starts_with(&base_prefix_lower)
+                    && is_english_canvas_path(&c.path)
+            })
             .map(|c| c.path.clone());
         let canvas_path = existing_canvas.unwrap_or(default_canvas);
 
         if !self.config.vault_dir.join(&canvas_path).exists() {
             let title = if is_ru {
-                format!("Карта обучения — {base_dir}")
+                format!("Карта обучения — {display_lang}")
             } else {
-                format!("{base_dir} Learning Map")
+                format!("{display_lang} Learning Map")
             };
             let mut doc = CanvasDoc {
                 title,
@@ -285,13 +310,18 @@ impl KronoApp {
         self.flush_unsaved_documents();
         let is_ru = self.config.language == Lang::Ru;
         let (base_dir, lessons_dir, _vocab, default_canvas) = self.english_paths();
-        let base_prefix = format!("{base_dir}/");
-        let lessons_prefix = format!("{lessons_dir}/");
+        let base_prefix_lower = format!("{base_dir}/").to_lowercase();
+        let lessons_prefix_lower = format!("{lessons_dir}/").to_lowercase();
 
         let existing_lessons: Vec<String> = self
             .notes
             .iter()
-            .filter(|n| n.path.starts_with(&lessons_prefix))
+            .filter(|n| {
+                n.path
+                    .replace('\\', "/")
+                    .to_lowercase()
+                    .starts_with(&lessons_prefix_lower)
+            })
             .map(|n| n.path.clone())
             .collect();
         let next_num = existing_lessons.len() + 1;
@@ -324,7 +354,13 @@ impl KronoApp {
         let canvas_path = self
             .collections
             .iter()
-            .find(|c| c.path.starts_with(&base_prefix) && is_english_canvas_path(&c.path))
+            .find(|c| {
+                c.path
+                    .replace('\\', "/")
+                    .to_lowercase()
+                    .starts_with(&base_prefix_lower)
+                    && is_english_canvas_path(&c.path)
+            })
             .map(|c| c.path.clone())
             .unwrap_or(default_canvas);
 
@@ -467,5 +503,13 @@ mod tests {
             find_existing_vocabulary_table(&disk_paths, "English", "English"),
             Some(rel1)
         );
+    }
+
+    #[test]
+    fn recognizes_slug_and_legacy_english_canvas_paths() {
+        assert!(is_english_canvas_path("английский/карта-обучения.canvas"));
+        assert!(is_english_canvas_path("Английский/Карта обучения.canvas"));
+        assert!(is_english_canvas_path("english/learning-map.canvas"));
+        assert!(!is_english_canvas_path("notes/diagram.canvas"));
     }
 }

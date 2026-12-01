@@ -790,6 +790,7 @@ fn render_modal_backdrop(
 pub enum FirstRunAction {
     StartWorkspace,
     StartAndConfigureSync,
+    SetLang(Lang),
 }
 
 pub fn render_first_run_screen(
@@ -797,111 +798,263 @@ pub fn render_first_run_screen(
     p: &ThemePalette,
     lang: Lang,
     vault_draft: &mut String,
+    seed_examples: &mut bool,
 ) -> Option<FirstRunAction> {
     let s = strings(lang);
     let mut action = None;
-    let avail = ui.available_width();
-    let card_w = 520.0_f32.min((avail - 24.0).max(280.0));
-    let side_pad = ((avail - card_w) * 0.5).max(12.0);
+    let avail_w = ui.available_width();
+    let avail_h = ui.available_height();
+    let card_w = 540.0_f32.min((avail_w - 24.0).max(280.0));
+    let inner_w = (card_w - 48.0).max(220.0);
 
-    ui.add_space((ui.available_height() * 0.14).max(24.0));
-    ui.horizontal(|ui| {
-        ui.add_space(side_pad);
-        egui::Frame::none()
-            .fill(p.bg_elevated)
-            .stroke(Stroke::new(1.0_f32, p.border_subtle))
-            .rounding(Rounding::same(14.0))
-            .shadow(p.shadow_floating)
-            .inner_margin(Margin::same(24.0))
-            .show(ui, |ui| {
-                ui.set_width((card_w - 48.0).max(220.0));
-                ui.horizontal(|ui| {
-                    let (lr, _) = ui.allocate_exact_size(vec2(26.0, 26.0), Sense::hover());
-                    draw_icon(ui.painter(), lr, Icon::Logo, p.accent);
-                    ui.add_space(6.0);
-                    ui.label(
-                        egui::RichText::new(s.first_run_title)
-                            .font(font_semibold(20.0))
-                            .color(p.text_primary),
-                    );
-                });
-                ui.add_space(8.0);
-                ui.label(
-                    egui::RichText::new(s.first_run_desc)
-                        .font(font_body(13.0))
-                        .color(p.text_secondary),
-                );
-
-                ui.add_space(18.0);
-                ui.label(
-                    egui::RichText::new(s.first_run_folder_label)
-                        .font(font_medium(12.5))
-                        .color(p.text_secondary),
-                );
-                ui.add_space(6.0);
-                let input_w = (ui.available_width() - 148.0).max(150.0);
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
-                    styled_text_input(ui, p, vault_draft, "", false, input_w);
-                    if secondary_button(ui, p, Some(Icon::Folder), s.first_run_browse_btn)
-                        .clicked()
-                    {
-                        let mut dlg = rfd::FileDialog::new();
-                        let cur = std::path::Path::new(vault_draft.trim());
-                        if cur.exists() {
-                            dlg = dlg.set_directory(cur);
-                        }
-                        if let Some(chosen) = dlg.pick_folder() {
-                            *vault_draft = chosen.to_string_lossy().to_string();
-                        }
-                    }
-                });
-
-                ui.add_space(14.0);
+    egui::ScrollArea::vertical()
+        .id_salt("first_run_scroll")
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            let top_pad = ((avail_h - 420.0) * 0.42).clamp(16.0, 96.0);
+            ui.add_space(top_pad);
+            ui.vertical_centered(|ui| {
                 egui::Frame::none()
-                    .fill(p.bg_card)
-                    .stroke(Stroke::new(1.0_f32, p.border_hairline))
-                    .rounding(Rounding::same(8.0))
-                    .inner_margin(Margin::symmetric(12.0, 9.0))
+                    .fill(p.bg_elevated)
+                    .stroke(Stroke::new(1.0_f32, p.border_subtle))
+                    .rounding(Rounding::same(14.0))
+                    .shadow(p.shadow_floating)
+                    .inner_margin(Margin::same(24.0))
                     .show(ui, |ui| {
-                        ui.horizontal_top(|ui| {
-                            let (ir, _) =
-                                ui.allocate_exact_size(vec2(14.0, 16.0), Sense::hover());
-                            draw_icon(ui.painter(), ir, Icon::GitHub, p.accent_text);
-                            ui.add_space(4.0);
+                        ui.set_width(inner_w);
+                        ui.with_layout(egui::Layout::top_down(egui::Align::LEFT), |ui| {
+                            // 1. Header: Logo + Title + RU/EN switcher
+                            ui.horizontal(|ui| {
+                                let (lr, _) =
+                                    ui.allocate_exact_size(vec2(26.0, 26.0), Sense::hover());
+                                draw_icon(ui.painter(), lr, Icon::Logo, p.accent);
+                                ui.add_space(6.0);
+                                ui.label(
+                                    egui::RichText::new(s.first_run_title)
+                                        .font(font_semibold(20.0))
+                                        .color(p.text_primary),
+                                );
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        ui.spacing_mut().item_spacing.x = 4.0;
+                                        for (code, target_lang) in
+                                            [("EN", Lang::En), ("RU", Lang::Ru)]
+                                        {
+                                            let active = lang == target_lang;
+                                            let btn = egui::Button::new(
+                                                egui::RichText::new(code)
+                                                    .font(font_medium(11.0))
+                                                    .color(if active {
+                                                        p.accent_text
+                                                    } else {
+                                                        p.text_muted
+                                                    }),
+                                            )
+                                            .fill(if active {
+                                                p.accent_soft
+                                            } else {
+                                                p.bg_card
+                                            })
+                                            .stroke(Stroke::new(
+                                                1.0_f32,
+                                                if active {
+                                                    p.accent
+                                                } else {
+                                                    p.border_hairline
+                                                },
+                                            ))
+                                            .rounding(Rounding::same(6.0));
+                                            if ui
+                                                .add(btn)
+                                                .on_hover_cursor(CursorIcon::PointingHand)
+                                                .clicked()
+                                                && !active
+                                            {
+                                                action = Some(FirstRunAction::SetLang(target_lang));
+                                            }
+                                        }
+                                    },
+                                );
+                            });
+
+                            ui.add_space(8.0);
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(s.first_run_desc)
+                                        .font(font_body(13.0))
+                                        .color(p.text_secondary),
+                                )
+                                .wrap(),
+                            );
+
+                            // 2. Compact feature pills
+                            ui.add_space(12.0);
+                            let pills: [&str; 3] = if lang == Lang::Ru {
+                                [
+                                    "Локальные .md файлы",
+                                    "Доски, таблицы и канвас",
+                                    "GitHub Sync (опционально)",
+                                ]
+                            } else {
+                                [
+                                    "Local .md files",
+                                    "Boards, tables & canvas",
+                                    "Optional GitHub Sync",
+                                ]
+                            };
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                                for lbl in pills {
+                                    egui::Frame::none()
+                                        .fill(p.bg_card)
+                                        .stroke(Stroke::new(1.0_f32, p.border_hairline))
+                                        .rounding(Rounding::same(6.0))
+                                        .inner_margin(Margin::symmetric(8.0, 4.0))
+                                        .show(ui, |ui| {
+                                            ui.label(
+                                                egui::RichText::new(lbl)
+                                                    .font(font_medium(11.5))
+                                                    .color(p.text_secondary),
+                                            );
+                                        });
+                                }
+                            });
+
+                            // 3. Vault folder picker
+                            ui.add_space(16.0);
                             ui.label(
-                                egui::RichText::new(s.first_run_sync_tip)
-                                    .font(font_body(12.0))
+                                egui::RichText::new(s.first_run_folder_label)
+                                    .font(font_medium(12.5))
                                     .color(p.text_secondary),
                             );
+                            ui.add_space(6.0);
+                            let input_w = (inner_w - 152.0).max(140.0);
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
+                                styled_text_input(ui, p, vault_draft, "", false, input_w);
+                                if secondary_button(
+                                    ui,
+                                    p,
+                                    Some(Icon::Folder),
+                                    s.first_run_browse_btn,
+                                )
+                                .clicked()
+                                {
+                                    let mut dlg = rfd::FileDialog::new();
+                                    let cur = std::path::Path::new(vault_draft.trim());
+                                    if cur.exists() {
+                                        dlg = dlg.set_directory(cur);
+                                    }
+                                    if let Some(chosen) = dlg.pick_folder() {
+                                        *vault_draft = chosen.to_string_lossy().to_string();
+                                    }
+                                }
+                            });
+
+                            // 4. Folder status hint + starter notes checkbox
+                            let trimmed = vault_draft.trim();
+                            let has_existing_files = if !trimmed.is_empty() {
+                                let path = std::path::Path::new(trimmed);
+                                path.is_dir()
+                                    && std::fs::read_dir(path)
+                                        .ok()
+                                        .and_then(|mut it| it.next())
+                                        .is_some()
+                            } else {
+                                false
+                            };
+                            if !trimmed.is_empty() {
+                                ui.add_space(8.0);
+                                if has_existing_files {
+                                    ui.add(
+                                        egui::Label::new(
+                                            egui::RichText::new(s.first_run_folder_existing)
+                                                .font(font_body(11.5))
+                                                .color(p.accent_text),
+                                        )
+                                        .wrap(),
+                                    );
+                                } else {
+                                    ui.add(
+                                        egui::Label::new(
+                                            egui::RichText::new(s.first_run_folder_new)
+                                                .font(font_body(11.5))
+                                                .color(p.text_muted),
+                                        )
+                                        .wrap(),
+                                    );
+                                    ui.add_space(4.0);
+                                    ui.checkbox(seed_examples, s.first_run_seed_examples);
+                                }
+                            }
+
+                            // 5. GitHub Sync tip
+                            ui.add_space(12.0);
+                            egui::Frame::none()
+                                .fill(p.bg_card)
+                                .stroke(Stroke::new(1.0_f32, p.border_hairline))
+                                .rounding(Rounding::same(8.0))
+                                .inner_margin(Margin::symmetric(12.0, 9.0))
+                                .show(ui, |ui| {
+                                    ui.horizontal_top(|ui| {
+                                        let (ir, _) = ui.allocate_exact_size(
+                                            vec2(14.0, 16.0),
+                                            Sense::hover(),
+                                        );
+                                        draw_icon(ui.painter(), ir, Icon::GitHub, p.accent_text);
+                                        ui.add_space(4.0);
+                                        ui.add(
+                                            egui::Label::new(
+                                                egui::RichText::new(s.first_run_sync_tip)
+                                                    .font(font_body(12.0))
+                                                    .color(p.text_secondary),
+                                            )
+                                            .wrap(),
+                                        );
+                                    });
+                                });
+
+                            // 6. Action buttons
+                            ui.add_space(18.0);
+                            let can_start = !trimmed.is_empty();
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
+                                ui.add_enabled_ui(can_start, |ui| {
+                                    if primary_button(
+                                        ui,
+                                        p,
+                                        Some(Icon::Check),
+                                        s.first_run_start_btn,
+                                        false,
+                                    )
+                                    .clicked()
+                                    {
+                                        action = Some(FirstRunAction::StartWorkspace);
+                                    }
+                                    if secondary_button(
+                                        ui,
+                                        p,
+                                        Some(Icon::GitHub),
+                                        s.first_run_sync_btn,
+                                    )
+                                    .clicked()
+                                    {
+                                        action = Some(FirstRunAction::StartAndConfigureSync);
+                                    }
+                                });
+                            });
+                            if can_start
+                                && !ui.ctx().wants_keyboard_input()
+                                && ui.input(|i| i.key_pressed(egui::Key::Enter))
+                            {
+                                action = Some(FirstRunAction::StartWorkspace);
+                            }
                         });
                     });
-
-                ui.add_space(18.0);
-                let can_start = !vault_draft.trim().is_empty();
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
-                    ui.add_enabled_ui(can_start, |ui| {
-                        if primary_button(
-                            ui,
-                            p,
-                            Some(Icon::Check),
-                            s.first_run_start_btn,
-                            false,
-                        )
-                        .clicked()
-                        {
-                            action = Some(FirstRunAction::StartWorkspace);
-                        }
-                        if secondary_button(ui, p, Some(Icon::GitHub), s.first_run_sync_btn)
-                            .clicked()
-                        {
-                            action = Some(FirstRunAction::StartAndConfigureSync);
-                        }
-                    });
-                });
             });
-    });
+            ui.add_space(24.0);
+        });
 
     action
 }

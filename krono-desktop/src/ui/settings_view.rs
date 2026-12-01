@@ -1,6 +1,6 @@
 use crate::config::{
-    AccentPreset, AppConfig, CustomSlashSnippet, EditorWidth, SlashTrigger, StartupMode,
-    ThemePreset,
+    AccentPreset, AppConfig, BgArtScope, CustomSlashSnippet, EditorWidth, SlashTrigger,
+    StartupMode, ThemePreset,
 };
 use crate::i18n::{strings, Lang, Strings};
 use crate::storage::vault::{list_custom_templates, AssetAuditEntry};
@@ -308,13 +308,13 @@ pub fn render_settings_view(
                                     ui.ctx(),
                                     ui.make_persistent_id(("settings_nav", slot.label)),
                                     slot.resp.hovered(),
-                                    0.10,
+                                    0.07,
                                 );
                                 if !slot.active && hov_t > 0.01 {
                                     ui.painter().rect_filled(
                                         slot.rect,
                                         Rounding::same(7.0),
-                                        with_alpha(p.bg_hover, hov_t),
+                                        with_alpha(p.bg_hover, hov_t * 0.85),
                                     );
                                 }
                                 let icon_col = if slot.active {
@@ -718,7 +718,7 @@ fn render_tab_scroll(
 
                         let theme_cols = if ui.available_width() < 420.0 { 2 } else { 3 };
                         for row in ThemePreset::ALL.chunks(theme_cols) {
-                            ui.columns(row.len(), |cols| {
+                            ui.columns(theme_cols, |cols| {
                                 for (idx, &preset) in row.iter().enumerate() {
                                     if theme_preview_card(
                                         &mut cols[idx],
@@ -772,6 +772,176 @@ fn render_tab_scroll(
                                 );
                             },
                         );
+                    });
+
+                    ui.add_space(14.0);
+                    settings_group_heading(ui, p, s.settings_grp_background);
+                    settings_card(ui, p, |ui| {
+                        setting_row(
+                            ui,
+                            p,
+                            s.settings_glass_ui,
+                            s.settings_glass_ui_desc,
+                            56.0,
+                            |ui| {
+                                if toggle_switch(
+                                    ui,
+                                    p,
+                                    "sw_glass_ui",
+                                    &mut cfg.glass_ui_enabled,
+                                ) {
+                                    actions.push(UiAction::ConfigChanged);
+                                }
+                            },
+                        );
+
+                        ui.add_space(12.0);
+                        hairline_h(ui, p);
+                        ui.add_space(12.0);
+
+                        setting_row(
+                            ui,
+                            p,
+                            s.settings_bg_art_enabled,
+                            s.settings_bg_art_enabled_desc,
+                            56.0,
+                            |ui| {
+                                if toggle_switch(
+                                    ui,
+                                    p,
+                                    "sw_bg_art_enabled",
+                                    &mut cfg.bg_art_enabled,
+                                ) {
+                                    actions.push(UiAction::ConfigChanged);
+                                }
+                            },
+                        );
+
+                        if cfg.bg_art_enabled {
+                            ui.add_space(12.0);
+                            hairline_h(ui, p);
+                            ui.add_space(12.0);
+
+                            setting_row(
+                                ui,
+                                p,
+                                s.settings_bg_art_scope,
+                                s.settings_bg_art_scope_desc,
+                                220.0,
+                                |ui| {
+                                    if segmented_control(
+                                        ui,
+                                        p,
+                                        "seg_bg_art_scope",
+                                        &mut cfg.bg_art_scope,
+                                        &[
+                                            (BgArtScope::Everywhere, None, s.bg_scope_everywhere),
+                                            (BgArtScope::EmptyOnly, None, s.bg_scope_empty_only),
+                                        ],
+                                    ) {
+                                        actions.push(UiAction::ConfigChanged);
+                                    }
+                                },
+                            );
+
+                            ui.add_space(12.0);
+                            hairline_h(ui, p);
+                            ui.add_space(12.0);
+
+                            setting_row(
+                                ui,
+                                p,
+                                s.settings_bg_art_opacity,
+                                s.settings_bg_art_opacity_desc,
+                                210.0,
+                                |ui| {
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().slider_width = 140.0;
+                                        if ui
+                                            .add(
+                                                egui::Slider::new(
+                                                    &mut cfg.bg_art_opacity,
+                                                    0.05..=0.60,
+                                                )
+                                                .step_by(0.01)
+                                                .show_value(false),
+                                            )
+                                            .changed()
+                                        {
+                                            actions.push(UiAction::ConfigChanged);
+                                        }
+                                        let pct = (cfg.bg_art_opacity * 100.0).round() as i32;
+                                        ui.label(
+                                            egui::RichText::new(format!("{pct}%"))
+                                                .font(font_mono(12.0))
+                                                .color(p.text_secondary),
+                                        );
+                                    });
+                                },
+                            );
+
+                            ui.add_space(12.0);
+                            hairline_h(ui, p);
+                            ui.add_space(12.0);
+
+                            setting_row(
+                                ui,
+                                p,
+                                s.settings_bg_art_blur,
+                                s.settings_bg_art_blur_desc,
+                                56.0,
+                                |ui| {
+                                    if toggle_switch(
+                                        ui,
+                                        p,
+                                        "sw_bg_art_blur",
+                                        &mut cfg.bg_art_blur_enabled,
+                                    ) {
+                                        actions.push(UiAction::ConfigChanged);
+                                    }
+                                },
+                            );
+
+                            if cfg.bg_art_blur_enabled {
+                                ui.add_space(12.0);
+                                hairline_h(ui, p);
+                                ui.add_space(12.0);
+
+                                setting_row(
+                                    ui,
+                                    p,
+                                    s.settings_bg_art_blur_radius,
+                                    s.settings_bg_art_blur_radius_desc,
+                                    210.0,
+                                    |ui| {
+                                        ui.horizontal(|ui| {
+                                            ui.spacing_mut().slider_width = 140.0;
+                                            if ui
+                                                .add(
+                                                    egui::Slider::new(
+                                                        &mut cfg.bg_art_blur_radius,
+                                                        1.0..=14.0,
+                                                    )
+                                                    .step_by(0.5)
+                                                    .show_value(false),
+                                                )
+                                                .changed()
+                                            {
+                                                actions.push(UiAction::ConfigChanged);
+                                            }
+                                            ui.label(
+                                                egui::RichText::new(format!(
+                                                    "{:.1} px",
+                                                    cfg.bg_art_blur_radius
+                                                ))
+                                                .font(font_mono(12.0))
+                                                .color(p.text_secondary),
+                                            );
+                                        });
+                                    },
+                                );
+                            }
+                        }
                     });
 
                     ui.add_space(14.0);
@@ -2838,15 +3008,18 @@ fn section_intro(ui: &mut Ui, p: &ThemePalette, title: &str, desc: &str) {
 
 fn settings_card(ui: &mut Ui, p: &ThemePalette, add_contents: impl FnOnce(&mut Ui)) {
     let pad_x = if ui.available_width() < 400.0 { 12.0 } else { 18.0 };
-    egui::Frame::none()
-        .fill(p.bg_card)
-        .stroke(Stroke::new(1.0_f32, p.border_hairline))
-        .rounding(Rounding::same(10.0))
-        .inner_margin(Margin::symmetric(pad_x, 14.0))
-        .show(ui, |ui| {
+    crate::ui::empty_state::glass_frame(
+        ui,
+        p,
+        crate::ui::empty_state::GlassTier::Regular,
+        Rounding::same(10.0),
+        Margin::symmetric(pad_x, 14.0),
+        1.0,
+        |ui| {
             ui.set_width(ui.available_width());
             add_contents(ui);
-        });
+        },
+    );
 }
 
 fn setting_row(
@@ -2918,6 +3091,7 @@ fn theme_name(lang: Lang, preset: ThemePreset) -> &'static str {
         ThemePreset::ObsidianOled => s.theme_obsidian,
         ThemePreset::Everforest => s.theme_everforest,
         ThemePreset::WarmEspresso => s.theme_espresso,
+        ThemePreset::Chronos => s.theme_chronos,
         ThemePreset::Paper => s.theme_paper,
         ThemePreset::EditorialSand => s.theme_sand,
     }
@@ -2956,23 +3130,9 @@ fn theme_preview_card(
         ui.ctx(),
         ui.make_persistent_id(("theme_card", preset as u8)),
         resp.hovered(),
-        0.11,
+        0.08,
     );
-    let press_t = anim_bool_eased(
-        ui.ctx(),
-        ui.make_persistent_id(("theme_card_prs", preset as u8)),
-        resp.is_pointer_button_down_on(),
-        0.07,
-    );
-    let lift = hov_t * 2.0 - press_t * 1.2;
-    let rect = rest_rect.translate(vec2(0.0, -lift));
-
-    let sh_factor = hov_t.max(sel_t * 0.55);
-    if sh_factor > 0.02 {
-        let mut sh = ui_p.shadow_elevated;
-        sh.color = with_alpha(sh.color, sh_factor);
-        ui.painter().add(sh.as_shape(rect, Rounding::same(9.0)));
-    }
+    let rect = rest_rect;
 
     let outer_bg = lerp_color(
         lerp_color(ui_p.bg_input, ui_p.bg_hover, hov_t),
@@ -3275,7 +3435,13 @@ fn settings_search_catalog(s: &Strings) -> Vec<SettingsSearchEntry> {
         },
         SettingsSearchEntry {
             title: s.settings_themes_heading,
-            keywords: "theme тема оформление graphite oled everforest paper",
+            keywords: "theme тема оформление graphite oled everforest chronos paper",
+            tab: SettingsTab::Appearance,
+            tab_label: s.settings_tab_appearance,
+        },
+        SettingsSearchEntry {
+            title: s.settings_bg_art_enabled,
+            keywords: "background фон гравюра размытие blur chronos sidebar glass стекло liquid apple",
             tab: SettingsTab::Appearance,
             tab_label: s.settings_tab_appearance,
         },

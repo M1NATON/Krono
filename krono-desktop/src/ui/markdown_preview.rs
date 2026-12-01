@@ -23,7 +23,7 @@ use krono_core::{
     },
     path::{vault_file_stem, VaultFileKind},
 };
-use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use std::{
     collections::{HashMap, HashSet},
     path::Path,
@@ -81,6 +81,7 @@ enum Block {
     },
     Table {
         headers: Vec<Vec<Span>>,
+        alignments: Vec<Alignment>,
         rows: Vec<Vec<Vec<Span>>>,
     },
     Image {
@@ -719,12 +720,17 @@ fn render_markdown_preview_inner(
                     });
                 ui.add_space(10.0);
             }
-            Block::Table { headers, rows } => {
+            Block::Table {
+                headers,
+                alignments,
+                rows,
+            } => {
                 render_md_table(
                     ui,
                     p,
                     b_idx,
                     headers,
+                    alignments,
                     rows,
                     body_sz,
                     heading_serif,
@@ -992,12 +998,89 @@ fn spans_char_len(spans: &[Span]) -> usize {
         .sum()
 }
 
+fn is_html_br(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    trimmed.eq_ignore_ascii_case("<br>")
+        || trimmed.eq_ignore_ascii_case("<br/>")
+        || trimmed.eq_ignore_ascii_case("<br />")
+}
+
+/// Renders a single markdown table cell string inline using the preview span renderer.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn render_inline_markdown_cell(
+    ui: &mut Ui,
+    p: &ThemePalette,
+    raw_cell: &str,
+    font_size: f32,
+    heading_level: u8,
+    heading_serif: bool,
+    default_color: Color32,
+    resolved_titles: &HashSet<String>,
+) {
+    let mut spans = Vec::new();
+    let mut bold = false;
+    let mut italic = false;
+    let mut strike = false;
+    let mut current_url: Option<String> = None;
+    let parser = Parser::new_ext(raw_cell, Options::ENABLE_STRIKETHROUGH);
+    for ev in parser {
+        match ev {
+            Event::Start(Tag::Strong) => bold = true,
+            Event::End(TagEnd::Strong) => bold = false,
+            Event::Start(Tag::Emphasis) => italic = true,
+            Event::End(TagEnd::Emphasis) => italic = false,
+            Event::Start(Tag::Strikethrough) => strike = true,
+            Event::End(TagEnd::Strikethrough) => strike = false,
+            Event::Start(Tag::Link { dest_url, .. }) => {
+                current_url = Some(dest_url.to_string());
+            }
+            Event::End(TagEnd::Link) => current_url = None,
+            Event::Text(t) => spans.push(Span::Text {
+                text: t.to_string(),
+                bold,
+                italic,
+                strike,
+                code: false,
+                url: current_url.clone(),
+            }),
+            Event::Code(t) => spans.push(Span::Text {
+                text: t.to_string(),
+                bold: false,
+                italic: false,
+                strike,
+                code: true,
+                url: None,
+            }),
+            Event::SoftBreak | Event::HardBreak => spans.push(Span::LineBreak),
+            Event::InlineHtml(html) | Event::Html(html) if is_html_br(&html) => {
+                spans.push(Span::LineBreak);
+            }
+            _ => {}
+        }
+    }
+    let spans = split_wikilink_spans(spans);
+    let mut dummy_action = None;
+    render_spans(
+        ui,
+        p,
+        &spans,
+        font_size,
+        heading_level,
+        heading_serif,
+        false,
+        default_color,
+        resolved_titles,
+        &mut dummy_action,
+    );
+}
+
 #[allow(clippy::too_many_arguments)]
 fn render_md_table(
     ui: &mut Ui,
     p: &ThemePalette,
     b_idx: usize,
     headers: &[Vec<Span>],
+    alignments: &[Alignment],
     rows: &[Vec<Vec<Span>>],
     body_sz: f32,
     heading_serif: bool,
@@ -1020,27 +1103,28 @@ fn render_md_table(
         }
     }
 
-    let pad_x = (body_sz * 0.65).clamp(4.0, 10.0);
-    let pad_y = (body_sz * 0.5).clamp(3.0, 8.0);
-    let char_w = (body_sz * 0.55).max(4.5);
-    let min_col_px = if ui.available_width() < 340.0 || body_sz < 13.0 {
-        (body_sz * 4.2).clamp(32.0, 68.0)
-    } else {
-        100.0
-    };
+    let pad_x = (body_sz * 0.68).clamp(6.0, 11.0);
+    let pad_y = (body_sz * 0.52).clamp(4.0, 9.0);
+    let avail_w = ui.available_width().max(120.0);
+    let min_col_px = (avail_w / (col_count as f32 * 2.1)).clamp(52.0, 110.0);
+    let char_w = (body_sz * 0.52).max(4.5);
     let min_widths: Vec<f32> = max_chars
         .iter()
-        .map(|&chars| ((chars.clamp(6, 18) as f32) * char_w + pad_x * 2.0).max(min_col_px))
+        .map(|&chars| ((chars.clamp(4, 14) as f32) * char_w + pad_x * 2.0).max(min_col_px))
         .collect();
     let min_sum: f32 = min_widths.iter().sum();
-    let avail_w = ui.available_width().max(120.0);
     let needs_h_scroll = min_sum > avail_w + 1.0;
 
     let col_widths: Vec<f32> = if needs_h_scroll {
         min_widths
     } else {
         let extra = (avail_w - min_sum).max(0.0);
-        let weights: Vec<f32> = max_chars.iter().map(|&c| (c.max(6) as f32).sqrt()).collect();
+        // Weight by sqrt(clamped_chars) so long text columns get proportionally more space
+        // without starving short metadata columns.
+        let weights: Vec<f32> = max_chars
+            .iter()
+            .map(|&c| (c.clamp(4, 96) as f32).sqrt())
+            .collect();
         let w_sum: f32 = weights.iter().sum::<f32>().max(1.0);
         min_widths
             .iter()
@@ -1050,10 +1134,18 @@ fn render_md_table(
     };
     let table_w: f32 = col_widths.iter().sum();
 
+    let cell_align = |c: usize| -> egui::Align {
+        match alignments.get(c).copied().unwrap_or(Alignment::None) {
+            Alignment::Center => egui::Align::Center,
+            Alignment::Right => egui::Align::Max,
+            Alignment::Left | Alignment::None => egui::Align::Min,
+        }
+    };
+
     let mut draw_table = |ui: &mut Ui| {
         egui::Frame::none()
             .fill(p.bg_elevated)
-            .stroke(Stroke::new(1.0_f32, p.border_hairline))
+            .stroke(Stroke::new(1.0_f32, p.border_subtle))
             .rounding(Rounding::same(8.0_f32))
             .inner_margin(Margin::ZERO)
             .show(ui, |ui| {
@@ -1063,17 +1155,19 @@ fn render_md_table(
                 if !headers.is_empty() {
                     let bg_slot = ui.painter().add(egui::Shape::Noop);
                     let row_resp = ui
-                        .horizontal(|ui| {
+                        .horizontal_top(|ui| {
                             ui.spacing_mut().item_spacing.x = 0.0;
                             for (c, &col_w) in col_widths.iter().enumerate() {
                                 ui.allocate_ui_with_layout(
                                     vec2(col_w, 0.0),
-                                    egui::Layout::top_down(egui::Align::Min),
+                                    egui::Layout::top_down(cell_align(c)),
                                     |ui| {
                                         egui::Frame::none()
                                             .inner_margin(Margin::symmetric(pad_x, pad_y))
                                             .show(ui, |ui| {
-                                                ui.set_width((col_w - pad_x * 2.0).max(20.0));
+                                                let inner_w = (col_w - pad_x * 2.0).max(20.0);
+                                                ui.set_width(inner_w);
+                                                ui.set_max_width(inner_w);
                                                 if let Some(cell) = headers.get(c) {
                                                     render_spans(
                                                         ui,
@@ -1120,7 +1214,7 @@ fn render_md_table(
                         x += col_w;
                         ui.painter().line_segment(
                             [pos2(x, r.top()), pos2(x, r.bottom())],
-                            Stroke::new(1.0_f32, p.border_hairline),
+                            Stroke::new(1.0_f32, p.border_subtle),
                         );
                     }
                 }
@@ -1128,17 +1222,19 @@ fn render_md_table(
                 for (r_idx, row) in rows.iter().enumerate() {
                     let bg_slot = ui.painter().add(egui::Shape::Noop);
                     let row_resp = ui
-                        .horizontal(|ui| {
+                        .horizontal_top(|ui| {
                             ui.spacing_mut().item_spacing.x = 0.0;
                             for (c, &col_w) in col_widths.iter().enumerate() {
                                 ui.allocate_ui_with_layout(
                                     vec2(col_w, 0.0),
-                                    egui::Layout::top_down(egui::Align::Min),
+                                    egui::Layout::top_down(cell_align(c)),
                                     |ui| {
                                         egui::Frame::none()
                                             .inner_margin(Margin::symmetric(pad_x, pad_y))
                                             .show(ui, |ui| {
-                                                ui.set_width((col_w - pad_x * 2.0).max(20.0));
+                                                let inner_w = (col_w - pad_x * 2.0).max(20.0);
+                                                ui.set_width(inner_w);
+                                                ui.set_max_width(inner_w);
                                                 if let Some(cell) = row.get(c) {
                                                     render_spans(
                                                         ui,
@@ -1215,6 +1311,9 @@ fn render_spans(
     let has_wikilinks = spans.iter().any(|s| matches!(s, Span::WikiLink { .. }));
     let wrap_w = ui.available_width().max(60.0);
     if !has_wikilinks {
+        let has_url = spans
+            .iter()
+            .any(|s| matches!(s, Span::Text { url: Some(_), .. }));
         let job = build_spans_job(
             spans,
             font_size,
@@ -1225,14 +1324,18 @@ fn render_spans(
             wrap_w,
             p,
         );
-        let resp = ui.add(egui::Label::new(job).wrap().sense(Sense::click()));
-        if resp.clicked() {
-            if let Some(url) = spans.iter().find_map(|s| match s {
-                Span::Text { url: Some(u), .. } => Some(u.clone()),
-                _ => None,
-            }) {
-                ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+        if has_url {
+            let resp = ui.add(egui::Label::new(job).wrap().sense(Sense::click()));
+            if resp.clicked() {
+                if let Some(url) = spans.iter().find_map(|s| match s {
+                    Span::Text { url: Some(u), .. } => Some(u.clone()),
+                    _ => None,
+                }) {
+                    ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+                }
             }
+        } else {
+            ui.add(egui::Label::new(job).wrap().selectable(true));
         }
         return;
     }
@@ -1284,7 +1387,7 @@ fn render_spans(
                     ui.end_row();
                 }
                 Span::Text { text, bold, italic, strike, code, url } => {
-                    for chunk in split_preserving_spaces(text) {
+                    for chunk in split_into_selectable_phrases(text, 44) {
                         let piece = Span::Text {
                             text: chunk,
                             bold: *bold,
@@ -1303,11 +1406,13 @@ fn render_spans(
                             wrap_w,
                             p,
                         );
-                        let resp = ui.add(egui::Label::new(job).wrap().sense(Sense::click()));
-                        if resp.clicked() {
-                            if let Some(u) = url {
+                        if let Some(u) = url {
+                            let resp = ui.add(egui::Label::new(job).wrap().sense(Sense::click()));
+                            if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
                                 ui.ctx().open_url(egui::OpenUrl::new_tab(u.clone()));
                             }
+                        } else {
+                            ui.add(egui::Label::new(job).wrap().selectable(true));
                         }
                     }
                 }
@@ -1316,14 +1421,25 @@ fn render_spans(
     });
 }
 
-fn split_preserving_spaces(input: &str) -> Vec<String> {
+fn split_into_selectable_phrases(input: &str, max_chunk_chars: usize) -> Vec<String> {
     let mut out = Vec::new();
     let mut cur = String::new();
+    let mut word = String::new();
     for ch in input.chars() {
-        cur.push(ch);
-        if ch.is_whitespace() && !cur.is_empty() {
+        word.push(ch);
+        if ch.is_whitespace() {
+            if !cur.is_empty() && cur.chars().count() + word.chars().count() > max_chunk_chars {
+                out.push(std::mem::take(&mut cur));
+            }
+            cur.push_str(&word);
+            word.clear();
+        }
+    }
+    if !word.is_empty() {
+        if !cur.is_empty() && cur.chars().count() + word.chars().count() > max_chunk_chars {
             out.push(std::mem::take(&mut cur));
         }
+        cur.push_str(&word);
     }
     if !cur.is_empty() {
         out.push(cur);
@@ -1555,6 +1671,7 @@ fn parse_blocks(body: &str) -> Vec<Block> {
     let mut in_table = false;
     let mut in_table_head = false;
     let mut table_headers: Vec<Vec<Span>> = Vec::new();
+    let mut table_alignments: Vec<Alignment> = Vec::new();
     let mut table_rows: Vec<Vec<Vec<Span>>> = Vec::new();
     let mut current_row: Vec<Vec<Span>> = Vec::new();
     let mut in_cell = false;
@@ -1615,9 +1732,10 @@ fn parse_blocks(body: &str) -> Vec<Block> {
                         CodeBlockKind::Indented => String::new(),
                     };
                 }
-                Tag::Table(_) => {
+                Tag::Table(aligns) => {
                     in_table = true;
                     table_headers.clear();
+                    table_alignments = aligns;
                     table_rows.clear();
                 }
                 Tag::TableHead => {
@@ -1730,6 +1848,7 @@ fn parse_blocks(body: &str) -> Vec<Block> {
                     in_table = false;
                     blocks.push(Block::Table {
                         headers: std::mem::take(&mut table_headers),
+                        alignments: std::mem::take(&mut table_alignments),
                         rows: std::mem::take(&mut table_rows),
                     });
                 }
@@ -1793,6 +1912,11 @@ fn parse_blocks(body: &str) -> Vec<Block> {
             Event::Rule => {
                 if !in_table {
                     blocks.push(Block::Rule);
+                }
+            }
+            Event::InlineHtml(html) | Event::Html(html) => {
+                if !in_code_block && in_image.is_none() && is_html_br(&html) {
+                    current_spans.push(Span::LineBreak);
                 }
             }
             _ => {}
@@ -2053,5 +2177,31 @@ mod tests {
             b,
             Block::EmbeddedBoard { target } if target == "projects/tasks.board.json"
         )));
+    }
+
+    #[test]
+    fn parses_table_br_tags_and_alignments() {
+        let md = "| Left | Center | Right |\n| :--- | :---: | ---: |\n| A | First line<br>**Second** line<br />Third | End |\n";
+        let blocks = parse_blocks(md);
+        let table = blocks.iter().find_map(|b| match b {
+            Block::Table {
+                headers,
+                alignments,
+                rows,
+            } => Some((headers, alignments, rows)),
+            _ => None,
+        });
+        let (headers, alignments, rows) = table.expect("expected parsed table");
+        assert_eq!(headers.len(), 3);
+        assert_eq!(
+            alignments.as_slice(),
+            &[Alignment::Left, Alignment::Center, Alignment::Right]
+        );
+        let mid_cell = &rows[0][1];
+        let br_count = mid_cell
+            .iter()
+            .filter(|s| matches!(s, Span::LineBreak))
+            .count();
+        assert_eq!(br_count, 2, "expected <br> and <br /> to become Span::LineBreak");
     }
 }

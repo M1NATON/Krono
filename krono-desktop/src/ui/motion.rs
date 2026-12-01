@@ -61,7 +61,8 @@ pub fn anim_bool_eased(
     if raw > 0.001 && raw < 0.999 {
         ctx.request_repaint();
     }
-    ease_out_cubic(raw)
+    let s = raw.clamp(0.0, 1.0);
+    s * s * (3.0 - 2.0 * s)
 }
 
 pub fn anim_value_smooth(

@@ -88,6 +88,7 @@ impl ThemePalette {
             ThemePreset::ObsidianOled => Self::obsidian_oled(),
             ThemePreset::Everforest => Self::everforest(),
             ThemePreset::WarmEspresso => Self::warm_espresso(),
+            ThemePreset::Chronos => Self::chronos(),
             ThemePreset::Paper => Self::paper(),
             ThemePreset::EditorialSand => Self::editorial_sand(),
         };
@@ -273,6 +274,42 @@ impl ThemePalette {
             accent_hover: Color32::from_rgb(110, 155, 236),
             accent_soft: Color32::from_rgba_unmultiplied(90, 139, 224, 34),
             accent_text: Color32::from_rgb(132, 174, 245),
+            accent_on_fill: Color32::WHITE,
+            danger,
+            danger_soft,
+            warning,
+            warning_soft,
+            success,
+            success_soft,
+            shadow_elevated,
+            shadow_floating,
+        }
+    }
+
+    /// "Chronos" — deep nocturnal slate-blue inspired by celestial copperplate engravings.
+    pub fn chronos() -> Self {
+        let (danger, danger_soft, warning, warning_soft, success, success_soft, shadow_elevated, shadow_floating) =
+            Self::dark_semantics();
+        Self {
+            is_dark: true,
+            bg_sidebar: Color32::from_rgb(14, 21, 34),       // #0E1522
+            bg_canvas: Color32::from_rgb(17, 25, 39),        // #111927
+            bg_elevated: Color32::from_rgb(28, 39, 59),      // #1C273B
+            bg_card: Color32::from_rgb(22, 32, 49),          // #162031
+            bg_input: Color32::from_rgb(15, 22, 35),         // #0F1623
+            bg_hover: Color32::from_rgb(30, 42, 64),         // #1E2A40
+            bg_selected: Color32::from_rgb(35, 50, 76),      // #23324C
+            bg_code: Color32::from_rgb(12, 18, 29),          // #0C121D
+            border_hairline: Color32::from_rgb(30, 41, 59),  // #1E293B
+            border_subtle: Color32::from_rgb(42, 56, 80),    // #2A3850
+            border_strong: Color32::from_rgb(60, 78, 108),   // #3C4E6C
+            text_primary: Color32::from_rgb(232, 237, 245),  // #E8EDF5
+            text_secondary: Color32::from_rgb(156, 170, 192),// #9CAAC0
+            text_muted: Color32::from_rgb(104, 118, 142),    // #68768E
+            accent: Color32::from_rgb(79, 134, 226),
+            accent_hover: Color32::from_rgb(102, 152, 236),
+            accent_soft: Color32::from_rgba_unmultiplied(79, 134, 226, 38),
+            accent_text: Color32::from_rgb(138, 180, 248),
             accent_on_fill: Color32::WHITE,
             danger,
             danger_soft,
@@ -870,7 +907,9 @@ pub fn apply_palette(ctx: &egui::Context, p: &ThemePalette) {
 
     v.selection.bg_fill = crate::ui::motion::with_alpha(p.accent, if p.is_dark { 0.36 } else { 0.26 });
     v.selection.stroke = Stroke::new(1.0_f32, p.accent);
-    v.text_cursor.stroke = Stroke::new(1.5_f32, p.accent);
+    v.text_cursor.stroke = Stroke::new(2.0_f32, p.accent);
+    v.text_cursor.on_duration = 0.65;
+    v.text_cursor.off_duration = 0.45;
 
     style.visuals = v;
     ctx.set_style(style);

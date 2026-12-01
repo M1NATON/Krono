@@ -77,13 +77,14 @@ pub fn render_toasts(ctx: &egui::Context, p: &ThemePalette, toasts: &mut Vec<Toa
                     };
 
                     ui.add_space(slide_y);
-                    egui::Frame::none()
-                        .fill(with_alpha(p.bg_elevated, alpha))
-                        .stroke(Stroke::new(1.0_f32, with_alpha(p.border_strong, alpha)))
-                        .rounding(Rounding::same(8.0))
-                        .shadow(p.shadow_elevated)
-                        .inner_margin(Margin::symmetric(12.0, 9.0))
-                        .show(ui, |ui| {
+                    crate::ui::empty_state::glass_frame(
+                        ui,
+                        p,
+                        crate::ui::empty_state::GlassTier::Thick,
+                        Rounding::same(10.0),
+                        Margin::symmetric(12.0, 9.0),
+                        alpha,
+                        |ui| {
                             ui.set_max_width(360.0);
                             ui.horizontal(|ui| {
                                 let (icon_rect, _) =

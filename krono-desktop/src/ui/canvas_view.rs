@@ -634,6 +634,7 @@ pub fn render_canvas_view(
     );
     let painter = ui.painter_at(canvas_rect);
     painter.rect_filled(canvas_rect, Rounding::ZERO, p.bg_canvas);
+    crate::ui::empty_state::paint_ambient_bg_if_everywhere(ui, p, canvas_rect, 0.48);
     draw_dot_grid(
         &painter,
         canvas_rect,
@@ -1290,16 +1291,27 @@ pub fn render_canvas_view(
                     .layout(Layout::top_down(Align::LEFT)),
             );
             child.set_clip_rect(canvas_rect.intersect(srect));
+            let ed_id = egui::Id::new(("canvas_text_edit", node.id.clone()));
             let text_buf = state.doc.nodes[ci].text.get_or_insert_with(String::new);
+            let (sc_changed, did_undo) =
+                crate::ui::markdown_editor::handle_unicode_text_shortcuts(ui, ed_id, text_buf);
             let r = child.add(
                 egui::TextEdit::multiline(text_buf)
+                    .id(ed_id)
                     .frame(false)
                     .font(font_body((12.5 * zoom).clamp(11.0, 16.0)))
                     .text_color(p.text_primary)
                     .desired_width(inner.width().max(40.0)),
             );
+            crate::ui::markdown_editor::finish_unicode_text_shortcuts(
+                ui,
+                ed_id,
+                text_buf,
+                r.changed(),
+                did_undo,
+            );
             focus_once(child.ctx(), card_foc_gate, true, r.id);
-            if r.changed() {
+            if sc_changed || r.changed() {
                 dirty = true;
             }
         } else {

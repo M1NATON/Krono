@@ -17,6 +17,7 @@ pub mod history_view;
 pub mod icons;
 pub mod image_cache;
 pub mod inspector;
+pub mod live_table;
 pub mod markdown_assist;
 pub mod markdown_editor;
 pub mod markdown_preview;

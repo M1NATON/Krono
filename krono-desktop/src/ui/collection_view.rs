@@ -2175,6 +2175,9 @@ fn render_record_detail_modal(
                         return;
                     };
 
+                    let linked_note_path =
+                        resolve_record_linked_note_path(&cols_snapshot, rec, all_notes);
+
                     ui.horizontal(|ui| {
                         let r = ui.add(
                             egui::TextEdit::singleline(&mut rec.title)
@@ -2191,8 +2194,33 @@ fn render_record_detail_modal(
                             if icon_button(ui, p, Icon::Close, s.tooltip_close, false).clicked() {
                                 close_modal = true;
                             }
-                            if icon_button(ui, p, Icon::FilePlus, s.tasks_convert_to_note, false)
+                            if is_media_col {
+                                if let Some(ref note_path) = linked_note_path {
+                                    if icon_button(ui, p, Icon::Document, s.col_ctx_open_note, false)
+                                        .clicked()
+                                    {
+                                        actions.push(UiAction::OpenNote(note_path.clone()));
+                                        close_modal = true;
+                                    }
+                                } else if icon_button(
+                                    ui,
+                                    p,
+                                    Icon::FilePlus,
+                                    s.col_create_review_note,
+                                    false,
+                                )
                                 .clicked()
+                                {
+                                    actions.push(UiAction::CreateMediaReviewNote(rec_id.clone()));
+                                }
+                            } else if icon_button(
+                                ui,
+                                p,
+                                Icon::FilePlus,
+                                s.tasks_convert_to_note,
+                                false,
+                            )
+                            .clicked()
                             {
                                 actions.push(UiAction::ConvertRecordToNote {
                                     record_id: rec_id.clone(),
@@ -2427,8 +2455,16 @@ fn render_record_detail_modal(
                         .rounding(Rounding::same(8.0))
                         .inner_margin(Margin::same(10.0))
                         .show(ui, |ui| {
+                            let ed_id = egui::Id::new(("col_rec_desc", &rec.id));
+                            let (sc_changed, did_undo) =
+                                crate::ui::markdown_editor::handle_unicode_text_shortcuts(
+                                    ui,
+                                    ed_id,
+                                    &mut rec.description,
+                                );
                             let dr = ui.add(
                                 egui::TextEdit::multiline(&mut rec.description)
+                                    .id(ed_id)
                                     .frame(false)
                                     .desired_rows(3)
                                     .desired_width(f32::INFINITY)
@@ -2436,7 +2472,14 @@ fn render_record_detail_modal(
                                     .font(font_body(13.0))
                                     .text_color(p.text_primary),
                             );
-                            if dr.changed() {
+                            crate::ui::markdown_editor::finish_unicode_text_shortcuts(
+                                ui,
+                                ed_id,
+                                &rec.description,
+                                dr.changed(),
+                                did_undo,
+                            );
+                            if sc_changed || dr.changed() {
                                 dirty = true;
                             }
                         });
@@ -2505,8 +2548,20 @@ fn render_record_detail_modal(
                         if secondary_button(ui, p, Some(Icon::Trash), s.col_record_delete).clicked() {
                             delete_me = true;
                         }
-                        if secondary_button(ui, p, Some(Icon::FilePlus), s.col_create_review_note)
-                            .clicked()
+                        if let Some(note_path) = linked_note_path {
+                            if secondary_button(ui, p, Some(Icon::Document), s.col_ctx_open_note)
+                                .clicked()
+                            {
+                                actions.push(UiAction::OpenNote(note_path));
+                                close_modal = true;
+                            }
+                        } else if secondary_button(
+                            ui,
+                            p,
+                            Some(Icon::FilePlus),
+                            s.col_create_review_note,
+                        )
+                        .clicked()
                         {
                             actions.push(UiAction::CreateMediaReviewNote(rec_id.clone()));
                         }
@@ -2605,8 +2660,16 @@ fn render_record_props_list(
                     .rounding(Rounding::same(6.0))
                     .inner_margin(Margin::same(8.0))
                     .show(ui, |ui| {
+                        let ed_id = egui::Id::new(("col_rec_prop_ml", &rec.id, &col.id));
+                        let (sc_changed, did_undo) =
+                            crate::ui::markdown_editor::handle_unicode_text_shortcuts(
+                                ui,
+                                ed_id,
+                                &mut val,
+                            );
                         let r = ui.add(
                             egui::TextEdit::multiline(&mut val)
+                                .id(ed_id)
                                 .frame(false)
                                 .desired_rows(3)
                                 .desired_width((col_w - 146.0).max(110.0))
@@ -2614,7 +2677,14 @@ fn render_record_props_list(
                                 .font(font_body(12.5))
                                 .text_color(p.text_primary),
                         );
-                        if r.changed() {
+                        crate::ui::markdown_editor::finish_unicode_text_shortcuts(
+                            ui,
+                            ed_id,
+                            &val,
+                            r.changed(),
+                            did_undo,
+                        );
+                        if sc_changed || r.changed() {
                             if val.trim().is_empty() {
                                 rec.values.remove(&col.id);
                             } else {
@@ -3110,5 +3180,78 @@ fn column_type_icon(col_type: ColumnType) -> Icon {
         ColumnType::Checkbox => Icon::Task,
         ColumnType::Date => Icon::CalendarDays,
         ColumnType::NoteLink => Icon::Link,
+    }
+}
+
+fn resolve_record_linked_note_path(
+    cols: &[ColumnDef],
+    rec: &RecordItem,
+    all_notes: &[NoteMeta],
+) -> Option<String> {
+    let raw = cols
+        .iter()
+        .filter(|c| c.col_type == ColumnType::NoteLink)
+        .find_map(|c| {
+            let txt = rec.values.get(&c.id).map(FieldValue::as_text).unwrap_or_default();
+            let clean = strip_link_target(&txt);
+            if clean.is_empty() { None } else { Some(clean.to_string()) }
+        })
+        .or_else(|| {
+            let txt = rec.values.get("note").map(FieldValue::as_text).unwrap_or_default();
+            let clean = strip_link_target(&txt);
+            if clean.is_empty() { None } else { Some(clean.to_string()) }
+        })?;
+
+    if let Some(note) = all_notes
+        .iter()
+        .find(|n| n.path == raw || n.title.eq_ignore_ascii_case(&raw))
+    {
+        Some(note.path.clone())
+    } else {
+        Some(raw)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolve_record_linked_note_path_finds_linked_note_and_ignores_empty() {
+        let cols = vec![ColumnDef {
+            id: "note".into(),
+            name: "Заметка".into(),
+            col_type: ColumnType::NoteLink,
+            options: Vec::new(),
+            width: 140.0,
+        }];
+        let mut doc = CollectionDoc::default();
+        let id = doc.add_record("Прайм-тайм", None, 1);
+        let notes = vec![NoteMeta {
+            path: "кинотека/рецензии/прайм-тайм-рецензия.md".into(),
+            title: "Прайм-тайм — рецензия".into(),
+            status: None,
+            tags: Vec::new(),
+            excerpt: String::new(),
+            modified: 0,
+            word_count: 0,
+            pinned: false,
+            board_order: 0,
+        }];
+
+        assert_eq!(
+            resolve_record_linked_note_path(&cols, &doc.records[0], &notes),
+            None
+        );
+
+        let rec = doc.records.iter_mut().find(|r| r.id == id).unwrap();
+        rec.values.insert(
+            "note".into(),
+            FieldValue::Text("[[кинотека/рецензии/прайм-тайм-рецензия.md]]".into()),
+        );
+        assert_eq!(
+            resolve_record_linked_note_path(&cols, rec, &notes),
+            Some("кинотека/рецензии/прайм-тайм-рецензия.md".to_string())
+        );
     }
 }

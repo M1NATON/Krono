@@ -44,6 +44,12 @@ pub fn render_topbar(
                 .inner_margin(Margin::symmetric(h_margin, 6.0)),
         )
         .show(ctx, |ui| {
+            let inner = ui.max_rect();
+            let outer_rect = Rect::from_min_max(
+                pos2(inner.left() - h_margin, inner.top() - 6.0),
+                pos2(inner.right() + h_margin, inner.bottom() + 6.0),
+            );
+            crate::ui::empty_state::paint_chrome_glass_overlay(ui, p, outer_rect, true);
             if is_mobile {
                 render_mobile_topbar(
                     ctx,
@@ -901,6 +907,12 @@ pub fn render_recent_tabs_bar(
                 .inner_margin(Margin::symmetric(12.0, 3.0)),
         )
         .show(ctx, |ui| {
+            let inner = ui.max_rect();
+            let outer_rect = Rect::from_min_max(
+                pos2(inner.left() - 12.0, inner.top() - 3.0),
+                pos2(inner.right() + 12.0, inner.bottom() + 3.0),
+            );
+            crate::ui::empty_state::paint_chrome_glass_overlay(ui, p, outer_rect, true);
             egui::ScrollArea::horizontal()
                 .id_salt("recent_tabs_hscroll")
                 .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)

@@ -222,8 +222,15 @@ fn render_scratchpad_contents(
         egui::ScrollArea::vertical()
             .max_height(editor_height - 20.0)
             .show(ui, |ui| {
+                let ed_id = egui::Id::new("scratchpad_text_input");
+                let (sc_changed, did_undo) =
+                    crate::ui::markdown_editor::handle_unicode_text_shortcuts(
+                        ui,
+                        ed_id,
+                        &mut state.text,
+                    );
                 let edit = egui::TextEdit::multiline(&mut state.text)
-                    .id(egui::Id::new("scratchpad_text_input"))
+                    .id(ed_id)
                     .desired_width(f32::INFINITY)
                     .desired_rows(6)
                     .frame(false)
@@ -234,12 +241,24 @@ fn render_scratchpad_contents(
                             .font(font_body(13.5))
                             .color(p.text_muted),
                     );
-                let resp = ui.add(edit);
-                if resp.changed() {
+                let prev_cursor_vis = ui.visuals().text_cursor.clone();
+                ui.visuals_mut().text_cursor.stroke = Stroke::NONE;
+                ui.visuals_mut().text_cursor.blink = false;
+                let output = edit.show(ui);
+                ui.visuals_mut().text_cursor = prev_cursor_vis;
+                crate::ui::markdown_editor::paint_smooth_caret(ui, p, ed_id, &output);
+                crate::ui::markdown_editor::finish_unicode_text_shortcuts(
+                    ui,
+                    ed_id,
+                    &state.text,
+                    output.response.changed(),
+                    did_undo,
+                );
+                if sc_changed || output.response.changed() {
                     state.draft_dirty = true;
                 }
                 if state.request_focus {
-                    resp.request_focus();
+                    output.response.request_focus();
                     state.request_focus = false;
                 }
             });

@@ -31,15 +31,24 @@ pub fn render_diary_calendar(
     let open_t = anim_bool_eased(ctx, egui::Id::new("diary_cal_open"), open, 0.12);
 
     // Header Row: Chevron + Icon + Title + Today Button
-    let header_w = ui.available_width().max(120.0);
+    let header_w = ui.available_width().max(100.0);
+    let compact_today = header_w < 170.0;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
-        let today_lbl = s.diary_today_btn;
+        let today_lbl = if compact_today {
+            today.day.to_string()
+        } else {
+            s.diary_today_btn.to_string()
+        };
         let tg = ui
             .painter()
-            .layout_no_wrap(today_lbl.to_string(), font_medium(11.0), p.accent_text);
-        let today_btn_w = tg.size().x + 14.0;
-        let toggle_w = (header_w - today_btn_w - 6.0).max(70.0);
+            .layout_no_wrap(today_lbl, font_medium(11.0), p.accent_text);
+        let today_btn_w = if compact_today {
+            (tg.size().x + 12.0).max(24.0)
+        } else {
+            tg.size().x + 14.0
+        };
+        let toggle_w = (header_w - today_btn_w - 6.0).max(48.0);
 
         let (hrect, hresp) = ui.allocate_exact_size(vec2(toggle_w, 24.0), Sense::click());
         let hov = anim_bool_eased(ctx, hresp.id.with("hov"), hresp.hovered(), 0.10);
@@ -70,9 +79,21 @@ pub fn render_diary_calendar(
         );
 
         let title_col = lerp_color(p.text_secondary, p.text_primary, hov);
-        let g = ui
-            .painter()
-            .layout_no_wrap(s.diary_section.to_string(), font_medium(12.0), title_col);
+        let mut tjob = egui::text::LayoutJob::single_section(
+            s.diary_section.to_string(),
+            egui::TextFormat {
+                font_id: font_medium(12.0),
+                color: title_col,
+                ..Default::default()
+            },
+        );
+        tjob.wrap = egui::text::TextWrapping {
+            max_width: (toggle_w - 35.0).max(16.0),
+            max_rows: 1,
+            break_anywhere: false,
+            overflow_character: Some('…'),
+        };
+        let g = ui.fonts(|f| f.layout_job(tjob));
         ui.painter().galley(
             pos2(hrect.left() + 33.0, hrect.center().y - g.size().y * 0.5),
             g,
@@ -82,28 +103,32 @@ pub fn render_diary_calendar(
             actions.push(UiAction::ToggleCalendar);
         }
 
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let (trect, tresp) = ui.allocate_exact_size(vec2(today_btn_w, 22.0), Sense::click());
-            let thov = anim_bool_eased(ctx, tresp.id.with("hov"), tresp.hovered(), 0.10);
-            ui.painter().rect_filled(
-                trect,
-                Rounding::same(5.0),
-                lerp_color(p.accent_soft, p.bg_selected, thov),
-            );
-            ui.painter().galley(
-                pos2(
-                    trect.center().x - tg.size().x * 0.5,
-                    trect.center().y - tg.size().y * 0.5,
-                ),
-                tg,
-                p.accent_text,
-            );
-            if tresp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                *view_year = today.year;
-                *view_month = today.month;
-                actions.push(UiAction::OpenTodayNote);
-            }
-        });
+        let (trect, tresp) = ui.allocate_exact_size(vec2(today_btn_w, 22.0), Sense::click());
+        let thov = anim_bool_eased(ctx, tresp.id.with("hov"), tresp.hovered(), 0.10);
+        ui.painter().rect_filled(
+            trect,
+            Rounding::same(5.0),
+            lerp_color(p.accent_soft, p.bg_selected, thov),
+        );
+        ui.painter().galley(
+            pos2(
+                trect.center().x - tg.size().x * 0.5,
+                trect.center().y - tg.size().y * 0.5,
+            ),
+            tg,
+            p.accent_text,
+        );
+        let tresp = tresp.on_hover_cursor(CursorIcon::PointingHand);
+        let tresp = if compact_today {
+            tresp.on_hover_text(s.diary_today_btn)
+        } else {
+            tresp
+        };
+        if tresp.clicked() {
+            *view_year = today.year;
+            *view_month = today.month;
+            actions.push(UiAction::OpenTodayNote);
+        }
     });
 
     if open_t <= 0.005 {
@@ -132,7 +157,7 @@ pub fn render_diary_calendar(
         let full_h = ui.data(|d| d.get_temp::<f32>(cal_h_id)).unwrap_or(default_h);
         let visible_h = (full_h * open_t).round().max(0.0);
         if visible_h > 0.5 {
-            let w = ui.available_width().max(150.0);
+            let w = ui.available_width().max(100.0);
             let (clip_rect, _) = ui.allocate_exact_size(vec2(w, visible_h), Sense::hover());
             let content_rect =
                 Rect::from_min_size(clip_rect.min, vec2(w, full_h.max(visible_h) + 8.0));
@@ -183,7 +208,7 @@ fn render_calendar_frame(
         .rounding(Rounding::same(8.0))
         .inner_margin(Margin::symmetric(8.0, 7.0))
         .show(ui, |ui| {
-            let inner_w = ui.available_width().max(150.0);
+            let inner_w = ui.available_width().max(100.0);
             ui.set_width(inner_w);
 
             // Month navigation header
@@ -193,7 +218,7 @@ fn render_calendar_frame(
                     *view_year = py;
                     *view_month = pm;
                 }
-                let center_w = (inner_w - 60.0).max(60.0);
+                let center_w = (inner_w - 56.0).max(36.0);
                 ui.allocate_ui_with_layout(
                     vec2(center_w, 24.0),
                     egui::Layout::centered_and_justified(egui::Direction::LeftToRight),

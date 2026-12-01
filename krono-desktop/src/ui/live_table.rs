@@ -1,0 +1,896 @@
+use crate::i18n::Lang;
+use crate::ui::markdown_preview::{hash_str, render_inline_markdown_cell};
+use crate::ui::motion::with_alpha;
+use crate::ui::theme::{font_body, font_medium, font_mono, font_semibold, ThemePalette};
+use eframe::egui::{
+    self, pos2, vec2, Align, CursorIcon, Margin, Rect, Rounding, Sense, Stroke, Ui,
+};
+use pulldown_cmark::{Alignment, Event, Options, Parser, Tag, TagEnd};
+use std::collections::HashSet;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct EditableMdTable {
+    pub headers: Vec<String>,
+    pub alignments: Vec<Alignment>,
+    pub rows: Vec<Vec<String>>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum BodySegment {
+    Text { start: usize, end: usize },
+    Table {
+        start: usize,
+        end: usize,
+        table: EditableMdTable,
+    },
+}
+
+#[derive(Clone, Default)]
+struct LiveTableUiState {
+    /// `(row_idx, col_idx)` where `row_idx == 0` is header and `row_idx >= 1` is `rows[row_idx - 1]`.
+    editing_cell: Option<(usize, usize)>,
+    edit_buf: String,
+    raw_mode: bool,
+    raw_buf: String,
+    focus_requested: bool,
+    last_raw_hash: u64,
+}
+
+pub fn split_body_segments(body: &str) -> Vec<BodySegment> {
+    let mut opts = Options::empty();
+    opts.insert(Options::ENABLE_TABLES);
+
+    let mut table_ranges: Vec<(usize, usize, Vec<Alignment>)> = Vec::new();
+    let mut in_table = false;
+    let mut cur_start = 0usize;
+    let mut cur_aligns: Vec<Alignment> = Vec::new();
+
+    for (ev, range) in Parser::new_ext(body, opts).into_offset_iter() {
+        match ev {
+            Event::Start(Tag::Table(aligns)) if !in_table => {
+                in_table = true;
+                cur_start = range.start;
+                cur_aligns = aligns;
+            }
+            Event::End(TagEnd::Table) if in_table => {
+                in_table = false;
+                let mut end = range.end.min(body.len());
+                // Extend to end of the current line (without consuming trailing newline)
+                if let Some(rel_nl) = body[end..].find('\n') {
+                    let tail = &body[end..end + rel_nl];
+                    if tail.chars().all(|c| c == ' ' || c == '\t' || c == '\r' || c == '|') {
+                        end += rel_nl;
+                    }
+                } else {
+                    let tail = &body[end..];
+                    if tail.chars().all(|c| c == ' ' || c == '\t' || c == '\r' || c == '|') {
+                        end = body.len();
+                    }
+                }
+                table_ranges.push((cur_start, end, std::mem::take(&mut cur_aligns)));
+            }
+            _ => {}
+        }
+    }
+
+    if table_ranges.is_empty() {
+        return vec![BodySegment::Text {
+            start: 0,
+            end: body.len(),
+        }];
+    }
+
+    let mut segments = Vec::new();
+    let mut cursor = 0usize;
+    for (t_start, t_end, aligns) in table_ranges {
+        let raw_slice = &body[t_start..t_end];
+        if let Some(table) = EditableMdTable::parse(raw_slice, aligns) {
+            if t_start > cursor {
+                segments.push(BodySegment::Text {
+                    start: cursor,
+                    end: t_start,
+                });
+            }
+            segments.push(BodySegment::Table {
+                start: t_start,
+                end: t_end,
+                table,
+            });
+            cursor = t_end;
+        }
+    }
+    if cursor < body.len() {
+        segments.push(BodySegment::Text {
+            start: cursor,
+            end: body.len(),
+        });
+    }
+    segments
+}
+
+impl EditableMdTable {
+    pub fn parse(raw: &str, mut alignments: Vec<Alignment>) -> Option<Self> {
+        let lines: Vec<&str> = raw
+            .lines()
+            .map(|l| l.trim_end_matches('\r'))
+            .filter(|l| !l.trim().is_empty())
+            .collect();
+        if lines.len() < 2 {
+            return None;
+        }
+        let headers = split_pipe_cells(lines[0]);
+        let col_count = headers.len().max(alignments.len()).max(1);
+        let mut headers = headers;
+        headers.resize(col_count, String::new());
+        alignments.resize(col_count, Alignment::None);
+
+        let mut rows = Vec::new();
+        for line in lines.iter().skip(2) {
+            let mut row = split_pipe_cells(line);
+            row.resize(col_count, String::new());
+            rows.push(row);
+        }
+        Some(Self {
+            headers,
+            alignments,
+            rows,
+        })
+    }
+
+    pub fn col_count(&self) -> usize {
+        self.headers.len().max(1)
+    }
+
+    pub fn total_rows(&self) -> usize {
+        1 + self.rows.len()
+    }
+
+    pub fn get_cell(&self, row_idx: usize, col_idx: usize) -> &str {
+        if row_idx == 0 {
+            self.headers.get(col_idx).map(String::as_str).unwrap_or("")
+        } else {
+            self.rows
+                .get(row_idx - 1)
+                .and_then(|r| r.get(col_idx))
+                .map(String::as_str)
+                .unwrap_or("")
+        }
+    }
+
+    pub fn set_cell(&mut self, row_idx: usize, col_idx: usize, value: String) {
+        if col_idx >= self.col_count() {
+            return;
+        }
+        if row_idx == 0 {
+            self.headers[col_idx] = value;
+        } else if let Some(row) = self.rows.get_mut(row_idx - 1) {
+            if col_idx < row.len() {
+                row[col_idx] = value;
+            }
+        }
+    }
+
+    pub fn insert_row(&mut self, data_idx: usize) {
+        let idx = data_idx.min(self.rows.len());
+        self.rows.insert(idx, vec![String::new(); self.col_count()]);
+    }
+
+    pub fn delete_row(&mut self, data_idx: usize) {
+        if data_idx < self.rows.len() {
+            self.rows.remove(data_idx);
+        }
+    }
+
+    pub fn insert_col(&mut self, col_idx: usize) {
+        let idx = col_idx.min(self.col_count());
+        self.headers.insert(idx, format!("Col {}", idx + 1));
+        self.alignments.insert(idx, Alignment::None);
+        for row in &mut self.rows {
+            row.insert(idx, String::new());
+        }
+    }
+
+    pub fn delete_col(&mut self, col_idx: usize) {
+        if self.col_count() <= 1 || col_idx >= self.col_count() {
+            return;
+        }
+        self.headers.remove(col_idx);
+        if col_idx < self.alignments.len() {
+            self.alignments.remove(col_idx);
+        }
+        for row in &mut self.rows {
+            if col_idx < row.len() {
+                row.remove(col_idx);
+            }
+        }
+    }
+
+    pub fn set_alignment(&mut self, col_idx: usize, align: Alignment) {
+        if col_idx < self.alignments.len() {
+            self.alignments[col_idx] = align;
+        }
+    }
+
+    pub fn to_markdown(&self) -> String {
+        let cols = self.col_count();
+        let mut out = String::new();
+
+        out.push('|');
+        for c in 0..cols {
+            let cell = self.headers.get(c).map(String::as_str).unwrap_or("");
+            out.push(' ');
+            out.push_str(cell.trim());
+            out.push_str(" |");
+        }
+        out.push('\n');
+
+        out.push('|');
+        for c in 0..cols {
+            let sep = match self.alignments.get(c).copied().unwrap_or(Alignment::None) {
+                Alignment::Left => ":---",
+                Alignment::Center => ":---:",
+                Alignment::Right => "---:",
+                Alignment::None => "---",
+            };
+            out.push(' ');
+            out.push_str(sep);
+            out.push_str(" |");
+        }
+
+        for row in &self.rows {
+            out.push('\n');
+            out.push('|');
+            for c in 0..cols {
+                let cell = row.get(c).map(String::as_str).unwrap_or("");
+                out.push(' ');
+                out.push_str(cell.trim());
+                out.push_str(" |");
+            }
+        }
+
+        out
+    }
+}
+
+fn split_pipe_cells(line: &str) -> Vec<String> {
+    let mut s = line.trim();
+    if let Some(rest) = s.strip_prefix('|') {
+        s = rest;
+    }
+    if s.ends_with('|') && !s.ends_with("\\|") {
+        s = &s[..s.len() - 1];
+    }
+
+    let mut cells = Vec::new();
+    let mut cur = String::new();
+    let mut escaped = false;
+    let mut in_code = false;
+
+    for ch in s.chars() {
+        if escaped {
+            cur.push(ch);
+            escaped = false;
+            continue;
+        }
+        if ch == '\\' {
+            cur.push(ch);
+            escaped = true;
+            continue;
+        }
+        if ch == '`' {
+            in_code = !in_code;
+            cur.push(ch);
+            continue;
+        }
+        if ch == '|' && !in_code {
+            cells.push(cur.trim().to_string());
+            cur.clear();
+            continue;
+        }
+        cur.push(ch);
+    }
+    cells.push(cur.trim().to_string());
+    cells
+}
+
+pub fn cell_to_edit_text(raw: &str) -> String {
+    let mut s = raw
+        .replace("<br />", "\n")
+        .replace("<br/>", "\n")
+        .replace("<br>", "\n")
+        .replace("<BR />", "\n")
+        .replace("<BR/>", "\n")
+        .replace("<BR>", "\n");
+    s = s.replace("\\|", "|");
+    s
+}
+
+pub fn edit_text_to_cell(edited: &str) -> String {
+    let normalized = edited.replace("\r\n", "\n").replace('\r', "\n");
+    let mut out = String::with_capacity(normalized.len());
+    let mut prev_backslash = false;
+    for ch in normalized.chars() {
+        match ch {
+            '\n' => {
+                out.push_str("<br>");
+                prev_backslash = false;
+            }
+            '|' if !prev_backslash => {
+                out.push_str("\\|");
+                prev_backslash = false;
+            }
+            '\\' => {
+                out.push('\\');
+                prev_backslash = !prev_backslash;
+            }
+            _ => {
+                out.push(ch);
+                prev_backslash = false;
+            }
+        }
+    }
+    out
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn render_live_table(
+    ui: &mut Ui,
+    p: &ThemePalette,
+    lang: Lang,
+    table_id: egui::Id,
+    raw_slice: &str,
+    table: &mut EditableMdTable,
+    body_sz: f32,
+    heading_serif: bool,
+    resolved_titles: &HashSet<String>,
+) -> Option<String> {
+    let is_ru = matches!(lang, Lang::Ru);
+    let raw_hash = hash_str(raw_slice);
+    let mut state = ui
+        .ctx()
+        .data(|d| d.get_temp::<LiveTableUiState>(table_id))
+        .unwrap_or_default();
+
+    if state.last_raw_hash != raw_hash && state.editing_cell.is_none() && !state.raw_mode {
+        state.last_raw_hash = raw_hash;
+    }
+
+    let mut replacement: Option<String> = None;
+
+    // Top compact bar right-aligned: toggle raw markdown view
+    ui.horizontal(|ui| {
+        ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+            let toggle_lbl = if state.raw_mode {
+                if is_ru { "Таблица" } else { "Table view" }
+            } else {
+                "</> MD"
+            };
+            let btn = ui.add(
+                egui::Button::new(
+                    egui::RichText::new(toggle_lbl)
+                        .font(font_medium(11.0))
+                        .color(p.text_muted),
+                )
+                .fill(p.bg_input)
+                .stroke(Stroke::new(1.0_f32, p.border_hairline))
+                .rounding(Rounding::same(5.0)),
+            );
+            if btn.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                state.raw_mode = !state.raw_mode;
+                if state.raw_mode {
+                    state.raw_buf = table.to_markdown();
+                    state.editing_cell = None;
+                }
+            }
+        });
+    });
+    ui.add_space(3.0);
+
+    if state.raw_mode {
+        let raw_id = table_id.with("raw_md_ed");
+        let (sc_changed, did_undo) =
+            crate::ui::markdown_editor::handle_unicode_text_shortcuts(ui, raw_id, &mut state.raw_buf);
+        let resp = ui.add(
+            egui::TextEdit::multiline(&mut state.raw_buf)
+                .id(raw_id)
+                .font(font_mono((body_sz - 1.5).max(12.0)))
+                .desired_width(f32::INFINITY)
+                .desired_rows(4)
+                .margin(Margin::symmetric(10.0, 8.0)),
+        );
+        crate::ui::markdown_editor::finish_unicode_text_shortcuts(
+            ui,
+            raw_id,
+            &state.raw_buf,
+            resp.changed(),
+            did_undo,
+        );
+        if sc_changed || resp.changed() {
+            replacement = Some(state.raw_buf.clone());
+        }
+        ui.ctx().data_mut(|d| d.insert_temp(table_id, state));
+        return replacement;
+    }
+
+    let col_count = table.col_count();
+    let mut max_chars = vec![4usize; col_count];
+    for (c, cell) in table.headers.iter().enumerate() {
+        max_chars[c] = max_chars[c].max(cell.chars().count());
+    }
+    for row in &table.rows {
+        for (c, cell) in row.iter().enumerate() {
+            if c < col_count {
+                max_chars[c] = max_chars[c].max(cell.chars().count());
+            }
+        }
+    }
+
+    let pad_x = (body_sz * 0.68).clamp(6.0, 11.0);
+    let pad_y = (body_sz * 0.52).clamp(4.0, 9.0);
+    let avail_w = ui.available_width().max(120.0);
+    let min_col_px = (avail_w / (col_count as f32 * 2.1)).clamp(52.0, 110.0);
+    let char_w = (body_sz * 0.52).max(4.5);
+    let min_widths: Vec<f32> = max_chars
+        .iter()
+        .map(|&chars| ((chars.clamp(4, 14) as f32) * char_w + pad_x * 2.0).max(min_col_px))
+        .collect();
+    let min_sum: f32 = min_widths.iter().sum();
+    let needs_h_scroll = min_sum > avail_w + 1.0;
+
+    let col_widths: Vec<f32> = if needs_h_scroll {
+        min_widths
+    } else {
+        let extra = (avail_w - min_sum).max(0.0);
+        let weights: Vec<f32> = max_chars
+            .iter()
+            .map(|&c| (c.clamp(4, 96) as f32).sqrt())
+            .collect();
+        let w_sum: f32 = weights.iter().sum::<f32>().max(1.0);
+        min_widths
+            .iter()
+            .zip(weights.iter())
+            .map(|(&mw, &w)| mw + extra * (w / w_sum))
+            .collect()
+    };
+    let table_w: f32 = col_widths.iter().sum();
+
+    let alignments_copy = table.alignments.clone();
+    let cell_align = |c: usize| -> Align {
+        match alignments_copy.get(c).copied().unwrap_or(Alignment::None) {
+            Alignment::Center => Align::Center,
+            Alignment::Right => Align::Max,
+            Alignment::Left | Alignment::None => Align::Min,
+        }
+    };
+
+    let mut tab_nav: Option<i8> = None;
+    let mut esc_pressed = false;
+    if state.editing_cell.is_some() {
+        ui.input_mut(|i| {
+            if i.consume_key(egui::Modifiers::SHIFT, egui::Key::Tab) {
+                tab_nav = Some(-1);
+            } else if i.consume_key(egui::Modifiers::NONE, egui::Key::Tab) {
+                tab_nav = Some(1);
+            } else if i.consume_key(egui::Modifiers::NONE, egui::Key::Escape) {
+                esc_pressed = true;
+            }
+        });
+    }
+
+    let mut pending_mutation = false;
+    let mut ctx_action: Option<CellContextAction> = None;
+    let total_rows = table.total_rows();
+
+    let mut draw_table = |ui: &mut Ui| {
+        egui::Frame::none()
+            .fill(p.bg_elevated)
+            .stroke(Stroke::new(1.0_f32, p.border_subtle))
+            .rounding(Rounding::same(8.0_f32))
+            .inner_margin(Margin::ZERO)
+            .show(ui, |ui| {
+                ui.set_width(table_w);
+                ui.spacing_mut().item_spacing.y = 0.0;
+
+                for r_idx in 0..total_rows {
+                    let is_header = r_idx == 0;
+                    let bg_slot = ui.painter().add(egui::Shape::Noop);
+                    let row_resp = ui
+                        .horizontal_top(|ui| {
+                            ui.spacing_mut().item_spacing.x = 0.0;
+                            for (c, &col_w) in col_widths.iter().enumerate() {
+                                let is_editing = state.editing_cell == Some((r_idx, c));
+                                let cell_resp = ui.allocate_ui_with_layout(
+                                    vec2(col_w, 0.0),
+                                    egui::Layout::top_down(cell_align(c)),
+                                    |ui| {
+                                        let inner_w = (col_w - pad_x * 2.0).max(20.0);
+                                        let frame_stroke = if is_editing {
+                                            Stroke::new(1.5_f32, p.accent)
+                                        } else {
+                                            Stroke::NONE
+                                        };
+                                        egui::Frame::none()
+                                            .stroke(frame_stroke)
+                                            .inner_margin(Margin::symmetric(pad_x, pad_y))
+                                            .show(ui, |ui| {
+                                                ui.set_width(inner_w);
+                                                ui.set_max_width(inner_w);
+                                                if is_editing {
+                                                    let cell_ed_id = table_id.with(("cell", r_idx, c));
+                                                    let (sc_changed, did_undo) =
+                                                        crate::ui::markdown_editor::handle_unicode_text_shortcuts(
+                                                            ui,
+                                                            cell_ed_id,
+                                                            &mut state.edit_buf,
+                                                        );
+                                                    let te_resp = ui.add(
+                                                        egui::TextEdit::multiline(&mut state.edit_buf)
+                                                            .id(cell_ed_id)
+                                                            .font(if is_header {
+                                                                font_semibold((body_sz * 0.92).max(11.0))
+                                                            } else {
+                                                                font_body((body_sz * 0.95).max(11.0))
+                                                            })
+                                                            .frame(false)
+                                                            .desired_width(inner_w)
+                                                            .desired_rows(1),
+                                                    );
+                                                    crate::ui::markdown_editor::finish_unicode_text_shortcuts(
+                                                        ui,
+                                                        cell_ed_id,
+                                                        &state.edit_buf,
+                                                        te_resp.changed(),
+                                                        did_undo,
+                                                    );
+                                                    if state.focus_requested {
+                                                        te_resp.request_focus();
+                                                        state.focus_requested = false;
+                                                    }
+                                                    if sc_changed || te_resp.changed() {
+                                                        let new_cell = edit_text_to_cell(&state.edit_buf);
+                                                        table.set_cell(r_idx, c, new_cell);
+                                                        pending_mutation = true;
+                                                    }
+                                                    if te_resp.lost_focus() && tab_nav.is_none() {
+                                                        state.editing_cell = None;
+                                                    }
+                                                } else {
+                                                    let raw_cell = table.get_cell(r_idx, c);
+                                                    if raw_cell.trim().is_empty() {
+                                                        ui.label(
+                                                            egui::RichText::new(" ")
+                                                                .font(font_body((body_sz * 0.95).max(11.0))),
+                                                        );
+                                                    } else {
+                                                        render_inline_markdown_cell(
+                                                            ui,
+                                                            p,
+                                                            raw_cell,
+                                                            if is_header {
+                                                                (body_sz * 0.92).max(7.0)
+                                                            } else {
+                                                                (body_sz * 0.95).max(7.0)
+                                                            },
+                                                            if is_header { 3 } else { 0 },
+                                                            heading_serif,
+                                                            if is_header {
+                                                                p.text_primary
+                                                            } else {
+                                                                p.text_secondary
+                                                            },
+                                                            resolved_titles,
+                                                        );
+                                                    }
+                                                }
+                                            });
+                                    },
+                                );
+
+                                let click_resp = ui.interact(
+                                    cell_resp.response.rect,
+                                    table_id.with(("hit", r_idx, c)),
+                                    Sense::click(),
+                                );
+                                if !is_editing && click_resp.hovered() {
+                                    ui.ctx().set_cursor_icon(CursorIcon::Text);
+                                }
+                                if !is_editing && click_resp.clicked() {
+                                    state.editing_cell = Some((r_idx, c));
+                                    state.edit_buf = cell_to_edit_text(table.get_cell(r_idx, c));
+                                    state.focus_requested = true;
+                                }
+                                click_resp.context_menu(|ui| {
+                                    if !is_header {
+                                        if ui
+                                            .button(if is_ru { "Строка выше" } else { "Row above" })
+                                            .clicked()
+                                        {
+                                            ctx_action = Some(CellContextAction::InsertRow(r_idx - 1));
+                                            ui.close_menu();
+                                        }
+                                        if ui
+                                            .button(if is_ru { "Строка ниже" } else { "Row below" })
+                                            .clicked()
+                                        {
+                                            ctx_action = Some(CellContextAction::InsertRow(r_idx));
+                                            ui.close_menu();
+                                        }
+                                        if ui
+                                            .button(if is_ru { "Удалить строку" } else { "Delete row" })
+                                            .clicked()
+                                        {
+                                            ctx_action = Some(CellContextAction::DeleteRow(r_idx - 1));
+                                            ui.close_menu();
+                                        }
+                                        ui.separator();
+                                    } else {
+                                        if ui
+                                            .button(if is_ru { "Добавить строку в начало" } else { "Add row at top" })
+                                            .clicked()
+                                        {
+                                            ctx_action = Some(CellContextAction::InsertRow(0));
+                                            ui.close_menu();
+                                        }
+                                        ui.separator();
+                                    }
+                                    if ui
+                                        .button(if is_ru { "Столбец слева" } else { "Column left" })
+                                        .clicked()
+                                    {
+                                        ctx_action = Some(CellContextAction::InsertCol(c));
+                                        ui.close_menu();
+                                    }
+                                    if ui
+                                        .button(if is_ru { "Столбец справа" } else { "Column right" })
+                                        .clicked()
+                                    {
+                                        ctx_action = Some(CellContextAction::InsertCol(c + 1));
+                                        ui.close_menu();
+                                    }
+                                    if col_count > 1
+                                        && ui
+                                            .button(if is_ru { "Удалить столбец" } else { "Delete column" })
+                                            .clicked()
+                                    {
+                                        ctx_action = Some(CellContextAction::DeleteCol(c));
+                                        ui.close_menu();
+                                    }
+                                    ui.separator();
+                                    if ui
+                                        .button(if is_ru { "Выровнять: Влево" } else { "Align: Left" })
+                                        .clicked()
+                                    {
+                                        ctx_action = Some(CellContextAction::AlignCol(c, Alignment::Left));
+                                        ui.close_menu();
+                                    }
+                                    if ui
+                                        .button(if is_ru { "Выровнять: Центр" } else { "Align: Center" })
+                                        .clicked()
+                                    {
+                                        ctx_action = Some(CellContextAction::AlignCol(c, Alignment::Center));
+                                        ui.close_menu();
+                                    }
+                                    if ui
+                                        .button(if is_ru { "Выровнять: Вправо" } else { "Align: Right" })
+                                        .clicked()
+                                    {
+                                        ctx_action = Some(CellContextAction::AlignCol(c, Alignment::Right));
+                                        ui.close_menu();
+                                    }
+                                });
+                            }
+                        })
+                        .response;
+
+                    let r = Rect::from_min_size(
+                        row_resp.rect.min,
+                        vec2(table_w, row_resp.rect.height()),
+                    );
+                    if is_header {
+                        ui.painter().set(
+                            bg_slot,
+                            egui::Shape::rect_filled(
+                                r,
+                                Rounding {
+                                    nw: 8.0,
+                                    ne: 8.0,
+                                    sw: 0.0,
+                                    se: 0.0,
+                                },
+                                p.bg_card,
+                            ),
+                        );
+                    } else if (r_idx - 1) % 2 == 1 {
+                        ui.painter().set(
+                            bg_slot,
+                            egui::Shape::rect_filled(
+                                r,
+                                Rounding::ZERO,
+                                with_alpha(p.bg_hover, 0.25),
+                            ),
+                        );
+                    }
+                    if r_idx + 1 < total_rows {
+                        ui.painter().line_segment(
+                            [pos2(r.left(), r.bottom()), pos2(r.right(), r.bottom())],
+                            Stroke::new(
+                                1.0_f32,
+                                if is_header {
+                                    p.border_subtle
+                                } else {
+                                    p.border_hairline
+                                },
+                            ),
+                        );
+                    }
+                    let mut x = r.left();
+                    for &col_w in col_widths.iter().take(col_count.saturating_sub(1)) {
+                        x += col_w;
+                        ui.painter().line_segment(
+                            [pos2(x, r.top()), pos2(x, r.bottom())],
+                            Stroke::new(
+                                1.0_f32,
+                                if is_header {
+                                    p.border_subtle
+                                } else {
+                                    p.border_hairline
+                                },
+                            ),
+                        );
+                    }
+                }
+            });
+    };
+
+    if needs_h_scroll {
+        egui::ScrollArea::horizontal()
+            .id_salt(("live_md_table_scroll", table_id))
+            .show(ui, draw_table);
+    } else {
+        draw_table(ui);
+    }
+
+    // Quick structure actions below table
+    ui.add_space(4.0);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        let add_row_lbl = if is_ru { "+ Строка" } else { "+ Row" };
+        let add_col_lbl = if is_ru { "+ Столбец" } else { "+ Column" };
+        if ui
+            .add(
+                egui::Button::new(
+                    egui::RichText::new(add_row_lbl)
+                        .font(font_medium(11.0))
+                        .color(p.text_secondary),
+                )
+                .fill(p.bg_input)
+                .stroke(Stroke::new(1.0_f32, p.border_hairline))
+                .rounding(Rounding::same(5.0)),
+            )
+            .on_hover_cursor(CursorIcon::PointingHand)
+            .clicked()
+        {
+            let new_r = table.total_rows();
+            table.insert_row(table.rows.len());
+            state.editing_cell = Some((new_r, 0));
+            state.edit_buf.clear();
+            state.focus_requested = true;
+            pending_mutation = true;
+        }
+        if ui
+            .add(
+                egui::Button::new(
+                    egui::RichText::new(add_col_lbl)
+                        .font(font_medium(11.0))
+                        .color(p.text_secondary),
+                )
+                .fill(p.bg_input)
+                .stroke(Stroke::new(1.0_f32, p.border_hairline))
+                .rounding(Rounding::same(5.0)),
+            )
+            .on_hover_cursor(CursorIcon::PointingHand)
+            .clicked()
+        {
+            let new_c = table.col_count();
+            table.insert_col(new_c);
+            state.editing_cell = Some((0, new_c));
+            state.edit_buf = cell_to_edit_text(table.get_cell(0, new_c));
+            state.focus_requested = true;
+            pending_mutation = true;
+        }
+    });
+
+    if esc_pressed {
+        state.editing_cell = None;
+    } else if let (Some(dir), Some((r, c))) = (tab_nav, state.editing_cell) {
+        let total = table.total_rows() * col_count;
+        let cur_flat = r * col_count + c;
+        let next_flat = if dir > 0 {
+            (cur_flat + 1) % total
+        } else {
+            (cur_flat + total - 1) % total
+        };
+        let nr = next_flat / col_count;
+        let nc = next_flat % col_count;
+        state.editing_cell = Some((nr, nc));
+        state.edit_buf = cell_to_edit_text(table.get_cell(nr, nc));
+        state.focus_requested = true;
+    }
+
+    if let Some(act) = ctx_action {
+        state.editing_cell = None;
+        match act {
+            CellContextAction::InsertRow(idx) => table.insert_row(idx),
+            CellContextAction::DeleteRow(idx) => table.delete_row(idx),
+            CellContextAction::InsertCol(idx) => table.insert_col(idx),
+            CellContextAction::DeleteCol(idx) => table.delete_col(idx),
+            CellContextAction::AlignCol(c, al) => table.set_alignment(c, al),
+        }
+        pending_mutation = true;
+    }
+
+    if pending_mutation {
+        let md = table.to_markdown();
+        state.last_raw_hash = hash_str(&md);
+        replacement = Some(md);
+    }
+
+    ui.ctx().data_mut(|d| d.insert_temp(table_id, state));
+    replacement
+}
+
+enum CellContextAction {
+    InsertRow(usize),
+    DeleteRow(usize),
+    InsertCol(usize),
+    DeleteCol(usize),
+    AlignCol(usize, Alignment),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn splits_body_into_text_and_tables_preserving_code_blocks() {
+        let md = "# Title\n\n```md\n| not | a table |\n| --- | --- |\n| 1 | 2 |\n```\n\n| A | B |\n| :--- | ---: |\n| 1 | 2 |\n\nTail text\n";
+        let segs = split_body_segments(md);
+        assert_eq!(segs.len(), 3);
+        assert!(matches!(segs[0], BodySegment::Text { .. }));
+        match &segs[1] {
+            BodySegment::Table { table, .. } => {
+                assert_eq!(table.headers, vec!["A", "B"]);
+                assert_eq!(table.alignments, vec![Alignment::Left, Alignment::Right]);
+                assert_eq!(table.rows, vec![vec!["1".to_string(), "2".to_string()]]);
+            }
+            _ => panic!("expected middle segment to be Table"),
+        }
+        assert!(matches!(segs[2], BodySegment::Text { .. }));
+    }
+
+    #[test]
+    fn roundtrip_table_with_br_and_escaped_pipes() {
+        let edited = "Line 1\nLine 2 | pipe";
+        let cell = edit_text_to_cell(edited);
+        assert_eq!(cell, "Line 1<br>Line 2 \\| pipe");
+        assert_eq!(cell_to_edit_text(&cell), edited);
+
+        let raw = "| Col 1 | Col 2 |\n| :--- | :---: |\n| a<br>b | x \\| y |";
+        let tbl = EditableMdTable::parse(raw, vec![Alignment::Left, Alignment::Center]).unwrap();
+        assert_eq!(tbl.to_markdown(), raw);
+    }
+
+    #[test]
+    fn row_and_column_mutations_keep_valid_markdown() {
+        let raw = "| A | B |\n| --- | --- |\n| 1 | 2 |";
+        let mut tbl = EditableMdTable::parse(raw, vec![Alignment::None, Alignment::None]).unwrap();
+        tbl.insert_row(1);
+        tbl.set_cell(2, 0, "3".into());
+        tbl.insert_col(2);
+        tbl.set_alignment(2, Alignment::Right);
+        let md = tbl.to_markdown();
+        assert!(md.contains("| A | B | Col 3 |"));
+        assert!(md.contains("| --- | --- | ---: |"));
+        assert!(md.contains("| 3 |  |  |"));
+    }
+}

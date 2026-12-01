@@ -318,13 +318,14 @@ pub fn render_command_palette(
         .order(egui::Order::Foreground)
         .anchor(Align2::CENTER_TOP, vec2(0.0, glide_y))
         .show(ctx, |ui| {
-            egui::Frame::none()
-                .fill(with_alpha(p.bg_elevated, anim_t))
-                .stroke(Stroke::new(1.0_f32, with_alpha(p.border_subtle, anim_t)))
-                .rounding(Rounding::same(12.0))
-                .shadow(p.shadow_floating)
-                .inner_margin(Margin::same(0.0))
-                .show(ui, |ui| {
+            crate::ui::empty_state::glass_frame(
+                ui,
+                p,
+                crate::ui::empty_state::GlassTier::Thick,
+                Rounding::same(12.0),
+                Margin::same(0.0),
+                anim_t,
+                |ui| {
                     ui.set_width(540.0_f32.min((screen.width() - 24.0).max(280.0)));
 
                     egui::Frame::none()
@@ -804,8 +805,13 @@ pub fn render_command_palette(
 
                     // Dedicated rounded footer bar BELOW ScrollArea so selected rows never bleed past 12px corners
                     hairline_h(ui, p);
+                    let footer_alpha = if crate::ui::empty_state::get_frame_bg_art(ctx).glass_ui {
+                        0.35 * anim_t
+                    } else {
+                        anim_t
+                    };
                     egui::Frame::none()
-                        .fill(with_alpha(p.bg_sidebar, anim_t))
+                        .fill(with_alpha(p.bg_sidebar, footer_alpha))
                         .rounding(Rounding {
                             nw: 0.0,
                             ne: 0.0,

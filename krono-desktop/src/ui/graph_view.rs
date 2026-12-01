@@ -547,6 +547,7 @@ pub fn render_graph_view(
 
     let painter = ui.painter_at(canvas_rect);
     painter.rect_filled(canvas_rect, Rounding::ZERO, p.bg_canvas);
+    crate::ui::empty_state::paint_ambient_bg_if_everywhere(ui, p, canvas_rect, 0.48);
     draw_dot_grid(
         &painter,
         canvas_rect,

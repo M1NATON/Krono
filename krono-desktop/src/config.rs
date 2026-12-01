@@ -15,17 +15,19 @@ pub enum ThemePreset {
     ObsidianOled,
     Everforest,
     WarmEspresso,
+    Chronos,
     #[serde(alias = "Light")]
     Paper,
     EditorialSand,
 }
 
 impl ThemePreset {
-    pub const ALL: [ThemePreset; 6] = [
+    pub const ALL: [ThemePreset; 7] = [
         Self::Graphite,
         Self::ObsidianOled,
         Self::Everforest,
         Self::WarmEspresso,
+        Self::Chronos,
         Self::Paper,
         Self::EditorialSand,
     ];
@@ -33,8 +35,43 @@ impl ThemePreset {
     pub fn is_dark(self) -> bool {
         matches!(
             self,
-            Self::Graphite | Self::ObsidianOled | Self::Everforest | Self::WarmEspresso
+            Self::Graphite
+                | Self::ObsidianOled
+                | Self::Everforest
+                | Self::WarmEspresso
+                | Self::Chronos
         )
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BgArtScope {
+    EmptyOnly,
+    #[default]
+    Everywhere,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BgArtSettings {
+    pub enabled: bool,
+    pub scope: BgArtScope,
+    pub opacity: f32,
+    pub blur_enabled: bool,
+    pub blur_radius: f32,
+    pub glass_ui: bool,
+}
+
+impl Default for BgArtSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            scope: BgArtScope::Everywhere,
+            opacity: default_bg_art_opacity(),
+            blur_enabled: false,
+            blur_radius: default_bg_art_blur_radius(),
+            glass_ui: true,
+        }
     }
 }
 
@@ -209,6 +246,26 @@ pub struct AppConfig {
     pub last_active_tab_key: Option<String>,
     #[serde(default)]
     pub keybindings: crate::keybindings::KeybindingsConfig,
+    #[serde(default = "default_true")]
+    pub bg_art_enabled: bool,
+    #[serde(default)]
+    pub bg_art_scope: BgArtScope,
+    #[serde(default = "default_bg_art_opacity")]
+    pub bg_art_opacity: f32,
+    #[serde(default)]
+    pub bg_art_blur_enabled: bool,
+    #[serde(default = "default_bg_art_blur_radius")]
+    pub bg_art_blur_radius: f32,
+    #[serde(default = "default_true")]
+    pub glass_ui_enabled: bool,
+}
+
+fn default_bg_art_opacity() -> f32 {
+    0.28
+}
+
+fn default_bg_art_blur_radius() -> f32 {
+    4.0
 }
 
 fn default_autolock_minutes() -> u32 {
@@ -226,6 +283,17 @@ fn default_zen_word_goal() -> usize {
 impl AppConfig {
     pub fn clamp_ui_zoom(z: f32) -> f32 {
         ((z.clamp(0.75, 1.50) * 100.0).round()) / 100.0
+    }
+
+    pub fn bg_art_settings(&self) -> BgArtSettings {
+        BgArtSettings {
+            enabled: self.bg_art_enabled,
+            scope: self.bg_art_scope,
+            opacity: self.bg_art_opacity.clamp(0.05, 0.60),
+            blur_enabled: self.bg_art_blur_enabled,
+            blur_radius: self.bg_art_blur_radius.clamp(1.0, 14.0),
+            glass_ui: self.glass_ui_enabled,
+        }
     }
 
     pub fn effective_tmdb_language(&self) -> &'static str {
@@ -326,6 +394,12 @@ impl Default for AppConfig {
             open_tab_keys: Vec::new(),
             last_active_tab_key: None,
             keybindings: crate::keybindings::KeybindingsConfig::default(),
+            bg_art_enabled: true,
+            bg_art_scope: BgArtScope::Everywhere,
+            bg_art_opacity: default_bg_art_opacity(),
+            bg_art_blur_enabled: false,
+            bg_art_blur_radius: default_bg_art_blur_radius(),
+            glass_ui_enabled: true,
         }
     }
 }
@@ -377,8 +451,10 @@ impl AppConfig {
                 if cfg.github_branch.trim().is_empty() {
                     cfg.github_branch = "main".to_string();
                 }
-                cfg.sidebar_width = cfg.sidebar_width.clamp(200.0, 360.0);
+                cfg.sidebar_width = cfg.sidebar_width.clamp(150.0, 380.0);
                 cfg.editor_font_size = cfg.editor_font_size.clamp(14.0, 18.0);
+                cfg.bg_art_opacity = cfg.bg_art_opacity.clamp(0.05, 0.60);
+                cfg.bg_art_blur_radius = cfg.bg_art_blur_radius.clamp(1.0, 14.0);
                 if !cfg.last_dark_theme.is_dark() {
                     cfg.last_dark_theme = ThemePreset::Graphite;
                 }
@@ -554,6 +630,22 @@ mod tests {
         cfg.legacy_github_token.clear();
         assert!(!cfg.is_github_configured(false));
         assert!(cfg.is_github_configured(true));
+    }
+
+    #[test]
+    fn chronos_theme_and_bg_art_defaults_clamp() {
+        assert!(ThemePreset::Chronos.is_dark());
+        let mut cfg = AppConfig::default();
+        assert!(cfg.bg_art_enabled);
+        assert_eq!(cfg.bg_art_scope, BgArtScope::Everywhere);
+        assert!(!cfg.bg_art_blur_enabled);
+        assert!(cfg.glass_ui_enabled);
+        cfg.bg_art_opacity = 5.0;
+        cfg.bg_art_blur_radius = 99.0;
+        let bg = cfg.bg_art_settings();
+        assert!(bg.glass_ui);
+        assert!((bg.opacity - 0.60).abs() < 1e-5);
+        assert!((bg.blur_radius - 14.0).abs() < 1e-5);
     }
 
     #[test]

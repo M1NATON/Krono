@@ -8,7 +8,8 @@ use crate::ui::components::{
 use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::embedded_board::render_embedded_board_widget;
 use crate::ui::image_cache::ImageTextureCache;
-use crate::ui::markdown_editor::render_markdown_editor;
+use crate::ui::live_table::{render_live_table, split_body_segments, BodySegment};
+use crate::ui::markdown_editor::{render_markdown_editor, render_markdown_editor_chunk};
 use crate::ui::markdown_preview::{
     render_markdown_preview, resolve_embedded_board, EmbeddedNoteData, PreviewAction,
 };
@@ -281,25 +282,104 @@ pub fn render_editor_view(
                             };
                             let fb = *focus_body;
                             *focus_body = false;
-                            let (changed, extra) = render_markdown_editor(
-                                ui,
-                                p,
-                                lang,
-                                today,
-                                doc.body,
-                                ed_id,
-                                prefs,
-                                custom_snippets,
-                                all_notes,
-                                resolved_titles,
-                                fb,
-                                spellchecker,
-                            );
-                            if changed {
-                                actions.push(UiAction::MarkDirty);
-                            }
-                            if let Some(act) = extra {
-                                actions.push(act);
+                            let segments = split_body_segments(doc.body);
+                            let has_tables = segments
+                                .iter()
+                                .any(|seg| matches!(seg, BodySegment::Table { .. }));
+                            if !has_tables {
+                                let (changed, extra) = render_markdown_editor(
+                                    ui,
+                                    p,
+                                    lang,
+                                    today,
+                                    doc.body,
+                                    ed_id,
+                                    prefs,
+                                    custom_snippets,
+                                    all_notes,
+                                    resolved_titles,
+                                    fb,
+                                    spellchecker,
+                                );
+                                if changed {
+                                    actions.push(UiAction::MarkDirty);
+                                }
+                                if let Some(act) = extra {
+                                    actions.push(act);
+                                }
+                            } else {
+                                let mut pending_body_patch: Option<(usize, usize, String)> = None;
+                                let mut text_chunk_idx = 0usize;
+                                let mut table_idx = 0usize;
+                                let total_segments = segments.len();
+                                for (seg_idx, seg) in segments.into_iter().enumerate() {
+                                    match seg {
+                                        BodySegment::Text { start, end } => {
+                                            let mut chunk = doc.body[start..end].to_string();
+                                            let mut chunk_prefs = prefs;
+                                            if text_chunk_idx > 0 {
+                                                chunk_prefs.md_show_toolbar = false;
+                                            }
+                                            let is_last_seg = seg_idx + 1 == total_segments;
+                                            let chunk_ed_id = ed_id.with(("live_chunk", text_chunk_idx));
+                                            let chunk_focus = fb && text_chunk_idx == 0;
+                                            let (changed, extra) = render_markdown_editor_chunk(
+                                                ui,
+                                                p,
+                                                lang,
+                                                today,
+                                                &mut chunk,
+                                                chunk_ed_id,
+                                                chunk_prefs,
+                                                custom_snippets,
+                                                all_notes,
+                                                resolved_titles,
+                                                chunk_focus,
+                                                spellchecker,
+                                                is_last_seg,
+                                                if is_last_seg { 4 } else { 1 },
+                                            );
+                                            if changed && pending_body_patch.is_none() {
+                                                pending_body_patch = Some((start, end, chunk));
+                                            }
+                                            if let Some(act) = extra {
+                                                actions.push(act);
+                                            }
+                                            text_chunk_idx += 1;
+                                        }
+                                        BodySegment::Table {
+                                            start,
+                                            end,
+                                            mut table,
+                                        } => {
+                                            ui.add_space(4.0);
+                                            let tbl_id = ed_id.with(("live_table", rel_path, table_idx));
+                                            if let Some(new_md) = render_live_table(
+                                                ui,
+                                                p,
+                                                lang,
+                                                tbl_id,
+                                                &doc.body[start..end],
+                                                &mut table,
+                                                prefs.font_size,
+                                                prefs.heading_serif,
+                                                resolved_titles,
+                                            ) {
+                                                if pending_body_patch.is_none() {
+                                                    pending_body_patch = Some((start, end, new_md));
+                                                }
+                                            }
+                                            ui.add_space(8.0);
+                                            table_idx += 1;
+                                        }
+                                    }
+                                }
+                                if let Some((start, end, replacement)) = pending_body_patch {
+                                    if start <= end && end <= doc.body.len() {
+                                        doc.body.replace_range(start..end, &replacement);
+                                        actions.push(UiAction::MarkDirty);
+                                    }
+                                }
                             }
                             let board_refs = extract_embedded_boards(doc.body);
                             if !board_refs.is_empty() {

@@ -3,15 +3,15 @@ use crate::storage::cover_cache::{CoverCache, CoverLookup};
 use crate::sync::tmdb::{BookSearchItem, TmdbMediaKind, TmdbSearchItem, TMDB_GENRES};
 use crate::ui::collection_view::{CollectionEditorState, CollectionSort, CollectionSortDir};
 use crate::ui::components::{
-    primary_button, secondary_button, segmented_control, styled_text_input,
+    hairline_h, primary_button, secondary_button, segmented_control, styled_text_input,
 };
 use crate::ui::icons::{draw_icon, paint_star, Icon};
-use crate::ui::motion::lerp_color;
+use crate::ui::motion::{lerp_color, with_alpha};
 use crate::ui::theme::{font_body, font_medium, font_mono, font_semibold, ThemePalette};
 use crate::ui::{SettingsTab, UiAction};
 use eframe::egui::{
-    self, pos2, vec2, Align, Align2, Color32, Layout, Margin, Pos2, Rect, Rounding, Sense, Stroke,
-    Ui,
+    self, pos2, vec2, Align, Align2, Color32, CursorIcon, Layout, Margin, Pos2, Rect, Rounding,
+    Sense, Stroke, Ui,
 };
 use krono_core::{
     collection::{
@@ -141,6 +141,31 @@ impl TmdbUiState {
         self.recs_busy = false;
         self.recs_error = None;
         self.recs_results.clear();
+    }
+
+    pub fn clear_search_inputs(&mut self) {
+        self.search_query.clear();
+        self.last_dispatched_query.clear();
+        self.last_input_at = None;
+        self.search_busy = false;
+        self.search_error = None;
+        self.search_results.clear();
+        self.book_query.clear();
+        self.last_dispatched_book_query.clear();
+        self.book_last_input_at = None;
+        self.book_search_busy = false;
+        self.book_search_error = None;
+        self.book_search_results.clear();
+        self.manual_title.clear();
+        self.manual_year.clear();
+        self.manual_creator.clear();
+        self.manual_cover_url.clear();
+    }
+
+    pub fn open_search_fresh(&mut self) {
+        self.clear_search_inputs();
+        self.search_open = true;
+        self.search_focus_requested = true;
     }
 }
 
@@ -555,13 +580,14 @@ fn render_tmdb_search_modal(
         .anchor(Align2::CENTER_TOP, vec2(0.0, 44.0))
         .show(ctx, |ui| {
             let modal_w = 700.0_f32.min((screen.width() - 32.0).max(320.0));
-            egui::Frame::none()
-                .fill(p.bg_elevated)
-                .stroke(Stroke::new(1.0_f32, p.border_strong))
-                .rounding(Rounding::same(12.0))
-                .shadow(p.shadow_floating)
-                .inner_margin(Margin::same(16.0))
-                .show(ui, |ui| {
+            crate::ui::empty_state::glass_frame(
+                ui,
+                p,
+                crate::ui::empty_state::GlassTier::Thick,
+                Rounding::same(12.0),
+                Margin::same(16.0),
+                1.0,
+                |ui| {
                     ui.set_width(modal_w);
                     ui.horizontal(|ui| {
                         let tab_changed = segmented_control(
@@ -595,20 +621,34 @@ fn render_tmdb_search_modal(
                                 return;
                             }
 
-                            let resp = styled_text_input(
+                            let (resp, cleared) = render_spotlight_search_input(
                                 ui,
                                 p,
                                 &mut state.tmdb_ui.search_query,
                                 s.tmdb_search_hint,
-                                false,
                                 modal_w,
+                                s.tooltip_close,
                             );
+                            if cleared {
+                                state.tmdb_ui.last_dispatched_query.clear();
+                                state.tmdb_ui.last_input_at = None;
+                                state.tmdb_ui.search_error = None;
+                                state.tmdb_ui.search_results.clear();
+                                state.tmdb_ui.search_focus_requested = true;
+                            }
                             if state.tmdb_ui.search_focus_requested {
                                 resp.request_focus();
                                 state.tmdb_ui.search_focus_requested = false;
                             }
                             if resp.changed() {
-                                state.tmdb_ui.last_input_at = Some(Instant::now());
+                                if state.tmdb_ui.search_query.trim().is_empty() {
+                                    state.tmdb_ui.last_dispatched_query.clear();
+                                    state.tmdb_ui.last_input_at = None;
+                                    state.tmdb_ui.search_error = None;
+                                    state.tmdb_ui.search_results.clear();
+                                } else {
+                                    state.tmdb_ui.last_input_at = Some(Instant::now());
+                                }
                             }
                             let enter = (resp.has_focus() || resp.lost_focus())
                                 && ui.input(|i| i.key_pressed(egui::Key::Enter));
@@ -652,15 +692,18 @@ fn render_tmdb_search_modal(
                             let results = state.tmdb_ui.search_results.clone();
                             if !results.is_empty() {
                                 ui.add_space(10.0);
+                                hairline_h(ui, p);
+                                ui.add_space(4.0);
                                 let list_h = (screen.height() - 210.0).clamp(260.0, 500.0);
                                 let desired_h = ((results.len() as f32) * 90.0).clamp(96.0, list_h);
+                                let count = results.len();
                                 egui::ScrollArea::vertical()
                                     .id_salt("tmdb_search_scroll")
                                     .auto_shrink([false, false])
                                     .min_scrolled_height(desired_h)
                                     .max_height(list_h)
                                     .show(ui, |ui| {
-                                        for item in results {
+                                        for (idx, item) in results.into_iter().enumerate() {
                                             let is_dup = state.tmdb_ui.pending_add_keys.contains(&item.tmdb_id)
                                                 || is_media_duplicate(
                                                     &state.doc,
@@ -683,7 +726,11 @@ fn render_tmdb_search_modal(
                                                     status_opt: status_opt.to_string(),
                                                 });
                                             }
-                                            ui.add_space(6.0);
+                                            if idx + 1 < count {
+                                                ui.add_space(2.0);
+                                                hairline_h(ui, p);
+                                                ui.add_space(2.0);
+                                            }
                                         }
                                     });
                             } else if !state.tmdb_ui.search_busy
@@ -697,23 +744,55 @@ fn render_tmdb_search_modal(
                                         .font(font_body(12.5))
                                         .color(p.text_muted),
                                 );
+                            } else if !state.tmdb_ui.search_busy
+                                && state.tmdb_ui.search_error.is_none()
+                                && state.tmdb_ui.search_query.trim().is_empty()
+                            {
+                                ui.add_space(14.0);
+                                ui.horizontal(|ui| {
+                                    let (ir, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
+                                    draw_icon(ui.painter(), ir, Icon::Search, p.text_muted);
+                                    ui.label(
+                                        egui::RichText::new(if is_ru {
+                                            "Введите название фильма или сериала — поиск запустится автоматически"
+                                        } else {
+                                            "Type a movie or TV show title to search automatically"
+                                        })
+                                        .font(font_body(12.5))
+                                        .color(p.text_muted),
+                                    );
+                                });
                             }
                         }
                         MediaAddTab::Books => {
-                            let resp = styled_text_input(
+                            let (resp, cleared) = render_spotlight_search_input(
                                 ui,
                                 p,
                                 &mut state.tmdb_ui.book_query,
                                 s.media_book_search_hint,
-                                false,
                                 modal_w,
+                                s.tooltip_close,
                             );
+                            if cleared {
+                                state.tmdb_ui.last_dispatched_book_query.clear();
+                                state.tmdb_ui.book_last_input_at = None;
+                                state.tmdb_ui.book_search_error = None;
+                                state.tmdb_ui.book_search_results.clear();
+                                state.tmdb_ui.search_focus_requested = true;
+                            }
                             if state.tmdb_ui.search_focus_requested {
                                 resp.request_focus();
                                 state.tmdb_ui.search_focus_requested = false;
                             }
                             if resp.changed() {
-                                state.tmdb_ui.book_last_input_at = Some(Instant::now());
+                                if state.tmdb_ui.book_query.trim().is_empty() {
+                                    state.tmdb_ui.last_dispatched_book_query.clear();
+                                    state.tmdb_ui.book_last_input_at = None;
+                                    state.tmdb_ui.book_search_error = None;
+                                    state.tmdb_ui.book_search_results.clear();
+                                } else {
+                                    state.tmdb_ui.book_last_input_at = Some(Instant::now());
+                                }
                             }
                             let enter = (resp.has_focus() || resp.lost_focus())
                                 && ui.input(|i| i.key_pressed(egui::Key::Enter));
@@ -757,15 +836,18 @@ fn render_tmdb_search_modal(
                             let books = state.tmdb_ui.book_search_results.clone();
                             if !books.is_empty() {
                                 ui.add_space(10.0);
+                                hairline_h(ui, p);
+                                ui.add_space(4.0);
                                 let list_h = (screen.height() - 210.0).clamp(260.0, 500.0);
                                 let desired_h = ((books.len() as f32) * 90.0).clamp(96.0, list_h);
+                                let count = books.len();
                                 egui::ScrollArea::vertical()
                                     .id_salt("openlib_search_scroll")
                                     .auto_shrink([false, false])
                                     .min_scrolled_height(desired_h)
                                     .max_height(list_h)
                                     .show(ui, |ui| {
-                                        for item in books {
+                                        for (idx, item) in books.into_iter().enumerate() {
                                             let is_dup = state.tmdb_ui.pending_add_keys.contains(&item.external_id)
                                                 || is_media_duplicate(
                                                     &state.doc,
@@ -788,7 +870,11 @@ fn render_tmdb_search_modal(
                                                     status_opt: status_opt.to_string(),
                                                 });
                                             }
-                                            ui.add_space(6.0);
+                                            if idx + 1 < count {
+                                                ui.add_space(2.0);
+                                                hairline_h(ui, p);
+                                                ui.add_space(2.0);
+                                            }
                                         }
                                     });
                             } else if !state.tmdb_ui.book_search_busy
@@ -802,6 +888,24 @@ fn render_tmdb_search_modal(
                                         .font(font_body(12.5))
                                         .color(p.text_muted),
                                 );
+                            } else if !state.tmdb_ui.book_search_busy
+                                && state.tmdb_ui.book_search_error.is_none()
+                                && state.tmdb_ui.book_query.trim().is_empty()
+                            {
+                                ui.add_space(14.0);
+                                ui.horizontal(|ui| {
+                                    let (ir, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
+                                    draw_icon(ui.painter(), ir, Icon::Search, p.text_muted);
+                                    ui.label(
+                                        egui::RichText::new(if is_ru {
+                                            "Введите название книги или автора — поиск запустится автоматически"
+                                        } else {
+                                            "Type a book title or author to search automatically"
+                                        })
+                                        .font(font_body(12.5))
+                                        .color(p.text_muted),
+                                    );
+                                });
                             }
                         }
                         MediaAddTab::Manual => {
@@ -885,43 +989,35 @@ fn render_tmdb_search_modal(
                                 render_poster_box(ctx, ui, p, cover_cache, &cover_preview_url, vec2(92.0, 138.0), 8.0);
                             });
 
-                            ui.add_space(10.0);
+                            ui.add_space(12.0);
                             let can_add = !state.tmdb_ui.manual_title.trim().is_empty();
                             let mut add_status: Option<&str> = None;
                             ui.horizontal(|ui| {
-                                if ui
-                                    .add_enabled(
-                                        can_add,
-                                        egui::Button::new(
-                                            egui::RichText::new(format!("+ {}", s.media_btn_watchlist))
-                                                .font(font_medium(12.5))
-                                                .color(if can_add { p.accent_on_fill } else { p.text_muted }),
-                                        )
-                                        .fill(if can_add { p.accent } else { p.bg_input })
-                                        .rounding(Rounding::same(7.0))
-                                        .min_size(vec2(104.0, 30.0)),
+                                ui.spacing_mut().item_spacing.x = 8.0;
+                                ui.add_enabled_ui(can_add, |ui| {
+                                    if render_spotlight_action_btn(
+                                        ui,
+                                        p,
+                                        Icon::Plus,
+                                        s.media_btn_watchlist,
+                                        true,
                                     )
                                     .clicked()
-                                {
-                                    add_status = Some("watchlist");
-                                }
-                                if ui
-                                    .add_enabled(
-                                        can_add,
-                                        egui::Button::new(
-                                            egui::RichText::new(format!("✓ {}", s.media_btn_watched))
-                                                .font(font_medium(12.5))
-                                                .color(if can_add { p.text_primary } else { p.text_muted }),
-                                        )
-                                        .fill(p.bg_sidebar)
-                                        .stroke(Stroke::new(1.0_f32, p.border_subtle))
-                                        .rounding(Rounding::same(7.0))
-                                        .min_size(vec2(104.0, 30.0)),
+                                    {
+                                        add_status = Some("watchlist");
+                                    }
+                                    if render_spotlight_action_btn(
+                                        ui,
+                                        p,
+                                        Icon::Check,
+                                        s.media_btn_watched,
+                                        false,
                                     )
                                     .clicked()
-                                {
-                                    add_status = Some("watched");
-                                }
+                                    {
+                                        add_status = Some("watched");
+                                    }
+                                });
                             });
                             if let Some(status_opt) = add_status {
                                 let title = state.tmdb_ui.manual_title.trim().to_string();
@@ -966,6 +1062,7 @@ fn render_tmdb_search_modal(
 
     if close {
         state.tmdb_ui.search_open = false;
+        state.tmdb_ui.clear_search_inputs();
     }
 }
 
@@ -1260,6 +1357,79 @@ fn render_no_tmdb_key_banner(
     }
 }
 
+fn render_spotlight_search_input(
+    ui: &mut Ui,
+    p: &ThemePalette,
+    query: &mut String,
+    hint: &str,
+    total_w: f32,
+    clear_tip: &str,
+) -> (egui::Response, bool) {
+    let mut cleared = false;
+    let has_q = !query.is_empty();
+    let frame_id = ui.make_persistent_id(("spotlight_search_box", hint));
+    let had_focus = ui.ctx().memory(|m| m.has_focus(frame_id));
+    let border = if had_focus { p.accent } else { p.border_subtle };
+
+    let text_resp = egui::Frame::none()
+        .fill(p.bg_canvas)
+        .stroke(Stroke::new(1.0_f32, border))
+        .rounding(Rounding::same(8.0))
+        .inner_margin(Margin::symmetric(10.0, 7.0))
+        .show(ui, |ui| {
+            ui.set_width((total_w - 20.0).max(160.0));
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                let (ir, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
+                draw_icon(
+                    ui.painter(),
+                    ir,
+                    Icon::Search,
+                    if had_focus { p.accent_text } else { p.text_muted },
+                );
+                let clear_space = if has_q { 24.0 } else { 0.0 };
+                let ed_w = (ui.available_width() - clear_space).max(80.0);
+                let r = ui.add(
+                    egui::TextEdit::singleline(query)
+                        .id(frame_id)
+                        .frame(false)
+                        .hint_text(
+                            egui::RichText::new(hint)
+                                .font(font_body(13.5))
+                                .color(p.text_muted),
+                        )
+                        .font(font_body(13.5))
+                        .text_color(p.text_primary)
+                        .desired_width(ed_w),
+                );
+                if has_q {
+                    let (cr, cresp) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::click());
+                    if cresp.hovered() {
+                        ui.painter().rect_filled(cr, Rounding::same(4.0), p.bg_hover);
+                    }
+                    draw_icon(
+                        ui.painter(),
+                        Rect::from_center_size(cr.center(), vec2(11.0, 11.0)),
+                        Icon::Close,
+                        if cresp.hovered() { p.text_primary } else { p.text_muted },
+                    );
+                    if cresp
+                        .on_hover_cursor(CursorIcon::PointingHand)
+                        .on_hover_text(clear_tip)
+                        .clicked()
+                    {
+                        query.clear();
+                        cleared = true;
+                    }
+                }
+                r
+            })
+            .inner
+        })
+        .inner;
+    (text_resp, cleared)
+}
+
 fn render_tmdb_result_row(
     ctx: &egui::Context,
     ui: &mut Ui,
@@ -1271,17 +1441,18 @@ fn render_tmdb_result_row(
 ) -> Option<&'static str> {
     let s = strings(lang);
     let mut picked_status: Option<&'static str> = None;
+    let row_rect = ui.available_rect_before_wrap();
+    let row_hovered = ui.rect_contains_pointer(Rect::from_min_size(row_rect.min, vec2(ui.available_width(), 84.0)));
     egui::Frame::none()
-        .fill(p.bg_sidebar)
-        .stroke(Stroke::new(1.0_f32, p.border_hairline))
+        .fill(if row_hovered { with_alpha(p.bg_hover, 0.55) } else { Color32::TRANSPARENT })
         .rounding(Rounding::same(8.0))
-        .inner_margin(Margin::same(10.0))
+        .inner_margin(Margin::symmetric(8.0, 8.0))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             let row_inner_w = ui.available_width();
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
-                let (thumb_rect, _) = ui.allocate_exact_size(vec2(42.0, 62.0), Sense::hover());
+                let (thumb_rect, _) = ui.allocate_exact_size(vec2(46.0, 68.0), Sense::hover());
                 let lookup = item
                     .poster_path
                     .as_deref()
@@ -1289,29 +1460,41 @@ fn render_tmdb_result_row(
                     .unwrap_or(CoverLookup::Empty);
                 match lookup {
                     CoverLookup::Ready(tex_id) => {
-                        ui.painter().image(
-                            tex_id,
-                            thumb_rect,
-                            Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-                            Color32::WHITE,
-                        );
+                        let tex_size = ctx
+                            .tex_manager()
+                            .read()
+                            .meta(tex_id)
+                            .map(|m| m.size)
+                            .unwrap_or([2, 3]);
+                        let uv = aspect_fill_uv(tex_size, thumb_rect.size());
+                        ui.painter().image(tex_id, thumb_rect, uv, Color32::WHITE);
                     }
                     _ => {
                         ui.painter()
-                            .rect_filled(thumb_rect, Rounding::same(4.0), p.bg_elevated);
+                            .rect_filled(thumb_rect, Rounding::ZERO, p.bg_card);
+                        ui.painter().rect_stroke(
+                            thumb_rect,
+                            Rounding::ZERO,
+                            Stroke::new(1.0_f32, p.border_hairline),
+                        );
                         let ir = Rect::from_center_size(thumb_rect.center(), vec2(18.0, 18.0));
                         draw_icon(ui.painter(), ir, Icon::Image, p.text_muted);
                     }
                 }
 
-                ui.add_space(10.0);
-                let right_col_w = if is_duplicate { 118.0 } else { 196.0 };
-                let text_w = (row_inner_w - 42.0 - 10.0 - 10.0 - right_col_w).max(140.0);
+                ui.add_space(12.0);
+                let right_col_w = if is_duplicate { 114.0 } else { 198.0 };
+                let text_w = (row_inner_w - 46.0 - 12.0 - 10.0 - right_col_w).max(140.0);
                 ui.allocate_ui_with_layout(
-                    vec2(text_w, 62.0),
+                    vec2(text_w, 68.0),
                     Layout::top_down(Align::LEFT),
                     |ui| {
+                        ui.set_min_width(text_w);
+                        ui.set_max_width(text_w);
+                        ui.set_min_height(68.0);
+                        ui.spacing_mut().item_spacing = vec2(6.0, 4.0);
                         ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = vec2(6.0, 3.0);
                             ui.label(
                                 egui::RichText::new(&item.title)
                                     .font(font_semibold(13.5))
@@ -1320,7 +1503,7 @@ fn render_tmdb_result_row(
                             if let Some(y) = item.year {
                                 ui.label(
                                     egui::RichText::new(format!("({y})"))
-                                        .font(font_mono(12.0))
+                                        .font(font_mono(11.5))
                                         .color(p.text_muted),
                                 );
                             }
@@ -1330,31 +1513,41 @@ fn render_tmdb_result_row(
                                 (TmdbMediaKind::Tv, Lang::Ru) => "Сериал",
                                 (TmdbMediaKind::Tv, Lang::En) => "TV",
                             };
-                            ui.label(
-                                egui::RichText::new(kind_lbl)
-                                    .font(font_medium(11.0))
-                                    .color(p.accent_text),
-                            );
+                            egui::Frame::none()
+                                .fill(p.accent_soft)
+                                .rounding(Rounding::same(4.0))
+                                .inner_margin(Margin::symmetric(5.0, 1.0))
+                                .show(ui, |ui| {
+                                    ui.label(
+                                        egui::RichText::new(kind_lbl)
+                                            .font(font_medium(10.5))
+                                            .color(p.accent_text),
+                                    );
+                                });
                             if let Some(v) = item.vote_average {
-                                let (sr, _) = ui.allocate_exact_size(vec2(12.0, 14.0), Sense::hover());
-                                paint_star(
-                                    ui.painter(),
-                                    sr.center(),
-                                    5.0,
-                                    Color32::from_rgb(245, 158, 11),
-                                    None,
-                                );
-                                ui.label(
-                                    egui::RichText::new(format!("{v:.1}"))
-                                        .font(font_mono(11.5))
-                                        .color(Color32::from_rgb(245, 158, 11)),
-                                );
+                                let gold = Color32::from_rgb(245, 158, 11);
+                                egui::Frame::none()
+                                    .fill(Color32::from_rgba_unmultiplied(245, 158, 11, 32))
+                                    .rounding(Rounding::same(4.0))
+                                    .inner_margin(Margin::symmetric(5.0, 1.0))
+                                    .show(ui, |ui| {
+                                        ui.horizontal(|ui| {
+                                            ui.spacing_mut().item_spacing.x = 3.0;
+                                            let (sr, _) = ui.allocate_exact_size(vec2(10.0, 12.0), Sense::hover());
+                                            paint_star(ui.painter(), sr.center(), 4.5, gold, None);
+                                            ui.label(
+                                                egui::RichText::new(format!("{v:.1}"))
+                                                    .font(font_mono(11.0))
+                                                    .color(gold),
+                                            );
+                                        });
+                                    });
                             }
                         });
                         if !item.overview.trim().is_empty() {
                             ui.add(
                                 egui::Label::new(
-                                    egui::RichText::new(truncate_chars(&item.overview, 135))
+                                    egui::RichText::new(truncate_chars(&item.overview, 130))
                                         .font(font_body(11.5))
                                         .color(p.text_secondary),
                                 )
@@ -1366,9 +1559,11 @@ fn render_tmdb_result_row(
 
                 ui.add_space(10.0);
                 ui.allocate_ui_with_layout(
-                    vec2(right_col_w, 62.0),
+                    vec2(right_col_w, 68.0),
                     Layout::right_to_left(Align::Center),
                     |ui| {
+                        ui.set_min_width(right_col_w);
+                        ui.set_min_height(68.0);
                         ui.spacing_mut().item_spacing.x = 6.0;
                         if is_duplicate {
                             render_in_library_badge(ui, p, s.media_in_library);
@@ -1376,7 +1571,8 @@ fn render_tmdb_result_row(
                             if render_spotlight_action_btn(
                                 ui,
                                 p,
-                                &format!("✓ {}", s.media_btn_watched),
+                                Icon::Check,
+                                s.media_btn_watched,
                                 false,
                             )
                             .clicked()
@@ -1386,7 +1582,8 @@ fn render_tmdb_result_row(
                             if render_spotlight_action_btn(
                                 ui,
                                 p,
-                                &format!("+ {}", s.media_btn_watchlist),
+                                Icon::Plus,
+                                s.media_btn_watchlist,
                                 true,
                             )
                             .clicked()
@@ -1411,17 +1608,18 @@ fn render_book_result_row(
     is_duplicate: bool,
 ) -> Option<&'static str> {
     let mut picked_status: Option<&'static str> = None;
+    let row_rect = ui.available_rect_before_wrap();
+    let row_hovered = ui.rect_contains_pointer(Rect::from_min_size(row_rect.min, vec2(ui.available_width(), 84.0)));
     egui::Frame::none()
-        .fill(p.bg_sidebar)
-        .stroke(Stroke::new(1.0_f32, p.border_hairline))
+        .fill(if row_hovered { with_alpha(p.bg_hover, 0.55) } else { Color32::TRANSPARENT })
         .rounding(Rounding::same(8.0))
-        .inner_margin(Margin::same(10.0))
+        .inner_margin(Margin::symmetric(8.0, 8.0))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             let row_inner_w = ui.available_width();
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
-                let (thumb_rect, _) = ui.allocate_exact_size(vec2(42.0, 62.0), Sense::hover());
+                let (thumb_rect, _) = ui.allocate_exact_size(vec2(46.0, 68.0), Sense::hover());
                 let lookup = item
                     .cover_url
                     .as_deref()
@@ -1429,29 +1627,41 @@ fn render_book_result_row(
                     .unwrap_or(CoverLookup::Empty);
                 match lookup {
                     CoverLookup::Ready(tex_id) => {
-                        ui.painter().image(
-                            tex_id,
-                            thumb_rect,
-                            Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-                            Color32::WHITE,
-                        );
+                        let tex_size = ctx
+                            .tex_manager()
+                            .read()
+                            .meta(tex_id)
+                            .map(|m| m.size)
+                            .unwrap_or([2, 3]);
+                        let uv = aspect_fill_uv(tex_size, thumb_rect.size());
+                        ui.painter().image(tex_id, thumb_rect, uv, Color32::WHITE);
                     }
                     _ => {
                         ui.painter()
-                            .rect_filled(thumb_rect, Rounding::same(4.0), p.bg_elevated);
+                            .rect_filled(thumb_rect, Rounding::ZERO, p.bg_card);
+                        ui.painter().rect_stroke(
+                            thumb_rect,
+                            Rounding::ZERO,
+                            Stroke::new(1.0_f32, p.border_hairline),
+                        );
                         let ir = Rect::from_center_size(thumb_rect.center(), vec2(18.0, 18.0));
                         draw_icon(ui.painter(), ir, Icon::Document, p.text_muted);
                     }
                 }
 
-                ui.add_space(10.0);
-                let right_col_w = if is_duplicate { 118.0 } else { 196.0 };
-                let text_w = (row_inner_w - 42.0 - 10.0 - 10.0 - right_col_w).max(140.0);
+                ui.add_space(12.0);
+                let right_col_w = if is_duplicate { 114.0 } else { 198.0 };
+                let text_w = (row_inner_w - 46.0 - 12.0 - 10.0 - right_col_w).max(140.0);
                 ui.allocate_ui_with_layout(
-                    vec2(text_w, 62.0),
+                    vec2(text_w, 68.0),
                     Layout::top_down(Align::LEFT),
                     |ui| {
+                        ui.set_min_width(text_w);
+                        ui.set_max_width(text_w);
+                        ui.set_min_height(68.0);
+                        ui.spacing_mut().item_spacing = vec2(6.0, 4.0);
                         ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = vec2(6.0, 3.0);
                             ui.label(
                                 egui::RichText::new(&item.title)
                                     .font(font_semibold(13.5))
@@ -1460,7 +1670,7 @@ fn render_book_result_row(
                             if let Some(y) = item.year {
                                 ui.label(
                                     egui::RichText::new(format!("({y})"))
-                                        .font(font_mono(12.0))
+                                        .font(font_mono(11.5))
                                         .color(p.text_muted),
                                 );
                             }
@@ -1487,9 +1697,11 @@ fn render_book_result_row(
 
                 ui.add_space(10.0);
                 ui.allocate_ui_with_layout(
-                    vec2(right_col_w, 62.0),
+                    vec2(right_col_w, 68.0),
                     Layout::right_to_left(Align::Center),
                     |ui| {
+                        ui.set_min_width(right_col_w);
+                        ui.set_min_height(68.0);
                         ui.spacing_mut().item_spacing.x = 6.0;
                         if is_duplicate {
                             render_in_library_badge(ui, p, s.media_in_library);
@@ -1497,7 +1709,8 @@ fn render_book_result_row(
                             if render_spotlight_action_btn(
                                 ui,
                                 p,
-                                &format!("✓ {}", s.media_btn_watched),
+                                Icon::Check,
+                                s.media_btn_watched,
                                 false,
                             )
                             .clicked()
@@ -1507,7 +1720,8 @@ fn render_book_result_row(
                             if render_spotlight_action_btn(
                                 ui,
                                 p,
-                                &format!("+ {}", s.media_btn_watchlist),
+                                Icon::Plus,
+                                s.media_btn_watchlist,
                                 true,
                             )
                             .clicked()
@@ -1528,43 +1742,85 @@ fn render_in_library_badge(ui: &mut Ui, p: &ThemePalette, label: &str) {
     } else {
         Color32::from_rgb(22, 163, 74)
     };
-    let bg = Color32::from_rgba_unmultiplied(34, 197, 94, 34);
-    let border = Color32::from_rgba_unmultiplied(34, 197, 94, 76);
+    let bg = Color32::from_rgba_unmultiplied(34, 197, 94, 20);
+    let border = Color32::from_rgba_unmultiplied(34, 197, 94, 58);
     let galley = ui
         .painter()
-        .layout_no_wrap(label.to_string(), font_medium(12.0), fg);
-    let size = vec2(galley.size().x + 20.0, 25.0);
+        .layout_no_wrap(label.to_string(), font_medium(11.5), fg);
+    let size = vec2(galley.size().x + 30.0, 26.0);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     ui.painter().rect_filled(rect, Rounding::same(6.0), bg);
     ui.painter()
         .rect_stroke(rect, Rounding::same(6.0), Stroke::new(1.0_f32, border));
-    let text_pos = pos2(
-        rect.center().x - galley.size().x * 0.5,
-        rect.center().y - galley.size().y * 0.5,
+    draw_icon(
+        ui.painter(),
+        Rect::from_center_size(pos2(rect.left() + 13.0, rect.center().y), vec2(11.5, 11.5)),
+        Icon::Check,
+        fg,
     );
-    ui.painter().galley(text_pos, galley, fg);
+    ui.painter().galley(
+        pos2(rect.left() + 22.0, rect.center().y - galley.size().y * 0.5),
+        galley,
+        fg,
+    );
 }
 
 fn render_spotlight_action_btn(
     ui: &mut Ui,
     p: &ThemePalette,
+    icon: Icon,
     label: &str,
     accent: bool,
 ) -> egui::Response {
-    let fg = if accent { p.accent_on_fill } else { p.text_primary };
-    let bg = if accent { p.accent } else { p.bg_elevated };
-    let stroke = if accent {
-        Stroke::NONE
+    let fg_idle = if accent { p.accent_text } else { p.text_secondary };
+    let fg_hov = if accent { p.accent_on_fill } else { p.text_primary };
+    let galley = ui
+        .painter()
+        .layout_no_wrap(label.to_string(), font_medium(11.5), fg_idle);
+    let size = vec2(galley.size().x + 30.0, 26.0);
+    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+    let hov = resp.hovered() && ui.is_enabled();
+    let fg = if !ui.is_enabled() {
+        p.text_muted
+    } else if hov {
+        fg_hov
     } else {
-        Stroke::new(1.0_f32, p.border_subtle)
+        fg_idle
     };
-    ui.add(
-        egui::Button::new(egui::RichText::new(label).font(font_medium(12.0)).color(fg))
-            .fill(bg)
-            .stroke(stroke)
-            .rounding(Rounding::same(6.0))
-            .min_size(vec2(0.0, 27.0)),
-    )
+    let bg = if !ui.is_enabled() {
+        p.bg_card
+    } else if accent {
+        if hov { p.accent } else { p.accent_soft }
+    } else if hov {
+        p.bg_hover
+    } else {
+        p.bg_card
+    };
+    let stroke_col = if accent {
+        with_alpha(p.accent, if hov { 0.9 } else { 0.38 })
+    } else if hov {
+        p.border_strong
+    } else {
+        p.border_subtle
+    };
+    ui.painter().rect_filled(rect, Rounding::same(6.0), bg);
+    ui.painter()
+        .rect_stroke(rect, Rounding::same(6.0), Stroke::new(1.0_f32, stroke_col));
+    draw_icon(
+        ui.painter(),
+        Rect::from_center_size(pos2(rect.left() + 13.0, rect.center().y), vec2(11.5, 11.5)),
+        icon,
+        fg,
+    );
+    let text_galley = ui
+        .painter()
+        .layout_no_wrap(label.to_string(), font_medium(11.5), fg);
+    ui.painter().galley(
+        pos2(rect.left() + 22.0, rect.center().y - text_galley.size().y * 0.5),
+        text_galley,
+        fg,
+    );
+    resp.on_hover_cursor(CursorIcon::PointingHand)
 }
 
 struct GalleryCardMeta {
@@ -1597,10 +1853,11 @@ fn render_gallery_card(
     let s = strings(lang);
     let mut clicked_card = false;
 
+    let mut poster_hovered = false;
     let frame = egui::Frame::none()
         .fill(p.bg_elevated)
         .stroke(Stroke::new(1.0_f32, p.border_hairline))
-        .rounding(Rounding::same(10.0))
+        .rounding(Rounding::ZERO)
         .inner_margin(Margin::same(0.0));
 
     let resp = frame.show(ui, |ui| {
@@ -1615,17 +1872,12 @@ fn render_gallery_card(
                 clicked_card = true;
             }
             attach_card_context_menu(&poster_resp, p, lang, rec, meta, ctx_cfg, actions, ctx_action);
-            let hovered = poster_resp.hovered();
-            if hovered {
-                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            poster_hovered = poster_resp.hovered();
+            if poster_hovered {
+                ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
             }
 
-            let rounding = Rounding {
-                nw: 10.0,
-                ne: 10.0,
-                sw: 0.0,
-                se: 0.0,
-            };
+            let rounding = Rounding::ZERO;
             let lookup = cover_cache.get_or_request(ctx, &meta.poster);
             match lookup {
                 CoverLookup::Ready(tex_id) => {
@@ -1641,15 +1893,6 @@ fn render_gallery_card(
                 _ => {
                     paint_poster_placeholder(ui.painter(), poster_rect, rounding, p, rec, &meta.year);
                 }
-            }
-
-            // Hover ring over poster
-            if hovered {
-                ui.painter().rect_stroke(
-                    poster_rect.shrink(0.5),
-                    rounding,
-                    Stroke::new(1.5_f32, p.accent),
-                );
             }
 
             // Rating badge with vector star on semi-transparent dark pill (top-right)
@@ -1765,14 +2008,14 @@ fn render_gallery_card(
     if kb_selected {
         ui.painter().rect_stroke(
             resp.response.rect,
-            Rounding::same(10.0),
+            Rounding::ZERO,
             Stroke::new(2.0_f32, p.accent),
         );
-    } else if resp.response.hovered() {
+    } else if resp.response.hovered() || poster_hovered {
         ui.painter().rect_stroke(
             resp.response.rect,
-            Rounding::same(10.0),
-            Stroke::new(1.0_f32, p.accent.linear_multiply(0.55)),
+            Rounding::ZERO,
+            Stroke::new(1.5_f32, p.accent),
         );
     }
     clicked_card
@@ -1935,8 +2178,7 @@ fn attach_card_context_menu(
                 actions.push(UiAction::OpenNote(note_path.clone()));
                 ui.close_menu();
             }
-        }
-        if ui.button(s.col_ctx_create_review).clicked() {
+        } else if ui.button(s.col_ctx_create_review).clicked() {
             actions.push(UiAction::CreateMediaReviewNote(rec.id.clone()));
             ui.close_menu();
         }
@@ -2367,5 +2609,24 @@ mod tests {
         assert!(is_media_duplicate(&doc, "27205", "Начало", Some(2010)));
         assert!(is_media_duplicate(&doc, "other", "inception", Some(2010)));
         assert!(!is_media_duplicate(&doc, "other", "inception", Some(1999)));
+    }
+
+    #[test]
+    fn open_search_fresh_clears_previous_query_and_results() {
+        let mut st = TmdbUiState::default();
+        st.search_query = "Нефть".into();
+        st.last_dispatched_query = "Нефть".into();
+        st.book_query = "Dune".into();
+        st.manual_title = "Test".into();
+        st.search_error = Some("err".into());
+        st.open_search_fresh();
+
+        assert!(st.search_open);
+        assert!(st.search_focus_requested);
+        assert!(st.search_query.is_empty());
+        assert!(st.last_dispatched_query.is_empty());
+        assert!(st.book_query.is_empty());
+        assert!(st.manual_title.is_empty());
+        assert!(st.search_error.is_none());
     }
 }

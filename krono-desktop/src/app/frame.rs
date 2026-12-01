@@ -139,6 +139,7 @@ impl KronoApp {
         let due_tasks_badge = self.due_tasks_badge_count(today);
 
         let mut actions = Vec::new();
+        crate::ui::empty_state::set_frame_bg_art(ctx, self.config.bg_art_settings());
 
         // 1. Desktop Left Sidebar (smoothly animated width)
         if !self.zen_mode && layout.is_desktop() && desktop_sidebar_t > 0.02 {
@@ -458,18 +459,50 @@ impl KronoApp {
             && !layout.is_mobile()
             && self.split.right.is_some()
             && matches!(self.view_mode, ViewMode::Editor | ViewMode::Collection);
+        let is_empty_state = !split_active
+            && match self.view_mode {
+                ViewMode::Editor => {
+                    !(layout.is_mobile() && self.mobile_showing_list)
+                        && self.selected_path.is_none()
+                }
+                ViewMode::Collection => self.active_collection.path.is_none(),
+                ViewMode::Canvas => self.active_canvas.path.is_none(),
+                _ => false,
+            };
+
+        let panel_margin = if split_active {
+            Margin::same(6.0)
+        } else if is_empty_state {
+            Margin::same(0.0)
+        } else {
+            inner_pad
+        };
 
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::none()
                     .fill(palette.bg_canvas)
-                    .inner_margin(if split_active {
-                        Margin::same(6.0)
-                    } else {
-                        inner_pad
-                    }),
+                    .inner_margin(panel_margin),
             )
             .show(ctx, |ui| {
+                let inner_rect = ui.max_rect();
+                let panel_outer = egui::Rect::from_min_max(
+                    egui::pos2(
+                        inner_rect.left() - panel_margin.left,
+                        inner_rect.top() - panel_margin.top,
+                    ),
+                    egui::pos2(
+                        inner_rect.right() + panel_margin.right,
+                        inner_rect.bottom() + panel_margin.bottom,
+                    ),
+                );
+                let bg_scale = if is_empty_state { 1.0 } else { 0.52 };
+                crate::ui::empty_state::paint_ambient_bg_if_everywhere(
+                    ui,
+                    &palette,
+                    panel_outer,
+                    bg_scale,
+                );
                 let mut left_rect_opt: Option<egui::Rect> = None;
                 let mut right_rect_opt: Option<egui::Rect> = None;
                 if split_active {

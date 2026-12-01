@@ -475,9 +475,7 @@ impl KronoApp {
                     self.create_media_review_note(&record_id);
                 }
                 UiAction::OpenTmdbSearch => {
-                    self.active_collection.tmdb_ui.search_open = true;
-                    self.active_collection.tmdb_ui.search_error = None;
-                    self.active_collection.tmdb_ui.search_focus_requested = true;
+                    self.active_collection.tmdb_ui.open_search_fresh();
                 }
                 UiAction::RequestTmdbRecommendations => {
                     self.start_tmdb_recommendations(ctx);

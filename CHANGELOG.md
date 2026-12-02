@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.5 (2026-12-02)
+
+### Highlights
+- **OS Clipboard & External Links Fix (`eframe 0.37`)**: enabled `eframe` `"clipboard"` and `"links"` features so system `Ctrl+C` / `Ctrl+X` / `Ctrl+V` copy/cut/paste and clicking external URLs work reliably across Windows, Linux, and macOS.
+- **Inline Live Images in Edit Mode**: local Markdown images (`![alt](assets/...)`) and embeds (`![[assets/...]]`) now render inline directly inside Edit mode with async loading, editable text before/between/after images, click-to-lightbox, `</> MD` raw toggle, 1-click Delete, and immediate `egui::Event::PasteImage` (`Ctrl+V`) handling.
+
 ## 0.3.4 (2026-12-02)
 
 ### Highlights

@@ -34,14 +34,19 @@ impl KronoApp {
 
             let mut saw_text_paste_this_frame = false;
             for ev in &i.events {
-                if let egui::Event::Paste(t) = ev {
-                    if !t.is_empty() {
+                match ev {
+                    egui::Event::Paste(t) if !t.is_empty() => {
                         saw_text_paste_this_frame = true;
                         self.saw_text_paste_at = Some(Instant::now());
                         if canvas_paste_ready {
                             paste_image_requested = true;
                         }
                     }
+                    egui::Event::PasteImage(_) => {
+                        paste_image_requested = true;
+                        self.saw_press_paste_at = Some(Instant::now());
+                    }
+                    _ => {}
                 }
             }
 

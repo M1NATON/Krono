@@ -9,7 +9,7 @@ use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::embedded_board::render_embedded_board_widget;
 use crate::ui::image_cache::ImageTextureCache;
 use crate::ui::live_table::{
-    reassemble_chunk, remove_table_range, render_live_table, split_body_segments,
+    reassemble_chunk, remove_table_range, render_live_image, render_live_table, split_body_segments,
     strip_chunk_separators, BodySegment, LiveTableOutcome,
 };
 use crate::ui::markdown_editor::{render_markdown_editor, render_markdown_editor_chunk};
@@ -291,10 +291,10 @@ pub fn render_editor_view(
                             let fb = *focus_body;
                             *focus_body = false;
                             let segments = split_body_segments(doc.body);
-                            let has_tables = segments
+                            let has_live_blocks = segments
                                 .iter()
-                                .any(|seg| matches!(seg, BodySegment::Table { .. }));
-                            if !has_tables {
+                                .any(|seg| !matches!(seg, BodySegment::Text { .. }));
+                            if !has_live_blocks {
                                 let (changed, extra) = render_markdown_editor(
                                     ui,
                                     p,
@@ -311,7 +311,7 @@ pub fn render_editor_view(
                                 );
                                 if changed {
                                     actions.push(UiAction::MarkDirty);
-                                    if doc.body.contains('|') {
+                                    if doc.body.contains('|') || doc.body.contains("![") {
                                         ui.ctx().request_repaint();
                                     }
                                 }
@@ -323,6 +323,7 @@ pub fn render_editor_view(
                                 let mut pending_table_delete: Option<(usize, usize)> = None;
                                 let mut text_chunk_idx = 0usize;
                                 let mut table_idx = 0usize;
+                                let mut image_idx = 0usize;
                                 let total_segments = segments.len();
                                 for (seg_idx, seg) in segments.into_iter().enumerate() {
                                     match seg {
@@ -415,6 +416,51 @@ pub fn render_editor_view(
                                             }
                                             ui.add_space(8.0);
                                             table_idx += 1;
+                                        }
+                                        BodySegment::Image {
+                                            start,
+                                            end,
+                                            path,
+                                            alt,
+                                        } => {
+                                            ui.add_space(4.0);
+                                            let img_id = ed_id.with(("live_image", rel_path, image_idx));
+                                            let (img_outcome, open_lb) = render_live_image(
+                                                ui,
+                                                p,
+                                                lang,
+                                                img_id,
+                                                &doc.body[start..end],
+                                                &path,
+                                                &alt,
+                                                prefs.font_size,
+                                                vault_dir,
+                                                image_cache,
+                                            );
+                                            if let Some(lb_path) = open_lb {
+                                                actions.push(UiAction::OpenImageLightbox(lb_path));
+                                            }
+                                            match img_outcome {
+                                                Some(LiveTableOutcome::Replace(new_md))
+                                                    if pending_body_patch.is_none()
+                                                        && pending_table_delete.is_none() =>
+                                                {
+                                                    pending_body_patch = Some((start, end, new_md));
+                                                }
+                                                Some(LiveTableOutcome::Delete)
+                                                    if pending_body_patch.is_none()
+                                                        && pending_table_delete.is_none() =>
+                                                {
+                                                    pending_table_delete = Some((start, end));
+                                                }
+                                                Some(
+                                                    LiveTableOutcome::Replace(_)
+                                                    | LiveTableOutcome::Delete,
+                                                )
+                                                | None => {}
+                                            }
+                                            ui.add_space(8.0);
+                                            image_idx += 1;
                                         }
                                     }
                                 }

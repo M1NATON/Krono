@@ -235,6 +235,11 @@ impl ImageTextureCache {
         self.get_or_load_with_profile(ctx, vault_dir, rel_path, ImageProfile::Full)
     }
 
+    pub fn is_loading(&self, rel_path: &str) -> bool {
+        let norm_rel = rel_path.trim().replace('\\', "/");
+        self.in_flight.contains(&(norm_rel, ImageProfile::Full))
+    }
+
     pub fn get_or_load_with_profile(
         &mut self,
         ctx: &egui::Context,

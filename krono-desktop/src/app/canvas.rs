@@ -248,6 +248,7 @@ impl KronoApp {
             self.current_doc.body.push('\n');
         }
         self.save_current_note();
+        ctx.request_repaint();
     }
 
     pub(super) fn add_image_card_to_active_canvas(

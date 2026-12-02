@@ -1,12 +1,15 @@
-use crate::i18n::Lang;
+use crate::i18n::{strings, Lang};
+use crate::ui::icons::{draw_icon, Icon};
+use crate::ui::image_cache::ImageTextureCache;
 use crate::ui::markdown_preview::{hash_str, render_inline_markdown_cell};
 use crate::ui::motion::with_alpha;
 use crate::ui::theme::{font_body, font_medium, font_mono, font_semibold, ThemePalette};
 use eframe::egui::{
-    self, pos2, vec2, Align, CursorIcon, Margin, Rect, CornerRadius, Sense, Stroke, Ui,
+    self, pos2, vec2, Align, Color32, CornerRadius, CursorIcon, Margin, Rect, Sense, Stroke, Ui,
 };
+use krono_core::{markdown::parse_standalone_embed, path::VaultFileKind};
 use pulldown_cmark::{Alignment, Event, Options, Parser, Tag, TagEnd};
-use std::collections::HashSet;
+use std::{collections::HashSet, path::Path};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct EditableMdTable {
@@ -28,6 +31,12 @@ pub enum BodySegment {
         start: usize,
         end: usize,
         table: EditableMdTable,
+    },
+    Image {
+        start: usize,
+        end: usize,
+        path: String,
+        alt: String,
     },
 }
 
@@ -79,13 +88,6 @@ pub fn split_body_segments(body: &str) -> Vec<BodySegment> {
         }
     }
 
-    if table_ranges.is_empty() {
-        return vec![BodySegment::Text {
-            start: 0,
-            end: body.len(),
-        }];
-    }
-
     let mut parsed_tables: Vec<(usize, usize, EditableMdTable)> = Vec::new();
     for (t_start, t_end, aligns) in table_ranges {
         let raw_slice = &body[t_start..t_end];
@@ -94,32 +96,145 @@ pub fn split_body_segments(body: &str) -> Vec<BodySegment> {
         }
     }
 
-    if parsed_tables.is_empty() {
+    let mut blocks: Vec<BodySegment> = parsed_tables
+        .iter()
+        .map(|(start, end, table)| BodySegment::Table {
+            start: *start,
+            end: *end,
+            table: table.clone(),
+        })
+        .collect();
+
+    // Scan line-by-line for standalone local images outside fenced code blocks and parsed tables
+    let mut fence: Option<(char, usize)> = None;
+    let mut line_start = 0usize;
+    for raw_line in body.split_inclusive('\n') {
+        let line_no_nl = raw_line.trim_end_matches(['\r', '\n']);
+        let line_end = line_start + line_no_nl.len();
+        let next_start = line_start + raw_line.len();
+
+        let trimmed_start = line_no_nl.trim_start();
+        if let Some((f_ch, f_len)) = fence {
+            let close_len = trimmed_start.chars().take_while(|&c| c == f_ch).count();
+            if close_len >= f_len && trimmed_start[close_len..].trim().is_empty() {
+                fence = None;
+            }
+            line_start = next_start;
+            continue;
+        }
+        let open_ch = trimmed_start.chars().next();
+        if matches!(open_ch, Some('`' | '~')) {
+            let ch = open_ch.unwrap_or('`');
+            let len = trimmed_start.chars().take_while(|&c| c == ch).count();
+            if len >= 3 {
+                fence = Some((ch, len));
+                line_start = next_start;
+                continue;
+            }
+        }
+
+        let overlaps_table = parsed_tables
+            .iter()
+            .any(|(ts, te, _)| line_start < *te && line_end > *ts);
+        if !overlaps_table {
+            if let Some((path, alt)) = parse_standalone_image_line(line_no_nl) {
+                blocks.push(BodySegment::Image {
+                    start: line_start,
+                    end: line_end,
+                    path,
+                    alt,
+                });
+            }
+        }
+        line_start = next_start;
+    }
+
+    if blocks.is_empty() {
         return vec![BodySegment::Text {
             start: 0,
             end: body.len(),
         }];
     }
 
-    let mut segments = Vec::with_capacity(parsed_tables.len() * 2 + 1);
+    blocks.sort_by_key(|b| match b {
+        BodySegment::Text { start, .. }
+        | BodySegment::Table { start, .. }
+        | BodySegment::Image { start, .. } => *start,
+    });
+
+    let mut segments = Vec::with_capacity(blocks.len() * 2 + 1);
     let mut cursor = 0usize;
-    for (t_start, t_end, table) in parsed_tables {
+    for block in blocks {
+        let (b_start, b_end) = match &block {
+            BodySegment::Text { start, end }
+            | BodySegment::Table { start, end, .. }
+            | BodySegment::Image { start, end, .. } => (*start, *end),
+        };
+        if b_start < cursor {
+            continue;
+        }
         segments.push(BodySegment::Text {
             start: cursor,
-            end: t_start,
+            end: b_start,
         });
-        segments.push(BodySegment::Table {
-            start: t_start,
-            end: t_end,
-            table,
-        });
-        cursor = t_end;
+        segments.push(block);
+        cursor = b_end;
     }
     segments.push(BodySegment::Text {
         start: cursor,
         end: body.len(),
     });
     segments
+}
+
+fn parse_standalone_image_line(line: &str) -> Option<(String, String)> {
+    let trimmed = line.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Some(rest) = trimmed.strip_prefix("![") {
+        if trimmed.ends_with(')') {
+            if let Some(split_idx) = rest.find("](") {
+                let alt = &rest[..split_idx];
+                if !alt.contains('[') && !alt.contains(']') {
+                    let mut dest = rest[split_idx + 2..rest.len() - 1].trim();
+                    if let Some(stripped) = dest.strip_prefix('<').and_then(|s| s.strip_suffix('>')) {
+                        dest = stripped.trim();
+                    } else if let Some(q_idx) = dest.rfind(['"', '\'']) {
+                        let q = dest.as_bytes()[q_idx] as char;
+                        let before_q = &dest[..q_idx];
+                        if let Some(open_q) = before_q.rfind(q) {
+                            if open_q > 0
+                                && before_q[..open_q]
+                                    .chars()
+                                    .next_back()
+                                    .is_some_and(char::is_whitespace)
+                            {
+                                dest = before_q[..open_q].trim();
+                            }
+                        }
+                    }
+                    let low = dest.to_lowercase();
+                    if !low.starts_with("http://")
+                        && !low.starts_with("https://")
+                        && !low.starts_with("data:")
+                    {
+                        let norm = dest.replace('\\', "/");
+                        if VaultFileKind::from_path(&norm) == Some(VaultFileKind::Asset) {
+                            return Some((norm, alt.to_string()));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if let Some(embed) = parse_standalone_embed(trimmed) {
+        let norm = embed.target.replace('\\', "/");
+        if VaultFileKind::from_path(&norm) == Some(VaultFileKind::Asset) {
+            return Some((norm, embed.alias.unwrap_or_default()));
+        }
+    }
+    None
 }
 
 fn strip_leading_line_breaks(s: &str, max_count: usize) -> (&str, &str) {
@@ -997,6 +1112,222 @@ enum CellContextAction {
     DeleteTable,
 }
 
+#[derive(Clone, Default)]
+struct LiveImageUiState {
+    raw_mode: bool,
+    raw_buf: String,
+    last_raw_hash: u64,
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn render_live_image(
+    ui: &mut Ui,
+    p: &ThemePalette,
+    lang: Lang,
+    image_id: egui::Id,
+    raw_slice: &str,
+    path: &str,
+    alt: &str,
+    body_sz: f32,
+    vault_dir: &Path,
+    image_cache: &mut ImageTextureCache,
+) -> (Option<LiveTableOutcome>, Option<String>) {
+    let is_ru = matches!(lang, Lang::Ru);
+    let raw_hash = hash_str(raw_slice);
+    let mut state = ui
+        .ctx()
+        .data(|d| d.get_temp::<LiveImageUiState>(image_id))
+        .unwrap_or_default();
+
+    if state.last_raw_hash != raw_hash {
+        state.raw_mode = false;
+        state.raw_buf = raw_slice.to_string();
+        state.last_raw_hash = raw_hash;
+    }
+
+    let mut outcome: Option<LiveTableOutcome> = None;
+    let mut open_lightbox: Option<String> = None;
+    let mut delete_clicked = false;
+
+    ui.horizontal(|ui| {
+        ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            let toggle_lbl = if state.raw_mode {
+                if is_ru { "Фото" } else { "Image" }
+            } else {
+                "</> MD"
+            };
+            let btn = ui.add(
+                egui::Button::new(
+                    egui::RichText::new(toggle_lbl)
+                        .font(font_medium(11.0))
+                        .color(p.text_muted),
+                )
+                .fill(p.bg_input)
+                .stroke(Stroke::new(1.0_f32, p.border_hairline))
+                .corner_radius(CornerRadius::same(5)),
+            );
+            if btn.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                state.raw_mode = !state.raw_mode;
+                if state.raw_mode {
+                    state.raw_buf = raw_slice.to_string();
+                    state.last_raw_hash = raw_hash;
+                }
+            }
+
+            let del_lbl = if is_ru { "Удалить" } else { "Delete" };
+            let del_tip = if is_ru { "Удалить изображение" } else { "Delete image" };
+            let del_btn = ui.add(
+                egui::Button::new(
+                    egui::RichText::new(del_lbl)
+                        .font(font_medium(11.0))
+                        .color(p.text_muted),
+                )
+                .fill(p.bg_input)
+                .stroke(Stroke::new(1.0_f32, p.border_hairline))
+                .corner_radius(CornerRadius::same(5)),
+            );
+            if del_btn
+                .on_hover_cursor(CursorIcon::PointingHand)
+                .on_hover_text(del_tip)
+                .clicked()
+            {
+                delete_clicked = true;
+            }
+        });
+    });
+    if delete_clicked {
+        ui.ctx().data_mut(|d| d.remove::<LiveImageUiState>(image_id));
+        return (Some(LiveTableOutcome::Delete), None);
+    }
+    ui.add_space(3.0);
+
+    if state.raw_mode {
+        let raw_id = image_id.with("raw_md_ed");
+        let (sc_changed, did_undo) =
+            crate::ui::markdown_editor::handle_unicode_text_shortcuts(ui, raw_id, &mut state.raw_buf);
+        let resp = ui.add(
+            egui::TextEdit::multiline(&mut state.raw_buf)
+                .id(raw_id)
+                .font(font_mono((body_sz - 1.5).max(12.0)))
+                .desired_width(f32::INFINITY)
+                .desired_rows(2)
+                .margin(Margin::symmetric(10, 8)),
+        );
+        crate::ui::markdown_editor::finish_unicode_text_shortcuts(
+            ui,
+            raw_id,
+            &state.raw_buf,
+            resp.changed(),
+            did_undo,
+        );
+        if sc_changed || resp.changed() {
+            if state.raw_buf.trim().is_empty() {
+                ui.ctx().data_mut(|d| d.remove::<LiveImageUiState>(image_id));
+                return (Some(LiveTableOutcome::Delete), None);
+            }
+            state.last_raw_hash = hash_str(&state.raw_buf);
+            outcome = Some(LiveTableOutcome::Replace(state.raw_buf.clone()));
+        }
+        ui.ctx().data_mut(|d| d.insert_temp(image_id, state));
+        return (outcome, None);
+    }
+
+    let avail_w = ui.available_width().clamp(160.0, 680.0);
+    if let Some((tex_id, img_sz)) = image_cache.get_or_load(ui.ctx(), vault_dir, path) {
+        let max_h = 420.0_f32;
+        let scale = (avail_w / img_sz.x.max(1.0))
+            .min(max_h / img_sz.y.max(1.0))
+            .min(1.0);
+        let disp = img_sz * scale;
+        let (rect, resp) = ui.allocate_exact_size(disp, Sense::click());
+        ui.painter().image(
+            tex_id,
+            rect,
+            Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+            Color32::WHITE,
+        );
+        ui.painter().rect_stroke(
+            rect,
+            CornerRadius::same(8),
+            Stroke::new(1.0_f32, p.border_hairline),
+            egui::StrokeKind::Inside,
+        );
+        if resp.clone().on_hover_cursor(CursorIcon::ZoomIn).clicked() {
+            open_lightbox = Some(path.to_string());
+        }
+        resp.context_menu(|ui| {
+            if ui
+                .button(if is_ru { "Открыть полностью" } else { "Open full size" })
+                .clicked()
+            {
+                open_lightbox = Some(path.to_string());
+                ui.close();
+            }
+            if ui
+                .button(if is_ru { "Редактировать Markdown" } else { "Edit Markdown" })
+                .clicked()
+            {
+                state.raw_mode = true;
+                state.raw_buf = raw_slice.to_string();
+                state.last_raw_hash = raw_hash;
+                ui.close();
+            }
+            ui.separator();
+            if ui
+                .button(if is_ru { "Удалить изображение" } else { "Delete image" })
+                .clicked()
+            {
+                outcome = Some(LiveTableOutcome::Delete);
+                ui.close();
+            }
+        });
+        let caption = alt.trim();
+        if !caption.is_empty() && caption != path {
+            ui.add_space(3.0);
+            ui.label(
+                egui::RichText::new(caption)
+                    .font(font_body(11.5))
+                    .color(p.text_muted),
+            );
+        }
+    } else {
+        let s = strings(lang);
+        let msg = if image_cache.is_loading(path) {
+            if is_ru {
+                format!("Загрузка изображения… ({path})")
+            } else {
+                format!("Loading image… ({path})")
+            }
+        } else {
+            format!("{}: {path}", s.image_not_found)
+        };
+        egui::Frame::NONE
+            .fill(p.bg_elevated)
+            .stroke(Stroke::new(1.0_f32, p.border_hairline))
+            .corner_radius(CornerRadius::same(8))
+            .inner_margin(Margin::symmetric(10, 8))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    let (ir, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
+                    draw_icon(ui.painter(), ir, Icon::Image, p.text_muted);
+                    ui.label(
+                        egui::RichText::new(msg)
+                            .font(font_mono(11.5))
+                            .color(p.text_muted),
+                    );
+                });
+            });
+    }
+
+    if matches!(outcome, Some(LiveTableOutcome::Delete)) {
+        ui.ctx().data_mut(|d| d.remove::<LiveImageUiState>(image_id));
+    } else {
+        ui.ctx().data_mut(|d| d.insert_temp(image_id, state));
+    }
+    (outcome, open_lightbox)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1093,5 +1424,27 @@ mod tests {
         let leading = "| A | B |\n| --- | --- |\n| 1 | 2 |\n\nOutro";
         let l_end = leading.rfind('|').unwrap() + 1;
         assert_eq!(remove_table_range(leading, 0, l_end), "Outro");
+    }
+
+    #[test]
+    fn split_body_segments_parses_standalone_images_and_embeds_outside_code_blocks() {
+        let md = "![paste-20261202-184851](assets/paste-20261202-184851.png)\n\n```md\n![ignored](assets/in_code.png)\n```\n\n![external](https://example.com/a.png)\n\n![[assets/photo.jpg|Caption]]\n\n| A | B |\n| --- | --- |\n| 1 | 2 |";
+        let segs = split_body_segments(md);
+        assert_eq!(segs.len(), 7);
+        assert!(matches!(segs[0], BodySegment::Text { start: 0, end: 0 }));
+        assert!(matches!(
+            &segs[1],
+            BodySegment::Image { path, alt, .. }
+                if path == "assets/paste-20261202-184851.png" && alt == "paste-20261202-184851"
+        ));
+        assert!(matches!(segs[2], BodySegment::Text { .. }));
+        assert!(matches!(
+            &segs[3],
+            BodySegment::Image { path, alt, .. }
+                if path == "assets/photo.jpg" && alt == "Caption"
+        ));
+        assert!(matches!(segs[4], BodySegment::Text { .. }));
+        assert!(matches!(segs[5], BodySegment::Table { .. }));
+        assert!(matches!(segs[6], BodySegment::Text { .. }));
     }
 }

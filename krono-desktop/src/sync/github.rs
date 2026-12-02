@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeSet, HashMap, HashSet},
     fs,
-    path::Path,
+    path::{Path, PathBuf},
     time::Duration,
 };
 
@@ -141,8 +141,104 @@ struct GhErrBody {
 }
 
 enum PendingDiskOp {
-    Write { rel_path: String, bytes: Vec<u8> },
-    SoftDelete { rel_path: String },
+    Write {
+        rel_path: String,
+        bytes: Vec<u8>,
+        committed_sha: Option<String>,
+    },
+    SoftDelete {
+        rel_path: String,
+    },
+}
+
+pub(crate) fn sync_checkpoint_path(vault_dir: &Path) -> PathBuf {
+    vault_dir.join(".krono").join("sync_checkpoint.json")
+}
+
+pub(crate) fn write_sync_checkpoint(
+    vault_dir: &Path,
+    base: &HashMap<String, String>,
+) -> Result<(), String> {
+    let cp_path = sync_checkpoint_path(vault_dir);
+    if let Some(parent) = cp_path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("create checkpoint dir: {e}"))?;
+    }
+    let bytes = serde_json::to_vec(base).map_err(|e| format!("serialize sync checkpoint: {e}"))?;
+    let tmp_path = cp_path.with_extension("json.tmp");
+    fs::write(&tmp_path, &bytes).map_err(|e| format!("write sync checkpoint tmp: {e}"))?;
+    if fs::rename(&tmp_path, &cp_path).is_err() {
+        if cp_path.exists() {
+            let _ = fs::remove_file(&cp_path);
+        }
+        fs::rename(&tmp_path, &cp_path).map_err(|e| {
+            let _ = fs::remove_file(&tmp_path);
+            format!("rename sync checkpoint: {e}")
+        })?;
+    }
+    Ok(())
+}
+
+pub(crate) fn load_sync_checkpoint(vault_dir: &Path) -> Option<HashMap<String, String>> {
+    let cp_path = sync_checkpoint_path(vault_dir);
+    let raw = fs::read_to_string(cp_path).ok()?;
+    serde_json::from_str(&raw).ok()
+}
+
+pub(crate) fn clear_sync_checkpoint(vault_dir: &Path) {
+    let _ = fs::remove_file(sync_checkpoint_path(vault_dir));
+}
+
+pub(crate) fn reconcile_sync_checkpoint(
+    vault_dir: &Path,
+    index: &mut crate::storage::index::VaultIndex,
+) -> HashMap<String, String> {
+    if let Some(cp) = load_sync_checkpoint(vault_dir) {
+        if index.save_sync_state(&cp).is_ok() {
+            clear_sync_checkpoint(vault_dir);
+        }
+        return cp;
+    }
+    index.load_sync_state().unwrap_or_default()
+}
+
+fn apply_pending_disk_ops_with_checkpoint(
+    vault_dir: &Path,
+    pending_disk: Vec<PendingDiskOp>,
+    committed_base: &mut HashMap<String, String>,
+    has_remote_commit: bool,
+) -> Result<(), String> {
+    let did_disk_ops = !pending_disk.is_empty();
+    if has_remote_commit {
+        write_sync_checkpoint(vault_dir, committed_base)?;
+    }
+    for op in pending_disk {
+        match op {
+            PendingDiskOp::Write {
+                rel_path,
+                bytes,
+                committed_sha,
+            } => {
+                if let Err(e) = write_note_bytes_atomic(vault_dir, &rel_path, &bytes) {
+                    let _ = write_sync_checkpoint(vault_dir, committed_base);
+                    return Err(e);
+                }
+                if let Some(sha) = committed_sha {
+                    committed_base.insert(rel_path, sha);
+                }
+            }
+            PendingDiskOp::SoftDelete { rel_path } => {
+                if let Err(e) = delete_note(vault_dir, &rel_path) {
+                    let _ = write_sync_checkpoint(vault_dir, committed_base);
+                    return Err(e);
+                }
+                committed_base.remove(&rel_path);
+            }
+        }
+    }
+    if has_remote_commit || did_disk_ops {
+        let _ = write_sync_checkpoint(vault_dir, committed_base);
+    }
+    Ok(())
 }
 
 pub(crate) fn build_agent() -> ureq::Agent {
@@ -384,7 +480,7 @@ pub fn sync_with_github(
 
         // 4. Plan 3-way merge
         let plan = plan_sync(base_hashes, &local_hashes, &remote_hashes);
-        let mut new_base = plan.unchanged.clone();
+        let mut committed_base = plan.unchanged.clone();
 
         // Guard against case-insensitive collisions on Windows / macOS
         let case_redirects = if cfg!(any(target_os = "windows", target_os = "macos")) {
@@ -447,27 +543,34 @@ pub fn sync_with_github(
                         normalize_lf_bytes(raw)
                     };
                     if let Some(safe_conflict) = case_redirects.get(&path) {
+                        let sha = git_blob_sha1(&bytes);
                         pending_disk.push(PendingDiskOp::Write {
                             rel_path: safe_conflict.clone(),
                             bytes: bytes.clone(),
+                            committed_sha: Some(sha),
                         });
                         push_queue.push((safe_conflict.clone(), bytes));
                         conflicts.push(safe_conflict.clone());
                     } else {
+                        if let Some(prev_sha) = base_hashes.get(&path) {
+                            committed_base.insert(path.clone(), prev_sha.clone());
+                        }
                         pending_disk.push(PendingDiskOp::Write {
                             rel_path: path.clone(),
                             bytes,
+                            committed_sha: Some(remote_sha),
                         });
-                        new_base.insert(path, remote_sha);
                         pulled += 1;
                     }
                 }
                 SyncOp::Conflict { path, remote_sha } => {
                     if let Some(local_data) = local_bytes.get(&path) {
                         let backup = conflict_path(&path, &conflict_ts);
+                        let sha = git_blob_sha1(local_data);
                         pending_disk.push(PendingDiskOp::Write {
                             rel_path: backup.clone(),
                             bytes: local_data.clone(),
+                            committed_sha: Some(sha),
                         });
                         push_queue.push((backup.clone(), local_data.clone()));
                         conflicts.push(backup);
@@ -481,14 +584,20 @@ pub fn sync_with_github(
                     } else {
                         normalize_lf_bytes(raw)
                     };
+                    if let Some(prev_sha) = base_hashes.get(&path) {
+                        committed_base.insert(path.clone(), prev_sha.clone());
+                    }
                     pending_disk.push(PendingDiskOp::Write {
                         rel_path: path.clone(),
                         bytes: remote_bytes,
+                        committed_sha: Some(remote_sha),
                     });
-                    new_base.insert(path, remote_sha);
                     pulled += 1;
                 }
                 SyncOp::DeleteLocal(path) => {
+                    if let Some(prev_sha) = base_hashes.get(&path) {
+                        committed_base.insert(path.clone(), prev_sha.clone());
+                    }
                     pending_disk.push(PendingDiskOp::SoftDelete { rel_path: path });
                     deleted_local += 1;
                 }
@@ -502,14 +611,12 @@ pub fn sync_with_github(
         let mut pushed = 0usize;
         let deleted_remote = delete_remote_queue.len();
         let mut final_head = head_commit_sha.clone();
+        let mut did_remote_commit = false;
 
         if !push_queue.is_empty() || !delete_remote_queue.is_empty() {
             let created_blobs =
                 upload_blobs_parallel(&agent, &api_base, &push_queue, token, lang)?;
-            for (path, sha) in &created_blobs {
-                new_base.insert(path.clone(), sha.clone());
-                pushed += 1;
-            }
+            pushed = created_blobs.len();
 
             let mut tree_entries: Vec<GhTreeUpdateEntry<'_>> = Vec::new();
             for (path, sha) in &created_blobs {
@@ -561,6 +668,19 @@ pub fn sync_with_github(
                 }) {
                 Ok(_) => {
                     final_head = new_commit.sha;
+                    did_remote_commit = true;
+                    let pending_write_paths: HashSet<&str> = pending_disk
+                        .iter()
+                        .filter_map(|op| match op {
+                            PendingDiskOp::Write { rel_path, .. } => Some(rel_path.as_str()),
+                            PendingDiskOp::SoftDelete { .. } => None,
+                        })
+                        .collect();
+                    for (path, sha) in &created_blobs {
+                        if !pending_write_paths.contains(path.as_str()) {
+                            committed_base.insert(path.clone(), sha.clone());
+                        }
+                    }
                 }
                 Err(ureq::Error::Status(422, _)) if attempt == 0 => {
                     // Remote branch advanced concurrently; re-plan safely before touching disk
@@ -571,19 +691,15 @@ pub fn sync_with_github(
         }
 
         // 7. Apply buffered local disk writes/deletes strictly after remote commit succeeds
-        for op in pending_disk {
-            match op {
-                PendingDiskOp::Write { rel_path, bytes } => {
-                    write_note_bytes_atomic(vault_dir, &rel_path, &bytes)?;
-                }
-                PendingDiskOp::SoftDelete { rel_path } => {
-                    delete_note(vault_dir, &rel_path)?;
-                }
-            }
-        }
+        apply_pending_disk_ops_with_checkpoint(
+            vault_dir,
+            pending_disk,
+            &mut committed_base,
+            did_remote_commit,
+        )?;
 
         return Ok(SyncSummary {
-            new_base_hashes: new_base,
+            new_base_hashes: committed_base,
             pushed,
             pulled,
             deleted_local,
@@ -611,7 +727,8 @@ fn fetch_blobs_parallel(
     }
     let workers = BLOB_CONCURRENCY.min(shas.len());
     let chunk_sz = shas.len().div_ceil(workers);
-    let results: Vec<Result<Vec<(String, Vec<u8>)>, String>> = std::thread::scope(|scope| {
+    type BlobChunkResult = Result<Vec<(String, Vec<u8>)>, String>;
+    let results: Vec<BlobChunkResult> = std::thread::scope(|scope| {
         let mut handles = Vec::new();
         for chunk in shas.chunks(chunk_sz) {
             handles.push(scope.spawn(move || {
@@ -741,5 +858,60 @@ mod tests {
             Some("docs/note.conflict-20261119-2300.md")
         );
         assert!(!redirects.contains_key("docs/other.md"));
+    }
+
+    #[test]
+    fn sync_checkpoint_recovers_after_partial_step7_without_conflicts() {
+        let dir = std::env::temp_dir().join(format!("krono_sync_cp_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let pushed_bytes = b"# Pushed locally\n".to_vec();
+        let pushed_sha = git_blob_sha1(&pushed_bytes);
+        let mut committed_base = HashMap::new();
+        committed_base.insert("pushed.md".to_string(), pushed_sha.clone());
+
+        let pulled_bytes = b"# Pulled from remote\n".to_vec();
+        let pulled_sha = git_blob_sha1(&pulled_bytes);
+        let pending = vec![
+            PendingDiskOp::Write {
+                rel_path: "ok_pulled.md".to_string(),
+                bytes: pulled_bytes.clone(),
+                committed_sha: Some(pulled_sha.clone()),
+            },
+            PendingDiskOp::Write {
+                rel_path: "../bad_path.md".to_string(),
+                bytes: b"boom".to_vec(),
+                committed_sha: Some("deadbeef".to_string()),
+            },
+        ];
+
+        let err = apply_pending_disk_ops_with_checkpoint(&dir, pending, &mut committed_base, true)
+            .unwrap_err();
+        assert!(!err.is_empty());
+
+        let recovered = load_sync_checkpoint(&dir).expect("checkpoint must exist after partial step 7");
+        assert_eq!(recovered.get("pushed.md"), Some(&pushed_sha));
+        assert_eq!(recovered.get("ok_pulled.md"), Some(&pulled_sha));
+
+        let mut local = HashMap::new();
+        local.insert("pushed.md".to_string(), pushed_sha.clone());
+        local.insert("ok_pulled.md".to_string(), pulled_sha.clone());
+
+        let mut remote = local.clone();
+        let missing_remote_sha = git_blob_sha1(b"# Remaining remote\n");
+        remote.insert("remaining.md".to_string(), missing_remote_sha.clone());
+
+        let next_plan = plan_sync(&recovered, &local, &remote);
+        assert_eq!(next_plan.unchanged.get("pushed.md"), Some(&pushed_sha));
+        assert!(next_plan.ops.iter().all(|op| !matches!(op, SyncOp::Conflict { .. })));
+        assert!(next_plan.ops.iter().any(|op| matches!(
+            op,
+            SyncOp::Pull { path, remote_sha } if path == "remaining.md" && remote_sha == &missing_remote_sha
+        )));
+
+        clear_sync_checkpoint(&dir);
+        assert!(load_sync_checkpoint(&dir).is_none());
+        let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -687,7 +687,7 @@ impl CollectionDoc {
                     saved_views: Vec::new(),
                 };
                 let _ = doc.add_record(
-                    if is_ru { "Designing Data-Intensive Applications" } else { "Designing Data-Intensive Applications" },
+                    "Designing Data-Intensive Applications",
                     Some(("status", "rd_now")),
                     1,
                 );
@@ -1676,7 +1676,7 @@ pub fn record_matches_smart_filter(
         let matched = match date_preset {
             DateFilterPreset::All => true,
             DateFilterPreset::Overdue => parsed_dates.iter().any(|d| *d < today),
-            DateFilterPreset::Today => parsed_dates.iter().any(|d| *d == today),
+            DateFilterPreset::Today => parsed_dates.contains(&today),
             DateFilterPreset::DueTodayOrOverdue => parsed_dates.iter().any(|d| *d <= today),
             DateFilterPreset::Next7Days => {
                 let mut end = today;
@@ -2198,7 +2198,7 @@ mod tests {
         let mut r_none = RecordItem { id: "rec_3".into(), title: "Gamma".into(), ..Default::default() };
         r_none.values.insert("due".into(), FieldValue::Text("2026-11-20".into()));
 
-        let mut list = vec![r_low.clone(), r_none.clone(), r_high.clone()];
+        let mut list = [r_low.clone(), r_none.clone(), r_high.clone()];
         list.sort_by(|a, b| compare_records(a, b, "priority", SortDirection::Asc, &board.columns));
         assert_eq!(list.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), vec!["rec_2", "rec_1", "rec_3"]);
 

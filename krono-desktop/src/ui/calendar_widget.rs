@@ -313,9 +313,7 @@ fn render_calendar_frame(
 
                         let num_col = if is_selected {
                             p.accent_text
-                        } else if is_today {
-                            p.text_primary
-                        } else if has_entry {
+                        } else if is_today || has_entry {
                             p.text_primary
                         } else {
                             p.text_secondary

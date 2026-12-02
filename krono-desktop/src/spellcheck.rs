@@ -33,6 +33,7 @@ pub struct SpellChecker {
     ready: bool,
     check_cache: HashMap<String, bool>,
     user_words: HashSet<String>,
+    revision: u64,
 }
 
 impl SpellChecker {
@@ -51,7 +52,12 @@ impl SpellChecker {
             ready: false,
             check_cache: HashMap::new(),
             user_words,
+            revision: 0,
         }
+    }
+
+    pub fn revision(&self) -> u64 {
+        self.revision
     }
 
     pub fn poll_ready(&mut self) -> bool {
@@ -64,6 +70,7 @@ impl SpellChecker {
             self.load_rx = None;
             self.ready = true;
             self.check_cache.clear();
+            self.revision = self.revision.wrapping_add(1);
             return true;
         }
         false
@@ -76,6 +83,7 @@ impl SpellChecker {
     pub fn reload_user_dict(&mut self, vault_dir: &Path) {
         self.user_words = load_user_dictionary(vault_dir);
         self.check_cache.clear();
+        self.revision = self.revision.wrapping_add(1);
     }
 
     pub fn add_user_word(&mut self, vault_dir: &Path, word: &str) -> Result<(), String> {
@@ -85,6 +93,7 @@ impl SpellChecker {
         }
         self.user_words.insert(clean);
         self.check_cache.clear();
+        self.revision = self.revision.wrapping_add(1);
         save_user_dictionary(vault_dir, &self.user_words)
     }
 
@@ -389,6 +398,7 @@ mod tests {
             ready: true,
             check_cache: HashMap::new(),
             user_words: HashSet::new(),
+            revision: 0,
         };
 
         assert!(sc.is_word_correct("hello"));

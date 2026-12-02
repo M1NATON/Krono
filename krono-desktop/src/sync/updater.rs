@@ -308,10 +308,100 @@ fn check_latest_release(
     }))
 }
 
+const MAX_UPDATE_DOWNLOAD_BYTES: u64 = 256 * 1024 * 1024;
+
+pub(crate) fn verify_downloaded_asset(
+    bytes: &[u8],
+    expected_size: u64,
+    expected_sha256: Option<&str>,
+    lang: Lang,
+) -> Result<(), String> {
+    if bytes.is_empty() {
+        return Err(match lang {
+            Lang::Ru => "Скачанный файл обновления пуст".into(),
+            Lang::En => "Downloaded update file is empty".into(),
+        });
+    }
+    if expected_size == 0 || bytes.len() as u64 != expected_size {
+        return Err(match lang {
+            Lang::Ru => format!(
+                "Размер скачанного обновления не совпадает (ожидалось {expected_size} Б, получено {} Б)",
+                bytes.len()
+            ),
+            Lang::En => format!(
+                "Downloaded update size mismatch (expected {expected_size} B, got {} B)",
+                bytes.len()
+            ),
+        });
+    }
+    let Some(expected_sha) = expected_sha256.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Err(match lang {
+            Lang::Ru => "Релиз не содержит контрольную сумму SHA-256 — автоустановка заблокирована. Скачайте релиз вручную со страницы GitHub.".into(),
+            Lang::En => "Release is missing a SHA-256 digest — automatic install blocked. Please download the release manually from GitHub.".into(),
+        });
+    };
+    let actual_sha = sha256_hex(bytes);
+    if !actual_sha.eq_ignore_ascii_case(expected_sha) {
+        return Err(match lang {
+            Lang::Ru => format!(
+                "Контрольная сумма SHA-256 не совпала (ожидалось {}, получено {})",
+                &expected_sha[..12.min(expected_sha.len())],
+                &actual_sha[..12.min(actual_sha.len())]
+            ),
+            Lang::En => format!(
+                "SHA-256 checksum mismatch (expected {}, got {})",
+                &expected_sha[..12.min(expected_sha.len())],
+                &actual_sha[..12.min(actual_sha.len())]
+            ),
+        });
+    }
+    Ok(())
+}
+
+fn private_update_dir() -> Result<PathBuf, String> {
+    let dirs = directories::ProjectDirs::from("io", "krono", "Krono")
+        .ok_or_else(|| "cannot resolve application cache dir".to_string())?;
+    let update_dir = dirs.cache_dir().join("updates");
+    fs::create_dir_all(&update_dir).map_err(|e| format!("create update dir: {e}"))?;
+    let meta = fs::symlink_metadata(&update_dir).map_err(|e| format!("stat update dir: {e}"))?;
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        return Err("unsafe update directory (symlink or non-directory)".to_string());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&update_dir, fs::Permissions::from_mode(0o700))
+            .map_err(|e| format!("chmod update dir: {e}"))?;
+    }
+    Ok(update_dir)
+}
+
 fn download_and_apply_update(
     update: &AvailableUpdate,
     lang: Lang,
 ) -> Result<UpdateApplyOutcome, String> {
+    if update
+        .asset_sha256
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .is_none()
+    {
+        return Err(match lang {
+            Lang::Ru => "Релиз не содержит контрольную сумму SHA-256 — автоустановка заблокирована. Скачайте релиз вручную со страницы GitHub.".into(),
+            Lang::En => "Release is missing a SHA-256 digest — automatic install blocked. Please download the release manually from GitHub.".into(),
+        });
+    }
+    if update.asset_size == 0 || update.asset_size > MAX_UPDATE_DOWNLOAD_BYTES {
+        return Err(match lang {
+            Lang::Ru => format!(
+                "Некорректный размер файла обновления ({} Б)",
+                update.asset_size
+            ),
+            Lang::En => format!("Invalid update asset size ({} B)", update.asset_size),
+        });
+    }
+
     let agent = ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(15))
         .timeout_read(Duration::from_secs(120))
@@ -328,48 +418,41 @@ fn download_and_apply_update(
 
     let mut bytes = Vec::with_capacity(update.asset_size.min(64 * 1024 * 1024) as usize);
     resp.into_reader()
-        .take(128 * 1024 * 1024)
+        .take(MAX_UPDATE_DOWNLOAD_BYTES + 1)
         .read_to_end(&mut bytes)
         .map_err(|e| format!("read update stream: {e}"))?;
 
-    if bytes.is_empty() {
-        return Err(match lang {
-            Lang::Ru => "Скачанный файл обновления пуст".into(),
-            Lang::En => "Downloaded update file is empty".into(),
-        });
-    }
+    verify_downloaded_asset(
+        &bytes,
+        update.asset_size,
+        update.asset_sha256.as_deref(),
+        lang,
+    )?;
 
-    if let Some(expected_sha) = &update.asset_sha256 {
-        let actual_sha = sha256_hex(&bytes);
-        if &actual_sha != expected_sha {
-            return Err(match lang {
-                Lang::Ru => format!(
-                    "Контрольная сумма SHA-256 не совпала (ожидалось {}, получено {})",
-                    &expected_sha[..12.min(expected_sha.len())],
-                    &actual_sha[..12.min(actual_sha.len())]
-                ),
-                Lang::En => format!(
-                    "SHA-256 checksum mismatch (expected {}, got {})",
-                    &expected_sha[..12.min(expected_sha.len())],
-                    &actual_sha[..12.min(actual_sha.len())]
-                ),
-            });
-        }
-    }
-
-    let update_dir = std::env::temp_dir().join("krono_updates");
-    fs::create_dir_all(&update_dir).map_err(|e| format!("create update dir: {e}"))?;
+    let update_dir = private_update_dir()?;
     let safe_name = update
         .asset_name
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
         .collect::<String>();
-    let dest_path = update_dir.join(if safe_name.is_empty() {
+    let dest_name = if safe_name.is_empty() {
         "krono_update.bin"
     } else {
         &safe_name
-    });
-    fs::write(&dest_path, &bytes).map_err(|e| format!("write update file: {e}"))?;
+    };
+    let dest_path = update_dir.join(dest_name);
+    if fs::symlink_metadata(&dest_path).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err("refusing to overwrite symlink in update directory".to_string());
+    }
+    let tmp_path = update_dir.join(format!(".{dest_name}.tmp.{}", std::process::id()));
+    fs::write(&tmp_path, &bytes).map_err(|e| format!("write update file: {e}"))?;
+    if dest_path.exists() {
+        let _ = fs::remove_file(&dest_path);
+    }
+    if let Err(e) = fs::rename(&tmp_path, &dest_path) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(format!("rename update file: {e}"));
+    }
 
     apply_downloaded_package(&dest_path, &bytes, lang)
 }
@@ -467,7 +550,7 @@ pub fn sha256_hex(data: &[u8]) -> String {
     ];
 
     let bit_len = (data.len() as u64).wrapping_mul(8);
-    let mut padded = Vec::with_capacity(((data.len() + 9 + 63) / 64) * 64);
+    let mut padded = Vec::with_capacity((data.len() + 9).div_ceil(64) * 64);
     padded.extend_from_slice(data);
     padded.push(0x80);
     while (padded.len() % 64) != 56 {
@@ -625,5 +708,39 @@ mod tests {
     #[test]
     fn current_app_version_is_valid_semver() {
         assert!(SemVer::parse(CURRENT_APP_VERSION).is_some());
+    }
+
+    #[test]
+    fn rejects_update_when_sha256_digest_missing() {
+        let data = b"krono-binary-payload";
+        let err = verify_downloaded_asset(data, data.len() as u64, None, Lang::En).unwrap_err();
+        assert!(err.contains("SHA-256"));
+    }
+
+    #[test]
+    fn rejects_update_when_downloaded_size_differs() {
+        let data = b"abc";
+        let sha = sha256_hex(data);
+        let err =
+            verify_downloaded_asset(data, (data.len() + 10) as u64, Some(&sha), Lang::En)
+                .unwrap_err();
+        assert!(err.contains("size mismatch"));
+    }
+
+    #[test]
+    fn rejects_update_when_sha256_mismatches() {
+        let data = b"abc";
+        let wrong_sha = "0".repeat(64);
+        let err =
+            verify_downloaded_asset(data, data.len() as u64, Some(&wrong_sha), Lang::En)
+                .unwrap_err();
+        assert!(err.contains("mismatch"));
+    }
+
+    #[test]
+    fn accepts_update_with_matching_size_and_sha256() {
+        let data = b"abc";
+        let sha = sha256_hex(data);
+        verify_downloaded_asset(data, data.len() as u64, Some(&sha), Lang::Ru).unwrap();
     }
 }

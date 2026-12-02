@@ -329,11 +329,10 @@ pub fn render_topbar(
                             actions.push(UiAction::ToggleZenMode);
                         }
                     }
-                    if matches!(view_mode, ViewMode::Editor | ViewMode::Collection) {
-                        if icon_button(ui, p, Icon::Split, s.action_toggle_split, false).clicked()
-                        {
-                            actions.push(UiAction::ToggleSplitRight);
-                        }
+                    if matches!(view_mode, ViewMode::Editor | ViewMode::Collection)
+                        && icon_button(ui, p, Icon::Split, s.action_toggle_split, false).clicked()
+                    {
+                        actions.push(UiAction::ToggleSplitRight);
                     }
 
                     let sync_label_owned;
@@ -362,14 +361,12 @@ pub fn render_topbar(
                         }
                     }
 
-                    if active_dirty {
-                        if compact_save_button(ui, p, s.save_btn).clicked() {
-                            actions.push(match view_mode {
-                                ViewMode::Collection => UiAction::SaveCurrentCollection,
-                                ViewMode::Canvas => UiAction::SaveCurrentCanvas,
-                                _ => UiAction::SaveCurrentNote,
-                            });
-                        }
+                    if active_dirty && compact_save_button(ui, p, s.save_btn).clicked() {
+                        actions.push(match view_mode {
+                            ViewMode::Collection => UiAction::SaveCurrentCollection,
+                            ViewMode::Canvas => UiAction::SaveCurrentCanvas,
+                            _ => UiAction::SaveCurrentNote,
+                        });
                     }
 
                     if view_mode == ViewMode::Editor && doc.selected_note_path.is_some() {
@@ -670,10 +667,11 @@ fn render_mobile_topbar(
                         actions.push(UiAction::ToggleInspector);
                     }
                     render_mob_sync(ui, actions);
-                    if doc.note_dirty && doc.selected_note_path.is_some() {
-                        if compact_save_button(ui, p, s.save_btn).clicked() {
-                            actions.push(UiAction::SaveCurrentNote);
-                        }
+                    if doc.note_dirty
+                        && doc.selected_note_path.is_some()
+                        && compact_save_button(ui, p, s.save_btn).clicked()
+                    {
+                        actions.push(UiAction::SaveCurrentNote);
                     }
                     if doc.selected_note_path.is_some() {
                         let mut mode = *editor_mode;
@@ -697,10 +695,8 @@ fn render_mobile_topbar(
                 }
                 ViewMode::Collection => {
                     render_mob_sync(ui, actions);
-                    if doc.collection_dirty {
-                        if compact_save_button(ui, p, s.save_btn).clicked() {
-                            actions.push(UiAction::SaveCurrentCollection);
-                        }
+                    if doc.collection_dirty && compact_save_button(ui, p, s.save_btn).clicked() {
+                        actions.push(UiAction::SaveCurrentCollection);
                     }
                     let mut cview = doc.collection_view;
                     if segmented_control(
@@ -730,10 +726,8 @@ fn render_mobile_topbar(
                 }
                 ViewMode::Canvas => {
                     render_mob_sync(ui, actions);
-                    if doc.canvas_dirty {
-                        if compact_save_button(ui, p, s.save_btn).clicked() {
-                            actions.push(UiAction::SaveCurrentCanvas);
-                        }
+                    if doc.canvas_dirty && compact_save_button(ui, p, s.save_btn).clicked() {
+                        actions.push(UiAction::SaveCurrentCanvas);
                     }
                 }
             }

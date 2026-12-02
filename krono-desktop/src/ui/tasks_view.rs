@@ -67,7 +67,7 @@ pub fn render_tasks_view(
     // Quick-add bar -> Today's Diary
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
-        let input_w = (ui.available_width() - 96.0).max(140.0).min(460.0);
+        let input_w = (ui.available_width() - 96.0).clamp(140.0, 460.0);
         let resp = ui.add(
             egui::TextEdit::singleline(&mut state.quick_add_draft)
                 .hint_text(s.tasks_quick_add_placeholder)
@@ -107,10 +107,8 @@ pub fn render_tasks_view(
             filter_toggle_pill(ui, p, s.tasks_show_no_date, &mut state.show_no_date);
         }
 
-        if is_mobile {
-            if secondary_button(ui, p, Some(Icon::CalendarDays), s.tasks_carry_over_btn).clicked() {
-                actions.push(UiAction::CarryOverDailyTasks);
-            }
+        if is_mobile && secondary_button(ui, p, Some(Icon::CalendarDays), s.tasks_carry_over_btn).clicked() {
+            actions.push(UiAction::CarryOverDailyTasks);
         }
     });
     ui.add_space(12.0);
@@ -136,7 +134,8 @@ pub fn render_tasks_view(
         egui::ScrollArea::vertical()
             .id_salt("tasks_archive_scroll")
             .auto_shrink([false, false])
-            .show(ui, |ui| {
+            .show_viewport(ui, |ui, viewport| {
+                let content_top = ui.cursor().top();
                 let max_w = ui.available_width().min(860.0);
                 ui.set_max_width(max_w);
                 if by_date.is_empty() {
@@ -165,7 +164,19 @@ pub fn render_tasks_view(
                         Some(d) => d.format_iso(),
                         None => s.tasks_completed_no_date.to_string(),
                     };
-                    render_task_section(ui, p, lang, s, &heading, p.success, &list, today, &mut actions);
+                    render_task_section(
+                        ui,
+                        p,
+                        lang,
+                        s,
+                        &heading,
+                        p.success,
+                        &list,
+                        today,
+                        content_top,
+                        viewport,
+                        &mut actions,
+                    );
                     ui.add_space(14.0);
                 }
             });
@@ -218,7 +229,8 @@ pub fn render_tasks_view(
     egui::ScrollArea::vertical()
         .id_salt("tasks_view_scroll")
         .auto_shrink([false, false])
-        .show(ui, |ui| {
+        .show_viewport(ui, |ui, viewport| {
+            let content_top = ui.cursor().top();
             let max_w = ui.available_width().min(860.0);
             ui.set_max_width(max_w);
 
@@ -241,19 +253,19 @@ pub fn render_tasks_view(
             }
 
             if !overdue.is_empty() {
-                render_task_section(ui, p, lang, s, s.tasks_overdue, p.danger, &overdue, today, &mut actions);
+                render_task_section(ui, p, lang, s, s.tasks_overdue, p.danger, &overdue, today, content_top, viewport, &mut actions);
                 ui.add_space(16.0);
             }
             if !due_today.is_empty() {
-                render_task_section(ui, p, lang, s, s.tasks_today, p.accent_text, &due_today, today, &mut actions);
+                render_task_section(ui, p, lang, s, s.tasks_today, p.accent_text, &due_today, today, content_top, viewport, &mut actions);
                 ui.add_space(16.0);
             }
             if !upcoming.is_empty() {
-                render_task_section(ui, p, lang, s, s.tasks_upcoming, p.text_secondary, &upcoming, today, &mut actions);
+                render_task_section(ui, p, lang, s, s.tasks_upcoming, p.text_secondary, &upcoming, today, content_top, viewport, &mut actions);
                 ui.add_space(16.0);
             }
             if !no_date.is_empty() {
-                render_task_section(ui, p, lang, s, s.tasks_no_date, p.text_muted, &no_date, today, &mut actions);
+                render_task_section(ui, p, lang, s, s.tasks_no_date, p.text_muted, &no_date, today, content_top, viewport, &mut actions);
                 ui.add_space(16.0);
             }
             if !completed_today.is_empty() {
@@ -287,12 +299,17 @@ pub fn render_tasks_view(
                         .corner_radius(CornerRadius::same(10))
                         .inner_margin(Margin::symmetric(12, 6))
                         .show(ui, |ui| {
-                            for (idx, task) in completed_today.iter().enumerate() {
-                                if idx > 0 {
-                                    hairline_h(ui, p);
-                                }
-                                render_task_row(ui, p, lang, s, task, today, &mut actions);
-                            }
+                            render_virtualized_task_rows(
+                                ui,
+                                p,
+                                lang,
+                                s,
+                                &completed_today,
+                                today,
+                                content_top,
+                                viewport,
+                                &mut actions,
+                            );
                         });
                 }
             }
@@ -356,6 +373,8 @@ fn render_task_section(
     accent: Color32,
     items: &[&VaultTaskRow],
     today: SimpleDate,
+    content_top: f32,
+    viewport: Rect,
     actions: &mut Vec<UiAction>,
 ) {
     ui.horizontal(|ui| {
@@ -379,13 +398,61 @@ fn render_task_section(
         .corner_radius(CornerRadius::same(10))
         .inner_margin(Margin::symmetric(12, 6))
         .show(ui, |ui| {
-            for (idx, task) in items.iter().enumerate() {
-                if idx > 0 {
-                    hairline_h(ui, p);
-                }
-                render_task_row(ui, p, lang, s, task, today, actions);
-            }
+            render_virtualized_task_rows(
+                ui,
+                p,
+                lang,
+                s,
+                items,
+                today,
+                content_top,
+                viewport,
+                actions,
+            );
         });
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_virtualized_task_rows(
+    ui: &mut Ui,
+    p: &ThemePalette,
+    lang: Lang,
+    s: &Strings,
+    items: &[&VaultTaskRow],
+    today: SimpleDate,
+    content_top: f32,
+    viewport: Rect,
+    actions: &mut Vec<UiAction>,
+) {
+    const ROW_H: f32 = 34.0;
+    if items.len() <= 30 {
+        for (idx, task) in items.iter().enumerate() {
+            if idx > 0 {
+                hairline_h(ui, p);
+            }
+            render_task_row(ui, p, lang, s, task, today, actions);
+        }
+        return;
+    }
+
+    let section_top = (ui.cursor().top() - content_top).max(0.0);
+    let vis_top = (viewport.min.y - section_top - 64.0).max(0.0);
+    let vis_bot = (viewport.max.y - section_top + 64.0).max(0.0);
+    let first = ((vis_top / ROW_H).floor() as usize).min(items.len());
+    let last = ((vis_bot / ROW_H).ceil() as usize).clamp(first, items.len());
+
+    if first > 0 {
+        ui.add_space(first as f32 * ROW_H);
+    }
+    for (offset, task) in items[first..last].iter().enumerate() {
+        if first + offset > 0 {
+            hairline_h(ui, p);
+        }
+        render_task_row(ui, p, lang, s, task, today, actions);
+    }
+    if last < items.len() {
+        ui.add_space((items.len() - last) as f32 * ROW_H);
+    }
 }
 
 fn render_task_row(

@@ -206,7 +206,7 @@ fn normalize_list_line(raw_line: &str) -> Option<String> {
     let norm_indent = if indent_spaces == 0 {
         0
     } else {
-        ((indent_spaces + 1) / 2) * 2
+        indent_spaces.div_ceil(2) * 2
     };
     let indent_str = " ".repeat(norm_indent);
 
@@ -388,7 +388,7 @@ fn transform_prose_segment(
     let mut out = String::with_capacity(dashed.len() + 4);
     for ch in dashed.chars() {
         if ch == '"' && *quote_idx < max_paired_quotes {
-            if *quote_idx % 2 == 0 {
+            if (*quote_idx).is_multiple_of(2) {
                 out.push(open_q);
             } else {
                 out.push(close_q);
@@ -634,17 +634,15 @@ fn convert_html_fragment_to_md(html: &str) -> String {
                             }
                         }
                     }
-                    "th" | "td" => {
-                        if in_table {
-                            if !is_closing {
-                                in_cell = true;
-                                cell_is_header = cell_is_header || name_part == "th";
-                                cell_buf.clear();
-                            } else {
-                                in_cell = false;
-                                table_row_cells.push(cell_buf.trim().replace('\n', " "));
-                                cell_buf.clear();
-                            }
+                    "th" | "td" if in_table => {
+                        if !is_closing {
+                            in_cell = true;
+                            cell_is_header = cell_is_header || name_part == "th";
+                            cell_buf.clear();
+                        } else {
+                            in_cell = false;
+                            table_row_cells.push(cell_buf.trim().replace('\n', " "));
+                            cell_buf.clear();
                         }
                     }
                     _ => {}

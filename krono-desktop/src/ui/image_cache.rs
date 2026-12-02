@@ -9,7 +9,99 @@ use eframe::egui::{
 };
 use image::{codecs::png::PngEncoder, ImageEncoder};
 use krono_core::path::VaultFileKind;
-use std::{collections::HashMap, fs, io::Cursor, path::Path};
+use std::{
+    collections::{HashMap, HashSet},
+    fs,
+    io::Cursor,
+    path::{Path, PathBuf},
+    sync::{
+        mpsc::{self, Receiver, Sender},
+        Arc, Mutex,
+    },
+};
+
+pub const MAX_IMAGE_VRAM_BYTES: usize = 192 * 1024 * 1024;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ImageProfile {
+    Thumb,
+    Full,
+}
+
+impl ImageProfile {
+    pub fn max_dim(self) -> u32 {
+        match self {
+            Self::Thumb => 512,
+            Self::Full => 2048,
+        }
+    }
+}
+
+struct DecodeJob {
+    key: (String, ImageProfile),
+    full_path: PathBuf,
+    modified: i64,
+    size: u64,
+    ctx: egui::Context,
+}
+
+struct DecodeResult {
+    key: (String, ImageProfile),
+    modified: i64,
+    size: u64,
+    image: Option<egui::ColorImage>,
+}
+
+struct DecodePool {
+    job_tx: Sender<DecodeJob>,
+    res_rx: Receiver<DecodeResult>,
+}
+
+impl DecodePool {
+    fn spawn() -> Self {
+        let (job_tx, job_rx) = mpsc::channel::<DecodeJob>();
+        let (res_tx, res_rx) = mpsc::channel::<DecodeResult>();
+        let shared_rx = Arc::new(Mutex::new(job_rx));
+
+        for worker_idx in 0..2 {
+            let rx = Arc::clone(&shared_rx);
+            let tx = res_tx.clone();
+            let _ = std::thread::Builder::new()
+                .name(format!("krono-img-decode-{worker_idx}"))
+                .spawn(move || loop {
+                    let job = {
+                        let Ok(guard) = rx.lock() else { break };
+                        guard.recv()
+                    };
+                    let Ok(job) = job else { break };
+                    let max_dim = job.key.1.max_dim();
+                    let image = fs::read(&job.full_path)
+                        .ok()
+                        .and_then(|bytes| image::load_from_memory(&bytes).ok())
+                        .map(|img| {
+                            let thumb = if img.width() > max_dim || img.height() > max_dim {
+                                img.thumbnail(max_dim, max_dim)
+                            } else {
+                                img
+                            };
+                            let rgba = thumb.to_rgba8();
+                            let w = (rgba.width() as usize).max(1);
+                            let h = (rgba.height() as usize).max(1);
+                            egui::ColorImage::from_rgba_unmultiplied([w, h], rgba.as_raw())
+                        });
+                    let _ = tx.send(DecodeResult {
+                        key: job.key,
+                        modified: job.modified,
+                        size: job.size,
+                        image,
+                    });
+                    job.ctx.request_repaint();
+                });
+        }
+
+        Self { job_tx, res_rx }
+    }
+}
 
 struct CachedImage {
     modified: i64,
@@ -17,14 +109,93 @@ struct CachedImage {
     demo_pinned: bool,
     texture: Option<TextureHandle>,
     size_px: [usize; 2],
+    vram_bytes: usize,
+    last_used_tick: u64,
 }
 
 #[derive(Default)]
 pub struct ImageTextureCache {
-    entries: HashMap<String, CachedImage>,
+    entries: HashMap<(String, ImageProfile), CachedImage>,
+    in_flight: HashSet<(String, ImageProfile)>,
+    pool: Option<DecodePool>,
+    tick: u64,
+    total_vram_bytes: usize,
 }
 
 impl ImageTextureCache {
+    fn next_tick(&mut self) -> u64 {
+        self.tick = self.tick.wrapping_add(1);
+        self.tick
+    }
+
+    fn insert_entry(&mut self, key: (String, ImageProfile), entry: CachedImage) {
+        let new_vram = entry.vram_bytes;
+        if let Some(old) = self.entries.insert(key, entry) {
+            self.total_vram_bytes = self.total_vram_bytes.saturating_sub(old.vram_bytes);
+        }
+        self.total_vram_bytes = self.total_vram_bytes.saturating_add(new_vram);
+    }
+
+    fn remove_entry(&mut self, key: &(String, ImageProfile)) {
+        if let Some(old) = self.entries.remove(key) {
+            self.total_vram_bytes = self.total_vram_bytes.saturating_sub(old.vram_bytes);
+        }
+    }
+
+    pub(crate) fn evict_lru_to_budget(&mut self, max_vram_bytes: usize) {
+        while self.total_vram_bytes > max_vram_bytes {
+            let victim = self
+                .entries
+                .iter()
+                .filter(|(_, e)| !e.demo_pinned)
+                .min_by_key(|(_, e)| e.last_used_tick)
+                .map(|(k, _)| k.clone());
+            let Some(victim_key) = victim else {
+                break;
+            };
+            self.remove_entry(&victim_key);
+        }
+    }
+
+    fn drain_decoded(&mut self, ctx: &egui::Context) {
+        let mut ready = Vec::new();
+        if let Some(pool) = &self.pool {
+            while let Ok(res) = pool.res_rx.try_recv() {
+                ready.push(res);
+            }
+        }
+        if ready.is_empty() {
+            return;
+        }
+        for res in ready {
+            self.in_flight.remove(&res.key);
+            let tick = self.next_tick();
+            let (texture, size_px, vram_bytes) = match res.image {
+                Some(color_img) => {
+                    let size_px = [color_img.size[0].max(1), color_img.size[1].max(1)];
+                    let vram_bytes = size_px[0] * size_px[1] * 4;
+                    let tex_name = format!("krono_img:{}:{:?}", res.key.0, res.key.1);
+                    let handle = ctx.load_texture(tex_name, color_img, TextureOptions::LINEAR);
+                    (Some(handle), size_px, vram_bytes)
+                }
+                None => (None, [0, 0], 0),
+            };
+            self.insert_entry(
+                res.key,
+                CachedImage {
+                    modified: res.modified,
+                    size: res.size,
+                    demo_pinned: false,
+                    texture,
+                    size_px,
+                    vram_bytes,
+                    last_used_tick: tick,
+                },
+            );
+        }
+        self.evict_lru_to_budget(MAX_IMAGE_VRAM_BYTES);
+    }
+
     #[cfg(debug_assertions)]
     pub fn insert_demo_texture(
         &mut self,
@@ -34,19 +205,23 @@ impl ImageTextureCache {
     ) {
         let norm_rel = rel_path.trim().replace('\\', "/");
         let size_px = color_img.size;
+        let vram_bytes = size_px[0] * size_px[1] * 4;
         let handle = ctx.load_texture(
             format!("krono_demo_img:{norm_rel}"),
             color_img,
             TextureOptions::LINEAR,
         );
-        self.entries.insert(
-            norm_rel,
+        let tick = self.next_tick();
+        self.insert_entry(
+            (norm_rel, ImageProfile::Full),
             CachedImage {
                 modified: i64::MAX,
                 size: 0,
                 demo_pinned: true,
                 texture: Some(handle),
                 size_px,
+                vram_bytes,
+                last_used_tick: tick,
             },
         );
     }
@@ -57,11 +232,29 @@ impl ImageTextureCache {
         vault_dir: &Path,
         rel_path: &str,
     ) -> Option<(TextureId, Vec2)> {
+        self.get_or_load_with_profile(ctx, vault_dir, rel_path, ImageProfile::Full)
+    }
+
+    pub fn get_or_load_with_profile(
+        &mut self,
+        ctx: &egui::Context,
+        vault_dir: &Path,
+        rel_path: &str,
+        profile: ImageProfile,
+    ) -> Option<(TextureId, Vec2)> {
+        self.drain_decoded(ctx);
+
         let norm_rel = rel_path.trim().replace('\\', "/");
         if VaultFileKind::from_path(&norm_rel) != Some(VaultFileKind::Asset) {
             return None;
         }
-        if let Some(cached) = self.entries.get(&norm_rel) {
+
+        let key = (norm_rel.clone(), profile);
+        if let Some(cached) = self
+            .entries
+            .get(&key)
+            .or_else(|| self.entries.get(&(norm_rel.clone(), ImageProfile::Full)))
+        {
             if cached.demo_pinned {
                 return cached
                     .texture
@@ -69,61 +262,45 @@ impl ImageTextureCache {
                     .map(|t| (t.id(), vec2(cached.size_px[0] as f32, cached.size_px[1] as f32)));
             }
         }
+
         let full = full_vault_path(vault_dir, &norm_rel).ok()?;
         let (modified, size) = file_mtime_and_size(&full);
         if size == 0 {
-            self.entries.remove(&norm_rel);
+            self.remove_entry(&key);
             return None;
         }
 
-        if let Some(cached) = self.entries.get(&norm_rel) {
-            if !cached.demo_pinned && cached.modified == modified && cached.size == size {
-                return cached
+        if let Some(hit) = self.entries.get(&key) {
+            if !hit.demo_pinned && hit.modified == modified && hit.size == size {
+                let res = hit
                     .texture
                     .as_ref()
-                    .map(|t| (t.id(), vec2(cached.size_px[0] as f32, cached.size_px[1] as f32)));
+                    .map(|t| (t.id(), vec2(hit.size_px[0] as f32, hit.size_px[1] as f32)));
+                let tick = self.next_tick();
+                if let Some(entry) = self.entries.get_mut(&key) {
+                    entry.last_used_tick = tick;
+                }
+                return res;
             }
         }
 
-        let loaded = fs::read(&full)
-            .ok()
-            .and_then(|bytes| image::load_from_memory(&bytes).ok())
-            .map(|img| {
-                let thumb = if img.width() > 2048 || img.height() > 2048 {
-                    img.thumbnail(2048, 2048)
-                } else {
-                    img
-                };
-                let rgba = thumb.to_rgba8();
-                let w = rgba.width() as usize;
-                let h = rgba.height() as usize;
-                let color_img = egui::ColorImage::from_rgba_unmultiplied([w, h], rgba.as_raw());
-                let handle = ctx.load_texture(
-                    format!("krono_img:{norm_rel}"),
-                    color_img,
-                    TextureOptions::LINEAR,
-                );
-                (handle, [w.max(1), h.max(1)])
-            });
-
-        let result = loaded.as_ref().map(|(handle, dims)| {
-            (handle.id(), vec2(dims[0] as f32, dims[1] as f32))
-        });
-        let (texture, size_px) = match loaded {
-            Some((handle, dims)) => (Some(handle), dims),
-            None => (None, [0, 0]),
-        };
-        self.entries.insert(
-            norm_rel,
-            CachedImage {
-                modified,
-                size,
-                demo_pinned: false,
-                texture,
-                size_px,
-            },
-        );
-        result
+        if !self.in_flight.contains(&key) {
+            let pool = self.pool.get_or_insert_with(DecodePool::spawn);
+            if pool
+                .job_tx
+                .send(DecodeJob {
+                    key: key.clone(),
+                    full_path: full,
+                    modified,
+                    size,
+                    ctx: ctx.clone(),
+                })
+                .is_ok()
+            {
+                self.in_flight.insert(key);
+            }
+        }
+        None
     }
 }
 
@@ -260,4 +437,56 @@ pub fn image_dimensions_from_bytes(bytes: &[u8]) -> Option<(u32, u32)> {
         .ok()?
         .into_dimensions()
         .ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lru_eviction_enforces_vram_budget_and_preserves_pinned_entries() {
+        let mut cache = ImageTextureCache::default();
+        cache.insert_entry(
+            ("pinned.png".into(), ImageProfile::Full),
+            CachedImage {
+                modified: 1,
+                size: 10,
+                demo_pinned: true,
+                texture: None,
+                size_px: [100, 100],
+                vram_bytes: 500,
+                last_used_tick: 1,
+            },
+        );
+        cache.insert_entry(
+            ("old.png".into(), ImageProfile::Thumb),
+            CachedImage {
+                modified: 1,
+                size: 10,
+                demo_pinned: false,
+                texture: None,
+                size_px: [100, 100],
+                vram_bytes: 600,
+                last_used_tick: 2,
+            },
+        );
+        cache.insert_entry(
+            ("fresh.png".into(), ImageProfile::Thumb),
+            CachedImage {
+                modified: 1,
+                size: 10,
+                demo_pinned: false,
+                texture: None,
+                size_px: [100, 100],
+                vram_bytes: 400,
+                last_used_tick: 10,
+            },
+        );
+
+        cache.evict_lru_to_budget(1000);
+        assert!(cache.total_vram_bytes <= 1000);
+        assert!(cache.entries.contains_key(&("pinned.png".into(), ImageProfile::Full)));
+        assert!(!cache.entries.contains_key(&("old.png".into(), ImageProfile::Thumb)));
+        assert!(cache.entries.contains_key(&("fresh.png".into(), ImageProfile::Thumb)));
+    }
 }

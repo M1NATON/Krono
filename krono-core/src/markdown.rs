@@ -764,14 +764,12 @@ pub fn remove_nth_task_line(body: &str, target_idx: usize) -> Option<String> {
             out.push_str(segment);
             continue;
         }
-        if in_fence.is_none() && !removed {
-            if match_task_line_prefix(trimmed).is_some() {
-                if current_idx == target_idx {
-                    removed = true;
-                    continue;
-                }
-                current_idx += 1;
+        if in_fence.is_none() && !removed && match_task_line_prefix(trimmed).is_some() {
+            if current_idx == target_idx {
+                removed = true;
+                continue;
             }
+            current_idx += 1;
         }
         out.push_str(segment);
     }

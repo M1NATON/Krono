@@ -267,9 +267,9 @@ impl KronoApp {
             {
                 if self.zen_mode {
                     self.zen_mode = false;
-                } else if self.drawer_sidebar_open || self.drawer_inspector_open {
-                    self.drawer_sidebar_open = false;
-                    self.drawer_inspector_open = false;
+                } else if self.responsive.drawer_sidebar_open || self.responsive.drawer_inspector_open {
+                    self.responsive.drawer_sidebar_open = false;
+                    self.responsive.drawer_inspector_open = false;
                 } else if self.view_mode == ViewMode::Settings {
                     actions.push(UiAction::CloseSettings);
                 }

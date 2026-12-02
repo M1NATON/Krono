@@ -32,12 +32,12 @@ pub fn normalize_status_filter(raw: &str) -> String {
     match lower.as_str() {
         "inbox" | "входящие" => "inbox".to_string(),
         "todo" | "к выполнению" | "сделать" => "todo".to_string(),
-        "doing" | "in_progress" | "in-progress" | "inprogress" | "в работе" => {
+        "doing" | "in_progress" | "in-progress" | "in progress" | "inprogress" | "в работе" => {
             "in_progress".to_string()
         }
         "done" | "готово" => "done".to_string(),
         "idea" | "идея" => "idea".to_string(),
-        _ => lower,
+        _ => lower.replace([' ', '-'], "_"),
     }
 }
 
@@ -45,9 +45,7 @@ fn tokenize_query(raw: &str) -> Vec<String> {
     let mut tokens = Vec::new();
     let mut cur = String::new();
     let mut in_quotes = false;
-    let mut chars = raw.chars().peekable();
-
-    while let Some(ch) = chars.next() {
+    for ch in raw.chars() {
         if ch == '"' {
             in_quotes = !in_quotes;
         } else if ch.is_whitespace() && !in_quotes {
@@ -98,6 +96,72 @@ pub fn parse_search_query(raw: &str) -> ParsedSearchQuery {
     }
 
     out
+}
+
+pub fn matches_path_filters(rel_path: &str, path_filters: &[String]) -> bool {
+    if path_filters.is_empty() {
+        return true;
+    }
+    let lower = rel_path.to_lowercase();
+    path_filters
+        .iter()
+        .all(|pf| lower.contains(&pf.to_lowercase()))
+}
+
+/// Checks whether `note_tags` satisfy all `tag_filters`.
+/// `exact = true` requires exact case-insensitive tag equality (MCP);
+/// `exact = false` allows substring match (live desktop UI filtering).
+pub fn matches_tag_filters(note_tags: &[String], tag_filters: &[String], exact: bool) -> bool {
+    if tag_filters.is_empty() {
+        return true;
+    }
+    let lower_tags: Vec<String> = note_tags.iter().map(|t| t.to_lowercase()).collect();
+    tag_filters.iter().all(|req| {
+        let req_low = req.trim().to_lowercase();
+        if exact {
+            lower_tags.iter().any(|t| t == &req_low)
+        } else {
+            lower_tags.iter().any(|t| t.contains(req_low.as_str()))
+        }
+    })
+}
+
+pub fn matches_status_filters(status: Option<&str>, status_filters: &[String]) -> bool {
+    if status_filters.is_empty() {
+        return true;
+    }
+    let Some(raw) = status else {
+        return false;
+    };
+    let norm = normalize_status_filter(raw);
+    if norm.is_empty() {
+        return false;
+    }
+    status_filters
+        .iter()
+        .any(|req| normalize_status_filter(req) == norm)
+}
+
+/// Safely builds an FTS5 `MATCH` expression from search terms (`"tok1"* AND "tok2"*`),
+/// stripping punctuation that could trigger FTS5 syntax errors while keeping Unicode letters/digits.
+pub fn build_fts5_match_expr(terms: &[String]) -> Option<String> {
+    let mut parts = Vec::new();
+    for term in terms {
+        for word in term.split_whitespace() {
+            let clean: String = word
+                .chars()
+                .filter(|c| c.is_alphanumeric() || *c == '_' || *c == '-')
+                .collect();
+            if clean.chars().any(|c| c.is_alphanumeric()) {
+                parts.push(format!("\"{clean}\"*"));
+            }
+        }
+    }
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join(" AND "))
+    }
 }
 
 /// UTF-8 / Cyrillic-safe case-insensitive snippet highlighting.
@@ -347,15 +411,13 @@ pub fn find_active_tag_token(input: &str, cursor_char_idx: usize) -> Option<Acti
             prefix: TagTokenPrefix::TagColon,
             query: tok[4..].trim_start_matches('#').to_string(),
         })
-    } else if let Some(rest) = tok.strip_prefix('#') {
-        Some(ActiveTagToken {
+    } else {
+        tok.strip_prefix('#').map(|rest| ActiveTagToken {
             byte_start,
             byte_end,
             prefix: TagTokenPrefix::Hash,
             query: rest.to_string(),
         })
-    } else {
-        None
     }
 }
 
@@ -510,5 +572,30 @@ mod tests {
         let (replaced2, cursor2) = replace_active_tag_token(tail, &tok2, "неделя");
         assert_eq!(replaced2, "задача #неделя ");
         assert_eq!(cursor2, replaced2.chars().count());
+    }
+
+    #[test]
+    fn search_filters_match_paths_tags_and_status_aliases() {
+        assert!(matches_path_filters("Work/Дорожная карта.md", &["work".into(), "карта".into()]));
+        assert!(!matches_path_filters("daily/2026.md", &["work".into()]));
+
+        let tags = vec!["Кино".to_string(), "weekly-review".to_string()];
+        assert!(matches_tag_filters(&tags, &["кино".into()], true));
+        assert!(!matches_tag_filters(&tags, &["weekly".into()], true));
+        assert!(matches_tag_filters(&tags, &["weekly".into()], false));
+
+        assert!(matches_status_filters(Some("in_progress"), &["в работе".into()]));
+        assert!(matches_status_filters(Some("doing"), &["in_progress".into()]));
+        assert!(!matches_status_filters(None, &["todo".into()]));
+        assert!(matches_status_filters(None, &[]));
+    }
+
+    #[test]
+    fn build_fts5_match_expr_sanitizes_quotes_punctuation_and_cyrillic() {
+        assert_eq!(
+            build_fts5_match_expr(&["\"Привет\":".into(), "мир?".into()]).as_deref(),
+            Some("\"Привет\"* AND \"мир\"*")
+        );
+        assert_eq!(build_fts5_match_expr(&["???".into(), "\"\"".into()]), None);
     }
 }

@@ -75,7 +75,7 @@ enum Block {
         depth: usize,
         spans: Vec<Span>,
     },
-    CodeBlock {
+    Code {
         lang: String,
         code: String,
     },
@@ -225,7 +225,7 @@ fn render_markdown_preview_inner(
     depth: usize,
 ) -> Option<PreviewAction> {
     let s = strings(lang);
-    let blocks = parse_blocks(body);
+    let blocks = parse_blocks_cached(body);
     let mut action: Option<PreviewAction> = None;
     let body_sz = font_size.clamp(7.5, 20.0);
 
@@ -552,7 +552,7 @@ fn render_markdown_preview_inner(
                 });
                 ui.add_space(4.0);
             }
-            Block::CodeBlock { lang: code_lang, code } => {
+            Block::Code { lang: code_lang, code } => {
                 if code_lang.trim().eq_ignore_ascii_case("secret") {
                     let block = krono_core::crypto::parse_secret_block(code);
                     let s = strings(lang);
@@ -700,13 +700,13 @@ fn render_markdown_preview_inner(
                             .id_salt(("code_block", depth, b_idx))
                             .show(ui, |ui| {
                                 let code_sz = (body_sz - 1.5).clamp(9.0, 14.5);
-                                let job = highlight_code_layout(
+                                let job = highlight_code_cached(
                                     code.trim_end_matches('\n'),
                                     code_lang,
                                     code_sz,
                                     p,
                                 );
-                                ui.label(job);
+                                ui.label((*job).clone());
                             });
                     });
                 ui.add_space(10.0);
@@ -737,7 +737,7 @@ fn render_markdown_preview_inner(
             }
             Block::Image { path, alt } => {
                 let s = strings(lang);
-                let avail_w = ui.available_width().min(680.0).max(160.0);
+                let avail_w = ui.available_width().clamp(160.0, 680.0);
                 if let Some((tex_id, img_sz)) = image_cache.get_or_load(ui.ctx(), vault_dir, path) {
                     let max_h = 420.0_f32;
                     let scale = (avail_w / img_sz.x.max(1.0))
@@ -1286,6 +1286,7 @@ fn render_md_table(
     }
 }
 
+#[allow(clippy::too_many_arguments)] // Internal UI text-span renderer
 fn render_spans(
     ui: &mut Ui,
     p: &ThemePalette,
@@ -1638,6 +1639,83 @@ fn push_text_with_wikilinks(
     }
 }
 
+fn fast_preview_hash(s: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    s.hash(&mut h);
+    h.finish()
+}
+
+fn parse_blocks_cached(body: &str) -> std::sync::Arc<Vec<Block>> {
+    use std::cell::RefCell;
+    use std::sync::Arc;
+    type Entry = (u64, usize, Arc<Vec<Block>>);
+    thread_local! {
+        static CACHE: RefCell<Vec<Entry>> = const { RefCell::new(Vec::new()) };
+    }
+    let key_h = fast_preview_hash(body);
+    let key_len = body.len();
+    CACHE.with(|cell| {
+        let mut list = cell.borrow_mut();
+        if let Some(pos) = list.iter().position(|(h, l, _)| *h == key_h && *l == key_len) {
+            let entry = list.remove(pos);
+            let blocks = entry.2.clone();
+            list.push(entry);
+            return blocks;
+        }
+        let blocks = Arc::new(parse_blocks(body));
+        if list.len() >= 16 {
+            list.remove(0);
+        }
+        list.push((key_h, key_len, blocks.clone()));
+        blocks
+    })
+}
+
+fn highlight_code_cached(
+    code: &str,
+    code_lang: &str,
+    code_sz: f32,
+    p: &ThemePalette,
+) -> std::sync::Arc<egui::text::LayoutJob> {
+    use std::cell::RefCell;
+    use std::hash::{Hash, Hasher};
+    use std::sync::Arc;
+    type Entry = (u64, usize, u32, bool, u64, Arc<egui::text::LayoutJob>);
+    thread_local! {
+        static CODE_CACHE: RefCell<Vec<Entry>> = const { RefCell::new(Vec::new()) };
+    }
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    code.hash(&mut h);
+    code_lang.hash(&mut h);
+    let code_hash = h.finish();
+    let mut ph = std::collections::hash_map::DefaultHasher::new();
+    p.bg_code.to_array().hash(&mut ph);
+    p.text_primary.to_array().hash(&mut ph);
+    p.text_muted.to_array().hash(&mut ph);
+    p.accent_text.to_array().hash(&mut ph);
+    let pal_hash = ph.finish();
+    let sz_bits = code_sz.to_bits();
+
+    CODE_CACHE.with(|cell| {
+        let mut list = cell.borrow_mut();
+        if let Some(pos) = list.iter().position(|(ch, l, sb, d, p_h, _)| {
+            *ch == code_hash && *l == code.len() && *sb == sz_bits && *d == p.is_dark && *p_h == pal_hash
+        }) {
+            let entry = list.remove(pos);
+            let job = entry.5.clone();
+            list.push(entry);
+            return job;
+        }
+        let job = Arc::new(highlight_code_layout(code, code_lang, code_sz, p));
+        if list.len() >= 32 {
+            list.remove(0);
+        }
+        list.push((code_hash, code.len(), sz_bits, p.is_dark, pal_hash, job.clone()));
+        job
+    })
+}
+
 fn parse_blocks(body: &str) -> Vec<Block> {
     let opts =
         Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
@@ -1815,7 +1893,7 @@ fn parse_blocks(body: &str) -> Vec<Block> {
                 }
                 TagEnd::CodeBlock => {
                     in_code_block = false;
-                    blocks.push(Block::CodeBlock {
+                    blocks.push(Block::Code {
                         lang: std::mem::take(&mut code_lang),
                         code: std::mem::take(&mut code_buf),
                     });
@@ -1903,10 +1981,10 @@ fn parse_blocks(body: &str) -> Vec<Block> {
                     blocks.push(Block::Rule);
                 }
             }
-            Event::InlineHtml(html) | Event::Html(html) => {
-                if !in_code_block && in_image.is_none() && is_html_br(&html) {
-                    current_spans.push(Span::LineBreak);
-                }
+            Event::InlineHtml(html) | Event::Html(html)
+                if !in_code_block && in_image.is_none() && is_html_br(&html) =>
+            {
+                current_spans.push(Span::LineBreak);
             }
             _ => {}
         }

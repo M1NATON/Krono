@@ -1,17 +1,12 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub enum NoteStatus {
+    #[default]
     Todo,
     InProgress,
     Done,
-}
-
-impl Default for NoteStatus {
-    fn default() -> Self {
-        Self::Todo
-    }
 }
 
 impl NoteStatus {

@@ -30,8 +30,8 @@ impl KronoApp {
                 }
                 self.view_mode = ViewMode::Canvas;
                 self.previous_view_mode = ViewMode::Canvas;
-                self.last_notes_tab_mode = ViewMode::Canvas;
-                self.last_notes_showing_list = false;
+                self.responsive.last_notes_tab_mode = ViewMode::Canvas;
+                self.responsive.last_notes_showing_list = false;
                 self.record_nav(NavTarget::Canvas(rel_path.to_string()));
             }
             Err(e) => self.push_toast(e, ToastKind::Error),
@@ -50,7 +50,7 @@ impl KronoApp {
                 stem
             };
         }
-        self.watcher.mark_internal_change();
+        let _write_guard = self.watcher.scoped_write();
         match save_canvas(&self.config.vault_dir, &rel_path, &self.active_canvas.doc) {
             Ok((modified, size)) => {
                 self.active_canvas.modified = modified;
@@ -60,7 +60,7 @@ impl KronoApp {
                 let _ = self
                     .index
                     .upsert_canvas(&rel_path, &self.active_canvas.doc, modified, size);
-                self.reload_index_caches();
+                self.reload_dirty_caches(super::DirtyCaches::CANVAS_SAVE);
                 self.refresh_document_derivations();
                 self.refresh_embedded_boards();
                 self.last_local_save_at = Some(Instant::now());
@@ -75,7 +75,7 @@ impl KronoApp {
         };
         let ts = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
         let copy_rel = conflict_path(&sel, &ts);
-        self.watcher.mark_internal_change();
+        let _write_guard = self.watcher.scoped_write();
         match save_canvas(&self.config.vault_dir, &copy_rel, &self.active_canvas.doc) {
             Ok((modified, size)) => {
                 let _ = self
@@ -161,7 +161,7 @@ impl KronoApp {
         };
         let target_arg = format!("{folder}/{title}");
         let existing = self.existing_paths_set();
-        self.watcher.mark_internal_change();
+        let _write_guard = self.watcher.scoped_write();
 
         match create_note_with_tags(
             &self.config.vault_dir,
@@ -348,7 +348,7 @@ impl KronoApp {
                 Ok(png_bytes) => {
                     let existing = self.existing_paths_set();
                     let stem = format!("paste-{}", chrono::Local::now().format("%Y%m%d-%H%M%S"));
-                    self.watcher.mark_internal_change();
+                    let _write_guard = self.watcher.scoped_write();
                     match save_image_bytes_to_assets(
                         &self.config.vault_dir,
                         &stem,
@@ -385,7 +385,7 @@ impl KronoApp {
                     continue;
                 }
                 let existing = self.existing_paths_set();
-                self.watcher.mark_internal_change();
+                let _write_guard = self.watcher.scoped_write();
                 match import_image_file_to_assets(&self.config.vault_dir, &path, &existing) {
                     Ok((rel_path, bytes, modified, size)) => {
                         let dims = image_dimensions_from_bytes(&bytes);
@@ -440,7 +440,7 @@ impl KronoApp {
                     continue;
                 }
                 let existing = self.existing_paths_set();
-                self.watcher.mark_internal_change();
+                let _write_guard = self.watcher.scoped_write();
                 match import_image_file_to_assets(&self.config.vault_dir, path, &existing) {
                     Ok((rel_path, bytes, modified, size)) => {
                         let dims = image_dimensions_from_bytes(&bytes);
@@ -479,7 +479,7 @@ impl KronoApp {
                     .and_then(|s| s.to_str())
                     .unwrap_or("dropped");
                 let existing = self.existing_paths_set();
-                self.watcher.mark_internal_change();
+                let _write_guard = self.watcher.scoped_write();
                 match save_image_bytes_to_assets(&self.config.vault_dir, stem, ext, &bytes, &existing) {
                     Ok((rel_path, modified, size)) => {
                         let dims = image_dimensions_from_bytes(&bytes);

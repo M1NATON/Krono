@@ -8,6 +8,9 @@ use krono_core::{
     markdown::{card_preview_excerpt, count_words, extract_wikilinks, TaskPriority},
     note::{parse_tags_value, NoteDocument, NoteMeta, NoteStatus},
     path::{vault_file_stem, VaultFileKind},
+    search::{
+        build_fts5_match_expr, matches_path_filters, matches_status_filters, matches_tag_filters,
+    },
     sync_plan::count_local_changes,
     tasks::{extract_tasks, TaskRecurrence},
 };
@@ -1214,29 +1217,17 @@ impl VaultIndex {
         }
 
         let matches_filters = |path: &str, status_raw: &str, tags_raw: &str| -> bool {
-            if !parsed.paths.is_empty() {
-                let path_lower = path.to_lowercase();
-                if !parsed.paths.iter().all(|pf| path_lower.contains(pf.as_str())) {
-                    return false;
-                }
+            if !matches_path_filters(path, &parsed.paths) {
+                return false;
             }
-            if !parsed.statuses.is_empty() {
-                let norm_status = status_raw.trim().to_lowercase().replace([' ', '-'], "_");
-                if norm_status.is_empty()
-                    || !parsed.statuses.iter().any(|sf| sf == &norm_status)
-                {
-                    return false;
-                }
+            let status_opt = (!status_raw.trim().is_empty()).then_some(status_raw);
+            if !matches_status_filters(status_opt, &parsed.statuses) {
+                return false;
             }
             if !parsed.tags.is_empty() {
                 let note_tags = parse_tags_value(tags_raw);
-                for req_tag in &parsed.tags {
-                    if !note_tags.iter().any(|nt| {
-                        let nt_low = nt.to_lowercase();
-                        nt_low.starts_with(req_tag.as_str()) || nt_low.contains(req_tag.as_str())
-                    }) {
-                        return false;
-                    }
+                if !matches_tag_filters(&note_tags, &parsed.tags, false) {
+                    return false;
                 }
             }
             true
@@ -1245,7 +1236,7 @@ impl VaultIndex {
         let fts_query_opt = if parsed.terms.is_empty() {
             None
         } else {
-            build_fts_query(&parsed.terms.join(" "))
+            build_fts5_match_expr(&parsed.terms)
         };
 
         let Some(fts_query) = fts_query_opt else {
@@ -1647,26 +1638,6 @@ fn row_to_note_meta(row: &rusqlite::Row<'_>) -> rusqlite::Result<NoteMeta> {
         pinned: row.get::<_, i64>(7).unwrap_or(0) != 0,
         board_order: row.get::<_, i64>(8).unwrap_or(0),
     })
-}
-
-/// Safely quotes user input tokens as FTS5 prefix queries (`"token"*`),
-/// preventing crashes on quotes, colons, hyphens, or boolean operators.
-pub fn build_fts_query(raw: &str) -> Option<String> {
-    let mut terms = Vec::new();
-    for part in raw.split_whitespace() {
-        let clean: String = part
-            .chars()
-            .filter(|c| c.is_alphanumeric() || *c == '_' || *c == '-')
-            .collect();
-        if clean.chars().any(|c| c.is_alphanumeric()) {
-            terms.push(format!("\"{}\"*", clean.replace('"', "")));
-        }
-    }
-    if terms.is_empty() {
-        None
-    } else {
-        Some(terms.join(" "))
-    }
 }
 
 #[cfg(test)]

@@ -681,14 +681,37 @@ pub fn render_markdown_editor_chunk(
     let font_size = prefs.font_size;
     let heading_serif = prefs.heading_serif;
     let palette = *p;
+    let pal_hash = editor_palette_hash(&palette);
+    let galley_cache_id = editor_id.with("editor_galley_cache");
     let mut layouter = |ui: &Ui, text: &dyn egui::TextBuffer, wrap_width: f32| {
-        let job = build_editor_layout_job(text.as_str(), wrap_width, font_size, heading_serif, &palette);
-        ui.fonts_mut(|f| f.layout_job(job))
+        let s_ref = text.as_str();
+        let key = (
+            fast_text_hash(s_ref),
+            s_ref.len(),
+            wrap_width.to_bits(),
+            font_size.to_bits(),
+            heading_serif,
+            pal_hash,
+        );
+        if let Some((cached_key, cached_galley)) = ui.data(|d| {
+            d.get_temp::<((u64, usize, u32, u32, bool, u64), std::sync::Arc<egui::Galley>)>(
+                galley_cache_id,
+            )
+        }) {
+            if cached_key == key {
+                return cached_galley;
+            }
+        }
+        let job = build_editor_layout_job(s_ref, wrap_width, font_size, heading_serif, &palette);
+        let galley = ui.fonts_mut(|f| f.layout_job(job));
+        ui.data_mut(|d| d.insert_temp(galley_cache_id, (key, galley.clone())));
+        galley
     };
 
-    let prev_body = ui
-        .data(|d| d.get_temp::<String>(prev_body_id))
-        .unwrap_or_else(|| body.clone());
+    let prev_body_opt = ui.data(|d| d.get_temp::<std::sync::Arc<String>>(prev_body_id));
+    let prev_body_existed = prev_body_opt.is_some();
+    let prev_body_arc = prev_body_opt.unwrap_or_else(|| std::sync::Arc::new(body.clone()));
+    let prev_body_ref: &str = prev_body_arc.as_str();
 
     let prev_cursor_vis = ui.visuals().text_cursor.clone();
     ui.visuals_mut().text_cursor.stroke = Stroke::NONE;
@@ -722,7 +745,7 @@ pub fn render_markdown_editor_chunk(
         let clip = ui.clip_rect();
         if let Some(pos) = ui.ctx().input(|i| i.pointer.latest_pos()) {
             const EDGE: f32 = 44.0;
-            let dt = ui.ctx().input(|i| i.stable_dt).clamp(0.001, 0.05);
+            let dt = ui.ctx().input(|i| i.unstable_dt).clamp(0.0005, 0.05);
             if pos.y > clip.bottom() - EDGE {
                 let factor = ((pos.y - (clip.bottom() - EDGE)) / EDGE).clamp(0.18, 3.5);
                 ui.scroll_with_delta_animation(
@@ -784,10 +807,10 @@ pub fn render_markdown_editor_chunk(
         if !(was_popup_open && (pop_enter || pop_tab)) {
             let mut next_cursor: Option<usize> = None;
             if prefs.md_auto_lists {
-                next_cursor = handle_auto_list_on_enter(&prev_body, body, cur_idx);
+                next_cursor = handle_auto_list_on_enter(prev_body_ref, body, cur_idx);
             }
             if next_cursor.is_none() && prefs.md_auto_pairs {
-                next_cursor = handle_auto_pair(&prev_body, body, cur_idx);
+                next_cursor = handle_auto_pair(prev_body_ref, body, cur_idx);
             }
             if let Some(nc) = next_cursor {
                 let cc = egui::text::CCursor::new(nc);
@@ -799,7 +822,7 @@ pub fn render_markdown_editor_chunk(
                 cur_idx = nc;
             }
         }
-        undo_hist.record_typing(&prev_body, body, pre_cursor, cur_idx, Instant::now());
+        undo_hist.record_typing(prev_body_ref, body, pre_cursor, cur_idx, Instant::now());
     }
 
     paint_smooth_caret(ui, p, editor_id, &output);
@@ -837,18 +860,65 @@ pub fn render_markdown_editor_chunk(
         let spell_clip = ui.clip_rect().intersect(output.response.rect);
         let spell_painter = ui.painter().with_clip_rect(spell_clip);
         let wave_color = p.danger;
-        for sp in extract_spell_spans(body) {
-            if !spellchecker.is_word_correct(&sp.word) {
-                let rects = word_galley_rects(&output.galley, output.galley_pos, sp.char_start, sp.char_end);
-                let cursor_inside = editor_focused_now
-                    && caret_char.is_some_and(|c| c >= sp.char_start && c <= sp.char_end);
-                if !cursor_inside {
-                    for r in &rects {
-                        draw_wavy_underline(&spell_painter, r.left(), r.right(), r.bottom() - 1.0, wave_color);
-                    }
-                }
-                misspelled_rects.push((sp, rects));
+        let spell_cache_id = editor_id.with("spell_misspelled_cache");
+        let spell_key = (fast_text_hash(body), body.len(), spellchecker.revision());
+        let misspelled = if let Some((k, cached)) = ui.data(|d| {
+            d.get_temp::<((u64, usize, u64), std::sync::Arc<Vec<SpellWordSpan>>)>(spell_cache_id)
+        }) {
+            if k == spell_key {
+                cached
+            } else {
+                let list = std::sync::Arc::new(
+                    extract_spell_spans(body)
+                        .into_iter()
+                        .filter(|sp| !spellchecker.is_word_correct(&sp.word))
+                        .collect::<Vec<_>>(),
+                );
+                ui.data_mut(|d| d.insert_temp(spell_cache_id, (spell_key, list.clone())));
+                list
             }
+        } else {
+            let list = std::sync::Arc::new(
+                extract_spell_spans(body)
+                    .into_iter()
+                    .filter(|sp| !spellchecker.is_word_correct(&sp.word))
+                    .collect::<Vec<_>>(),
+            );
+            ui.data_mut(|d| d.insert_temp(spell_cache_id, (spell_key, list.clone())));
+            list
+        };
+
+        let top_cc = output
+            .galley
+            .cursor_from_pos(vec2(0.0, (spell_clip.top() - output.galley_pos.y - 24.0).max(0.0)));
+        let bot_cc = output.galley.cursor_from_pos(vec2(
+            output.galley.size().x,
+            (spell_clip.bottom() - output.galley_pos.y + 24.0).max(0.0),
+        ));
+        let vis_start = top_cc.index.0;
+        let vis_end = bot_cc.index.0;
+
+        for sp in misspelled.iter() {
+            let in_visible = sp.char_end >= vis_start && sp.char_start <= vis_end;
+            let cursor_inside = editor_focused_now
+                && caret_char.is_some_and(|c| c >= sp.char_start && c <= sp.char_end);
+            if !in_visible && !cursor_inside {
+                continue;
+            }
+            let rects =
+                word_galley_rects(&output.galley, output.galley_pos, sp.char_start, sp.char_end);
+            if !cursor_inside {
+                for r in &rects {
+                    draw_wavy_underline(
+                        &spell_painter,
+                        r.left(),
+                        r.right(),
+                        r.bottom() - 1.0,
+                        wave_color,
+                    );
+                }
+            }
+            misspelled_rects.push((sp.clone(), rects));
         }
     }
 
@@ -1061,7 +1131,9 @@ pub fn render_markdown_editor_chunk(
         let _ = tail_rect;
     }
 
-    ui.data_mut(|d| d.insert_temp(prev_body_id, body.clone()));
+    if changed || !prev_body_existed {
+        ui.data_mut(|d| d.insert_temp(prev_body_id, std::sync::Arc::new(body.clone())));
+    }
 
     // Floating Slash / Wikilink Assist Popup near Caret
     let mut next_popup_open = false;
@@ -1228,6 +1300,27 @@ fn replace_char_span_in_body(
     }
 }
 
+fn fast_text_hash(s: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    s.hash(&mut h);
+    h.finish()
+}
+
+fn editor_palette_hash(p: &ThemePalette) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    p.is_dark.hash(&mut h);
+    p.text_primary.to_array().hash(&mut h);
+    p.text_secondary.to_array().hash(&mut h);
+    p.text_muted.to_array().hash(&mut h);
+    p.accent_text.to_array().hash(&mut h);
+    p.bg_code.to_array().hash(&mut h);
+    p.bg_elevated.to_array().hash(&mut h);
+    p.border_subtle.to_array().hash(&mut h);
+    h.finish()
+}
+
 fn word_galley_rects(
     galley: &egui::Galley,
     galley_pos: egui::Pos2,
@@ -1333,7 +1426,7 @@ fn apply_smart_cleanup(
         let bs = char_to_byte(body, a);
         let be = char_to_byte(body, b);
         let cleaned = smart_markdown_cleanup(&body[bs..be], lang);
-        if cleaned == &body[bs..be] {
+        if cleaned == body[bs..be] {
             return false;
         }
         body.replace_range(bs..be, &cleaned);
@@ -1718,13 +1811,13 @@ fn detect_task_line(line: &str) -> Option<(&str, &str, bool)> {
     let trimmed = line.trim_start();
     let indent = line.len() - trimmed.len();
     for pat in ["- [ ] ", "* [ ] "] {
-        if trimmed.starts_with(pat) {
-            return Some((&line[..indent + pat.len()], &trimmed[pat.len()..], false));
+        if let Some(after) = trimmed.strip_prefix(pat) {
+            return Some((&line[..indent + pat.len()], after, false));
         }
     }
     for pat in ["- [x] ", "- [X] ", "* [x] ", "* [X] "] {
-        if trimmed.starts_with(pat) {
-            return Some((&line[..indent + pat.len()], &trimmed[pat.len()..], true));
+        if let Some(after) = trimmed.strip_prefix(pat) {
+            return Some((&line[..indent + pat.len()], after, true));
         }
     }
     None
@@ -1751,90 +1844,93 @@ fn append_inline_markdown(
     while i < line.len() {
         let rest = &line[i..];
 
-        if rest.starts_with("[[") {
-            if let Some(end_rel) = rest[2..].find("]]") {
-                if !rest[2..2 + end_rel].contains('\n') {
-                    if i > plain_start {
-                        job.append(&line[plain_start..i], 0.0, base.clone());
-                    }
-                    let span_len = 2 + end_rel + 2;
-                    job.append(
-                        &line[i..i + span_len],
-                        0.0,
-                        TextFormat {
-                            font_id: font_medium(base.font_id.size),
-                            color: p.accent_text,
-                            background: with_alpha(p.accent_soft, 0.45),
-                            line_height: base.line_height,
-                            ..Default::default()
-                        },
-                    );
-                    i += span_len;
-                    plain_start = i;
-                    continue;
-                }
+        if let Some(end_rel) = rest
+            .strip_prefix("[[")
+            .and_then(|s| s.find("]]"))
+            .filter(|&e| !rest[2..2 + e].contains('\n'))
+        {
+            if i > plain_start {
+                job.append(&line[plain_start..i], 0.0, base.clone());
             }
+            let span_len = 2 + end_rel + 2;
+            job.append(
+                &line[i..i + span_len],
+                0.0,
+                TextFormat {
+                    font_id: font_medium(base.font_id.size),
+                    color: p.accent_text,
+                    background: with_alpha(p.accent_soft, 0.45),
+                    line_height: base.line_height,
+                    ..Default::default()
+                },
+            );
+            i += span_len;
+            plain_start = i;
+            continue;
         }
 
-        if rest.starts_with('`') && !rest.starts_with("``") {
-            if let Some(end_rel) = rest[1..].find('`') {
-                if i > plain_start {
-                    job.append(&line[plain_start..i], 0.0, base.clone());
-                }
-                let span_len = 1 + end_rel + 1;
-                job.append(
-                    &line[i..i + span_len],
-                    0.0,
-                    TextFormat {
-                        font_id: FontId::monospace((base.font_id.size - 1.5).max(12.0)),
-                        color: p.accent_text,
-                        background: with_alpha(p.bg_code, 0.55),
-                        line_height: base.line_height,
-                        ..Default::default()
-                    },
-                );
-                i += span_len;
-                plain_start = i;
-                continue;
+        if let Some(end_rel) = (!rest.starts_with("``"))
+            .then(|| rest.strip_prefix('`'))
+            .flatten()
+            .and_then(|s| s.find('`'))
+        {
+            if i > plain_start {
+                job.append(&line[plain_start..i], 0.0, base.clone());
             }
+            let span_len = 1 + end_rel + 1;
+            job.append(
+                &line[i..i + span_len],
+                0.0,
+                TextFormat {
+                    font_id: FontId::monospace((base.font_id.size - 1.5).max(12.0)),
+                    color: p.accent_text,
+                    background: with_alpha(p.bg_code, 0.55),
+                    line_height: base.line_height,
+                    ..Default::default()
+                },
+            );
+            i += span_len;
+            plain_start = i;
+            continue;
         }
 
-        if rest.starts_with("**") {
-            if let Some(end_rel) = rest[2..].find("**") {
-                if end_rel > 0 {
-                    if i > plain_start {
-                        job.append(&line[plain_start..i], 0.0, base.clone());
-                    }
-                    let span_len = 2 + end_rel + 2;
-                    let mut bold_fmt = base.clone();
-                    bold_fmt.font_id = font_bold(base.font_id.size);
-                    job.append(&line[i..i + 2], 0.0, muted_marker(base, p));
-                    job.append(&line[i + 2..i + 2 + end_rel], 0.0, bold_fmt);
-                    job.append(&line[i + 2 + end_rel..i + span_len], 0.0, muted_marker(base, p));
-                    i += span_len;
-                    plain_start = i;
-                    continue;
-                }
+        if let Some(end_rel) = rest
+            .strip_prefix("**")
+            .and_then(|s| s.find("**"))
+            .filter(|&e| e > 0)
+        {
+            if i > plain_start {
+                job.append(&line[plain_start..i], 0.0, base.clone());
             }
+            let span_len = 2 + end_rel + 2;
+            let mut bold_fmt = base.clone();
+            bold_fmt.font_id = font_bold(base.font_id.size);
+            job.append(&line[i..i + 2], 0.0, muted_marker(base, p));
+            job.append(&line[i + 2..i + 2 + end_rel], 0.0, bold_fmt);
+            job.append(&line[i + 2 + end_rel..i + span_len], 0.0, muted_marker(base, p));
+            i += span_len;
+            plain_start = i;
+            continue;
         }
 
-        if rest.starts_with('*') && !rest.starts_with("**") {
-            if let Some(end_rel) = rest[1..].find('*') {
-                if end_rel > 0 {
-                    if i > plain_start {
-                        job.append(&line[plain_start..i], 0.0, base.clone());
-                    }
-                    let span_len = 1 + end_rel + 1;
-                    let mut it_fmt = base.clone();
-                    it_fmt.italics = true;
-                    job.append(&line[i..i + 1], 0.0, muted_marker(base, p));
-                    job.append(&line[i + 1..i + 1 + end_rel], 0.0, it_fmt);
-                    job.append(&line[i + 1 + end_rel..i + span_len], 0.0, muted_marker(base, p));
-                    i += span_len;
-                    plain_start = i;
-                    continue;
-                }
+        if let Some(end_rel) = (!rest.starts_with("**"))
+            .then(|| rest.strip_prefix('*'))
+            .flatten()
+            .and_then(|s| s.find('*'))
+            .filter(|&e| e > 0)
+        {
+            if i > plain_start {
+                job.append(&line[plain_start..i], 0.0, base.clone());
             }
+            let span_len = 1 + end_rel + 1;
+            let mut it_fmt = base.clone();
+            it_fmt.italics = true;
+            job.append(&line[i..i + 1], 0.0, muted_marker(base, p));
+            job.append(&line[i + 1..i + 1 + end_rel], 0.0, it_fmt);
+            job.append(&line[i + 1 + end_rel..i + span_len], 0.0, muted_marker(base, p));
+            i += span_len;
+            plain_start = i;
+            continue;
         }
 
         let ch_len = rest.chars().next().map(|c| c.len_utf8()).unwrap_or(1);

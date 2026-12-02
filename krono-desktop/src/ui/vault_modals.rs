@@ -50,6 +50,8 @@ pub fn render_vault_crypto_modal(
         return false;
     };
     let s = strings(lang);
+    let vault_unlocked = state.is_unlocked();
+    let needs_password_inputs = !matches!(kind, CryptoModalKind::CreateEncrypted) || !vault_unlocked;
     let mut submit = false;
     let mut cancel = false;
 
@@ -109,53 +111,72 @@ pub fn render_vault_crypto_modal(
                                 .color(p.text_secondary),
                         );
                         ui.add_space(4.0);
-                        ui.add(
+                        let title_resp = ui.add(
                             egui::TextEdit::singleline(&mut state.title_draft)
                                 .desired_width(f32::INFINITY)
                                 .font(font_body(13.5)),
                         );
+                        if !needs_password_inputs
+                            && title_resp.lost_focus()
+                            && ui.input(|i| i.key_pressed(egui::Key::Enter))
+                        {
+                            submit = true;
+                        }
                         ui.add_space(10.0);
                     }
 
-                    ui.label(
-                        egui::RichText::new(s.vault_master_pw_label)
-                            .font(font_medium(12.5))
-                            .color(p.text_secondary),
-                    );
-                    ui.add_space(4.0);
-                    let pw_resp = ui.add(
-                        egui::TextEdit::singleline(&mut *state.password_draft)
-                            .password(true)
-                            .desired_width(f32::INFINITY)
-                            .font(font_body(13.5)),
-                    );
-                    if matches!(kind, CryptoModalKind::Unlock { .. })
-                        && pw_resp.lost_focus()
-                        && ui.input(|i| i.key_pressed(egui::Key::Enter))
-                    {
-                        submit = true;
-                    }
-
-                    if matches!(
-                        kind,
-                        CryptoModalKind::CreateEncrypted | CryptoModalKind::EncryptExisting { .. }
-                    ) {
-                        ui.add_space(10.0);
+                    if needs_password_inputs {
                         ui.label(
-                            egui::RichText::new(s.vault_confirm_pw_label)
+                            egui::RichText::new(s.vault_master_pw_label)
                                 .font(font_medium(12.5))
                                 .color(p.text_secondary),
                         );
                         ui.add_space(4.0);
-                        let c_resp = ui.add(
-                            egui::TextEdit::singleline(&mut *state.confirm_draft)
+                        let pw_resp = ui.add(
+                            egui::TextEdit::singleline(&mut *state.password_draft)
                                 .password(true)
                                 .desired_width(f32::INFINITY)
                                 .font(font_body(13.5)),
                         );
-                        if c_resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                        if matches!(kind, CryptoModalKind::Unlock { .. })
+                            && pw_resp.lost_focus()
+                            && ui.input(|i| i.key_pressed(egui::Key::Enter))
+                        {
                             submit = true;
                         }
+
+                        if matches!(
+                            kind,
+                            CryptoModalKind::CreateEncrypted | CryptoModalKind::EncryptExisting { .. }
+                        ) {
+                            ui.add_space(10.0);
+                            ui.label(
+                                egui::RichText::new(s.vault_confirm_pw_label)
+                                    .font(font_medium(12.5))
+                                    .color(p.text_secondary),
+                            );
+                            ui.add_space(4.0);
+                            let c_resp = ui.add(
+                                egui::TextEdit::singleline(&mut *state.confirm_draft)
+                                    .password(true)
+                                    .desired_width(f32::INFINITY)
+                                    .font(font_body(13.5)),
+                            );
+                            if c_resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))
+                            {
+                                submit = true;
+                            }
+                        }
+                    } else {
+                        let hint = match lang {
+                            Lang::Ru => "Будет использован активный ключ сейфа",
+                            Lang::En => "Will use the active vault key",
+                        };
+                        ui.label(
+                            egui::RichText::new(hint)
+                                .font(font_body(12.0))
+                                .color(p.text_muted),
+                        );
                     }
 
                     if let Some(err) = &state.modal_error {

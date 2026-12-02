@@ -217,7 +217,7 @@ impl KronoApp {
                     self.dirty = false;
                     self.external_conflict_open_note = false;
                     self.last_edit_at = None;
-                    self.reload_index_caches();
+                    self.reload_dirty_caches(super::DirtyCaches::NOTE_CONTENT_SAVE);
                     self.refresh_document_derivations();
                     self.last_local_save_at = Some(Instant::now());
                 }
@@ -228,7 +228,7 @@ impl KronoApp {
             return;
         }
 
-        self.watcher.mark_internal_change();
+        let _write_guard = self.watcher.scoped_write();
         match save_note(&self.config.vault_dir, &rel_path, &self.current_doc) {
             Ok((modified, size)) => {
                 self.current_modified = modified;
@@ -238,7 +238,7 @@ impl KronoApp {
                 let _ = self
                     .index
                     .upsert_note(&rel_path, &self.current_doc, modified, size);
-                self.reload_index_caches();
+                self.reload_dirty_caches(super::DirtyCaches::NOTE_CONTENT_SAVE);
                 self.refresh_document_derivations();
                 self.refresh_embedded_boards();
                 self.last_local_save_at = Some(Instant::now());
@@ -414,7 +414,7 @@ impl KronoApp {
         };
 
         let existing = self.existing_paths_set();
-        self.watcher.mark_internal_change();
+        let _write_guard = self.watcher.scoped_write();
         match create_note_with_tags(
             &self.config.vault_dir,
             &target_arg,
@@ -450,7 +450,7 @@ impl KronoApp {
     ) {
         self.flush_unsaved_documents();
         let existing = self.existing_paths_set();
-        self.watcher.mark_internal_change();
+        let _write_guard = self.watcher.scoped_write();
         match create_note_with_tags(&self.config.vault_dir, title, status, tags, body, &existing) {
             Ok((rel_path, doc, modified, size)) => {
                 let _ = self.index.upsert_note(&rel_path, &doc, modified, size);
@@ -464,8 +464,8 @@ impl KronoApp {
                 self.refresh_document_derivations();
                 self.view_mode = ViewMode::Editor;
                 self.previous_view_mode = ViewMode::Editor;
-                self.last_notes_tab_mode = ViewMode::Editor;
-                self.last_notes_showing_list = false;
+                self.responsive.last_notes_tab_mode = ViewMode::Editor;
+                self.responsive.last_notes_showing_list = false;
                 self.editor_mode = EditorMode::Edit;
             }
             Err(e) => self.push_toast(e, ToastKind::Error),
@@ -532,7 +532,7 @@ impl KronoApp {
             format!("{}/{}", effective_folder.trim_matches('/'), title.trim())
         };
         let existing = self.existing_paths_set();
-        self.watcher.mark_internal_change();
+        let _write_guard = self.watcher.scoped_write();
 
         match kind {
             CreateItemKind::Note => {
@@ -568,9 +568,9 @@ impl KronoApp {
                         self.refresh_embedded_boards();
                         self.view_mode = ViewMode::Editor;
                         self.previous_view_mode = ViewMode::Editor;
-                        self.last_notes_tab_mode = ViewMode::Editor;
-                        self.last_notes_showing_list = false;
-                        self.mobile_showing_list = false;
+                        self.responsive.last_notes_tab_mode = ViewMode::Editor;
+                        self.responsive.last_notes_showing_list = false;
+                        self.responsive.mobile_showing_list = false;
                         self.editor_mode = EditorMode::Edit;
                         self.focus_body_next = true;
                         self.view_anim_at = Some(Instant::now());
@@ -609,9 +609,9 @@ impl KronoApp {
                         self.expand_parents(&rel_path);
                         self.view_mode = ViewMode::Collection;
                         self.previous_view_mode = ViewMode::Collection;
-                        self.last_notes_tab_mode = ViewMode::Collection;
-                        self.last_notes_showing_list = false;
-                        self.mobile_showing_list = false;
+                        self.responsive.last_notes_tab_mode = ViewMode::Collection;
+                        self.responsive.last_notes_showing_list = false;
+                        self.responsive.mobile_showing_list = false;
                         self.view_anim_at = Some(Instant::now());
                         self.last_local_save_at = Some(Instant::now());
                         self.record_nav(NavTarget::Collection(rel_path));
@@ -639,9 +639,9 @@ impl KronoApp {
                         self.expand_parents(&rel_path);
                         self.view_mode = ViewMode::Canvas;
                         self.previous_view_mode = ViewMode::Canvas;
-                        self.last_notes_tab_mode = ViewMode::Canvas;
-                        self.last_notes_showing_list = false;
-                        self.mobile_showing_list = false;
+                        self.responsive.last_notes_tab_mode = ViewMode::Canvas;
+                        self.responsive.last_notes_showing_list = false;
+                        self.responsive.mobile_showing_list = false;
                         self.view_anim_at = Some(Instant::now());
                         self.last_local_save_at = Some(Instant::now());
                         self.record_nav(NavTarget::Canvas(rel_path));
@@ -658,7 +658,7 @@ impl KronoApp {
             self.save_current_note();
             return;
         }
-        self.watcher.mark_internal_change();
+        let _write_guard = self.watcher.scoped_write();
         match read_note(&self.config.vault_dir, rel_path) {
             Ok((mut doc, _, _)) => {
                 doc.frontmatter.status = new_status;
@@ -692,7 +692,7 @@ impl KronoApp {
     }
 
     pub(super) fn apply_board_column_order(&mut self, status: NoteStatus, ordered_paths: &[String]) {
-        self.watcher.mark_internal_change();
+        let _write_guard = self.watcher.scoped_write();
         let mut any_changed = false;
         for (idx, rel_path) in ordered_paths.iter().enumerate() {
             let new_order = ((idx + 1) * 10) as i64;
@@ -808,8 +808,8 @@ impl KronoApp {
             self.open_note(&rel);
             self.view_mode = ViewMode::Editor;
             self.previous_view_mode = ViewMode::Editor;
-            self.last_notes_tab_mode = ViewMode::Editor;
-            self.last_notes_showing_list = false;
+            self.responsive.last_notes_tab_mode = ViewMode::Editor;
+            self.responsive.last_notes_showing_list = false;
             self.focus_body_next = true;
             return;
         }
@@ -817,7 +817,7 @@ impl KronoApp {
         if self.dirty {
             self.save_current_note();
         }
-        self.watcher.mark_internal_change();
+        let _write_guard = self.watcher.scoped_write();
         match create_daily_note_with_template(
             &self.config.vault_dir,
             date,
@@ -842,8 +842,8 @@ impl KronoApp {
                 self.refresh_document_derivations();
                 self.view_mode = ViewMode::Editor;
                 self.previous_view_mode = ViewMode::Editor;
-                self.last_notes_tab_mode = ViewMode::Editor;
-                self.last_notes_showing_list = false;
+                self.responsive.last_notes_tab_mode = ViewMode::Editor;
+                self.responsive.last_notes_showing_list = false;
                 self.editor_mode = EditorMode::Edit;
                 self.focus_body_next = true;
                 self.record_nav(NavTarget::Note(res.day_path));
@@ -858,7 +858,7 @@ impl KronoApp {
         };
         let ts = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
         let copy_rel = conflict_path(&sel, &ts);
-        self.watcher.mark_internal_change();
+        let _write_guard = self.watcher.scoped_write();
         match save_note(&self.config.vault_dir, &copy_rel, &self.current_doc) {
             Ok((modified, size)) => {
                 let _ = self

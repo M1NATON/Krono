@@ -20,6 +20,15 @@ pub struct SyncWorker {
     busy: bool,
 }
 
+pub struct SyncRequest {
+    pub vault_dir: PathBuf,
+    pub base_hashes: HashMap<String, String>,
+    pub repo: String,
+    pub branch: String,
+    pub token: Zeroizing<String>,
+    pub lang: Lang,
+}
+
 impl SyncWorker {
     pub fn new() -> Self {
         let (tx, rx) = mpsc::channel();
@@ -56,16 +65,7 @@ impl SyncWorker {
             .ok();
     }
 
-    pub fn start_sync(
-        &mut self,
-        vault_dir: PathBuf,
-        base_hashes: HashMap<String, String>,
-        repo: String,
-        branch: String,
-        token: Zeroizing<String>,
-        lang: Lang,
-        ctx: egui::Context,
-    ) {
+    pub fn start_sync(&mut self, req: SyncRequest, ctx: egui::Context) {
         if self.busy {
             return;
         }
@@ -74,8 +74,14 @@ impl SyncWorker {
         std::thread::Builder::new()
             .name("krono-github-sync".into())
             .spawn(move || {
-                let res =
-                    sync_with_github(&vault_dir, &base_hashes, &repo, &branch, &token, lang);
+                let res = sync_with_github(
+                    &req.vault_dir,
+                    &req.base_hashes,
+                    &req.repo,
+                    &req.branch,
+                    &req.token,
+                    req.lang,
+                );
                 let _ = tx.send(SyncEvent::SyncResult(res));
                 ctx.request_repaint();
             })

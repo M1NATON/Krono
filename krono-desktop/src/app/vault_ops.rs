@@ -38,10 +38,8 @@ pub(super) fn nav_target_from_key(k: &str) -> Option<NavTarget> {
         Some(NavTarget::Note(p.to_string()))
     } else if let Some(p) = k.strip_prefix("col:") {
         Some(NavTarget::Collection(p.to_string()))
-    } else if let Some(p) = k.strip_prefix("canvas:") {
-        Some(NavTarget::Canvas(p.to_string()))
     } else {
-        None
+        k.strip_prefix("canvas:").map(|p| NavTarget::Canvas(p.to_string()))
     }
 }
 
@@ -267,13 +265,14 @@ impl KronoApp {
             tag_mode: self.tag_filter_mode,
         };
         next.table = crate::config::TableFilterState {
-            filter_query: self.table_filter_query.clone(),
+            filter_query: self.table_ui.filter_query.clone(),
             status_filter: self
-                .table_status_filter
+                .table_ui
+                .status_filter
                 .map(|st| st.as_yaml_str().to_string()),
-            sort: self.table_sort,
+            sort: self.table_ui.sort,
         };
-        next.board_sort = self.board_sort;
+        next.board_sort = self.board_ui.sort;
         if let Some(ref path) = self.active_collection.path {
             next.collections
                 .insert(path.clone(), self.active_collection.to_filter_state());
@@ -477,7 +476,7 @@ impl KronoApp {
                 }
                 self.view_mode = ViewMode::Editor;
                 self.previous_view_mode = ViewMode::Editor;
-                self.last_notes_tab_mode = ViewMode::Editor;
+                self.responsive.last_notes_tab_mode = ViewMode::Editor;
             }
             NavTarget::Collection(p) => self.open_collection(&p),
             NavTarget::Canvas(p) => self.open_canvas(&p),
@@ -493,9 +492,9 @@ impl KronoApp {
             }
         }
         self.nav_suppress_push = false;
-        self.mobile_showing_list = false;
-        self.drawer_sidebar_open = false;
-        self.drawer_inspector_open = false;
+        self.responsive.mobile_showing_list = false;
+        self.responsive.drawer_sidebar_open = false;
+        self.responsive.drawer_inspector_open = false;
     }
 
     pub(super) fn build_recent_tab_items(&self) -> Vec<RecentTabItem> {
@@ -570,7 +569,7 @@ impl KronoApp {
     }
 
     pub(super) fn delete_single_asset(&mut self, rel_path: &str) {
-        self.watcher.mark_internal_change();
+        let _write_guard = self.watcher.scoped_write();
         match delete_note(&self.config.vault_dir, rel_path) {
             Ok(()) => {
                 let _ = self.index.remove_asset(rel_path);
@@ -593,7 +592,7 @@ impl KronoApp {
         if unused.is_empty() {
             return;
         }
-        self.watcher.mark_internal_change();
+        let _write_guard = self.watcher.scoped_write();
         for rel in unused {
             if delete_note(&self.config.vault_dir, &rel).is_ok() {
                 let _ = self.index.remove_asset(&rel);
@@ -621,7 +620,7 @@ impl KronoApp {
                 self.save_current_canvas();
             }
             let existing = self.existing_paths_set();
-            self.watcher.mark_internal_change();
+            let _write_guard = self.watcher.scoped_write();
             match rename_canvas(&self.config.vault_dir, old_path, new_title, &existing) {
                 Ok((new_path, doc, modified, size)) => {
                     if new_path != old_path {
@@ -652,7 +651,7 @@ impl KronoApp {
                 self.save_current_collection();
             }
             let existing = self.existing_paths_set();
-            self.watcher.mark_internal_change();
+            let _write_guard = self.watcher.scoped_write();
             match rename_collection(&self.config.vault_dir, old_path, new_title, &existing) {
                 Ok((new_path, doc, modified, size, kind)) => {
                     if new_path != old_path {
@@ -681,7 +680,7 @@ impl KronoApp {
         }
         let old_meta = self.notes.iter().find(|n| n.path == old_path).cloned();
         let existing = self.existing_paths_set();
-        self.watcher.mark_internal_change();
+        let _write_guard = self.watcher.scoped_write();
         match rename_note(&self.config.vault_dir, old_path, new_title, &existing) {
             Ok((new_path, doc, modified, size)) => {
                 if new_path != old_path {
@@ -805,7 +804,7 @@ impl KronoApp {
                 self.save_current_canvas();
                 return;
             }
-            self.watcher.mark_internal_change();
+            let _write_guard = self.watcher.scoped_write();
             match read_canvas(&self.config.vault_dir, rel_path) {
                 Ok((mut doc, _, _)) => {
                     doc.pinned = !doc.pinned;
@@ -828,7 +827,7 @@ impl KronoApp {
                 self.save_current_collection();
                 return;
             }
-            self.watcher.mark_internal_change();
+            let _write_guard = self.watcher.scoped_write();
             match read_collection(&self.config.vault_dir, rel_path) {
                 Ok((mut doc, _, _, kind)) => {
                     doc.pinned = !doc.pinned;
@@ -847,7 +846,7 @@ impl KronoApp {
             self.save_current_note();
             return;
         }
-        self.watcher.mark_internal_change();
+        let _write_guard = self.watcher.scoped_write();
         match read_note(&self.config.vault_dir, rel_path) {
             Ok((mut doc, _, _)) => {
                 doc.frontmatter.pinned = !doc.frontmatter.pinned;
@@ -870,7 +869,7 @@ impl KronoApp {
             if self.active_canvas.dirty && self.active_canvas.path.as_deref() == Some(rel_path) {
                 self.save_current_canvas();
             }
-            self.watcher.mark_internal_change();
+            let _write_guard = self.watcher.scoped_write();
             match duplicate_canvas(&self.config.vault_dir, rel_path, &existing) {
                 Ok((new_path, doc, modified, size)) => {
                     let _ = self.index.upsert_canvas(&new_path, &doc, modified, size);
@@ -888,7 +887,7 @@ impl KronoApp {
             if self.active_collection.dirty && self.active_collection.path.as_deref() == Some(rel_path) {
                 self.save_current_collection();
             }
-            self.watcher.mark_internal_change();
+            let _write_guard = self.watcher.scoped_write();
             match duplicate_collection(&self.config.vault_dir, rel_path, &existing) {
                 Ok((new_path, doc, modified, size, kind)) => {
                     let _ = self.index.upsert_collection(&new_path, kind, &doc, modified, size);
@@ -903,7 +902,7 @@ impl KronoApp {
         if self.dirty && self.selected_path.as_deref() == Some(rel_path) {
             self.save_current_note();
         }
-        self.watcher.mark_internal_change();
+        let _write_guard = self.watcher.scoped_write();
         match duplicate_note(&self.config.vault_dir, rel_path, &existing) {
             Ok((new_path, doc, modified, size)) => {
                 let _ = self.index.upsert_note(&new_path, &doc, modified, size);
@@ -918,7 +917,7 @@ impl KronoApp {
         let kind = VaultFileKind::from_path(rel_path);
         let is_collection = matches!(kind, Some(VaultFileKind::Board | VaultFileKind::Table));
         let is_canvas = kind == Some(VaultFileKind::Canvas);
-        self.watcher.mark_internal_change();
+        let _write_guard = self.watcher.scoped_write();
         match delete_note(&self.config.vault_dir, rel_path) {
             Ok(()) => {
                 let target = if is_canvas {
@@ -952,7 +951,7 @@ impl KronoApp {
 
     pub(super) fn delete_folder(&mut self, folder: &str) {
         self.flush_unsaved_documents();
-        self.watcher.mark_internal_change();
+        let _write_guard = self.watcher.scoped_write();
         match delete_vault_folder(&self.config.vault_dir, folder) {
             Ok(removed) => {
                 let prefix = format!("{folder}/");
@@ -1089,7 +1088,7 @@ impl KronoApp {
     pub(super) fn move_item_to_folder(&mut self, old_path: &str, target_folder: &str) {
         self.flush_unsaved_documents();
         let existing = self.existing_paths_set();
-        self.watcher.mark_internal_change();
+        let _write_guard = self.watcher.scoped_write();
 
         let (new_path, kind, modified, size) = match move_vault_file_to_folder(
             &self.config.vault_dir,

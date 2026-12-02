@@ -556,6 +556,7 @@ pub fn segmented_control<T: Copy + PartialEq>(
     changed
 }
 
+#[allow(clippy::too_many_arguments)] // UI render widget
 pub fn sidebar_row(
     ui: &mut Ui,
     p: &ThemePalette,
@@ -1153,9 +1154,7 @@ pub fn filter_tag_suggestions(
         if !seen.insert(lower.clone()) {
             continue;
         }
-        if norm_q.is_empty() {
-            prefix_hits.push(trimmed.to_string());
-        } else if lower.starts_with(&norm_q) {
+        if norm_q.is_empty() || lower.starts_with(&norm_q) {
             prefix_hits.push(trimmed.to_string());
         } else if lower.contains(&norm_q) {
             sub_hits.push(trimmed.to_string());

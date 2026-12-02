@@ -109,8 +109,8 @@ impl KronoApp {
                     self.calendar_year = today.year;
                     self.calendar_month = today.month;
                     self.open_or_create_daily_note(today);
-                    self.mobile_showing_list = false;
-                    self.drawer_sidebar_open = false;
+                    self.responsive.mobile_showing_list = false;
+                    self.responsive.drawer_sidebar_open = false;
                     self.view_mode = ViewMode::Editor;
                     self.wake_and_focus_window(ctx);
                 }
@@ -175,7 +175,7 @@ impl KronoApp {
                     None
                 };
 
-                self.watcher.mark_internal_change();
+                let _write_guard = self.watcher.scoped_write();
                 let res: Result<String, String> = (|| {
                     let (rel_path, mut doc) = if let Some(rel) = existing_rel {
                         let (doc, _, _) = read_note(&self.config.vault_dir, &rel)?;
@@ -235,7 +235,7 @@ impl KronoApp {
                 let (title, body) = split_scratchpad_note(&raw, fallback);
                 let existing: HashSet<String> =
                     self.notes.iter().map(|n| n.path.clone()).collect();
-                self.watcher.mark_internal_change();
+                let _write_guard = self.watcher.scoped_write();
                 match create_note_with_tags(
                     &self.config.vault_dir,
                     &title,
@@ -299,7 +299,7 @@ impl KronoApp {
             body: result.body,
         };
 
-        self.watcher.mark_internal_change();
+        let _write_guard = self.watcher.scoped_write();
         match save_note(&self.config.vault_dir, &result.rel_path, &doc) {
             Ok((modified, size)) => {
                 let _ = self.index.upsert_note(&result.rel_path, &doc, modified, size);

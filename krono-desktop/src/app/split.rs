@@ -35,7 +35,7 @@ pub struct SplitNoteState {
 
 pub enum SplitContent {
     Note(SplitNoteState),
-    Collection(CollectionEditorState),
+    Collection(Box<CollectionEditorState>),
 }
 
 impl SplitContent {
@@ -125,12 +125,14 @@ impl KronoApp {
                 self.save_split_pane();
                 match read_collection(&self.config.vault_dir, &path) {
                     Ok((doc, modified, _, _)) => {
-                        let mut st = CollectionEditorState::default();
-                        st.path = Some(path);
-                        st.active_view = doc.default_view;
-                        st.doc = doc;
-                        st.modified = modified;
-                        self.split.right = Some(SplitContent::Collection(st));
+                        let st = CollectionEditorState {
+                            path: Some(path),
+                            active_view: doc.default_view,
+                            doc,
+                            modified,
+                            ..Default::default()
+                        };
+                        self.split.right = Some(SplitContent::Collection(Box::new(st)));
                         self.split.active_pane = SplitPane::Right;
                         if !matches!(self.view_mode, ViewMode::Editor | ViewMode::Collection) {
                             self.view_mode = ViewMode::Editor;
@@ -212,20 +214,20 @@ impl KronoApp {
                                 n2.dirty = false;
                                 n2.last_edit_at = None;
                             }
-                            self.reload_index_caches();
+                            self.reload_dirty_caches(super::DirtyCaches::NOTE_CONTENT_SAVE);
                         }
                         Err(e) => self.push_toast(e, ToastKind::Error),
                     }
                     return;
                 }
-                self.watcher.mark_internal_change();
+                let _write_guard = self.watcher.scoped_write();
                 match save_note(&self.config.vault_dir, &n.path, &n.doc) {
                     Ok((modified, size)) => {
                         n.modified = modified;
                         n.dirty = false;
                         n.last_edit_at = None;
                         let _ = self.index.upsert_note(&n.path, &n.doc, modified, size);
-                        self.reload_index_caches();
+                        self.reload_dirty_caches(super::DirtyCaches::NOTE_CONTENT_SAVE);
                     }
                     Err(e) => self.push_toast(e, ToastKind::Error),
                 }
@@ -237,7 +239,7 @@ impl KronoApp {
                 let Some(ref path) = c.path else {
                     return;
                 };
-                self.watcher.mark_internal_change();
+                let _write_guard = self.watcher.scoped_write();
                 match save_collection(&self.config.vault_dir, path, &c.doc) {
                     Ok((modified, size)) => {
                         c.modified = modified;
@@ -247,7 +249,7 @@ impl KronoApp {
                         let _ = self
                             .index
                             .upsert_collection(path, kind, &c.doc, modified, size);
-                        self.reload_index_caches();
+                        self.reload_dirty_caches(super::DirtyCaches::COLLECTION_SAVE);
                     }
                     Err(e) => self.push_toast(e, ToastKind::Error),
                 }

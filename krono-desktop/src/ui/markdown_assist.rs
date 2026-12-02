@@ -111,7 +111,17 @@ pub fn builtin_slash_commands(lang: Lang, trigger_ch: char) -> Vec<SlashCommand>
     };
     let today_str = chrono::Local::now().format("%Y-%m-%d").to_string();
 
-    let items: Vec<(&str, &str, &str, &str, &[&str], &str, usize, Icon)> = vec![
+    type SlashCommandDef<'a> = (
+        &'a str,
+        &'a str,
+        &'a str,
+        &'a str,
+        &'a [&'a str],
+        &'a str,
+        usize,
+        Icon,
+    );
+    let items: Vec<SlashCommandDef<'_>> = vec![
         (
             "h1",
             "h1",
@@ -474,8 +484,8 @@ pub fn handle_auto_list_on_enter(
         return None;
     }
     let after_byte = nl_byte + 1;
-    if &new_body[..nl_byte] != &prev_body[..char_to_byte(prev_body, cursor_char - 1)]
-        || &new_body[after_byte..] != &prev_body[char_to_byte(prev_body, cursor_char - 1)..]
+    if new_body[..nl_byte] != prev_body[..char_to_byte(prev_body, cursor_char - 1)]
+        || new_body[after_byte..] != prev_body[char_to_byte(prev_body, cursor_char - 1)..]
     {
         return None;
     }
@@ -537,8 +547,8 @@ pub fn handle_auto_pair(
     let typed = new_body[ch_byte..].chars().next()?;
     let next_byte = ch_byte + typed.len_utf8();
 
-    if &new_body[..ch_byte] != &prev_body[..char_to_byte(prev_body, cursor_char - 1)]
-        || &new_body[next_byte..] != &prev_body[char_to_byte(prev_body, cursor_char - 1)..]
+    if new_body[..ch_byte] != prev_body[..char_to_byte(prev_body, cursor_char - 1)]
+        || new_body[next_byte..] != prev_body[char_to_byte(prev_body, cursor_char - 1)..]
     {
         return None;
     }

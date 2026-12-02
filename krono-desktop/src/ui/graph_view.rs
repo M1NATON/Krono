@@ -62,6 +62,8 @@ pub struct GraphState {
     pub color_mode: GraphColorMode,
     pub filters_open: Option<bool>,
     fingerprint: u64,
+    forces_buf: Vec<Vec2>,
+    grid_buf: HashMap<(i32, i32), Vec<usize>>,
 }
 
 impl Default for GraphState {
@@ -83,6 +85,8 @@ impl Default for GraphState {
             color_mode: GraphColorMode::ByStatus,
             filters_open: None,
             fingerprint: 0,
+            forces_buf: Vec::new(),
+            grid_buf: HashMap::new(),
         }
     }
 }
@@ -276,19 +280,23 @@ impl GraphState {
             return false;
         }
 
-        let dt = dt.clamp(0.004, 0.032);
+        let dt = dt.clamp(0.0005, 0.032);
+        let step_scale = dt * 60.0;
         let k_rep = 145_000.0_f32;
         let k_att = 0.055_f32;
         let rest_len = 228.0_f32;
         let k_grav = 0.009_f32;
         let damp = 0.84_f32;
 
-        let mut forces = vec![Vec2::ZERO; n];
+        self.forces_buf.clear();
+        self.forces_buf.resize(n, Vec2::ZERO);
+        let forces = &mut self.forces_buf;
+        let nodes = &self.nodes;
 
         if n <= 250 {
             for i in 0..n {
                 for j in (i + 1)..n {
-                    let mut diff = self.nodes[i].pos - self.nodes[j].pos;
+                    let mut diff = nodes[i].pos - nodes[j].pos;
                     let mut d2 = diff.length_sq();
                     if d2 < 1.0 {
                         diff = vec2(((i % 7) as f32 - 3.0) * 0.4 + 0.5, ((j % 5) as f32 - 2.0) * 0.4 + 0.3);
@@ -304,26 +312,28 @@ impl GraphState {
         } else {
             let cell_size = 325.0_f32;
             let cutoff_sq = 650.0_f32 * 650.0_f32;
-            let mut grid: HashMap<(i32, i32), Vec<usize>> = HashMap::with_capacity(n);
-            for (idx, node) in self.nodes.iter().enumerate() {
+            for bucket in self.grid_buf.values_mut() {
+                bucket.clear();
+            }
+            for (idx, node) in nodes.iter().enumerate() {
                 let cx = (node.pos.x / cell_size).floor() as i32;
                 let cy = (node.pos.y / cell_size).floor() as i32;
-                grid.entry((cx, cy)).or_default().push(idx);
+                self.grid_buf.entry((cx, cy)).or_default().push(idx);
             }
             for i in 0..n {
-                let pi = self.nodes[i].pos;
+                let pi = nodes[i].pos;
                 let cx = (pi.x / cell_size).floor() as i32;
                 let cy = (pi.y / cell_size).floor() as i32;
                 for dx in -1..=1 {
                     for dy in -1..=1 {
-                        let Some(bucket) = grid.get(&(cx + dx, cy + dy)) else {
+                        let Some(bucket) = self.grid_buf.get(&(cx + dx, cy + dy)) else {
                             continue;
                         };
                         for &j in bucket {
                             if j <= i {
                                 continue;
                             }
-                            let mut diff = pi - self.nodes[j].pos;
+                            let mut diff = pi - nodes[j].pos;
                             let mut d2 = diff.length_sq();
                             if d2 > cutoff_sq {
                                 continue;
@@ -344,7 +354,7 @@ impl GraphState {
         }
 
         for edge in &self.edges {
-            let diff = self.nodes[edge.b].pos - self.nodes[edge.a].pos;
+            let diff = nodes[edge.b].pos - nodes[edge.a].pos;
             let dist = diff.length().max(1.0);
             let stretch = dist - rest_len;
             let f = (diff / dist) * (stretch * k_att * 60.0);
@@ -353,25 +363,31 @@ impl GraphState {
         }
 
         for i in 0..n {
-            forces[i] -= self.nodes[i].pos.to_vec2() * (k_grav * 60.0);
+            forces[i] -= nodes[i].pos.to_vec2() * (k_grav * 60.0);
         }
 
         let sim_gain = self.energy.clamp(0.18, 1.0);
+        let damp_step = damp.powf(step_scale);
+        let force_scale = if step_scale > 1e-5 {
+            dt * (1.0 - damp_step) / (-damp.ln() * step_scale)
+        } else {
+            dt
+        };
         for (i, node) in self.nodes.iter_mut().enumerate() {
             if self.dragging_idx == Some(i) {
                 node.vel = Vec2::ZERO;
                 continue;
             }
-            node.vel = (node.vel + forces[i] * dt) * damp;
+            node.vel = node.vel * damp_step + self.forces_buf[i] * force_scale;
             let speed = node.vel.length();
             if speed > 32.0 {
                 node.vel *= 32.0 / speed;
             }
-            node.pos += node.vel * (sim_gain * (dt * 60.0));
+            node.pos += node.vel * (sim_gain * step_scale);
         }
 
         if self.dragging_idx.is_none() {
-            self.energy *= 0.984;
+            self.energy *= 0.984_f32.powf(step_scale);
             if self.energy <= 0.008 {
                 self.energy = 0.0;
             }
@@ -532,7 +548,7 @@ pub fn render_graph_view(
         state.needs_fit = false;
     }
 
-    let dt = ctx.input(|i| i.stable_dt);
+    let dt = ctx.input(|i| i.unstable_dt.clamp(0.0005, 0.032));
     if state.step_physics(dt) {
         ctx.request_repaint();
     }
@@ -762,8 +778,11 @@ pub fn render_graph_view(
 
             let show_label = is_focus
                 || (active_focus.is_some() && neighbor_set.contains(&i))
-                || state.viewport.zoom >= 0.65
-                || node.degree >= 2;
+                || if state.viewport.zoom < 0.45 {
+                    node.degree >= 5
+                } else {
+                    state.viewport.zoom >= 0.65 || node.degree >= 2
+                };
             if show_label {
                 let lbl_col = if is_focus {
                     p.text_primary
@@ -1495,5 +1514,43 @@ mod tests {
                 });
         });
         out.textures_delta.clear();
+    }
+
+    #[test]
+    fn physics_simulation_is_framerate_independent_between_60hz_and_144hz() {
+        let notes = vec![
+            sample_note("a.md", "A", NoteStatus::Todo, &[]),
+            sample_note("b.md", "B", NoteStatus::Todo, &[]),
+        ];
+        let mut g60 = GraphState::default();
+        g60.rebuild(&notes, &[], &[]);
+        g60.nodes[0].pos = Pos2::ZERO;
+        g60.nodes[1].pos = pos2(120.0, 40.0);
+        g60.energy = 1.0;
+
+        let mut g144 = GraphState::default();
+        g144.rebuild(&notes, &[], &[]);
+        g144.nodes[0].pos = Pos2::ZERO;
+        g144.nodes[1].pos = pos2(120.0, 40.0);
+        g144.energy = 1.0;
+
+        for _ in 0..60 {
+            g60.step_physics(1.0 / 60.0);
+        }
+        for _ in 0..144 {
+            g144.step_physics(1.0 / 144.0);
+        }
+
+        let energy_rel_diff = (g60.energy - g144.energy).abs() / g60.energy.max(1e-5);
+        assert!(
+            energy_rel_diff < 0.02,
+            "energy diverged: 60Hz={}, 144Hz={}, rel={}",
+            g60.energy,
+            g144.energy,
+            energy_rel_diff
+        );
+        let d0 = g60.nodes[0].pos.distance(g144.nodes[0].pos);
+        let d1 = g60.nodes[1].pos.distance(g144.nodes[1].pos);
+        assert!(d0 < 2.0 && d1 < 2.0, "positions diverged: d0={d0}, d1={d1}");
     }
 }

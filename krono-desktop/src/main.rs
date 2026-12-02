@@ -58,7 +58,7 @@ fn main() -> eframe::Result<()> {
     }));
 
     let initial_cfg = config::AppConfig::load();
-    let options = eframe::NativeOptions {
+    let mut options = eframe::NativeOptions {
         renderer: eframe::Renderer::Glow,
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1280.0, 800.0])
@@ -68,6 +68,8 @@ fn main() -> eframe::Result<()> {
             .with_title("Krono"),
         ..Default::default()
     };
+    options.glow_options.vsync =
+        matches!(initial_cfg.frame_rate_mode, config::FrameRateMode::AutoVsync);
 
     let res = eframe::run_native(
         "Krono",

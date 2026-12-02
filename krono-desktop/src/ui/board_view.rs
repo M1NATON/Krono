@@ -123,13 +123,11 @@ pub fn render_board_view(
                     .then_with(|| a.board_order.cmp(&b.board_order))
                     .then_with(|| b.modified.cmp(&a.modified))
             }),
-            BoardSort::ModifiedDesc => list.sort_by(|a, b| b.modified.cmp(&a.modified)),
-            BoardSort::ModifiedAsc => list.sort_by(|a, b| a.modified.cmp(&b.modified)),
-            BoardSort::TitleAsc => {
-                list.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
-            }
+            BoardSort::ModifiedDesc => list.sort_by_key(|a| std::cmp::Reverse(a.modified)),
+            BoardSort::ModifiedAsc => list.sort_by_key(|a| a.modified),
+            BoardSort::TitleAsc => list.sort_by_key(|a| a.title.to_lowercase()),
             BoardSort::TitleDesc => {
-                list.sort_by(|a, b| b.title.to_lowercase().cmp(&a.title.to_lowercase()))
+                list.sort_by_key(|a| std::cmp::Reverse(a.title.to_lowercase()))
             }
         }
     }
@@ -383,8 +381,7 @@ pub fn render_board_view(
                                 ui.add_space(10.0 * gap_t);
                             }
 
-                            if slot_idx < others_len {
-                                let (orig_idx, item) = others[slot_idx];
+                            if let Some(&(orig_idx, item)) = others.get(slot_idx) {
                                 let drag_id = ui.make_persistent_id(("kanban_card", &item.path));
                                 if hidden_id.as_deref() == Some(item.path.as_str()) {
                                     let h = dnd.card_heights.get(&item.path).copied().unwrap_or(drag_h);
@@ -648,9 +645,7 @@ fn render_mobile_tabbed_board(
         let active = *mobile_tab == status;
         let count = grouped.get(&status).map(Vec::len).unwrap_or(0);
         let (_, dot_col, _) = p.status_colors(status);
-        let text_col = if active {
-            p.text_primary
-        } else if resp.hovered() {
+        let text_col = if active || resp.hovered() {
             p.text_primary
         } else {
             p.text_secondary
@@ -714,7 +709,7 @@ fn render_mobile_tabbed_board(
             }
 
             let count = items.len();
-            for (idx, item) in items.into_iter().enumerate() {
+            for (idx, item) in items.iter().enumerate() {
                 render_mobile_board_card(
                     ui,
                     p,

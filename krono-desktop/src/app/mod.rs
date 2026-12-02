@@ -84,6 +84,64 @@ pub(crate) fn today_local() -> SimpleDate {
     })
 }
 
+pub(crate) struct TableFilterUiState {
+    pub(crate) filter_query: String,
+    pub(crate) status_filter: Option<NoteStatus>,
+    pub(crate) sort: TableSort,
+    pub(crate) col_widths: TableColumnWidths,
+}
+
+impl Default for TableFilterUiState {
+    fn default() -> Self {
+        Self {
+            filter_query: String::new(),
+            status_filter: None,
+            sort: TableSort::ModifiedDesc,
+            col_widths: TableColumnWidths::default(),
+        }
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct BoardQuickAddState {
+    pub(crate) sort: BoardSort,
+    pub(crate) quick_add_status: Option<NoteStatus>,
+    pub(crate) quick_add_title: String,
+    pub(crate) quick_add_tags: Vec<String>,
+    pub(crate) quick_add_tag_input: String,
+}
+
+#[derive(Default)]
+pub(crate) struct SnippetDraftState {
+    pub(crate) trigger: String,
+    pub(crate) label: String,
+    pub(crate) content: String,
+}
+
+pub(crate) struct ResponsiveDrawerState {
+    pub(crate) last_layout_class: LayoutClass,
+    pub(crate) drawer_sidebar_open: bool,
+    pub(crate) drawer_inspector_open: bool,
+    pub(crate) mobile_showing_list: bool,
+    pub(crate) last_notes_tab_mode: ViewMode,
+    pub(crate) last_notes_showing_list: bool,
+    pub(crate) mobile_board_tab: NoteStatus,
+}
+
+impl Default for ResponsiveDrawerState {
+    fn default() -> Self {
+        Self {
+            last_layout_class: LayoutClass::Desktop,
+            drawer_sidebar_open: false,
+            drawer_inspector_open: false,
+            mobile_showing_list: false,
+            last_notes_tab_mode: ViewMode::Editor,
+            last_notes_showing_list: false,
+            mobile_board_tab: NoteStatus::Todo,
+        }
+    }
+}
+
 pub struct KronoApp {
     pub(crate) config: AppConfig,
     palette_from: ThemePalette,
@@ -153,17 +211,10 @@ pub struct KronoApp {
     pub(crate) sidebar_tree_tab: crate::ui::SidebarTreeTab,
     new_tag_input: String,
     adding_tag: bool,
-    table_filter_query: String,
-    table_status_filter: Option<NoteStatus>,
-    table_sort: TableSort,
-    table_col_widths: TableColumnWidths,
-    board_sort: BoardSort,
+    table_ui: TableFilterUiState,
+    board_ui: BoardQuickAddState,
     pub(crate) tasks_view_state: TasksViewState,
     task_notifier: TaskNotificationTracker,
-    quick_add_board_status: Option<NoteStatus>,
-    quick_add_board_title: String,
-    quick_add_board_tags: Vec<String>,
-    quick_add_board_tag_input: String,
 
     // Command palette
     pub(crate) palette_open: bool,
@@ -197,6 +248,9 @@ pub struct KronoApp {
     last_sync_commit: Option<String>,
     last_auto_sync_check: Instant,
     sync_angle: f32,
+    fps_last_frame_at: Option<Instant>,
+    fps_ema_ms: f32,
+    fps_last_cpu_ms: f32,
 
     // Stage 3: Calendar, Markdown Assist & Sync status
     pub(crate) calendar_year: i32,
@@ -206,20 +260,12 @@ pub struct KronoApp {
     pub(crate) external_conflict_open_note: bool,
     focus_title_next: bool,
     focus_body_next: bool,
-    snippet_draft_trigger: String,
-    snippet_draft_label: String,
-    snippet_draft_content: String,
+    snippet_draft: SnippetDraftState,
     copied_code_hash: Option<u64>,
     copied_code_at: Option<Instant>,
 
     // Responsive layout & mobile navigation state
-    pub(crate) last_layout_class: LayoutClass,
-    pub(crate) drawer_sidebar_open: bool,
-    pub(crate) drawer_inspector_open: bool,
-    pub(crate) mobile_showing_list: bool,
-    pub(crate) last_notes_tab_mode: ViewMode,
-    pub(crate) last_notes_showing_list: bool,
-    mobile_board_tab: NoteStatus,
+    pub(crate) responsive: ResponsiveDrawerState,
 
     // Mega sprint: History/Recent Tabs, Global Vault Map, Global Attachment Archive
     pub(crate) nav_history: Vec<NavTarget>,
@@ -303,7 +349,7 @@ impl KronoApp {
             has_github_token()
         };
 
-        let (index, index_recovered) = if first_run_open {
+        let (mut index, index_recovered) = if first_run_open {
             match VaultIndex::open_in_memory_checked() {
                 Ok(idx) => (idx, false),
                 Err(_) => VaultIndex::open_or_recover(&config.vault_dir),
@@ -329,25 +375,25 @@ impl KronoApp {
         let watcher = VaultWatcher::spawn(config.vault_dir.clone(), cc.egui_ctx.clone());
         let mut sync_worker = SyncWorker::new();
         let mut update_worker = UpdateWorker::new();
-        let tray = if is_shot_mode {
-            SystemTrayHandle::start(cc.egui_ctx.clone(), config.language) // still safe no-op if unavailable
-        } else {
-            SystemTrayHandle::start(cc.egui_ctx.clone(), config.language)
-        };
+        let tray = SystemTrayHandle::start(cc.egui_ctx.clone(), config.language);
 
         if config.auto_sync_on_start && config.is_github_configured(has_saved_github_token) {
             if let Ok(Some(token)) = load_github_token() {
-                if let Ok(base) = index.load_sync_state() {
-                    sync_worker.start_sync(
-                        config.vault_dir.clone(),
-                        base,
-                        config.github_repo.clone(),
-                        config.github_branch.clone(),
+                let base = crate::sync::github::reconcile_sync_checkpoint(
+                    &config.vault_dir,
+                    &mut index,
+                );
+                sync_worker.start_sync(
+                    crate::sync::worker::SyncRequest {
+                        vault_dir: config.vault_dir.clone(),
+                        base_hashes: base,
+                        repo: config.github_repo.clone(),
+                        branch: config.github_branch.clone(),
                         token,
-                        config.language,
-                        cc.egui_ctx.clone(),
-                    );
-                }
+                        lang: config.language,
+                    },
+                    cc.egui_ctx.clone(),
+                );
             }
         }
 
@@ -431,19 +477,20 @@ impl KronoApp {
             sidebar_tree_tab: vault_ui_state.sidebar.tree_tab,
             new_tag_input: String::new(),
             adding_tag: false,
-            table_filter_query: vault_ui_state.table.filter_query.clone(),
-            table_status_filter: restored_table_status,
-            table_sort: vault_ui_state.table.sort,
-            table_col_widths: TableColumnWidths::default(),
-            board_sort: vault_ui_state.board_sort,
+            table_ui: TableFilterUiState {
+                filter_query: vault_ui_state.table.filter_query.clone(),
+                status_filter: restored_table_status,
+                sort: vault_ui_state.table.sort,
+                ..Default::default()
+            },
+            board_ui: BoardQuickAddState {
+                sort: vault_ui_state.board_sort,
+                ..Default::default()
+            },
             vault_ui_state,
             kb_nav: crate::ui::KeyboardNavState::default(),
             tasks_view_state: TasksViewState::default(),
             task_notifier: TaskNotificationTracker::default(),
-            quick_add_board_status: None,
-            quick_add_board_title: String::new(),
-            quick_add_board_tags: Vec::new(),
-            quick_add_board_tag_input: String::new(),
             palette_open: false,
             palette_query: String::new(),
             palette_selected: 0,
@@ -471,6 +518,9 @@ impl KronoApp {
             last_sync_commit,
             last_auto_sync_check: Instant::now(),
             sync_angle: 0.0,
+            fps_last_frame_at: None,
+            fps_ema_ms: 0.0,
+            fps_last_cpu_ms: 0.0,
             calendar_year: today.year,
             calendar_month: today.month,
             daily_dates: HashSet::new(),
@@ -478,18 +528,10 @@ impl KronoApp {
             external_conflict_open_note: false,
             focus_title_next: false,
             focus_body_next: false,
-            snippet_draft_trigger: String::new(),
-            snippet_draft_label: String::new(),
-            snippet_draft_content: String::new(),
+            snippet_draft: SnippetDraftState::default(),
             copied_code_hash: None,
             copied_code_at: None,
-            last_layout_class: LayoutClass::Desktop,
-            drawer_sidebar_open: false,
-            drawer_inspector_open: false,
-            mobile_showing_list: false,
-            last_notes_tab_mode: ViewMode::Editor,
-            last_notes_showing_list: false,
-            mobile_board_tab: NoteStatus::Todo,
+            responsive: ResponsiveDrawerState::default(),
             nav_history: Vec::new(),
             nav_cursor: 0,
             nav_suppress_push: false,
@@ -576,40 +618,64 @@ impl KronoApp {
     }
 
     pub(crate) fn reload_index_caches(&mut self) {
-        self.notes = self.index.list_notes().unwrap_or_default();
-        self.collections = self.index.list_collections().unwrap_or_default();
-        self.vault_tasks = self.index.list_tasks().unwrap_or_default();
-        self.vault_folders = if self.first_run_open {
-            Vec::new()
-        } else {
-            list_vault_folders(&self.config.vault_dir)
-        };
-        self.all_links = self.index.list_all_links().unwrap_or_default();
-        self.tag_counts = self.index.tag_counts().unwrap_or_default();
-        self.cached_link_count = self.index.total_links_count();
-        self.resolved_titles.clear();
-        self.daily_dates.clear();
-        for n in &self.notes {
-            self.resolved_titles.insert(n.title.to_lowercase());
-            if let Some(no_ext) = n.path.strip_suffix(".md") {
-                self.resolved_titles.insert(no_ext.to_lowercase());
-            }
-            if let Some(stem) = std::path::Path::new(&n.path)
-                .file_stem()
-                .and_then(|s| s.to_str())
-            {
-                self.resolved_titles.insert(stem.to_lowercase());
-            }
-            if let Some(date) = parse_daily_note_path(&n.path) {
-                self.daily_dates.insert(date);
+        self.reload_dirty_caches(DirtyCaches::ALL);
+    }
+
+    pub(crate) fn reload_dirty_caches(&mut self, dirty: DirtyCaches) {
+        if dirty.contains(DirtyCaches::NOTES) {
+            self.notes = self.index.list_notes().unwrap_or_default();
+            self.resolved_titles.clear();
+            self.daily_dates.clear();
+            for n in &self.notes {
+                self.resolved_titles.insert(n.title.to_lowercase());
+                if let Some(no_ext) = n.path.strip_suffix(".md") {
+                    self.resolved_titles.insert(no_ext.to_lowercase());
+                }
+                if let Some(stem) = std::path::Path::new(&n.path)
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                {
+                    self.resolved_titles.insert(stem.to_lowercase());
+                }
+                if let Some(date) = parse_daily_note_path(&n.path) {
+                    self.daily_dates.insert(date);
+                }
             }
         }
-        self.pending_sync_changes = if self.config.is_github_configured(self.has_saved_github_token) {
-            self.index.count_unsynced_changes()
-        } else {
-            0
-        };
-        self.refresh_palette_hits();
+        if dirty.contains(DirtyCaches::COLLECTIONS) {
+            self.collections = self.index.list_collections().unwrap_or_default();
+        }
+        if dirty.contains(DirtyCaches::TASKS) {
+            self.vault_tasks = self.index.list_tasks().unwrap_or_default();
+        }
+        if dirty.contains(DirtyCaches::FOLDERS) {
+            self.vault_folders = if self.first_run_open {
+                Vec::new()
+            } else {
+                list_vault_folders(&self.config.vault_dir)
+            };
+        }
+        if dirty.contains(DirtyCaches::LINKS) {
+            self.all_links = self.index.list_all_links().unwrap_or_default();
+            self.cached_link_count = self.index.total_links_count();
+        }
+        if dirty.contains(DirtyCaches::TAGS) {
+            self.tag_counts = self.index.tag_counts().unwrap_or_default();
+        }
+        if dirty.contains(DirtyCaches::SYNC) {
+            self.pending_sync_changes = if self.config.is_github_configured(self.has_saved_github_token) {
+                self.index.count_unsynced_changes()
+            } else {
+                0
+            };
+        }
+        if dirty == DirtyCaches::ALL
+            || (self.palette_open
+                && (dirty.contains(DirtyCaches::NOTES)
+                    || dirty.contains(DirtyCaches::COLLECTIONS)))
+        {
+            self.refresh_palette_hits();
+        }
     }
 
     fn vault_counts(&self) -> VaultCounts {
@@ -649,7 +715,7 @@ impl KronoApp {
         }
     }
 
-    fn flush_unsaved_documents(&mut self) {
+    pub(super) fn flush_unsaved_documents(&mut self) {
         if self.dirty {
             self.save_current_note();
         }
@@ -671,6 +737,19 @@ impl KronoApp {
 
 impl eframe::App for KronoApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let frame_start = Instant::now();
+        if let Some(prev) = self.fps_last_frame_at {
+            let dt_ms = prev.elapsed().as_secs_f32() * 1000.0;
+            if dt_ms > 0.1 && dt_ms < 250.0 {
+                self.fps_ema_ms = if self.fps_ema_ms <= 0.01 {
+                    dt_ms
+                } else {
+                    self.fps_ema_ms * 0.9 + dt_ms * 0.1
+                };
+            }
+        }
+        self.fps_last_frame_at = Some(frame_start);
+
         let ctx = &ui.ctx().clone();
         self.poll_background_events(ctx);
         self.history.reset_for_path(self.selected_path.as_deref());
@@ -859,6 +938,47 @@ impl eframe::App for KronoApp {
 
 
         self.render_workspace_frame(ui);
+
+        self.fps_last_cpu_ms = frame_start.elapsed().as_secs_f32() * 1000.0;
+        if self.config.show_fps_overlay {
+            let fps = if self.fps_ema_ms > 0.01 {
+                1000.0 / self.fps_ema_ms
+            } else {
+                0.0
+            };
+            let label = format!("{fps:.0} FPS · {:.1} ms", self.fps_last_cpu_ms);
+            egui::Area::new(egui::Id::unique("krono_fps_overlay"))
+                .order(egui::Order::Foreground)
+                .interactable(false)
+                .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-10.0, -8.0))
+                .show(ctx, |ui| {
+                    egui::Frame::NONE
+                        .fill(crate::ui::motion::with_alpha(self.palette.bg_elevated, 0.86))
+                        .stroke(egui::Stroke::new(1.0, self.palette.border_subtle))
+                        .corner_radius(egui::CornerRadius::same(6))
+                        .inner_margin(egui::Margin::symmetric(8, 3))
+                        .show(ui, |ui| {
+                            ui.label(
+                                egui::RichText::new(label)
+                                    .font(crate::ui::theme::font_mono(11.0))
+                                    .color(self.palette.text_secondary),
+                            );
+                        });
+                });
+        }
+
+        if ctx.has_requested_repaint() {
+            let target = match self.config.frame_rate_mode {
+                crate::config::FrameRateMode::Hz144 => Some(Duration::from_micros(6_944)),
+                crate::config::FrameRateMode::Hz240 => Some(Duration::from_micros(4_167)),
+                _ => None,
+            };
+            if let Some(period) = target {
+                while frame_start.elapsed() < period {
+                    std::thread::yield_now();
+                }
+            }
+        }
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
@@ -871,5 +991,45 @@ impl eframe::App for KronoApp {
         if !self.first_run_open {
             let _ = self.config.save();
         }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct DirtyCaches(u8);
+
+impl DirtyCaches {
+    pub const NOTES: Self = Self(1 << 0);
+    pub const COLLECTIONS: Self = Self(1 << 1);
+    pub const TASKS: Self = Self(1 << 2);
+    pub const FOLDERS: Self = Self(1 << 3);
+    pub const LINKS: Self = Self(1 << 4);
+    pub const TAGS: Self = Self(1 << 5);
+    pub const SYNC: Self = Self(1 << 6);
+    pub const ALL: Self = Self(0b0111_1111);
+
+    pub const NOTE_CONTENT_SAVE: Self =
+        Self(Self::NOTES.0 | Self::TASKS.0 | Self::LINKS.0 | Self::TAGS.0 | Self::SYNC.0);
+    pub const COLLECTION_SAVE: Self = Self(Self::COLLECTIONS.0 | Self::SYNC.0);
+    pub const CANVAS_SAVE: Self = Self(Self::COLLECTIONS.0 | Self::LINKS.0 | Self::SYNC.0);
+    pub const TASK_TOGGLE: Self = Self(Self::NOTES.0 | Self::TASKS.0 | Self::SYNC.0);
+
+    pub const fn contains(self, other: Self) -> bool {
+        (self.0 & other.0) == other.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::DirtyCaches;
+
+    #[test]
+    fn dirty_caches_masks_exclude_disk_folder_scan_on_content_save() {
+        assert!(DirtyCaches::NOTE_CONTENT_SAVE.contains(DirtyCaches::NOTES));
+        assert!(DirtyCaches::NOTE_CONTENT_SAVE.contains(DirtyCaches::TASKS));
+        assert!(DirtyCaches::NOTE_CONTENT_SAVE.contains(DirtyCaches::LINKS));
+        assert!(!DirtyCaches::NOTE_CONTENT_SAVE.contains(DirtyCaches::FOLDERS));
+        assert!(!DirtyCaches::NOTE_CONTENT_SAVE.contains(DirtyCaches::COLLECTIONS));
+        assert!(!DirtyCaches::COLLECTION_SAVE.contains(DirtyCaches::FOLDERS));
+        assert!(DirtyCaches::ALL.contains(DirtyCaches::FOLDERS));
     }
 }

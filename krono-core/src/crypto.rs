@@ -33,31 +33,53 @@ fn derive_key(password: &str, salt: &[u8]) -> Result<Zeroizing<[u8; 32]>, String
     Ok(key)
 }
 
+/// Session-scoped Argon2id derived key bound to a random 16-byte salt.
+/// Every encryption generates a fresh 12-byte `OsRng` nonce so autosaves skip
+/// repeated Argon2id hashing while keeping ChaCha20Poly1305 nonces unique.
+pub struct DerivedNoteKey {
+    salt: [u8; 16],
+    key: Zeroizing<[u8; 32]>,
+}
+
+impl DerivedNoteKey {
+    pub fn derive_new(password: &str) -> Result<Self, String> {
+        if password.is_empty() {
+            return Err("Master password must not be empty".to_string());
+        }
+        let mut salt = [0u8; 16];
+        OsRng.fill_bytes(&mut salt);
+        let key = derive_key(password, &salt)?;
+        Ok(Self { salt, key })
+    }
+
+    pub fn encrypt_bytes(&self, plaintext: &[u8]) -> Result<Vec<u8>, String> {
+        let mut nonce_bytes = [0u8; 12];
+        OsRng.fill_bytes(&mut nonce_bytes);
+        let cipher = ChaCha20Poly1305::new(Key::from_slice(&*self.key));
+        let ciphertext = cipher
+            .encrypt(Nonce::from_slice(&nonce_bytes), plaintext)
+            .map_err(|_| "Encryption failed".to_string())?;
+
+        let env = EncryptedEnvelope {
+            version: ENVELOPE_VERSION,
+            kdf: KDF_ID.to_string(),
+            salt: BASE64.encode(self.salt),
+            nonce: BASE64.encode(nonce_bytes),
+            ciphertext: BASE64.encode(ciphertext),
+        };
+        serde_json::to_vec_pretty(&env).map_err(|e| format!("Envelope encode error: {e}"))
+    }
+
+    pub fn encrypt_str(&self, plaintext: &str) -> Result<String, String> {
+        let bytes = self.encrypt_bytes(plaintext.as_bytes())?;
+        String::from_utf8(bytes).map_err(|e| format!("UTF-8 error: {e}"))
+    }
+}
+
 /// Encrypts `plaintext` bytes with `password` using Argon2id + ChaCha20Poly1305.
 /// Salt (16B) and nonce (12B) are always generated with `OsRng`.
 pub fn encrypt_note_bytes(plaintext: &[u8], password: &str) -> Result<Vec<u8>, String> {
-    if password.is_empty() {
-        return Err("Master password must not be empty".to_string());
-    }
-    let mut salt = [0u8; 16];
-    let mut nonce_bytes = [0u8; 12];
-    OsRng.fill_bytes(&mut salt);
-    OsRng.fill_bytes(&mut nonce_bytes);
-
-    let key_bytes = derive_key(password, &salt)?;
-    let cipher = ChaCha20Poly1305::new(Key::from_slice(&*key_bytes));
-    let ciphertext = cipher
-        .encrypt(Nonce::from_slice(&nonce_bytes), plaintext)
-        .map_err(|_| "Encryption failed".to_string())?;
-
-    let env = EncryptedEnvelope {
-        version: ENVELOPE_VERSION,
-        kdf: KDF_ID.to_string(),
-        salt: BASE64.encode(salt),
-        nonce: BASE64.encode(nonce_bytes),
-        ciphertext: BASE64.encode(ciphertext),
-    };
-    serde_json::to_vec_pretty(&env).map_err(|e| format!("Envelope encode error: {e}"))
+    DerivedNoteKey::derive_new(password)?.encrypt_bytes(plaintext)
 }
 
 /// Decrypts an `.md.enc` JSON envelope with `password`, verifying the AEAD tag.
@@ -223,5 +245,22 @@ mod tests {
         assert!(parsed.entries[2].sensitive);
         assert!(parsed.entries[3].sensitive);
         assert_eq!(parsed.entries[2].value, "S3cr3t!");
+    }
+
+    #[test]
+    fn derived_note_key_roundtrips_with_standard_decrypt_and_rotates_nonce() {
+        let derived = DerivedNoteKey::derive_new("session-pass").expect("derive key");
+        let b1 = derived.encrypt_bytes(b"first draft").expect("encrypt 1");
+        let b2 = derived.encrypt_bytes(b"second draft").expect("encrypt 2");
+
+        let e1: EncryptedEnvelope = serde_json::from_slice(&b1).unwrap();
+        let e2: EncryptedEnvelope = serde_json::from_slice(&b2).unwrap();
+        assert_eq!(e1.salt, e2.salt);
+        assert_ne!(e1.nonce, e2.nonce);
+
+        let d1 = decrypt_note_bytes(&b1, "session-pass").unwrap();
+        let d2 = decrypt_note_bytes(&b2, "session-pass").unwrap();
+        assert_eq!(&*d1, b"first draft");
+        assert_eq!(&*d2, b"second draft");
     }
 }

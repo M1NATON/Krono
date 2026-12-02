@@ -1,7 +1,7 @@
 use super::KronoApp;
 use crate::i18n::{strings, Lang};
 use crate::storage::vault::{
-    import_image_file_to_assets, read_canvas, read_collection, read_note,
+    full_vault_path, import_image_file_to_assets, read_canvas, read_collection, read_note,
 };
 use crate::sync::{
     secrets::load_github_token,
@@ -12,7 +12,55 @@ use crate::ui::{
     components::ToastKind, image_cache::image_dimensions_from_bytes, SettingsTab, ViewMode,
 };
 use eframe::egui;
-use std::sync::mpsc;
+use krono_core::{
+    crypto::decrypt_note_str,
+    note::NoteDocument,
+    path::{is_encrypted_note, vault_file_stem},
+};
+use std::{fs, path::Path, sync::mpsc};
+use zeroize::Zeroize;
+
+#[derive(Debug, PartialEq)]
+enum EncryptedReloadOutcome {
+    KeepDirtyConflict,
+    Updated { doc: NoteDocument, modified: i64 },
+    DeletedOnDisk,
+    NeedsUnlock,
+}
+
+fn reload_encrypted_note_from_disk(
+    vault_dir: &Path,
+    rel_path: &str,
+    is_dirty: bool,
+    master_password: Option<&str>,
+) -> EncryptedReloadOutcome {
+    if is_dirty {
+        return EncryptedReloadOutcome::KeepDirtyConflict;
+    }
+    let Ok(full) = full_vault_path(vault_dir, rel_path) else {
+        return EncryptedReloadOutcome::DeletedOnDisk;
+    };
+    if !full.exists() {
+        return EncryptedReloadOutcome::DeletedOnDisk;
+    }
+    let Some(pw) = master_password else {
+        return EncryptedReloadOutcome::NeedsUnlock;
+    };
+    let Ok(raw) = fs::read_to_string(&full) else {
+        return EncryptedReloadOutcome::NeedsUnlock;
+    };
+    let Ok(plain) = decrypt_note_str(&raw, pw) else {
+        return EncryptedReloadOutcome::NeedsUnlock;
+    };
+    let doc = NoteDocument::parse(&plain, vault_file_stem(rel_path));
+    let modified = fs::metadata(&full)
+        .ok()
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
+    EncryptedReloadOutcome::Updated { doc, modified }
+}
 
 impl KronoApp {
     pub(super) fn trigger_sync(&mut self, ctx: &egui::Context) {
@@ -43,14 +91,19 @@ impl KronoApp {
                 return;
             }
         };
-        let base_hashes = self.index.load_sync_state().unwrap_or_default();
+        let base_hashes = crate::sync::github::reconcile_sync_checkpoint(
+            &self.config.vault_dir,
+            &mut self.index,
+        );
         self.sync_worker.start_sync(
-            self.config.vault_dir.clone(),
-            base_hashes,
-            self.config.github_repo.clone(),
-            self.config.github_branch.clone(),
-            token,
-            self.config.language,
+            crate::sync::worker::SyncRequest {
+                vault_dir: self.config.vault_dir.clone(),
+                base_hashes,
+                repo: self.config.github_repo.clone(),
+                branch: self.config.github_branch.clone(),
+                token,
+                lang: self.config.language,
+            },
             ctx.clone(),
         );
     }
@@ -61,7 +114,7 @@ impl KronoApp {
             match rx.try_recv() {
                 Ok(Some(src_path)) => {
                     let existing = self.existing_paths_set();
-                    self.watcher.mark_internal_change();
+                    let _write_guard = self.watcher.scoped_write();
                     match import_image_file_to_assets(&self.config.vault_dir, &src_path, &existing) {
                         Ok((rel_path, bytes, modified, size)) => {
                             let dims = image_dimensions_from_bytes(&bytes);
@@ -89,22 +142,12 @@ impl KronoApp {
             if let Ok(report) = self.index.sync_from_disk(&self.config.vault_dir) {
                 if !report.is_empty() {
                     self.reload_index_caches();
-                    if let Some(sel) = self.selected_path.clone() {
-                        if report.touches(&sel) {
-                            if self.dirty {
-                                self.external_conflict_open_note = true;
-                            } else if let Ok((doc, modified, _)) =
-                                read_note(&self.config.vault_dir, &sel)
-                            {
-                                if doc != self.current_doc {
-                                    self.current_doc = doc;
-                                }
-                                self.current_modified = modified;
-                                self.external_conflict_open_note = false;
-                            } else {
-                                self.selected_path = self.notes.first().map(|n| n.path.clone());
-                            }
-                        }
+                    if self
+                        .selected_path
+                        .as_deref()
+                        .is_some_and(|sel| report.touches(sel))
+                    {
+                        self.reload_selected_note_from_disk();
                     }
                     if let Some(col_path) = self.active_collection.path.clone() {
                         if report.touches(&col_path) {
@@ -174,7 +217,9 @@ impl KronoApp {
                 }
                 SyncEvent::SyncResult(Ok(summary)) => {
                     self.watcher.mark_internal_change();
-                    let _ = self.index.save_sync_state(&summary.new_base_hashes);
+                    if self.index.save_sync_state(&summary.new_base_hashes).is_ok() {
+                        crate::sync::github::clear_sync_checkpoint(&self.config.vault_dir);
+                    }
                     let now = chrono::Utc::now().timestamp();
                     let _ = self.index.set_meta("last_sync_time", &now.to_string());
                     let _ = self.index.set_meta("last_sync_commit", &summary.head_sha);
@@ -183,17 +228,7 @@ impl KronoApp {
 
                     let _ = self.index.sync_from_disk(&self.config.vault_dir);
                     self.reload_index_caches();
-                    if let Some(sel) = self.selected_path.clone() {
-                        if let Ok((doc, modified, _)) = read_note(&self.config.vault_dir, &sel) {
-                            self.current_doc = doc;
-                            self.current_modified = modified;
-                        } else {
-                            self.selected_path = None;
-                            if let Some(first) = self.notes.first().map(|n| n.path.clone()) {
-                                self.open_note(&first);
-                            }
-                        }
-                    }
+                    self.reload_selected_note_from_disk();
                     if let Some(col_path) = self.active_collection.path.clone() {
                         if let Ok((doc, modified, _, _)) =
                             read_collection(&self.config.vault_dir, &col_path)
@@ -309,4 +344,140 @@ impl KronoApp {
         }
     }
 
+    fn reload_selected_note_from_disk(&mut self) {
+        let Some(sel) = self.selected_path.clone() else {
+            return;
+        };
+        if is_encrypted_note(&sel) {
+            let outcome = reload_encrypted_note_from_disk(
+                &self.config.vault_dir,
+                &sel,
+                self.dirty,
+                self.vault_crypto.master_password(),
+            );
+            match outcome {
+                EncryptedReloadOutcome::KeepDirtyConflict => {
+                    self.external_conflict_open_note = true;
+                }
+                EncryptedReloadOutcome::Updated { doc, modified } => {
+                    if doc != self.current_doc {
+                        self.current_doc = doc;
+                    }
+                    self.current_modified = modified;
+                    self.external_conflict_open_note = false;
+                    self.vault_crypto.locked_note_path = None;
+                }
+                EncryptedReloadOutcome::NeedsUnlock => {
+                    self.current_doc.body.zeroize();
+                    self.current_doc.frontmatter.title.zeroize();
+                    self.current_doc = NoteDocument::default();
+                    self.dirty = false;
+                    self.external_conflict_open_note = false;
+                    self.vault_crypto.locked_note_path = Some(sel.clone());
+                    if self.vault_crypto.is_unlocked() {
+                        self.open_unlock_modal(&sel);
+                    }
+                }
+                EncryptedReloadOutcome::DeletedOnDisk => {
+                    self.current_doc.body.zeroize();
+                    self.current_doc.frontmatter.title.zeroize();
+                    self.current_doc = NoteDocument::default();
+                    self.dirty = false;
+                    self.external_conflict_open_note = false;
+                    self.vault_crypto.locked_note_path = None;
+                    self.selected_path = None;
+                    if let Some(first) = self.notes.first().map(|n| n.path.clone()) {
+                        self.open_note(&first);
+                    }
+                }
+            }
+            return;
+        }
+
+        if self.dirty {
+            self.external_conflict_open_note = true;
+        } else if let Ok((doc, modified, _)) = read_note(&self.config.vault_dir, &sel) {
+            if doc != self.current_doc {
+                self.current_doc = doc;
+            }
+            self.current_modified = modified;
+            self.external_conflict_open_note = false;
+        } else {
+            self.current_doc = NoteDocument::default();
+            self.dirty = false;
+            self.external_conflict_open_note = false;
+            self.selected_path = None;
+            if let Some(first) = self.notes.first().map(|n| n.path.clone()) {
+                self.open_note(&first);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use krono_core::crypto::encrypt_note_str;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static SYNC_TEST_ID: AtomicU64 = AtomicU64::new(0);
+
+    fn temp_vault_dir() -> std::path::PathBuf {
+        let id = SYNC_TEST_ID.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "krono_sync_enc_test_{}_{}",
+            std::process::id(),
+            id
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn encrypted_reload_updates_doc_with_valid_password() {
+        let dir = temp_vault_dir();
+        let mut doc = NoteDocument::default();
+        doc.frontmatter.title = "Vault Secret".into();
+        doc.body = "updated secret body\n".into();
+        let enc = encrypt_note_str(&doc.serialize(), "pw-1").unwrap();
+        fs::write(dir.join("secret.md.enc"), enc).unwrap();
+
+        let res = reload_encrypted_note_from_disk(&dir, "secret.md.enc", false, Some("pw-1"));
+        match res {
+            EncryptedReloadOutcome::Updated { doc: loaded, .. } => {
+                assert_eq!(loaded.frontmatter.title, "Vault Secret");
+                assert_eq!(loaded.body, "updated secret body\n");
+            }
+            other => panic!("expected Updated, got {other:?}"),
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn encrypted_reload_requests_unlock_when_reencrypted_with_other_password() {
+        let dir = temp_vault_dir();
+        let enc = encrypt_note_str("# Secret\nnew\n", "other-pw").unwrap();
+        fs::write(dir.join("secret.md.enc"), enc).unwrap();
+
+        let res = reload_encrypted_note_from_disk(&dir, "secret.md.enc", false, Some("pw-1"));
+        assert_eq!(res, EncryptedReloadOutcome::NeedsUnlock);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn encrypted_reload_marks_conflict_when_dirty() {
+        let dir = temp_vault_dir();
+        let res = reload_encrypted_note_from_disk(&dir, "secret.md.enc", true, Some("pw-1"));
+        assert_eq!(res, EncryptedReloadOutcome::KeepDirtyConflict);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn encrypted_reload_detects_deleted_encrypted_file() {
+        let dir = temp_vault_dir();
+        let res = reload_encrypted_note_from_disk(&dir, "missing.md.enc", false, Some("pw-1"));
+        assert_eq!(res, EncryptedReloadOutcome::DeletedOnDisk);
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

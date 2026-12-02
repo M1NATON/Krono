@@ -61,20 +61,20 @@ pub struct BookSearchItem {
 }
 
 pub enum TmdbEvent {
-    SearchDone {
+    Search {
         query: String,
         result: Result<Vec<TmdbSearchItem>, String>,
     },
-    BookSearchDone {
+    BookSearch {
         query: String,
         result: Result<Vec<BookSearchItem>, String>,
     },
-    DetailsDone {
+    Details {
         target_status: String,
-        fallback: TmdbSearchItem,
-        result: Result<TmdbMediaDetails, String>,
+        fallback: Box<TmdbSearchItem>,
+        result: Result<Box<TmdbMediaDetails>, String>,
     },
-    RecommendationsDone(Result<Vec<TmdbSearchItem>, String>),
+    Recommendations(Result<Vec<TmdbSearchItem>, String>),
 }
 
 pub fn poster_w342_url(poster_path: &str) -> String {
@@ -150,7 +150,7 @@ pub fn spawn_search_multi(
         .name("krono-tmdb-search".into())
         .spawn(move || {
             let res = search_multi_sync(&token, &query, lang, tmdb_lang);
-            let _ = tx.send(TmdbEvent::SearchDone {
+            let _ = tx.send(TmdbEvent::Search {
                 query,
                 result: res,
             });
@@ -171,10 +171,10 @@ pub fn spawn_fetch_details(
         .name("krono-tmdb-details".into())
         .spawn(move || {
             let res = fetch_details_sync(&token, &item, lang, tmdb_lang);
-            let _ = tx.send(TmdbEvent::DetailsDone {
+            let _ = tx.send(TmdbEvent::Details {
                 target_status,
-                fallback: item,
-                result: res,
+                fallback: Box::new(item),
+                result: res.map(Box::new),
             });
             ctx.request_repaint();
         });
@@ -193,7 +193,7 @@ pub fn spawn_fetch_recommendations(
         .name("krono-tmdb-recs".into())
         .spawn(move || {
             let res = fetch_recommendations_sync(&token, &seeds, &existing_ids, lang, tmdb_lang);
-            let _ = tx.send(TmdbEvent::RecommendationsDone(res));
+            let _ = tx.send(TmdbEvent::Recommendations(res));
             ctx.request_repaint();
         });
 }
@@ -208,7 +208,7 @@ pub fn spawn_search_books(
         .name("krono-openlib-search".into())
         .spawn(move || {
             let res = search_books_sync(&query, lang);
-            let _ = tx.send(TmdbEvent::BookSearchDone {
+            let _ = tx.send(TmdbEvent::BookSearch {
                 query,
                 result: res,
             });
@@ -549,21 +549,32 @@ pub fn build_discover_path(kind: TmdbMediaKind, tmdb_genre_ids: &[u32], tmdb_lan
     }
 }
 
+pub struct DiscoverGenresReq {
+    pub token: String,
+    pub kind: TmdbMediaKind,
+    pub selected_genre_keys: Vec<u32>,
+    pub existing_ids: HashSet<String>,
+    pub lang: Lang,
+    pub tmdb_lang: &'static str,
+}
+
 pub fn spawn_discover_by_genres(
     ctx: egui::Context,
     tx: mpsc::Sender<TmdbEvent>,
-    token: String,
-    kind: TmdbMediaKind,
-    selected_genre_keys: Vec<u32>,
-    existing_ids: HashSet<String>,
-    lang: Lang,
-    tmdb_lang: &'static str,
+    req: DiscoverGenresReq,
 ) {
     let _ = thread::Builder::new()
         .name("krono-tmdb-discover".into())
         .spawn(move || {
-            let res = discover_by_genres_sync(&token, kind, &selected_genre_keys, &existing_ids, lang, tmdb_lang);
-            let _ = tx.send(TmdbEvent::RecommendationsDone(res));
+            let res = discover_by_genres_sync(
+                &req.token,
+                req.kind,
+                &req.selected_genre_keys,
+                &req.existing_ids,
+                req.lang,
+                req.tmdb_lang,
+            );
+            let _ = tx.send(TmdbEvent::Recommendations(res));
             ctx.request_repaint();
         });
 }

@@ -131,6 +131,16 @@ impl SlashTrigger {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+pub enum FrameRateMode {
+    #[default]
+    AutoVsync,
+    Hz144,
+    Hz240,
+    Uncapped,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum StartupMode {
     #[default]
     EmptyScreen,
@@ -258,6 +268,10 @@ pub struct AppConfig {
     pub bg_art_blur_radius: f32,
     #[serde(default = "default_true")]
     pub glass_ui_enabled: bool,
+    #[serde(default)]
+    pub frame_rate_mode: FrameRateMode,
+    #[serde(default)]
+    pub show_fps_overlay: bool,
 }
 
 fn default_bg_art_opacity() -> f32 {
@@ -400,6 +414,8 @@ impl Default for AppConfig {
             bg_art_blur_enabled: false,
             bg_art_blur_radius: default_bg_art_blur_radius(),
             glass_ui_enabled: true,
+            frame_rate_mode: FrameRateMode::AutoVsync,
+            show_fps_overlay: false,
         }
     }
 }

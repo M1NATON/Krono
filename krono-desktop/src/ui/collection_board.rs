@@ -583,8 +583,7 @@ pub fn render_custom_board(
                                             ui.add_space(10.0 * gap_t);
                                         }
 
-                                        if slot_idx < others_len {
-                                            let (orig_idx, rec) = others[slot_idx];
+                                        if let Some(&(orig_idx, rec)) = others.get(slot_idx) {
                                             let drag_id = ui.make_persistent_id(("c_card", &rec.id));
                                             if hidden_id.as_deref() == Some(rec.id.as_str()) {
                                                 let h = dnd

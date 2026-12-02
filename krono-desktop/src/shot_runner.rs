@@ -339,11 +339,12 @@ impl KronoApp {
         self.graph_state
             .rebuild(&self.notes, &self.collections, &self.all_links);
 
-        let mut canvas_st = CanvasEditorState::default();
-        canvas_st.path = Some("youtube/video_script.canvas".into());
-        canvas_st.doc = demo_storyboard_canvas();
-        canvas_st.needs_fit = true;
-        self.active_canvas = canvas_st;
+        self.active_canvas = CanvasEditorState {
+            path: Some("youtube/video_script.canvas".into()),
+            doc: demo_storyboard_canvas(),
+            needs_fit: true,
+            ..Default::default()
+        };
     }
 
     fn seed_polish_demo(&mut self) {
@@ -502,12 +503,13 @@ impl KronoApp {
         self.graph_state
             .rebuild(&self.notes, &self.collections, &self.all_links);
 
-        let mut canvas_st = CanvasEditorState::default();
-        canvas_st.path = Some("youtube/video_script.canvas".into());
-        canvas_st.doc = demo_storyboard_canvas();
-        canvas_st.show_minimap = true;
-        canvas_st.needs_fit = true;
-        self.active_canvas = canvas_st;
+        self.active_canvas = CanvasEditorState {
+            path: Some("youtube/video_script.canvas".into()),
+            doc: demo_storyboard_canvas(),
+            show_minimap: true,
+            needs_fit: true,
+            ..Default::default()
+        };
     }
 
     fn seed_features_demo(&mut self, ctx: &egui::Context) {
@@ -605,11 +607,13 @@ impl KronoApp {
         self.embedded_boards
             .insert("projects/tasks.board.json".into(), demo_board.clone());
 
-        let mut col_st = CollectionEditorState::default();
-        col_st.path = Some("daily/boards/20-noyabrya-2026-zadachi.board.json".into());
-        col_st.active_view = CollectionViewKind::Board;
         demo_board.title = "20 ноября 2026 — Задачи".into();
-        col_st.doc = demo_board;
+        let mut col_st = CollectionEditorState {
+            path: Some("daily/boards/20-noyabrya-2026-zadachi.board.json".into()),
+            active_view: CollectionViewKind::Board,
+            doc: demo_board,
+            ..Default::default()
+        };
         if let Some(first_opt) = opt_ids.first() {
             col_st.quick_add_col_opt = Some(first_opt.clone());
             col_st.quick_add_at_top = true;
@@ -618,16 +622,17 @@ impl KronoApp {
         self.active_collection = col_st;
 
         let (feat_canvas, sel_edge_id) = demo_features_canvas();
-        let mut canvas_st = CanvasEditorState::default();
-        canvas_st.path = Some("youtube/features.canvas".into());
-        canvas_st.doc = feat_canvas;
-        canvas_st.selected_edge_id = Some(sel_edge_id);
-        canvas_st.edge_label_draft = "Двусторонняя связь".into();
-        canvas_st.search_open = true;
-        canvas_st.search_query = "связ".into();
-        canvas_st.show_minimap = true;
-        canvas_st.needs_fit = true;
-        self.active_canvas = canvas_st;
+        self.active_canvas = CanvasEditorState {
+            path: Some("youtube/features.canvas".into()),
+            doc: feat_canvas,
+            selected_edge_id: Some(sel_edge_id),
+            edge_label_draft: "Двусторонняя связь".into(),
+            search_open: true,
+            search_query: "связ".into(),
+            show_minimap: true,
+            needs_fit: true,
+            ..Default::default()
+        };
     }
 
     fn seed_mega_demo(&mut self, ctx: &egui::Context) {
@@ -742,12 +747,13 @@ impl KronoApp {
             },
         ];
 
-        let mut col_st = CollectionEditorState::default();
-        col_st.path = Some("projects/tasks.board.json".into());
-        col_st.active_view = CollectionViewKind::Board;
-        col_st.doc = col_doc;
-        col_st.smart_filter_open = true;
-        self.active_collection = col_st;
+        self.active_collection = CollectionEditorState {
+            path: Some("projects/tasks.board.json".into()),
+            active_view: CollectionViewKind::Board,
+            doc: col_doc,
+            smart_filter_open: true,
+            ..Default::default()
+        };
 
         // Multi-selected canvas cards for Shot 04
         let multi_ids: Vec<String> = self
@@ -1036,12 +1042,13 @@ impl KronoApp {
         cdoc.add_edge(&n1, Some(CanvasSide::Bottom), &n3, Some(CanvasSide::Left), Some("McpPolicy"));
         cdoc.add_edge(&n2, Some(CanvasSide::Right), &n4, Some(CanvasSide::Left), Some("render"));
 
-        let mut canvas_st = CanvasEditorState::default();
-        canvas_st.path = Some("projects/system.canvas".into());
-        canvas_st.doc = cdoc;
-        canvas_st.show_minimap = true;
-        canvas_st.needs_fit = true;
-        self.active_canvas = canvas_st;
+        self.active_canvas = CanvasEditorState {
+            path: Some("projects/system.canvas".into()),
+            doc: cdoc,
+            show_minimap: true,
+            needs_fit: true,
+            ..Default::default()
+        };
 
         // English Kanban Board
         let today = today_local();
@@ -1100,12 +1107,13 @@ impl KronoApp {
             },
         ];
 
-        let mut col_st = CollectionEditorState::default();
-        col_st.path = Some("projects/sprint.board.json".into());
-        col_st.active_view = CollectionViewKind::Board;
-        col_st.doc = col_doc;
-        col_st.smart_filter_open = true;
-        self.active_collection = col_st;
+        self.active_collection = CollectionEditorState {
+            path: Some("projects/sprint.board.json".into()),
+            active_view: CollectionViewKind::Board,
+            doc: col_doc,
+            smart_filter_open: true,
+            ..Default::default()
+        };
 
         self.graph_state = GraphState::default();
         self.graph_state.rebuild(&self.notes, &self.collections, &self.all_links);
@@ -1150,13 +1158,15 @@ impl KronoApp {
             "05_mega_vault_overview",
             "06_mega_settings_attachments",
         ];
-        const SITE_EN_SHOTS: [&str; 6] = [
+        const SITE_EN_SHOTS: [&str; 8] = [
             "01_editor_split",
             "02_canvas",
             "03_kanban",
             "04_graph",
             "05_overview",
             "06_editor_paper",
+            "07_table",
+            "08_gallery",
         ];
 
         let Some(runner) = self.shot_runner.as_ref() else {
@@ -1203,8 +1213,8 @@ impl KronoApp {
             self.calendar_year = if mode == ShotMode::Stage5 { today.year } else { 2026 };
             self.calendar_month = if mode == ShotMode::Stage5 { today.month } else { 11 };
             self.palette_open = false;
-            self.drawer_sidebar_open = false;
-            self.drawer_inspector_open = false;
+            self.responsive.drawer_sidebar_open = false;
+            self.responsive.drawer_inspector_open = false;
             self.rename_target = None;
             self.delete_target = None;
             self.create_modal.open = false;
@@ -1259,6 +1269,18 @@ impl KronoApp {
                             self.config.inspector_open = false;
                             self.view_mode = ViewMode::Editor;
                             self.editor_mode = EditorMode::Split;
+                        }
+                        6 => {
+                            self.config.select_theme(ThemePreset::Graphite);
+                            self.set_target_palette(ctx, true);
+                            self.view_mode = ViewMode::Collection;
+                            self.active_collection.active_view = CollectionViewKind::Table;
+                        }
+                        7 => {
+                            self.config.select_theme(ThemePreset::Chronos);
+                            self.set_target_palette(ctx, true);
+                            self.view_mode = ViewMode::Collection;
+                            self.active_collection.active_view = CollectionViewKind::Gallery;
                         }
                         _ => {}
                     }
@@ -1407,7 +1429,7 @@ impl KronoApp {
                         self.config.accent = AccentPreset::SteelBlue;
                         self.set_target_palette(ctx, true);
                         self.view_mode = ViewMode::Editor;
-                        self.mobile_showing_list = true;
+                        self.responsive.mobile_showing_list = true;
                         self.create_modal.open_with(CreateItemKind::Canvas);
                     }
                     _ => {}
@@ -1475,7 +1497,7 @@ impl KronoApp {
                         self.config.select_theme(ThemePreset::Paper);
                         self.config.accent = AccentPreset::SteelBlue;
                         self.set_target_palette(ctx, true);
-                        self.mobile_showing_list = false;
+                        self.responsive.mobile_showing_list = false;
                         self.active_canvas.selected_node_id = None;
                         self.view_mode = ViewMode::Canvas;
                     }

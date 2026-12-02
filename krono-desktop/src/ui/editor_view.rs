@@ -66,10 +66,9 @@ pub fn render_editor_view(
     };
 
     let is_today_daily = krono_core::daily::parse_daily_note_path(rel_path) == Some(today);
-    let effective_mode = if prefs.zen_mode {
-        EditorMode::Edit
-    } else if editor_mode == EditorMode::Split
-        && (!layout.is_desktop() || ui.available_width() < 640.0)
+    let effective_mode = if prefs.zen_mode
+        || (editor_mode == EditorMode::Split
+            && (!layout.is_desktop() || ui.available_width() < 640.0))
     {
         EditorMode::Edit
     } else {
@@ -719,10 +718,10 @@ fn render_document_header(
             }
         }
 
-        if is_today_daily {
-            if secondary_button(ui, p, Some(Icon::CalendarDays), s.tasks_carry_over_btn).clicked() {
-                actions.push(UiAction::CarryOverDailyTasks);
-            }
+        if is_today_daily
+            && secondary_button(ui, p, Some(Icon::CalendarDays), s.tasks_carry_over_btn).clicked()
+        {
+            actions.push(UiAction::CarryOverDailyTasks);
         }
 
         let mut remove_idx: Option<usize> = None;

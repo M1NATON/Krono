@@ -437,7 +437,7 @@ pub fn render_command_palette(
                                 });
                             }
 
-                            if let (Some(chosen), Some(ref tok)) =
+                            if let (Some(chosen), Some(tok)) =
                                 (chosen_tag_to_apply.as_deref(), active_tag_tok.as_ref())
                             {
                                 let (new_q, new_cur) =

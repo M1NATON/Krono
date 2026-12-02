@@ -162,13 +162,11 @@ fn filter_and_sort_notes<'a>(
         .collect();
 
     match sort_mode {
-        TableSort::ModifiedDesc => filtered.sort_by(|a, b| b.modified.cmp(&a.modified)),
-        TableSort::ModifiedAsc => filtered.sort_by(|a, b| a.modified.cmp(&b.modified)),
-        TableSort::TitleAsc => {
-            filtered.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
-        }
+        TableSort::ModifiedDesc => filtered.sort_by_key(|a| std::cmp::Reverse(a.modified)),
+        TableSort::ModifiedAsc => filtered.sort_by_key(|a| a.modified),
+        TableSort::TitleAsc => filtered.sort_by_key(|a| a.title.to_lowercase()),
         TableSort::TitleDesc => {
-            filtered.sort_by(|a, b| b.title.to_lowercase().cmp(&a.title.to_lowercase()))
+            filtered.sort_by_key(|a| std::cmp::Reverse(a.title.to_lowercase()))
         }
         TableSort::StatusAsc => filtered.sort_by(|a, b| {
             a.status
@@ -689,22 +687,24 @@ fn render_desktop_table(
                 });
             hairline_h(ui, p);
 
-            egui::ScrollArea::vertical()
-                .id_salt("table_rows_scroll")
-                .show(ui, |ui| {
-                    if filtered.is_empty() {
-                        ui.add_space(28.0);
-                        ui.vertical_centered(|ui| {
-                            ui.label(
-                                egui::RichText::new(s.palette_no_results)
-                                    .font(font_body(13.0))
-                                    .color(p.text_muted),
-                            );
-                        });
-                        ui.add_space(28.0);
-                    }
-
-                    for (idx, note) in filtered.iter().enumerate() {
+            let scroll = egui::ScrollArea::vertical().id_salt("table_rows_scroll");
+            if filtered.is_empty() {
+                scroll.show(ui, |ui| {
+                    ui.add_space(28.0);
+                    ui.vertical_centered(|ui| {
+                        ui.label(
+                            egui::RichText::new(s.palette_no_results)
+                                .font(font_body(13.0))
+                                .color(p.text_muted),
+                        );
+                    });
+                    ui.add_space(28.0);
+                });
+            } else {
+                scroll.show_rows(ui, 41.0, filtered.len(), |ui, row_range| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    for idx in row_range {
+                        let note = filtered[idx];
                         if idx > 0 {
                             hairline_h(ui, p);
                         }
@@ -823,6 +823,7 @@ fn render_desktop_table(
                             });
                     }
                 });
+            }
         });
 }
 

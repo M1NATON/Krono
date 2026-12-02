@@ -37,12 +37,12 @@ impl KronoApp {
                             }
                             self.view_mode = ViewMode::Editor;
                             self.previous_view_mode = ViewMode::Editor;
-                            self.last_notes_tab_mode = ViewMode::Editor;
+                            self.responsive.last_notes_tab_mode = ViewMode::Editor;
                         }
                     }
-                    self.mobile_showing_list = false;
-                    self.last_notes_showing_list = false;
-                    self.drawer_sidebar_open = false;
+                    self.responsive.mobile_showing_list = false;
+                    self.responsive.last_notes_showing_list = false;
+                    self.responsive.drawer_sidebar_open = false;
                 }
                 UiAction::CreateNote {
                     title,
@@ -51,15 +51,15 @@ impl KronoApp {
                 } => {
                     self.create_and_open_note_with_tags(&title, status, tags, "");
                     self.focus_title_next = true;
-                    self.mobile_showing_list = false;
-                    self.last_notes_showing_list = false;
-                    self.drawer_sidebar_open = false;
+                    self.responsive.mobile_showing_list = false;
+                    self.responsive.last_notes_showing_list = false;
+                    self.responsive.drawer_sidebar_open = false;
                     self.view_mode = ViewMode::Editor;
-                    self.last_notes_tab_mode = ViewMode::Editor;
+                    self.responsive.last_notes_tab_mode = ViewMode::Editor;
                 }
                 UiAction::OpenOrCreateWikilink(target) => {
-                    self.mobile_showing_list = false;
-                    self.drawer_inspector_open = false;
+                    self.responsive.mobile_showing_list = false;
+                    self.responsive.drawer_inspector_open = false;
                     if let Some(path) = self.find_note_by_wikilink(&target) {
                         self.open_note(&path);
                         self.view_mode = ViewMode::Editor;
@@ -121,8 +121,8 @@ impl KronoApp {
                 UiAction::OpenCreateModalInFolder(folder) => {
                     self.create_modal.open_with(CreateItemKind::Note);
                     self.create_modal.folder = folder;
-                    self.drawer_sidebar_open = false;
-                    self.drawer_inspector_open = false;
+                    self.responsive.drawer_sidebar_open = false;
+                    self.responsive.drawer_inspector_open = false;
                 }
                 UiAction::CreateInFolder { folder, kind } => {
                     if !folder.is_empty() {
@@ -130,14 +130,14 @@ impl KronoApp {
                     }
                     self.create_modal.open_with(kind);
                     self.create_modal.folder = folder;
-                    self.drawer_sidebar_open = false;
-                    self.drawer_inspector_open = false;
+                    self.responsive.drawer_sidebar_open = false;
+                    self.responsive.drawer_inspector_open = false;
                 }
                 UiAction::StartCreateSubfolder(parent) => {
                     self.create_subfolder_parent = Some(parent);
                     self.create_subfolder_draft.clear();
-                    self.drawer_sidebar_open = false;
-                    self.drawer_inspector_open = false;
+                    self.responsive.drawer_sidebar_open = false;
+                    self.responsive.drawer_inspector_open = false;
                 }
                 UiAction::SendTaskToBoard {
                     task_idx,
@@ -181,11 +181,11 @@ impl KronoApp {
                         self.previous_view_mode = mode;
                     }
                     if matches!(mode, ViewMode::Editor | ViewMode::Collection | ViewMode::Canvas) {
-                        self.last_notes_tab_mode = mode;
+                        self.responsive.last_notes_tab_mode = mode;
                     }
                     self.view_mode = mode;
-                    self.drawer_sidebar_open = false;
-                    self.drawer_inspector_open = false;
+                    self.responsive.drawer_sidebar_open = false;
+                    self.responsive.drawer_inspector_open = false;
                     if matches!(
                         mode,
                         ViewMode::Tasks
@@ -207,10 +207,10 @@ impl KronoApp {
                         self.view_anim_at = Some(Instant::now());
                     }
                     self.previous_view_mode = ViewMode::Editor;
-                    self.last_notes_tab_mode = ViewMode::Editor;
-                    self.mobile_showing_list = false;
-                    self.drawer_sidebar_open = false;
-                    self.drawer_inspector_open = false;
+                    self.responsive.last_notes_tab_mode = ViewMode::Editor;
+                    self.responsive.mobile_showing_list = false;
+                    self.responsive.drawer_sidebar_open = false;
+                    self.responsive.drawer_inspector_open = false;
                 }
                 UiAction::SetEditorMode(mode) => {
                     self.editor_mode = mode;
@@ -219,15 +219,15 @@ impl KronoApp {
                 UiAction::MobileShowNotesList => {
                     self.view_mode = ViewMode::Editor;
                     self.previous_view_mode = ViewMode::Editor;
-                    self.mobile_showing_list = true;
-                    self.last_notes_tab_mode = ViewMode::Editor;
-                    self.last_notes_showing_list = true;
-                    self.drawer_inspector_open = false;
+                    self.responsive.mobile_showing_list = true;
+                    self.responsive.last_notes_tab_mode = ViewMode::Editor;
+                    self.responsive.last_notes_showing_list = true;
+                    self.responsive.drawer_inspector_open = false;
                 }
                 UiAction::OpenCreateModal(opt_kind) => {
                     self.create_modal.open_with(opt_kind.unwrap_or(CreateItemKind::Note));
-                    self.drawer_sidebar_open = false;
-                    self.drawer_inspector_open = false;
+                    self.responsive.drawer_sidebar_open = false;
+                    self.responsive.drawer_inspector_open = false;
                 }
                 UiAction::CreateFromModal {
                     kind,
@@ -238,24 +238,24 @@ impl KronoApp {
                     self.create_from_modal(kind, &title, &folder, &preset_id);
                 }
                 UiAction::ToggleSidebar => {
-                    if self.last_layout_class.is_desktop() {
+                    if self.responsive.last_layout_class.is_desktop() {
                         self.config.sidebar_open = !self.config.sidebar_open;
                         let _ = self.config.save();
                     } else {
-                        self.drawer_sidebar_open = !self.drawer_sidebar_open;
-                        if self.drawer_sidebar_open {
-                            self.drawer_inspector_open = false;
+                        self.responsive.drawer_sidebar_open = !self.responsive.drawer_sidebar_open;
+                        if self.responsive.drawer_sidebar_open {
+                            self.responsive.drawer_inspector_open = false;
                         }
                     }
                 }
                 UiAction::ToggleInspector => {
-                    if self.last_layout_class.is_desktop() {
+                    if self.responsive.last_layout_class.is_desktop() {
                         self.config.inspector_open = !self.config.inspector_open;
                         let _ = self.config.save();
                     } else {
-                        self.drawer_inspector_open = !self.drawer_inspector_open;
-                        if self.drawer_inspector_open {
-                            self.drawer_sidebar_open = false;
+                        self.responsive.drawer_inspector_open = !self.responsive.drawer_inspector_open;
+                        if self.responsive.drawer_inspector_open {
+                            self.responsive.drawer_sidebar_open = false;
                         }
                     }
                 }
@@ -295,8 +295,8 @@ impl KronoApp {
                     }
                     self.view_mode = ViewMode::Settings;
                     self.settings_tab = tab;
-                    self.drawer_sidebar_open = false;
-                    self.drawer_inspector_open = false;
+                    self.responsive.drawer_sidebar_open = false;
+                    self.responsive.drawer_inspector_open = false;
                     self.vault_draft = self.config.vault_dir.to_string_lossy().to_string();
                     if tab == SettingsTab::Storage {
                         self.refresh_asset_audit();
@@ -565,8 +565,8 @@ impl KronoApp {
                 }
                 UiAction::OpenOrCreateDailyNote(date) => {
                     self.open_or_create_daily_note(date);
-                    self.mobile_showing_list = false;
-                    self.drawer_sidebar_open = false;
+                    self.responsive.mobile_showing_list = false;
+                    self.responsive.drawer_sidebar_open = false;
                     self.view_mode = ViewMode::Editor;
                 }
                 UiAction::OpenTodayNote => {
@@ -574,8 +574,8 @@ impl KronoApp {
                     self.calendar_year = today.year;
                     self.calendar_month = today.month;
                     self.open_or_create_daily_note(today);
-                    self.mobile_showing_list = false;
-                    self.drawer_sidebar_open = false;
+                    self.responsive.mobile_showing_list = false;
+                    self.responsive.drawer_sidebar_open = false;
                     self.view_mode = ViewMode::Editor;
                 }
                 UiAction::ToggleCalendar => {
@@ -598,13 +598,13 @@ impl KronoApp {
                 }
                 UiAction::OpenCollection(path) => {
                     self.open_collection(&path);
-                    self.mobile_showing_list = false;
-                    self.drawer_sidebar_open = false;
+                    self.responsive.mobile_showing_list = false;
+                    self.responsive.drawer_sidebar_open = false;
                 }
                 UiAction::CreateCollection { title, kind } => {
                     self.create_and_open_collection(&title, kind);
-                    self.mobile_showing_list = false;
-                    self.drawer_sidebar_open = false;
+                    self.responsive.mobile_showing_list = false;
+                    self.responsive.drawer_sidebar_open = false;
                 }
                 UiAction::SetCollectionView(vkind) => {
                     self.active_collection.active_view = vkind;
@@ -632,8 +632,8 @@ impl KronoApp {
                 }
                 UiAction::OpenCanvas(path) => {
                     self.open_canvas(&path);
-                    self.mobile_showing_list = false;
-                    self.drawer_sidebar_open = false;
+                    self.responsive.mobile_showing_list = false;
+                    self.responsive.drawer_sidebar_open = false;
                 }
                 UiAction::SaveCurrentCanvas => {
                     self.save_current_canvas();
@@ -674,9 +674,9 @@ impl KronoApp {
                     }
                     self.view_mode = ViewMode::Graph;
                     self.previous_view_mode = ViewMode::Graph;
-                    self.drawer_sidebar_open = false;
-                    self.drawer_inspector_open = false;
-                    self.mobile_showing_list = false;
+                    self.responsive.drawer_sidebar_open = false;
+                    self.responsive.drawer_inspector_open = false;
+                    self.responsive.mobile_showing_list = false;
                 }
                 UiAction::PickImageForEditor => {
                     self.spawn_image_picker(ctx, ImagePickTarget::Editor);

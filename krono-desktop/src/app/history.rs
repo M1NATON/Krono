@@ -10,6 +10,9 @@ use eframe::egui;
 use krono_core::{note::NoteDocument, path::vault_file_stem};
 use std::sync::mpsc;
 
+type CommitsRx = mpsc::Receiver<(String, Result<Vec<FileCommit>, String>)>;
+type ContentRx = mpsc::Receiver<(String, String, Result<String, String>)>;
+
 #[derive(Default)]
 pub struct HistoryState {
     pub active_tab: InspectorTab,
@@ -22,8 +25,8 @@ pub struct HistoryState {
     pub content_error: Option<String>,
     pub selected_content: Option<String>,
     pub confirm_restore_sha: Option<String>,
-    commits_rx: Option<mpsc::Receiver<(String, Result<Vec<FileCommit>, String>)>>,
-    content_rx: Option<mpsc::Receiver<(String, String, Result<String, String>)>>,
+    commits_rx: Option<CommitsRx>,
+    content_rx: Option<ContentRx>,
 }
 
 impl HistoryState {

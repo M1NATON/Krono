@@ -499,23 +499,23 @@ fn render_sidebar_contents(
         if nav_icon_btn(ui, Icon::Notes, s.nav_notes, notes_active, false).clicked() {
             actions.push(UiAction::ReturnToNotesTab);
         }
-        if modules.nav_tasks {
-            if nav_icon_btn(ui, Icon::Task, s.nav_tasks, view_mode == ViewMode::Tasks, due_tasks_badge > 0).clicked() {
-                actions.push(UiAction::SetViewMode(ViewMode::Tasks));
-            }
+        if modules.nav_tasks
+            && nav_icon_btn(ui, Icon::Task, s.nav_tasks, view_mode == ViewMode::Tasks, due_tasks_badge > 0).clicked()
+        {
+            actions.push(UiAction::SetViewMode(ViewMode::Tasks));
         }
         if nav_icon_btn(ui, Icon::CalendarDays, s.sb_nav_diary_today, false, false).clicked() {
             actions.push(UiAction::OpenTodayNote);
         }
-        if modules.nav_graph {
-            if nav_icon_btn(ui, Icon::Graph, s.nav_graph, view_mode == ViewMode::Graph, false).clicked() {
-                actions.push(UiAction::SetViewMode(ViewMode::Graph));
-            }
+        if modules.nav_graph
+            && nav_icon_btn(ui, Icon::Graph, s.nav_graph, view_mode == ViewMode::Graph, false).clicked()
+        {
+            actions.push(UiAction::SetViewMode(ViewMode::Graph));
         }
-        if modules.nav_overview {
-            if nav_icon_btn(ui, Icon::LayoutGrid, s.nav_overview, view_mode == ViewMode::Overview, false).clicked() {
-                actions.push(UiAction::SetViewMode(ViewMode::Overview));
-            }
+        if modules.nav_overview
+            && nav_icon_btn(ui, Icon::LayoutGrid, s.nav_overview, view_mode == ViewMode::Overview, false).clicked()
+        {
+            actions.push(UiAction::SetViewMode(ViewMode::Overview));
         }
     });
 
@@ -640,10 +640,8 @@ fn render_sidebar_contents(
             resp.on_hover_cursor(CursorIcon::PointingHand).clicked()
         };
 
-        if modules.show_media_library {
-            if space_row(ui, "mod_media", Icon::Image, s.sb_module_media) {
-                actions.push(UiAction::OpenSidebarModule(SidebarModule::MediaLibrary));
-            }
+        if modules.show_media_library && space_row(ui, "mod_media", Icon::Image, s.sb_module_media) {
+            actions.push(UiAction::OpenSidebarModule(SidebarModule::MediaLibrary));
         }
         if modules.show_english {
             let lang_label = {
@@ -1296,7 +1294,7 @@ fn render_pages_and_tags_tree_inner(
             }
         }
     }
-    pinned_entries.sort_by(|a, b| a.title().to_lowercase().cmp(&b.title().to_lowercase()));
+    pinned_entries.sort_by_key(|a| a.title().to_lowercase());
 
     if !pinned_entries.is_empty() {
         ui.horizontal(|ui| {
@@ -2534,7 +2532,7 @@ fn render_folder_node(
     } else {
         match pages_sort {
             PagesSortOrder::NameAsc => {
-                sorted_entries.sort_by(|a, b| a.title().to_lowercase().cmp(&b.title().to_lowercase()));
+                sorted_entries.sort_by_key(|a| a.title().to_lowercase());
             }
             PagesSortOrder::ModifiedDesc => {
                 sorted_entries.sort_by(|a, b| {
@@ -2544,7 +2542,7 @@ fn render_folder_node(
                 });
             }
             PagesSortOrder::NameDesc => {
-                sorted_entries.sort_by(|a, b| b.title().to_lowercase().cmp(&a.title().to_lowercase()));
+                sorted_entries.sort_by_key(|a| std::cmp::Reverse(a.title().to_lowercase()));
             }
         }
     }

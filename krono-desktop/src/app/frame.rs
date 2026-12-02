@@ -18,7 +18,7 @@ use crate::ui::{
     mobile_nav::{render_mobile_bottom_bar, render_mobile_notes_list},
     motion::{anim_bool_eased, anim_since},
     scratchpad::render_scratchpad_viewport,
-    settings_view::{render_settings_view, UpdateUiState},
+    settings::{render_settings_view, UpdateUiState},
     sidebar::{render_sidebar, render_sidebar_drawer},
     table_view::render_table_view,
     topbar::{render_recent_tabs_bar, render_topbar},
@@ -76,10 +76,10 @@ impl KronoApp {
             std::collections::HashMap::new()
         };
         let layout = LayoutClass::from_width(ctx.viewport_rect().width());
-        if layout != self.last_layout_class {
-            self.drawer_sidebar_open = false;
-            self.drawer_inspector_open = false;
-            self.last_layout_class = layout;
+        if layout != self.responsive.last_layout_class {
+            self.responsive.drawer_sidebar_open = false;
+            self.responsive.drawer_inspector_open = false;
+            self.responsive.last_layout_class = layout;
         }
 
         let desktop_sidebar_t = anim_bool_eased(
@@ -91,7 +91,7 @@ impl KronoApp {
         let drawer_sidebar_t = anim_bool_eased(
             ctx,
             egui::Id::unique("krono_sidebar_drawer_anim"),
-            layout == LayoutClass::Compact && self.drawer_sidebar_open,
+            layout == LayoutClass::Compact && self.responsive.drawer_sidebar_open,
             0.18,
         );
         let desktop_inspector_t = anim_bool_eased(
@@ -105,7 +105,7 @@ impl KronoApp {
             egui::Id::unique("krono_inspector_drawer_anim"),
             !layout.is_desktop()
                 && self.view_mode == ViewMode::Editor
-                && self.drawer_inspector_open,
+                && self.responsive.drawer_inspector_open,
             0.18,
         );
 
@@ -208,7 +208,7 @@ impl KronoApp {
                 &palette,
                 lang,
                 self.view_mode,
-                self.mobile_showing_list,
+                self.responsive.mobile_showing_list,
             ));
         }
 
@@ -216,12 +216,12 @@ impl KronoApp {
         let eff_sidebar_open = if layout.is_desktop() {
             self.config.sidebar_open
         } else {
-            self.drawer_sidebar_open
+            self.responsive.drawer_sidebar_open
         };
         let eff_inspector_open = if layout.is_desktop() {
             self.config.inspector_open
         } else {
-            self.drawer_inspector_open
+            self.responsive.drawer_inspector_open
         };
         let topbar_doc = TopbarDocContext {
             selected_note_path: self.selected_path.as_deref(),
@@ -241,7 +241,7 @@ impl KronoApp {
                 &palette,
                 lang,
                 layout,
-                self.mobile_showing_list,
+                self.responsive.mobile_showing_list,
                 eff_sidebar_open,
                 eff_inspector_open,
                 self.view_mode,
@@ -287,7 +287,7 @@ impl KronoApp {
         // 5. Central Panel
         let inner_pad = match layout {
             LayoutClass::Mobile => match self.view_mode {
-                ViewMode::Editor if self.mobile_showing_list => Margin::symmetric(12, 10),
+                ViewMode::Editor if self.responsive.mobile_showing_list => Margin::symmetric(12, 10),
                 ViewMode::Editor => Margin::symmetric(14, 8),
                 ViewMode::Graph | ViewMode::Canvas | ViewMode::Overview => Margin::same(0),
                 ViewMode::Board | ViewMode::Collection => Margin {
@@ -463,7 +463,7 @@ impl KronoApp {
         let is_empty_state = !split_active
             && match self.view_mode {
                 ViewMode::Editor => {
-                    !(layout.is_mobile() && self.mobile_showing_list)
+                    !(layout.is_mobile() && self.responsive.mobile_showing_list)
                         && self.selected_path.is_none()
                 }
                 ViewMode::Collection => self.active_collection.path.is_none(),
@@ -572,7 +572,7 @@ impl KronoApp {
                 let is_left_active = self.split.active_pane == super::split::SplitPane::Left;
                 let mut render_left_pane = |ui: &mut egui::Ui| match self.view_mode {
                 ViewMode::Editor => {
-                    if layout.is_mobile() && self.mobile_showing_list {
+                    if layout.is_mobile() && self.responsive.mobile_showing_list {
                         let mut pages_ui = PagesTreeUiState {
                             filter: &mut self.pages_filter,
                             sort: &mut self.pages_sort,
@@ -686,12 +686,12 @@ impl KronoApp {
                         lang,
                         layout,
                         &self.notes,
-                        &mut self.table_filter_query,
-                        &mut self.table_status_filter,
+                        &mut self.table_ui.filter_query,
+                        &mut self.table_ui.status_filter,
                         &self.active_tag_filters,
                         self.tag_filter_mode,
-                        &mut self.table_sort,
-                        &mut self.table_col_widths,
+                        &mut self.table_ui.sort,
+                        &mut self.table_ui.col_widths,
                     ));
                 }
                 ViewMode::Board => {
@@ -706,16 +706,16 @@ impl KronoApp {
                         &palette,
                         lang,
                         layout,
-                        &mut self.mobile_board_tab,
+                        &mut self.responsive.mobile_board_tab,
                         &self.notes,
                         &self.active_tag_filters,
                         self.tag_filter_mode,
-                        &mut self.quick_add_board_status,
-                        &mut self.quick_add_board_title,
-                        &mut self.quick_add_board_tags,
-                        &mut self.quick_add_board_tag_input,
+                        &mut self.board_ui.quick_add_status,
+                        &mut self.board_ui.quick_add_title,
+                        &mut self.board_ui.quick_add_tags,
+                        &mut self.board_ui.quick_add_tag_input,
                         &board_tags,
-                        &mut self.board_sort,
+                        &mut self.board_ui.sort,
                     ));
                 }
                 ViewMode::Graph => {
@@ -819,9 +819,9 @@ impl KronoApp {
                         last_sync_info.as_deref(),
                         sync_busy,
                         vault_counts,
-                        &mut self.snippet_draft_trigger,
-                        &mut self.snippet_draft_label,
-                        &mut self.snippet_draft_content,
+                        &mut self.snippet_draft.trigger,
+                        &mut self.snippet_draft.label,
+                        &mut self.snippet_draft.content,
                         &self.asset_audit,
                         &mut self.asset_audit_only_unused,
                         &vault_dir_snap,
@@ -851,7 +851,6 @@ impl KronoApp {
                 );
                 left_ui.set_clip_rect(l_rect);
                 render_left_pane(&mut left_ui);
-                drop(render_left_pane);
 
                 // Pane frame highlight (Left)
                 let l_stroke = if is_left_active {
@@ -1124,7 +1123,7 @@ impl KronoApp {
             );
             actions.extend(d_actions);
             if dismissed {
-                self.drawer_sidebar_open = false;
+                self.responsive.drawer_sidebar_open = false;
             }
         }
 
@@ -1150,7 +1149,7 @@ impl KronoApp {
             );
             actions.extend(i_actions);
             if dismissed {
-                self.drawer_inspector_open = false;
+                self.responsive.drawer_inspector_open = false;
             }
         }
 
@@ -1203,7 +1202,7 @@ impl KronoApp {
             &mut self.create_subfolder_parent,
             &mut self.create_subfolder_draft,
         ) {
-            self.watcher.mark_internal_change();
+            let _write_guard = self.watcher.scoped_write();
             match create_vault_folder(&self.config.vault_dir, &parent, &name) {
                 Ok(rel) => {
                     self.expand_parents(&format!("{rel}/_"));
@@ -1308,17 +1307,16 @@ impl KronoApp {
                                         .color(palette.warning),
                                     );
                                 }
-                                if self.vault_crypto.is_unlocked() {
-                                    if crate::ui::components::secondary_button(
+                                if self.vault_crypto.is_unlocked()
+                                    && crate::ui::components::secondary_button(
                                         ui,
                                         &palette,
                                         Some(crate::ui::icons::Icon::Lock),
                                         strings(lang).vault_lock_now_btn,
                                     )
                                     .clicked()
-                                    {
-                                        actions.push(UiAction::LockVaultNow);
-                                    }
+                                {
+                                    actions.push(UiAction::LockVaultNow);
                                 }
                             });
                         });

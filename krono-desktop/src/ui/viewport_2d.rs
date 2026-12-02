@@ -86,7 +86,7 @@ impl Viewport2D {
     }
 
     pub fn step_animation(&mut self, ctx: &egui::Context) {
-        let dt = ctx.input(|i| i.stable_dt.min(0.05));
+        let dt = ctx.input(|i| i.unstable_dt.clamp(0.0005, 0.05));
         let alpha = 1.0 - (-dt * 16.0).exp();
         let zoom_diff = (self.target_zoom - self.zoom).abs();
         let pan_diff = (self.target_pan - self.pan).length();

@@ -151,7 +151,7 @@ impl KronoApp {
             } else {
                 format!("{base_dir}/Vocabulary")
             };
-            self.watcher.mark_internal_change();
+            let _write_guard = self.watcher.scoped_write();
             match create_collection_preset(
                 &self.config.vault_dir,
                 &raw,
@@ -194,7 +194,7 @@ impl KronoApp {
             } else {
                 format!("{lessons_dir}/Lesson 1 — Core Vocabulary")
             };
-            self.watcher.mark_internal_change();
+            let _write_guard = self.watcher.scoped_write();
             match create_language_lesson_note(
                 &self.config.vault_dir,
                 &raw_lesson,
@@ -293,7 +293,7 @@ impl KronoApp {
                 prev_lesson_node = Some(lnode);
             }
 
-            self.watcher.mark_internal_change();
+            let _write_guard = self.watcher.scoped_write();
             match save_canvas(&self.config.vault_dir, &canvas_path, &doc) {
                 Ok((modified, size)) => {
                     let _ = self.index.upsert_canvas(&canvas_path, &doc, modified, size);
@@ -332,7 +332,7 @@ impl KronoApp {
         };
 
         let existing = self.existing_paths_set();
-        self.watcher.mark_internal_change();
+        let _write_guard = self.watcher.scoped_write();
         let new_lesson_path = match create_language_lesson_note(
             &self.config.vault_dir,
             &raw_lesson,
@@ -402,7 +402,7 @@ impl KronoApp {
                 );
             }
 
-            self.watcher.mark_internal_change();
+            let _write_guard = self.watcher.scoped_write();
             if let Ok((modified, size)) = save_canvas(&self.config.vault_dir, &canvas_path, doc) {
                 let _ = self.index.upsert_canvas(&canvas_path, doc, modified, size);
                 self.reload_index_caches();
@@ -421,7 +421,7 @@ impl KronoApp {
             self.open_note(&new_lesson_path);
             self.view_mode = ViewMode::Editor;
             self.previous_view_mode = ViewMode::Editor;
-            self.last_notes_tab_mode = ViewMode::Editor;
+            self.responsive.last_notes_tab_mode = ViewMode::Editor;
         }
     }
 

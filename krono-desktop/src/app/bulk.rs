@@ -94,7 +94,7 @@ impl KronoApp {
             return;
         }
 
-        self.watcher.mark_internal_change();
+        let _write_guard = self.watcher.scoped_write();
         let mut updated_files = 0usize;
         let mut total_hits = 0usize;
 
@@ -218,7 +218,7 @@ impl KronoApp {
             return;
         }
 
-        self.watcher.mark_internal_change();
+        let _write_guard = self.watcher.scoped_write();
         let mut updated_files = 0usize;
 
         for rel_path in targets {

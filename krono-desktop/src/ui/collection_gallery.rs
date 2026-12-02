@@ -2601,12 +2601,14 @@ mod tests {
 
     #[test]
     fn open_search_fresh_clears_previous_query_and_results() {
-        let mut st = TmdbUiState::default();
-        st.search_query = "Нефть".into();
-        st.last_dispatched_query = "Нефть".into();
-        st.book_query = "Dune".into();
-        st.manual_title = "Test".into();
-        st.search_error = Some("err".into());
+        let mut st = TmdbUiState {
+            search_query: "Нефть".into(),
+            last_dispatched_query: "Нефть".into(),
+            book_query: "Dune".into(),
+            manual_title: "Test".into(),
+            search_error: Some("err".into()),
+            ..Default::default()
+        };
         st.open_search_fresh();
 
         assert!(st.search_open);

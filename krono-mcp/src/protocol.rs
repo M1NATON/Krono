@@ -48,9 +48,7 @@ pub fn handle_json_line(line: &str, sandbox: &VaultSandbox) -> Option<String> {
     };
 
     // Notifications do not carry an `id` and must not emit a response.
-    let Some(req_id) = id else {
-        return None;
-    };
+    let req_id = id?;
 
     let params = obj.get("params").cloned().unwrap_or_else(|| json!({}));
 

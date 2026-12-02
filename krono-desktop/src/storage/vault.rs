@@ -279,7 +279,7 @@ pub fn list_custom_templates(vault_dir: &Path) -> Vec<CustomTemplateInfo> {
             id,
         });
     }
-    out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    out.sort_by_key(|a| a.name.to_lowercase());
     out
 }
 
@@ -307,24 +307,6 @@ fn weekday_label(lang: Lang, date: SimpleDate) -> &'static str {
         (Lang::En, 5) => "Saturday",
         (Lang::En, _) => "Sunday",
     }
-}
-
-#[cfg(test)]
-pub fn create_note(
-    vault_dir: &Path,
-    raw_title_or_path: &str,
-    status: Option<NoteStatus>,
-    initial_body: &str,
-    existing_paths: &HashSet<String>,
-) -> Result<(String, NoteDocument, i64, u64), String> {
-    create_note_with_tags(
-        vault_dir,
-        raw_title_or_path,
-        status,
-        Vec::new(),
-        initial_body,
-        existing_paths,
-    )
 }
 
 pub fn create_note_with_tags(
@@ -478,6 +460,33 @@ pub fn delete_note(vault_dir: &Path, rel_path: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Permanently removes a vault file without copying plaintext into `.trash/`,
+/// then prunes now-empty parent subdirectories inside `vault_dir`.
+pub fn purge_vault_file(vault_dir: &Path, rel_path: &str) -> Result<(), String> {
+    let (clean, _) = validate_vault_path(rel_path)?;
+    let full = {
+        let mut p = vault_dir.to_path_buf();
+        for seg in clean.split('/') {
+            p.push(seg);
+        }
+        p
+    };
+    if full.exists() {
+        fs::remove_file(&full).map_err(|e| format!("purge '{rel_path}': {e}"))?;
+        let mut cur = full.parent();
+        while let Some(dir) = cur {
+            if dir == vault_dir {
+                break;
+            }
+            if fs::remove_dir(dir).is_err() {
+                break;
+            }
+            cur = dir.parent();
+        }
+    }
+    Ok(())
+}
+
 /// Explicitly deletes a vault folder (moving any contained vault files to `.trash` first).
 pub fn delete_vault_folder(
     vault_dir: &Path,
@@ -563,13 +572,15 @@ pub fn ensure_starter_vault(vault_dir: &Path, lang: Lang) -> Result<(), String> 
     Ok(())
 }
 
+pub type RewrittenNote = (String, NoteDocument, i64, u64);
+
 /// Rewrites incoming `[[wikilinks]]` across all markdown files in the vault except `skip_rel_path`.
 pub fn rewrite_vault_wikilinks(
     vault_dir: &Path,
     skip_rel_path: &str,
     old_targets: &[&str],
     new_target: &str,
-) -> Result<(Vec<(String, NoteDocument, i64, u64)>, usize), String> {
+) -> Result<(Vec<RewrittenNote>, usize), String> {
     let mut updated_notes = Vec::new();
     let mut total_rewrites = 0usize;
 
@@ -882,11 +893,13 @@ pub fn duplicate_collection(
     Ok((new_rel, doc, modified, size, kind))
 }
 
+pub type RewrittenCollection = (String, VaultFileKind, CollectionDoc, i64, u64);
+
 pub fn rewrite_vault_collection_links(
     vault_dir: &Path,
     old_targets: &[&str],
     new_target: &str,
-) -> Result<(Vec<(String, VaultFileKind, CollectionDoc, i64, u64)>, usize), String> {
+) -> Result<(Vec<RewrittenCollection>, usize), String> {
     let mut updated = Vec::new();
     let mut total_rewrites = 0usize;
 
@@ -1009,13 +1022,15 @@ pub fn duplicate_canvas(
     Ok((new_rel, doc, modified, size))
 }
 
+pub type RewrittenCanvas = (String, CanvasDoc, i64, u64);
+
 pub fn rewrite_vault_canvas_links(
     vault_dir: &Path,
     old_path: &str,
     new_path: &str,
     old_targets: &[&str],
     new_target: &str,
-) -> Result<(Vec<(String, CanvasDoc, i64, u64)>, usize), String> {
+) -> Result<(Vec<RewrittenCanvas>, usize), String> {
     let mut updated = Vec::new();
     let mut total_rewrites = 0usize;
 
@@ -1894,6 +1909,29 @@ mod move_tests {
             move_vault_file_to_folder(&dir, "work/board.board.json", "", &existing_after).unwrap();
         assert_eq!(back_root, "board.board.json");
         assert!(dir.join("board.board.json").exists());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn purge_vault_file_removes_plaintext_without_leaving_trash_copy() {
+        let id = MOVE_TEST_ID.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "krono_purge_test_{}_{}",
+            std::process::id(),
+            id
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("notes/nested")).unwrap();
+        fs::write(dir.join("notes/nested/secret.md"), "top secret plaintext\n").unwrap();
+
+        purge_vault_file(&dir, "notes/nested/secret.md").unwrap();
+
+        assert!(!dir.join("notes/nested/secret.md").exists());
+        assert!(!dir.join("notes/nested").exists());
+        assert!(!dir.join("notes").exists());
+        assert!(!dir.join(".trash").exists());
+        assert!(purge_vault_file(&dir, "../escape.md").is_err());
 
         let _ = fs::remove_dir_all(&dir);
     }

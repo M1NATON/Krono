@@ -8,7 +8,8 @@ use crate::sync::{
     secrets::load_tmdb_token,
     tmdb::{
         spawn_discover_by_genres, spawn_fetch_details, spawn_fetch_recommendations,
-        spawn_search_books, spawn_search_multi, BookSearchItem, TmdbEvent, TmdbMediaDetails,
+        spawn_search_books, spawn_search_multi, BookSearchItem, DiscoverGenresReq, TmdbEvent,
+        TmdbMediaDetails,
         TmdbMediaKind, TmdbSearchItem,
     },
 };
@@ -117,7 +118,7 @@ impl KronoApp {
             self.active_collection.doc = doc;
             self.save_current_collection();
         } else {
-            self.watcher.mark_internal_change();
+            let _write_guard = self.watcher.scoped_write();
             match save_collection(&self.config.vault_dir, board_path, &doc) {
                 Ok((modified, size)) => {
                     let kind = VaultFileKind::from_path(board_path).unwrap_or(VaultFileKind::Board);
@@ -157,7 +158,7 @@ impl KronoApp {
         match read_collection(&self.config.vault_dir, rel_path) {
             Ok((mut doc, mut modified, _, _)) => {
                 if doc.localize_media_library_in_place(self.config.language == Lang::Ru) {
-                    self.watcher.mark_internal_change();
+                    let _write_guard = self.watcher.scoped_write();
                     if let Ok((m, sz)) = save_collection(&self.config.vault_dir, rel_path, &doc) {
                         modified = m;
                         let kind =
@@ -183,8 +184,8 @@ impl KronoApp {
                 }
                 self.view_mode = ViewMode::Collection;
                 self.previous_view_mode = ViewMode::Collection;
-                self.last_notes_tab_mode = ViewMode::Collection;
-                self.last_notes_showing_list = false;
+                self.responsive.last_notes_tab_mode = ViewMode::Collection;
+                self.responsive.last_notes_showing_list = false;
                 self.record_nav(NavTarget::Collection(rel_path.to_string()));
             }
             Err(e) => self.push_toast(e, ToastKind::Error),
@@ -204,7 +205,7 @@ impl KronoApp {
             };
         }
         let kind = VaultFileKind::from_path(&rel_path).unwrap_or(VaultFileKind::Board);
-        self.watcher.mark_internal_change();
+        let _write_guard = self.watcher.scoped_write();
         match save_collection(&self.config.vault_dir, &rel_path, &self.active_collection.doc) {
             Ok((modified, size)) => {
                 self.active_collection.modified = modified;
@@ -218,7 +219,7 @@ impl KronoApp {
                     modified,
                     size,
                 );
-                self.reload_index_caches();
+                self.reload_dirty_caches(super::DirtyCaches::COLLECTION_SAVE);
                 self.refresh_document_derivations();
                 self.refresh_embedded_boards();
                 self.last_local_save_at = Some(Instant::now());
@@ -230,7 +231,7 @@ impl KronoApp {
     pub(super) fn create_and_open_collection(&mut self, title: &str, view_kind: CollectionViewKind) {
         self.flush_unsaved_documents();
         let existing = self.existing_paths_set();
-        self.watcher.mark_internal_change();
+        let _write_guard = self.watcher.scoped_write();
         let is_ru = self.config.language == Lang::Ru;
         match create_collection(&self.config.vault_dir, title, view_kind, is_ru, &existing) {
             Ok((rel_path, kind, doc, modified, size)) => {
@@ -246,8 +247,8 @@ impl KronoApp {
                 self.expand_parents(&rel_path);
                 self.view_mode = ViewMode::Collection;
                 self.previous_view_mode = ViewMode::Collection;
-                self.last_notes_tab_mode = ViewMode::Collection;
-                self.last_notes_showing_list = false;
+                self.responsive.last_notes_tab_mode = ViewMode::Collection;
+                self.responsive.last_notes_showing_list = false;
                 self.view_anim_at = Some(Instant::now());
             }
             Err(e) => self.push_toast(e, ToastKind::Error),
@@ -261,7 +262,7 @@ impl KronoApp {
         let ts = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
         let copy_rel = conflict_path(&sel, &ts);
         let kind = VaultFileKind::from_path(&copy_rel).unwrap_or(VaultFileKind::Board);
-        self.watcher.mark_internal_change();
+        let _write_guard = self.watcher.scoped_write();
         match save_collection(&self.config.vault_dir, &copy_rel, &self.active_collection.doc) {
             Ok((modified, size)) => {
                 let _ = self.index.upsert_collection(
@@ -340,7 +341,7 @@ impl KronoApp {
             }
         };
         let existing = self.existing_paths_set();
-        self.watcher.mark_internal_change();
+        let _write_guard = self.watcher.scoped_write();
         match create_collection_preset(
             &self.config.vault_dir,
             &raw_path,
@@ -409,15 +410,15 @@ impl KronoApp {
         match act {
             EmbeddedBoardAction::OpenFull(path) => {
                 self.open_collection(&path);
-                self.mobile_showing_list = false;
-                self.drawer_sidebar_open = false;
+                self.responsive.mobile_showing_list = false;
+                self.responsive.drawer_sidebar_open = false;
             }
             EmbeddedBoardAction::AddCard {
                 board_path,
                 option_id,
                 title,
             } => {
-                self.watcher.mark_internal_change();
+                let _write_guard = self.watcher.scoped_write();
                 match read_collection(&self.config.vault_dir, &board_path) {
                     Ok((mut doc, _, _, kind)) => {
                         let gid = doc.effective_group_column_id().map(str::to_string);
@@ -463,7 +464,7 @@ impl KronoApp {
                 record_id,
                 target_option_id,
             } => {
-                self.watcher.mark_internal_change();
+                let _write_guard = self.watcher.scoped_write();
                 match read_collection(&self.config.vault_dir, &board_path) {
                     Ok((mut doc, _, _, kind)) => {
                         if let Some(gid) = doc.effective_group_column_id().map(str::to_string) {
@@ -492,7 +493,7 @@ impl KronoApp {
                 record_id,
                 delta,
             } => {
-                self.watcher.mark_internal_change();
+                let _write_guard = self.watcher.scoped_write();
                 match read_collection(&self.config.vault_dir, &board_path) {
                     Ok((mut doc, _, _, kind)) => {
                         if let Some(gid) = doc.effective_group_column_id().map(str::to_string) {
@@ -521,7 +522,7 @@ impl KronoApp {
                 board_path,
                 record_id,
             } => {
-                self.watcher.mark_internal_change();
+                let _write_guard = self.watcher.scoped_write();
                 match read_collection(&self.config.vault_dir, &board_path) {
                     Ok((mut doc, _, _, kind)) => {
                         doc.remove_record(&record_id);
@@ -653,7 +654,7 @@ impl KronoApp {
                 self.open_note(&new_rel_path);
                 self.view_mode = ViewMode::Editor;
                 self.previous_view_mode = ViewMode::Editor;
-                self.last_notes_tab_mode = ViewMode::Editor;
+                self.responsive.last_notes_tab_mode = ViewMode::Editor;
                 self.push_toast(s.tasks_converted_toast, ToastKind::Success);
             }
             Err(e) => self.push_toast(e, ToastKind::Error),
@@ -814,7 +815,7 @@ impl KronoApp {
                 self.open_note(&new_rel_path);
                 self.view_mode = ViewMode::Editor;
                 self.previous_view_mode = ViewMode::Editor;
-                self.last_notes_tab_mode = ViewMode::Editor;
+                self.responsive.last_notes_tab_mode = ViewMode::Editor;
                 let s = strings(self.config.language);
                 self.push_toast(s.tasks_converted_toast, ToastKind::Success);
             }
@@ -825,7 +826,7 @@ impl KronoApp {
     pub(super) fn poll_tmdb_events(&mut self) {
         while let Ok(ev) = self.tmdb_rx.try_recv() {
             match ev {
-                TmdbEvent::SearchDone { query, result } => {
+                TmdbEvent::Search { query, result } => {
                     if query != self.active_collection.tmdb_ui.last_dispatched_query
                         && !self.active_collection.tmdb_ui.last_dispatched_query.is_empty()
                     {
@@ -842,7 +843,7 @@ impl KronoApp {
                         }
                     }
                 }
-                TmdbEvent::BookSearchDone { query, result } => {
+                TmdbEvent::BookSearch { query, result } => {
                     if query != self.active_collection.tmdb_ui.last_dispatched_book_query
                         && !self
                             .active_collection
@@ -863,7 +864,7 @@ impl KronoApp {
                         }
                     }
                 }
-                TmdbEvent::DetailsDone {
+                TmdbEvent::Details {
                     target_status,
                     fallback,
                     result,
@@ -873,16 +874,16 @@ impl KronoApp {
                         .pending_add_keys
                         .remove(&fallback.tmdb_id);
                     let details = match result {
-                        Ok(d) => d,
+                        Ok(d) => *d,
                         Err(_) => TmdbMediaDetails {
-                            item: fallback,
+                            item: *fallback,
                             genres: Vec::new(),
                             director: String::new(),
                         },
                     };
                     self.insert_tmdb_media_record(details, &target_status);
                 }
-                TmdbEvent::RecommendationsDone(result) => {
+                TmdbEvent::Recommendations(result) => {
                     self.active_collection.tmdb_ui.recs_busy = false;
                     match result {
                         Ok(items) => {
@@ -1193,12 +1194,14 @@ impl KronoApp {
         spawn_discover_by_genres(
             ctx.clone(),
             self.tmdb_tx.clone(),
-            token.to_string(),
-            kind,
-            genre_keys,
-            existing_ids,
-            self.config.language,
-            self.config.effective_tmdb_language(),
+            DiscoverGenresReq {
+                token: token.to_string(),
+                kind,
+                selected_genre_keys: genre_keys,
+                existing_ids,
+                lang: self.config.language,
+                tmdb_lang: self.config.effective_tmdb_language(),
+            },
         );
     }
 
@@ -1223,7 +1226,7 @@ impl KronoApp {
                         "Media/Media Library"
                     };
                     let existing = self.existing_paths_set();
-                    self.watcher.mark_internal_change();
+                    let _write_guard = self.watcher.scoped_write();
                     match create_collection_preset(
                         &self.config.vault_dir,
                         raw_path,

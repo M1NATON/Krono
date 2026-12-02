@@ -49,7 +49,7 @@ impl KronoApp {
             if let Ok((modified, size)) = save_note(&self.config.vault_dir, &rel_path, &doc) {
                 self.last_local_save_at = Some(Instant::now());
                 let _ = self.index.upsert_note(&rel_path, &doc, modified, size);
-                self.reload_index_caches();
+                self.reload_dirty_caches(super::DirtyCaches::TASK_TOGGLE);
             }
         } else {
             let tmpl = self.config.daily_template.clone();
@@ -72,7 +72,7 @@ impl KronoApp {
                 if let Ok((modified, size)) = save_note(&self.config.vault_dir, &rel_path, &doc) {
                     self.last_local_save_at = Some(Instant::now());
                     let _ = self.index.upsert_note(&rel_path, &doc, modified, size);
-                    self.reload_index_caches();
+                    self.reload_dirty_caches(super::DirtyCaches::TASK_TOGGLE);
                 }
             }
         }
@@ -109,7 +109,7 @@ impl KronoApp {
                             if let Err(e) = self.index.upsert_note(path, &doc, modified, size) {
                                 self.push_toast(e, ToastKind::Error);
                             } else {
-                                self.reload_index_caches();
+                                self.reload_dirty_caches(super::DirtyCaches::TASK_TOGGLE);
                             }
                         }
                         Err(e) => self.push_toast(e, ToastKind::Error),
@@ -267,7 +267,7 @@ impl KronoApp {
                 self.open_note(&new_rel_path);
                 self.view_mode = ViewMode::Editor;
                 self.previous_view_mode = ViewMode::Editor;
-                self.last_notes_tab_mode = ViewMode::Editor;
+                self.responsive.last_notes_tab_mode = ViewMode::Editor;
                 self.push_toast(s.tasks_converted_toast, ToastKind::Success);
             }
             Err(e) => self.push_toast(e, ToastKind::Error),

@@ -290,7 +290,7 @@ pub fn render_vault_map_view(
     }
 
     for items in groups.values_mut() {
-        items.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
+        items.sort_by_key(|a| a.title.to_lowercase());
     }
 
     // 2. Auto masonry layout for folder containers + user folder_offsets

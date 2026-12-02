@@ -238,6 +238,7 @@ pub fn render_markdown_editor_chunk(
     let mut word_del_dir: i8 = 0; // -1 = backward (Ctrl+Backspace), +1 = forward (Ctrl+Delete)
     let mut word_nav_dir: i8 = 0; // -1 = Ctrl+Left, +1 = Ctrl+Right
     let mut word_nav_select = false;
+    let mut alt_move_dir: i8 = 0; // -1 = Alt+Up, +1 = Alt+Down
     let mut shortcut_fmt: Option<InlineFmt> = None;
     let mut run_smart_cleanup = false;
     let mut run_clean_html_paste = false;
@@ -291,6 +292,12 @@ pub fn render_markdown_editor_chunk(
                             egui::Key::D => shortcut_fmt = Some(InlineFmt::TodayDate),
                             _ => {}
                         }
+                    } else if modifiers.alt && !cmd && !modifiers.shift {
+                        match eff {
+                            egui::Key::ArrowUp => alt_move_dir = -1,
+                            egui::Key::ArrowDown => alt_move_dir = 1,
+                            _ => {}
+                        }
                     }
                 }
             }
@@ -328,6 +335,8 @@ pub fn render_markdown_editor_chunk(
                 i.events.retain(|ev| !key_is(ev, egui::Key::ArrowLeft) && !key_is(ev, egui::Key::ArrowRight));
                 word_nav_dir = if has_nav_left { -1 } else { 1 };
                 word_nav_select = nav_shift;
+            } else if alt_move_dir != 0 {
+                i.events.retain(|ev| !key_is(ev, egui::Key::ArrowUp) && !key_is(ev, egui::Key::ArrowDown));
             } else if run_smart_cleanup {
                 i.events.retain(|ev| !key_is(ev, egui::Key::M));
             } else if run_clean_html_paste {
@@ -413,6 +422,37 @@ pub fn render_markdown_editor_chunk(
             ui.data_mut(|d| d.remove::<(usize, usize)>(last_sel_id));
             ui.memory_mut(|m| m.request_focus(editor_id));
             changed = true;
+        }
+    }
+
+    let mut did_swap_lines = false;
+    if !did_undo_redo && alt_move_dir != 0 {
+        let (sel_a, sel_b) = raw_state_selection_range(ui, editor_id, body);
+        if let Some((next_body, new_a, new_b)) =
+            swap_selected_lines(body, sel_a, sel_b, alt_move_dir < 0)
+        {
+            undo_hist.checkpoint(body, sel_a);
+            *body = next_body;
+            undo_hist.sync_after_mutation(body, new_a);
+            let mut st = egui::TextEdit::load_state(ui.ctx(), editor_id).unwrap_or_default();
+            let range = if new_a == new_b {
+                egui::text::CCursorRange::one(egui::text::CCursor::new(new_a))
+            } else {
+                egui::text::CCursorRange::two(
+                    egui::text::CCursor::new(new_a),
+                    egui::text::CCursor::new(new_b),
+                )
+            };
+            st.cursor.set_char_range(Some(range));
+            st.store(ui.ctx(), editor_id);
+            if new_a < new_b {
+                ui.data_mut(|d| d.insert_temp(last_sel_id, (new_a, new_b)));
+            } else {
+                ui.data_mut(|d| d.remove::<(usize, usize)>(last_sel_id));
+            }
+            ui.memory_mut(|m| m.request_focus(editor_id));
+            changed = true;
+            did_swap_lines = true;
         }
     }
 
@@ -726,7 +766,7 @@ pub fn render_markdown_editor_chunk(
         .show(ui);
     ui.visuals_mut().text_cursor = prev_cursor_vis;
 
-    if did_undo_redo || word_nav_dir != 0 || word_del_dir != 0 {
+    if did_undo_redo || did_swap_lines || word_nav_dir != 0 || word_del_dir != 0 {
         if let Some(cr) = output.state.cursor.char_range() {
             let caret_rect = output
                 .galley
@@ -734,6 +774,47 @@ pub fn render_markdown_editor_chunk(
                 .translate(output.galley_pos.to_vec2())
                 .expand2(vec2(8.0, 24.0));
             ui.scroll_to_rect(caret_rect, None);
+        }
+    }
+
+    if let Some(jump) = crate::ui::command_palette::peek_heading_jump(ui.ctx()) {
+        let target_low = jump.text.trim().to_lowercase();
+        let line_matches_heading = |raw_line: &str| -> bool {
+            let t = raw_line.trim_start();
+            if !t.starts_with('#') {
+                return false;
+            }
+            let stripped = t.trim_start_matches('#').trim();
+            !stripped.is_empty() && stripped.to_lowercase() == target_low
+        };
+        let matched_line = body
+            .lines()
+            .nth(jump.line)
+            .filter(|l| line_matches_heading(l))
+            .map(|_| jump.line)
+            .or_else(|| {
+                body.lines()
+                    .enumerate()
+                    .find(|(_, l)| line_matches_heading(l))
+                    .map(|(idx, _)| idx)
+            });
+
+        if let Some(line_idx) = matched_line {
+            let ch_off = crate::ui::command_palette::char_offset_of_line(body, line_idx);
+            let mut st = egui::TextEdit::load_state(ui.ctx(), editor_id).unwrap_or_default();
+            st.cursor
+                .set_char_range(Some(egui::text::CCursorRange::one(egui::text::CCursor::new(
+                    ch_off,
+                ))));
+            st.store(ui.ctx(), editor_id);
+            ui.ctx().memory_mut(|m| m.request_focus(editor_id));
+            let target_rect = output
+                .galley
+                .pos_from_cursor(egui::text::CCursor::new(ch_off))
+                .translate(output.galley_pos.to_vec2())
+                .expand2(vec2(0.0, 24.0));
+            ui.scroll_to_rect(target_rect, Some(egui::Align::TOP));
+            crate::ui::command_palette::clear_heading_jump(ui.ctx());
         }
     }
 
@@ -846,6 +927,121 @@ pub fn render_markdown_editor_chunk(
         }
     }
 
+    // Floating Selection Mini-Toolbar (especially helpful in Zen Mode)
+    let mini_bar_rect_id = editor_id.with("sel_mini_toolbar_rect");
+    let hovering_mini_bar = ui.ctx().pointer_hover_pos().is_some_and(|mp| {
+        ui.data(|d| d.get_temp::<Rect>(mini_bar_rect_id))
+            .is_some_and(|r| r.expand(8.0).contains(mp))
+    });
+    let active_sel = if (output.response.has_focus() || hovering_mini_bar)
+        && !is_drag_selecting
+        && !was_popup_open
+    {
+        if sel_a_ctx < sel_b_ctx {
+            Some((sel_a_ctx, sel_b_ctx))
+        } else if hovering_mini_bar {
+            ui.data(|d| d.get_temp::<(usize, usize)>(last_sel_id))
+                .filter(|(a, b)| a < b)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+
+    if let Some((sel_min, sel_max)) = active_sel {
+        let r_start = output
+            .galley
+            .pos_from_cursor(egui::text::CCursor::new(sel_min))
+            .translate(output.galley_pos.to_vec2());
+        let r_end = output
+            .galley
+            .pos_from_cursor(egui::text::CCursor::new(sel_max))
+            .translate(output.galley_pos.to_vec2());
+        let screen = ui.ctx().viewport_rect();
+        let bar_w = 204.0_f32;
+        let cx = (r_start.left() + r_end.right()) * 0.5;
+        let x = (cx - bar_w * 0.5).clamp(
+            screen.left() + 8.0,
+            (screen.right() - bar_w - 8.0).max(screen.left() + 8.0),
+        );
+        let mut y = r_start.top() - 36.0;
+        if y < screen.top() + 8.0 {
+            y = r_end.bottom() + 6.0;
+        }
+        let mut clicked_fmt: Option<InlineFmt> = None;
+        let area_resp = egui::Area::new(editor_id.with("sel_mini_toolbar"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(pos2(x, y))
+            .show(ui.ctx(), |ui| {
+                egui::Frame::NONE
+                    .fill(p.bg_elevated)
+                    .stroke(Stroke::new(1.0_f32, p.border_subtle))
+                    .corner_radius(CornerRadius::same(8))
+                    .shadow(p.shadow_floating)
+                    .inner_margin(egui::Margin::symmetric(6, 4))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 3.0;
+                            let items: [(InlineFmt, &str, &str); 5] = match lang {
+                                Lang::Ru => [
+                                    (InlineFmt::Bold, "B", "Жирный (Ctrl+B)"),
+                                    (InlineFmt::Italic, "I", "Курсив (Ctrl+I)"),
+                                    (InlineFmt::Code, "</>", "Код (Ctrl+E)"),
+                                    (InlineFmt::WikiLink, "[[]]", "Ссылка [[…]]"),
+                                    (InlineFmt::Task, "☐", "Задача"),
+                                ],
+                                Lang::En => [
+                                    (InlineFmt::Bold, "B", "Bold (Ctrl+B)"),
+                                    (InlineFmt::Italic, "I", "Italic (Ctrl+I)"),
+                                    (InlineFmt::Code, "</>", "Code (Ctrl+E)"),
+                                    (InlineFmt::WikiLink, "[[]]", "Wikilink [[…]]"),
+                                    (InlineFmt::Task, "☐", "Task"),
+                                ],
+                            };
+                            for (fmt, label, tip) in items {
+                                let is_mono = matches!(fmt, InlineFmt::Code | InlineFmt::WikiLink);
+                                let font = if is_mono {
+                                    FontId::monospace(11.5)
+                                } else if matches!(fmt, InlineFmt::Bold) {
+                                    font_bold(12.5)
+                                } else {
+                                    font_medium(12.5)
+                                };
+                                let btn = ui
+                                    .add(
+                                        egui::Button::new(
+                                            egui::RichText::new(label)
+                                                .font(font)
+                                                .color(p.text_primary),
+                                        )
+                                        .fill(p.bg_hover)
+                                        .corner_radius(CornerRadius::same(5))
+                                        .min_size(vec2(32.0, 22.0)),
+                                    )
+                                    .on_hover_cursor(CursorIcon::PointingHand)
+                                    .on_hover_text(tip);
+                                if btn.clicked() {
+                                    clicked_fmt = Some(fmt);
+                                }
+                            }
+                        });
+                    });
+            });
+        ui.data_mut(|d| d.insert_temp(mini_bar_rect_id, area_resp.response.rect));
+        if let Some(fmt) = clicked_fmt {
+            let snap = body.clone();
+            ui.data_mut(|d| d.insert_temp(last_sel_id, (sel_min, sel_max)));
+            apply_toolbar_format(ui, editor_id, body, fmt, lang, today);
+            undo_hist.checkpoint(&snap, sel_min);
+            let nc = raw_state_selection_range(ui, editor_id, body).0;
+            undo_hist.sync_after_mutation(body, nc);
+            changed = true;
+        }
+    } else {
+        ui.data_mut(|d| d.remove::<Rect>(mini_bar_rect_id));
+    }
+
     let caret_char = output
         .state
         .cursor
@@ -919,6 +1115,22 @@ pub fn render_markdown_editor_chunk(
                 }
             }
             misspelled_rects.push((sp.clone(), rects));
+        }
+    }
+
+    if !ui.ctx().input(|i| i.pointer.any_down()) {
+        if let Some(hp) = output.response.hover_pos() {
+            let cc = output.galley.cursor_from_pos(hp - output.galley_pos);
+            if let Some(target) =
+                crate::ui::wikilink_peek::wikilink_at_char_index(body, cc.index.into())
+            {
+                let anchor = output
+                    .galley
+                    .pos_from_cursor(cc)
+                    .translate(output.galley_pos.to_vec2())
+                    .expand2(vec2(28.0, 2.0));
+                crate::ui::wikilink_peek::report_wikilink_hover(ui.ctx(), &target, anchor);
+            }
         }
     }
 
@@ -1207,13 +1419,19 @@ pub fn render_markdown_editor_chunk(
                     match act {
                         Some(AssistPopupAction::AcceptSlash(cmd)) => {
                             undo_hist.checkpoint(body, cursor_char);
-                            let new_c = apply_slash_replacement(
-                                body,
-                                trig_start,
-                                cursor_char,
-                                &cmd.insert_text,
-                                cmd.cursor_offset_chars,
-                            );
+                            let new_c = if cmd.id == "table" {
+                                let sb = char_to_byte(body, trig_start);
+                                let eb = char_to_byte(body, cursor_char.max(trig_start));
+                                insert_standalone_block(body, sb, eb, &cmd.insert_text)
+                            } else {
+                                apply_slash_replacement(
+                                    body,
+                                    trig_start,
+                                    cursor_char,
+                                    &cmd.insert_text,
+                                    cmd.cursor_offset_chars,
+                                )
+                            };
                             undo_hist.sync_after_mutation(body, new_c);
                             let cc = egui::text::CCursor::new(new_c);
                             output
@@ -1519,6 +1737,91 @@ fn toolbar_icon_chip(
         .on_hover_text(tooltip)
 }
 
+/// Swaps the selected line(s) one line up or down, returning `(new_body, new_sel_start, new_sel_end)`.
+pub fn swap_selected_lines(
+    body: &str,
+    sel_start: usize,
+    sel_end: usize,
+    move_up: bool,
+) -> Option<(String, usize, usize)> {
+    if body.is_empty() {
+        return None;
+    }
+    let trailing_nl = body.ends_with('\n');
+    let core = body.strip_suffix('\n').unwrap_or(body);
+    let mut lines: Vec<&str> = core.split('\n').collect();
+    if lines.len() < 2 {
+        return None;
+    }
+
+    let total_chars = body.chars().count();
+    let a = sel_start.min(sel_end).min(total_chars);
+    let b = sel_start.max(sel_end).min(total_chars);
+
+    let mut line_starts = Vec::with_capacity(lines.len());
+    let mut acc = 0usize;
+    for l in &lines {
+        line_starts.push(acc);
+        acc += l.chars().count() + 1;
+    }
+
+    let first_line = line_starts
+        .partition_point(|&s| s <= a)
+        .saturating_sub(1)
+        .min(lines.len() - 1);
+    let mut last_line = line_starts
+        .partition_point(|&s| s <= b)
+        .saturating_sub(1)
+        .min(lines.len() - 1);
+    if b > a && last_line > first_line && b == line_starts[last_line] {
+        last_line -= 1;
+    }
+
+    let (new_a, new_b) = if move_up {
+        if first_line == 0 {
+            return None;
+        }
+        let moved_chars = lines[first_line - 1].chars().count() + 1;
+        lines[first_line - 1..=last_line].rotate_left(1);
+        (a.saturating_sub(moved_chars), b.saturating_sub(moved_chars))
+    } else {
+        if last_line + 1 >= lines.len() {
+            return None;
+        }
+        let moved_chars = lines[last_line + 1].chars().count() + 1;
+        lines[first_line..=last_line + 1].rotate_right(1);
+        (a + moved_chars, b + moved_chars)
+    };
+
+    let mut out = lines.join("\n");
+    if trailing_nl {
+        out.push('\n');
+    }
+    let out_len = out.chars().count();
+    Some((out, new_a.min(out_len), new_b.min(out_len)))
+}
+
+fn insert_standalone_block(body: &mut String, sb: usize, eb: usize, block: &str) -> usize {
+    let lead = if sb == 0 || body[..sb].ends_with("\n\n") {
+        ""
+    } else if body[..sb].ends_with('\n') {
+        "\n"
+    } else {
+        "\n\n"
+    };
+    let trail = if eb >= body.len() || body[eb..].starts_with("\n\n") {
+        ""
+    } else if body[eb..].starts_with('\n') {
+        "\n"
+    } else {
+        "\n\n"
+    };
+    let replacement = format!("{lead}{block}{trail}");
+    let caret_chars = body[..sb].chars().count() + lead.chars().count() + block.chars().count();
+    body.replace_range(sb..eb, &replacement);
+    caret_chars
+}
+
 fn apply_toolbar_format(
     ui: &mut Ui,
     editor_id: egui::Id,
@@ -1551,7 +1854,17 @@ fn apply_toolbar_format(
     let (sel_start, sel_end) = current_selection_char_range(ui, editor_id, body);
     let mut state = egui::TextEdit::load_state(ui.ctx(), editor_id).unwrap_or_default();
 
-    let (new_a, new_b) = apply_wrap_or_insert(body, sel_start, sel_end, prefix, suffix, line_prefix);
+    let (new_a, new_b) = if matches!(fmt, InlineFmt::Table) {
+        let (a, b) = if sel_start <= sel_end {
+            (sel_start, sel_end)
+        } else {
+            (sel_end, sel_start)
+        };
+        let pos = insert_standalone_block(body, char_to_byte(body, a), char_to_byte(body, b), table_tpl);
+        (pos, pos)
+    } else {
+        apply_wrap_or_insert(body, sel_start, sel_end, prefix, suffix, line_prefix)
+    };
     let range = egui::text::CCursorRange::two(
         egui::text::CCursor::new(new_a),
         egui::text::CCursor::new(new_b),
@@ -2349,5 +2662,23 @@ mod tests {
 
         let a_idle = caret_breath_alpha(1.0);
         assert!(a_idle.is_finite() && (0.22..=1.0).contains(&a_idle));
+    }
+
+    #[test]
+    fn swap_selected_lines_moves_single_and_multi_line_blocks_up_and_down() {
+        let doc = "Первая\nВторая\nТретья\n";
+        // Cursor inside "Вторая" (char offset 9) -> move up
+        let (up, ua, ub) = swap_selected_lines(doc, 9, 9, true).unwrap();
+        assert_eq!(up, "Вторая\nПервая\nТретья\n");
+        assert_eq!((ua, ub), (2, 2));
+        // Already at top -> None
+        assert!(swap_selected_lines(&up, ua, ub, true).is_none());
+
+        // Move "Первая" + "Вторая" down? Move first line down:
+        let (down, da, db) = swap_selected_lines("A\nB\nC", 0, 1, false).unwrap();
+        assert_eq!(down, "B\nA\nC");
+        assert_eq!((da, db), (2, 3));
+        // Already at bottom -> None
+        assert!(swap_selected_lines("A\nB", 2, 3, false).is_none());
     }
 }

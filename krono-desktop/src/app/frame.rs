@@ -234,6 +234,8 @@ impl KronoApp {
             active_canvas_path: self.active_canvas.path.as_deref(),
             canvas_title: &self.active_canvas.doc.title,
             canvas_dirty: self.active_canvas.dirty,
+            notes: &self.notes,
+            collections: &self.collections,
         };
         if !self.zen_mode {
             actions.extend(render_topbar(
@@ -1063,6 +1065,83 @@ impl KronoApp {
             } else {
                 render_left_pane(ui);
             }
+
+            if !layout.is_mobile() && matches!(self.view_mode, ViewMode::Editor | ViewMode::Collection) {
+                let central_rect = ui.max_rect();
+                let split_drop_rect = egui::Rect::from_min_max(
+                    egui::pos2(central_rect.center().x, central_rect.top()),
+                    central_rect.max,
+                );
+                if let Some(drag) = crate::ui::active_workspace_drag(ctx) {
+                    if drag.kind != krono_core::path::VaultFileKind::Canvas
+                        && ctx.pointer_hover_pos().is_some_and(|pos| split_drop_rect.contains(pos))
+                    {
+                        let lp = ctx.layer_painter(egui::LayerId::new(
+                            egui::Order::Foreground,
+                            egui::Id::unique("split_drop_zone_overlay"),
+                        ));
+                        let zone = split_drop_rect.shrink(8.0);
+                        lp.rect_filled(
+                            zone,
+                            egui::CornerRadius::same(10),
+                            crate::ui::motion::with_alpha(palette.accent, 0.12),
+                        );
+                        lp.rect_stroke(
+                            zone,
+                            egui::CornerRadius::same(10),
+                            egui::Stroke::new(1.8_f32, palette.accent),
+                            egui::StrokeKind::Inside,
+                        );
+                        let drop_lbl = match lang {
+                            crate::i18n::Lang::Ru => "Открыть справа в Split View",
+                            crate::i18n::Lang::En => "Drop to open in Split View",
+                        };
+                        let g = ctx.fonts_mut(|f| {
+                            f.layout_no_wrap(
+                                drop_lbl.to_string(),
+                                crate::ui::theme::font_semibold(13.0),
+                                palette.accent_text,
+                            )
+                        });
+                        let badge_r = egui::Rect::from_center_size(
+                            zone.center(),
+                            egui::vec2(g.size().x + 28.0, 34.0),
+                        );
+                        lp.rect_filled(badge_r, egui::CornerRadius::same(8), palette.bg_elevated);
+                        lp.rect_stroke(
+                            badge_r,
+                            egui::CornerRadius::same(8),
+                            egui::Stroke::new(1.0_f32, palette.accent),
+                            egui::StrokeKind::Inside,
+                        );
+                        lp.galley(
+                            egui::pos2(
+                                badge_r.center().x - g.size().x * 0.5,
+                                badge_r.center().y - g.size().y * 0.5,
+                            ),
+                            g,
+                            palette.accent_text,
+                        );
+                    }
+                }
+                if let Some(drop) = crate::ui::take_workspace_drop_in(ctx, split_drop_rect) {
+                    match drop.payload.kind {
+                        krono_core::path::VaultFileKind::Board
+                        | krono_core::path::VaultFileKind::Table => {
+                            actions.push(UiAction::OpenInSplit(crate::ui::NavTarget::Collection(
+                                drop.payload.path,
+                            )));
+                        }
+                        krono_core::path::VaultFileKind::Markdown
+                        | krono_core::path::VaultFileKind::EncryptedMarkdown => {
+                            actions.push(UiAction::OpenInSplit(crate::ui::NavTarget::Note(
+                                drop.payload.path,
+                            )));
+                        }
+                        _ => {}
+                    }
+                }
+            }
         });
 
         if !right_pane_actions.is_empty() {
@@ -1158,6 +1237,15 @@ impl KronoApp {
         }
 
         // 5. Command Palette Modal
+        let palette_data = crate::ui::command_palette::PaletteData {
+            hits: &self.palette_hits,
+            all_tags: &self.tag_counts,
+            notes: &self.notes,
+            current_note_title: &self.current_doc.frontmatter.title,
+            current_note_body: &self.current_doc.body,
+            current_headings: &self.cached_headings,
+            vault_dir: &self.config.vault_dir,
+        };
         let (q_changed, pal_actions) = render_command_palette(
             ctx,
             &palette,
@@ -1165,8 +1253,8 @@ impl KronoApp {
             &mut self.palette_open,
             &mut self.palette_query,
             &mut self.palette_selected,
-            &self.palette_hits,
-            &self.tag_counts,
+            &palette_data,
+            &mut self.embedded_notes_cache,
         );
         if q_changed {
             self.refresh_palette_hits();
@@ -1323,7 +1411,27 @@ impl KronoApp {
                 });
         }
 
+        // 6b. Interactive [[Wikilink]] Hover Peek Popover
+        let blocking_modal = self.palette_open
+            || self.create_modal.open
+            || self.rename_target.is_some()
+            || self.delete_target.is_some()
+            || self.vault_crypto.modal.is_some();
+        if blocking_modal {
+            crate::ui::wikilink_peek::dismiss_wikilink_peek(ctx);
+        } else {
+            actions.extend(crate::ui::wikilink_peek::render_wikilink_peek_popover(
+                ctx,
+                &palette,
+                lang,
+                &self.notes,
+                &self.config.vault_dir,
+                &mut self.embedded_notes_cache,
+            ));
+        }
+
         // 7. Animated Toasts
+        crate::ui::clear_workspace_drag_frame(ctx);
         render_toasts(ctx, &palette, &mut self.toasts);
 
         if self.view_mode != ViewMode::Settings {

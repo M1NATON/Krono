@@ -24,10 +24,15 @@ GEMINI.md
 CLAUDE.md
 AGENTS.md
 implementation_plan.md
+IMPROVEMENT_PLAN.md
 .antigravityignore
 .agents/
 .claude/
 .cursor/
+
+# Local secrets
+.env
+.env.*
 
 # OS / IDE files
 .DS_Store

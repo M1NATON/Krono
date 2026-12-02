@@ -37,6 +37,7 @@ pub mod topbar;
 pub mod vault_map_view;
 pub mod vault_modals;
 pub mod viewport_2d;
+pub mod wikilink_peek;
 
 use crate::config::SlashTrigger;
 use krono_core::{collection::CollectionViewKind, daily::SimpleDate, note::NoteStatus};
@@ -341,6 +342,69 @@ pub struct TopbarDocContext<'a> {
     pub active_canvas_path: Option<&'a str>,
     pub canvas_title: &'a str,
     pub canvas_dirty: bool,
+    pub notes: &'a [krono_core::note::NoteMeta],
+    pub collections: &'a [crate::storage::index::CollectionMeta],
+}
+
+#[derive(Clone, Debug)]
+pub struct WorkspaceDragPayload {
+    pub path: String,
+    pub kind: krono_core::path::VaultFileKind,
+}
+
+#[derive(Clone, Debug)]
+pub struct PendingWorkspaceDrop {
+    pub payload: WorkspaceDragPayload,
+    pub pos: eframe::egui::Pos2,
+}
+
+fn workspace_drag_id() -> eframe::egui::Id {
+    eframe::egui::Id::unique("krono_workspace_drag_payload")
+}
+
+fn workspace_drop_id() -> eframe::egui::Id {
+    eframe::egui::Id::unique("krono_workspace_pending_drop")
+}
+
+pub fn set_active_workspace_drag(ctx: &eframe::egui::Context, payload: WorkspaceDragPayload) {
+    ctx.data_mut(|d| d.insert_temp(workspace_drag_id(), payload));
+}
+
+pub fn active_workspace_drag(ctx: &eframe::egui::Context) -> Option<WorkspaceDragPayload> {
+    ctx.data(|d| d.get_temp::<WorkspaceDragPayload>(workspace_drag_id()))
+}
+
+pub fn publish_workspace_drop(
+    ctx: &eframe::egui::Context,
+    payload: WorkspaceDragPayload,
+    pos: eframe::egui::Pos2,
+) {
+    ctx.data_mut(|d| {
+        d.remove::<WorkspaceDragPayload>(workspace_drag_id());
+        d.insert_temp(workspace_drop_id(), PendingWorkspaceDrop { payload, pos });
+    });
+}
+
+pub fn take_workspace_drop_in(
+    ctx: &eframe::egui::Context,
+    rect: eframe::egui::Rect,
+) -> Option<PendingWorkspaceDrop> {
+    let pending = ctx.data(|d| d.get_temp::<PendingWorkspaceDrop>(workspace_drop_id()))?;
+    if rect.contains(pending.pos) {
+        ctx.data_mut(|d| d.remove::<PendingWorkspaceDrop>(workspace_drop_id()));
+        Some(pending)
+    } else {
+        None
+    }
+}
+
+pub fn clear_workspace_drag_frame(ctx: &eframe::egui::Context) {
+    if !ctx.input(|i| i.pointer.primary_down()) {
+        ctx.data_mut(|d| {
+            d.remove::<WorkspaceDragPayload>(workspace_drag_id());
+            d.remove::<PendingWorkspaceDrop>(workspace_drop_id());
+        });
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -550,6 +614,11 @@ pub enum UiAction {
     ExportNoteHtml,
     ExportNotePdf,
     QuickAddDailyTask(String),
+    JumpToHeading {
+        path: Option<String>,
+        line: usize,
+        text: String,
+    },
 }
 
 #[cfg(test)]

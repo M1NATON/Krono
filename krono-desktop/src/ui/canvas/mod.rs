@@ -1535,6 +1535,53 @@ pub fn render_canvas_view(
     }
 
 
+    if let Some(drag) = crate::ui::active_workspace_drag(ctx) {
+        let _ = drag;
+        if ctx.pointer_hover_pos().is_some_and(|pos| canvas_rect.contains(pos)) {
+            let zone = canvas_rect.shrink(6.0);
+            ui.painter().rect_stroke(
+                zone,
+                CornerRadius::same(10),
+                Stroke::new(1.8_f32, p.accent),
+                egui::StrokeKind::Inside,
+            );
+            let lbl = match lang {
+                Lang::Ru => "Отпустите, чтобы добавить карточку на холст",
+                Lang::En => "Drop to add file card to canvas",
+            };
+            let g = ctx
+                .fonts_mut(|f| f.layout_no_wrap(lbl.to_string(), font_medium(12.0), p.accent_text));
+            let pill_r = Rect::from_center_size(
+                pos2(zone.center().x, zone.top() + 26.0),
+                vec2(g.size().x + 24.0, 28.0),
+            );
+            ui.painter().rect_filled(pill_r, CornerRadius::same(8), p.bg_elevated);
+            ui.painter().rect_stroke(
+                pill_r,
+                CornerRadius::same(8),
+                Stroke::new(1.0_f32, p.accent),
+                egui::StrokeKind::Inside,
+            );
+            ui.painter().galley(
+                pos2(pill_r.center().x - g.size().x * 0.5, pill_r.center().y - g.size().y * 0.5),
+                g,
+                p.accent_text,
+            );
+        }
+    }
+    if let Some(drop) = crate::ui::take_workspace_drop_in(ctx, canvas_rect) {
+        let wp = state.viewport.screen_to_world(canvas_rect, drop.pos);
+        state.push_undo();
+        let id = state.doc.add_file_node(
+            snap(wp.x - 120.0, state.snap_to_grid),
+            snap(wp.y - 56.0, state.snap_to_grid),
+            &drop.payload.path,
+            Some("2"),
+        );
+        state.select_single_node(id);
+        dirty = true;
+    }
+
     if panels::render_canvas_hud_panels(ui, p, lang, layout, state, canvas_rect, &mut actions) {
         dirty = true;
     }

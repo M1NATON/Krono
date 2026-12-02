@@ -491,7 +491,8 @@ pub(super) fn render_canvas_hud_panels(
     } else {
         let multi_ids = state.selected_node_ids_vec();
         if multi_ids.len() > 1 {
-            let mp_w = (canvas_rect.width() - 210.0).clamp(240.0, 520.0);
+            let max_mp_w = if multi_ids.len() >= 3 { 660.0 } else { 520.0 };
+            let mp_w = (canvas_rect.width() - 210.0).clamp(240.0, max_mp_w);
             let mp_rect = Rect::from_min_size(
                 pos2(
                     canvas_rect.left() + 14.0,
@@ -528,6 +529,36 @@ pub(super) fn render_canvas_hud_panels(
                             && state.align_selected_top()
                         {
                             dirty = true;
+                        }
+                        if multi_ids.len() >= 3 {
+                            let (dist_h_lbl, dist_h_tip, dist_v_lbl, dist_v_tip) = match lang {
+                                Lang::Ru => (
+                                    "Распр. ↔",
+                                    "Равномерно распределить по горизонтали",
+                                    "Распр. ↕",
+                                    "Равномерно распределить по вертикали",
+                                ),
+                                Lang::En => (
+                                    "Distribute ↔",
+                                    "Distribute evenly horizontally",
+                                    "Distribute ↕",
+                                    "Distribute evenly vertically",
+                                ),
+                            };
+                            if secondary_button(ui, p, None, dist_h_lbl)
+                                .on_hover_text(dist_h_tip)
+                                .clicked()
+                                && state.distribute_selected_horizontal()
+                            {
+                                dirty = true;
+                            }
+                            if secondary_button(ui, p, None, dist_v_lbl)
+                                .on_hover_text(dist_v_tip)
+                                .clicked()
+                                && state.distribute_selected_vertical()
+                            {
+                                dirty = true;
+                            }
                         }
                         if mp_w >= 430.0 {
                             for (code, tok) in PALETTE_SWATCHES {

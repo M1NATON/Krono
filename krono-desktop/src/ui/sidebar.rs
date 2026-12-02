@@ -1777,6 +1777,13 @@ fn render_pages_and_tags_tree_inner(
             if st.active {
                 ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
                 ui.ctx().request_repaint();
+                crate::ui::set_active_workspace_drag(
+                    ui.ctx(),
+                    crate::ui::WorkspaceDragPayload {
+                        path: st.path.clone(),
+                        kind: VaultFileKind::from_path(&st.path).unwrap_or(VaultFileKind::Markdown),
+                    },
+                );
                 if let Some(pos) = ptr_pos {
                     let gp = ui.ctx().layer_painter(egui::LayerId::new(
                         egui::Order::Tooltip,
@@ -1825,6 +1832,16 @@ fn render_pages_and_tags_tree_inner(
                         path: st.path,
                         target_folder,
                     });
+                } else if let Some(pos) = ptr_pos {
+                    let kind = VaultFileKind::from_path(&st.path).unwrap_or(VaultFileKind::Markdown);
+                    crate::ui::publish_workspace_drop(
+                        ui.ctx(),
+                        crate::ui::WorkspaceDragPayload {
+                            path: st.path,
+                            kind,
+                        },
+                        pos,
+                    );
                 }
             }
             ui.ctx()

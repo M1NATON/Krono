@@ -1,14 +1,109 @@
 use crate::i18n::{strings, Lang};
 use crate::storage::index::SearchHit;
+use crate::storage::vault::read_note;
 use crate::ui::components::{focus_once, hairline_h, keycap_badge, reset_focus_gate, section_heading};
 use crate::ui::icons::{draw_icon, Icon};
+use crate::ui::markdown_preview::EmbeddedNoteData;
 use crate::ui::motion::{anim_bool_eased, anim_value_smooth, with_alpha};
-use crate::ui::theme::{font_body, font_medium, font_mono, ThemePalette};
-use crate::ui::{CreateItemKind, SettingsTab, UiAction, ViewMode};
+use crate::ui::theme::{font_body, font_medium, font_mono, font_semibold, ThemePalette};
+use crate::ui::wikilink_peek::{extract_peek_preview_lines, resolve_peek_note_meta, PeekLineKind};
+use crate::ui::{CreateItemKind, NavTarget, SettingsTab, UiAction, ViewMode};
 use eframe::egui::{
-    self, pos2, vec2, Align2, Color32, CursorIcon, Margin, Rect, CornerRadius, Sense, Stroke,
+    self, pos2, vec2, Align2, Color32, CornerRadius, CursorIcon, Margin, Rect, Sense, Stroke,
 };
-use krono_core::path::VaultFileKind;
+use krono_core::{
+    markdown::Heading,
+    note::NoteMeta,
+    path::{is_encrypted_note, vault_file_stem, VaultFileKind},
+};
+use std::{collections::HashMap, path::Path};
+
+#[derive(Clone, Debug)]
+pub struct PendingHeadingJump {
+    pub line: usize,
+    pub text: String,
+}
+
+fn heading_jump_id() -> egui::Id {
+    egui::Id::unique("krono_pending_heading_jump")
+}
+
+pub fn request_heading_jump(ctx: &egui::Context, line: usize, text: String) {
+    ctx.data_mut(|d| {
+        d.insert_temp(heading_jump_id(), PendingHeadingJump { line, text });
+    });
+}
+
+pub fn peek_heading_jump(ctx: &egui::Context) -> Option<PendingHeadingJump> {
+    ctx.data(|d| d.get_temp::<PendingHeadingJump>(heading_jump_id()))
+}
+
+pub fn clear_heading_jump(ctx: &egui::Context) {
+    ctx.data_mut(|d| d.remove::<PendingHeadingJump>(heading_jump_id()));
+}
+
+/// Converts a 0-based line index into a character offset for `egui::TextEdit`.
+pub fn char_offset_of_line(body: &str, target_line: usize) -> usize {
+    if target_line == 0 {
+        return 0;
+    }
+    let mut line_idx = 0usize;
+    let mut char_idx = 0usize;
+    for ch in body.chars() {
+        char_idx += 1;
+        if ch == '\n' {
+            line_idx += 1;
+            if line_idx == target_line {
+                return char_idx;
+            }
+        }
+    }
+    char_idx
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PaletteMode<'a> {
+    All,
+    Commands(&'a str),
+    Headings(&'a str),
+    QuickTask(&'a str),
+}
+
+pub fn parse_palette_mode(raw: &str) -> PaletteMode<'_> {
+    let trimmed = raw.trim_start();
+    if let Some(rest) = trimmed.strip_prefix('>').or_else(|| trimmed.strip_prefix(':')) {
+        PaletteMode::Commands(rest.trim())
+    } else if let Some(rest) = trimmed.strip_prefix('@') {
+        PaletteMode::Headings(rest.trim())
+    } else if let Some(rest) = trimmed.strip_prefix("+ ") {
+        PaletteMode::QuickTask(rest.trim())
+    } else if trimmed == "+" {
+        PaletteMode::QuickTask("")
+    } else {
+        PaletteMode::All
+    }
+}
+
+pub fn filter_headings<'a>(headings: &'a [Heading], filter: &str) -> Vec<&'a Heading> {
+    let f = filter.trim().to_lowercase();
+    if f.is_empty() {
+        return headings.iter().collect();
+    }
+    headings
+        .iter()
+        .filter(|h| h.text.to_lowercase().contains(&f))
+        .collect()
+}
+
+pub struct PaletteData<'a> {
+    pub hits: &'a [SearchHit],
+    pub all_tags: &'a [(String, usize)],
+    pub notes: &'a [NoteMeta],
+    pub current_note_title: &'a str,
+    pub current_note_body: &'a str,
+    pub current_headings: &'a [Heading],
+    pub vault_dir: &'a Path,
+}
 
 #[derive(Clone)]
 struct PaletteCommand {
@@ -20,6 +115,8 @@ struct PaletteCommand {
 enum PaletteEntry {
     Note(SearchHit),
     Command(PaletteCommand),
+    Heading(Heading),
+    QuickTask(String),
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -30,8 +127,8 @@ pub fn render_command_palette(
     open: &mut bool,
     query: &mut String,
     selected_idx: &mut usize,
-    hits: &[SearchHit],
-    all_tags: &[(String, usize)],
+    data: &PaletteData<'_>,
+    embedded_notes_cache: &mut HashMap<String, (i64, EmbeddedNoteData)>,
 ) -> (bool /* query_changed */, Vec<UiAction>) {
     let anim_t = anim_bool_eased(ctx, egui::Id::unique("palette_open_anim"), *open, 0.14);
     if !*open && anim_t < 0.01 {
@@ -222,15 +319,20 @@ pub fn render_command_palette(
         },
     ];
 
+    let mode = parse_palette_mode(query);
     let palette_input_id = egui::Id::unique("palette_search_input");
     let cursor_char_idx = egui::TextEdit::load_state(ctx, palette_input_id)
         .and_then(|st| st.cursor.char_range())
         .map(|r| r.primary.index.0)
         .unwrap_or_else(|| query.chars().count());
-    let active_tag_tok = krono_core::search::find_active_tag_token(query, cursor_char_idx);
+    let active_tag_tok = if mode == PaletteMode::All {
+        krono_core::search::find_active_tag_token(query, cursor_char_idx)
+    } else {
+        None
+    };
     let tag_suggestions = active_tag_tok
         .as_ref()
-        .map(|tok| krono_core::search::suggest_tags(&tok.query, all_tags, 8))
+        .map(|tok| krono_core::search::suggest_tags(&tok.query, data.all_tags, 8))
         .unwrap_or_default();
 
     let mut tag_sel_idx = 0usize;
@@ -273,18 +375,42 @@ pub fn render_command_palette(
 
     let parsed_query = krono_core::search::parse_search_query(query);
 
-    let q_lower = query.trim().to_lowercase();
-    let matching_cmds: Vec<PaletteCommand> = all_commands
-        .into_iter()
-        .filter(|c| q_lower.is_empty() || c.label.to_lowercase().contains(&q_lower))
-        .collect();
-
     let mut entries: Vec<PaletteEntry> = Vec::new();
-    for hit in hits.iter().take(8) {
-        entries.push(PaletteEntry::Note(hit.clone()));
-    }
-    for cmd in matching_cmds.into_iter().take(6) {
-        entries.push(PaletteEntry::Command(cmd));
+    match mode {
+        PaletteMode::Commands(filter) => {
+            let f = filter.to_lowercase();
+            for cmd in all_commands
+                .into_iter()
+                .filter(|c| f.is_empty() || c.label.to_lowercase().contains(&f))
+                .take(16)
+            {
+                entries.push(PaletteEntry::Command(cmd));
+            }
+        }
+        PaletteMode::Headings(filter) => {
+            for h in filter_headings(data.current_headings, filter)
+                .into_iter()
+                .take(24)
+            {
+                entries.push(PaletteEntry::Heading(h.clone()));
+            }
+        }
+        PaletteMode::QuickTask(task_text) => {
+            entries.push(PaletteEntry::QuickTask(task_text.to_string()));
+        }
+        PaletteMode::All => {
+            let q_lower = query.trim().to_lowercase();
+            let matching_cmds: Vec<PaletteCommand> = all_commands
+                .into_iter()
+                .filter(|c| q_lower.is_empty() || c.label.to_lowercase().contains(&q_lower))
+                .collect();
+            for hit in data.hits.iter().take(8) {
+                entries.push(PaletteEntry::Note(hit.clone()));
+            }
+            for cmd in matching_cmds.into_iter().take(6) {
+                entries.push(PaletteEntry::Command(cmd));
+            }
+        }
     }
 
     if entries.is_empty() {
@@ -310,8 +436,30 @@ pub fn render_command_palette(
         ctx.data_mut(|d| d.insert_temp(sel_mem_id, *selected_idx));
         nav_moved = true;
     }
-    let enter_trigger = !tag_popup_active && ctx.input(|i| i.key_pressed(egui::Key::Enter));
+    let ctrl_enter = !tag_popup_active
+        && ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Enter));
+    let shift_enter = !tag_popup_active
+        && ctx.input(|i| i.modifiers.shift && !i.modifiers.command && i.key_pressed(egui::Key::Enter));
+    let enter_trigger = !tag_popup_active
+        && !ctrl_enter
+        && !shift_enter
+        && ctx.input(|i| i.key_pressed(egui::Key::Enter));
 
+    if shift_enter && mode == PaletteMode::All {
+        let title = query.trim();
+        if !title.is_empty() && !title.contains(':') && !title.starts_with('#') {
+            actions.push(UiAction::OpenOrCreateWikilink(title.to_string()));
+            *open = false;
+            return (query_changed, actions);
+        }
+    }
+
+    let two_col = screen.width() >= 760.0;
+    let modal_w = if two_col {
+        740.0_f32.min((screen.width() - 28.0).max(480.0))
+    } else {
+        540.0_f32.min((screen.width() - 24.0).max(280.0))
+    };
     let glide_y = (if screen.width() < 600.0 { 44.0 } else { 86.0 }) - (1.0 - anim_t) * 12.0;
 
     egui::Area::new(egui::Id::unique("palette_modal"))
@@ -326,7 +474,7 @@ pub fn render_command_palette(
                 Margin::same(0),
                 anim_t,
                 |ui| {
-                    ui.set_width(540.0_f32.min((screen.width() - 24.0).max(280.0)));
+                    ui.set_width(modal_w);
 
                     egui::Frame::NONE
                         .inner_margin(Margin::symmetric(14, 12))
@@ -390,6 +538,28 @@ pub fn render_command_palette(
                                             query.push(' ');
                                         }
                                         query.push_str(op);
+                                        query_changed = true;
+                                        *selected_idx = 0;
+                                        ctx.memory_mut(|m| m.request_focus(palette_input_id));
+                                    }
+                                }
+                                for (mode_prefix, mode_lbl) in [
+                                    (">", match lang { Lang::Ru => "> команды", Lang::En => "> cmds" }),
+                                    ("@", match lang { Lang::Ru => "@ заголовки", Lang::En => "@ headings" }),
+                                    ("+ ", match lang { Lang::Ru => "+ задача", Lang::En => "+ task" }),
+                                ] {
+                                    let chip = ui.add(
+                                        egui::Button::new(
+                                            egui::RichText::new(mode_lbl)
+                                                .font(font_mono(11.0))
+                                                .color(p.text_secondary),
+                                        )
+                                        .fill(p.bg_hover)
+                                        .corner_radius(CornerRadius::same(5))
+                                        .min_size(vec2(0.0, 18.0)),
+                                    );
+                                    if chip.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                                        *query = mode_prefix.to_string();
                                         query_changed = true;
                                         *selected_idx = 0;
                                         ctx.memory_mut(|m| m.request_focus(palette_input_id));
@@ -460,110 +630,166 @@ pub fn render_command_palette(
 
                     hairline_h(ui, p);
 
-                    egui::ScrollArea::vertical()
-                        .id_salt("palette_list_scroll")
-                        .max_height(360.0)
-                        .show(ui, |ui| {
-                            egui::Frame::NONE
-                                .inner_margin(Margin::symmetric(10, 8))
+                    let left_w = if two_col { modal_w * 0.56 } else { modal_w };
+                    ui.horizontal_top(|ui| {
+                        ui.spacing_mut().item_spacing.x = 0.0;
+                        ui.vertical(|ui| {
+                            ui.set_width(left_w);
+                            egui::ScrollArea::vertical()
+                                .id_salt("palette_list_scroll")
+                                .max_height(356.0)
                                 .show(ui, |ui| {
-                                    if entries.is_empty() {
-                                        ui.add_space(18.0);
-                                        ui.vertical_centered(|ui| {
-                                            ui.label(
-                                                egui::RichText::new(s.palette_no_results)
-                                                    .font(font_body(13.0))
-                                                    .color(p.text_muted),
-                                            );
-                                        });
-                                        ui.add_space(18.0);
-                                        return;
-                                    }
-
-                                    enum SlotKind<'a> {
-                                        Note(&'a SearchHit),
-                                        Command(&'a PaletteCommand),
-                                    }
-                                    struct PaletteSlot<'a> {
-                                        is_sel: bool,
-                                        rect: Rect,
-                                        resp: egui::Response,
-                                        kind: SlotKind<'a>,
-                                    }
-
-                                    let content_top = ui.cursor().top();
-                                    let mut shown_notes_hdr = false;
-                                    let mut shown_cmds_hdr = false;
-                                    let mut slots: Vec<PaletteSlot<'_>> =
-                                        Vec::with_capacity(entries.len());
-                                    let mut active_rect: Option<Rect> = None;
-
-                                    for (idx, entry) in entries.iter().enumerate() {
-                                        let is_sel = idx == *selected_idx;
-                                        match entry {
-                                            PaletteEntry::Note(hit) => {
-                                                if !shown_notes_hdr {
-                                                    shown_notes_hdr = true;
-                                                    ui.add_space(2.0);
-                                                    section_heading(ui, p, s.palette_notes_header);
-                                                    ui.add_space(4.0);
-                                                }
-                                                let w = ui.available_width();
-                                                let row_h = if hit.snippet.is_empty() {
-                                                    32.0
-                                                } else {
-                                                    46.0
-                                                };
-                                                let (rect, resp) = ui.allocate_exact_size(
-                                                    vec2(w, row_h),
-                                                    Sense::click(),
-                                                );
-                                                if is_sel && nav_moved {
-                                                    resp.scroll_to_me(Some(egui::Align::Center));
-                                                }
-                                                if is_sel {
-                                                    active_rect = Some(rect);
-                                                }
-                                                slots.push(PaletteSlot {
-                                                    is_sel,
-                                                    rect,
-                                                    resp,
-                                                    kind: SlotKind::Note(hit),
-                                                });
-                                            }
-                                            PaletteEntry::Command(cmd) => {
-                                                if !shown_cmds_hdr {
-                                                    shown_cmds_hdr = true;
-                                                    if shown_notes_hdr {
-                                                        ui.add_space(8.0);
-                                                    }
-                                                    section_heading(
-                                                        ui,
-                                                        p,
-                                                        s.palette_actions_header,
+                                    egui::Frame::NONE
+                                        .inner_margin(Margin::symmetric(10, 8))
+                                        .show(ui, |ui| {
+                                            if entries.is_empty() {
+                                                ui.add_space(18.0);
+                                                ui.vertical_centered(|ui| {
+                                                    ui.label(
+                                                        egui::RichText::new(s.palette_no_results)
+                                                            .font(font_body(13.0))
+                                                            .color(p.text_muted),
                                                     );
-                                                    ui.add_space(4.0);
-                                                }
-                                                let w = ui.available_width();
-                                                let (rect, resp) = ui.allocate_exact_size(
-                                                    vec2(w, 30.0),
-                                                    Sense::click(),
-                                                );
-                                                if is_sel && nav_moved {
-                                                    resp.scroll_to_me(Some(egui::Align::Center));
-                                                }
-                                                if is_sel {
-                                                    active_rect = Some(rect);
-                                                }
-                                                slots.push(PaletteSlot {
-                                                    is_sel,
-                                                    rect,
-                                                    resp,
-                                                    kind: SlotKind::Command(cmd),
                                                 });
+                                                ui.add_space(18.0);
+                                                return;
                                             }
-                                        }
-                                    }
+
+                                            enum SlotKind<'a> {
+                                                Note(&'a SearchHit),
+                                                Command(&'a PaletteCommand),
+                                                Heading(&'a Heading),
+                                                QuickTask(&'a str),
+                                            }
+                                            struct PaletteSlot<'a> {
+                                                is_sel: bool,
+                                                rect: Rect,
+                                                resp: egui::Response,
+                                                kind: SlotKind<'a>,
+                                            }
+
+                                            let content_top = ui.cursor().top();
+                                            let mut shown_notes_hdr = false;
+                                            let mut shown_cmds_hdr = false;
+                                            let mut shown_headings_hdr = false;
+                                            let mut slots: Vec<PaletteSlot<'_>> =
+                                                Vec::with_capacity(entries.len());
+                                            let mut active_rect: Option<Rect> = None;
+
+                                            for (idx, entry) in entries.iter().enumerate() {
+                                                let is_sel = idx == *selected_idx;
+                                                match entry {
+                                                    PaletteEntry::Note(hit) => {
+                                                        if !shown_notes_hdr {
+                                                            shown_notes_hdr = true;
+                                                            ui.add_space(2.0);
+                                                            section_heading(ui, p, s.palette_notes_header);
+                                                            ui.add_space(4.0);
+                                                        }
+                                                        let w = ui.available_width();
+                                                        let row_h = if hit.snippet.is_empty() {
+                                                            32.0
+                                                        } else {
+                                                            46.0
+                                                        };
+                                                        let (rect, resp) = ui.allocate_exact_size(
+                                                            vec2(w, row_h),
+                                                            Sense::click(),
+                                                        );
+                                                        if is_sel && nav_moved {
+                                                            resp.scroll_to_me(Some(egui::Align::Center));
+                                                        }
+                                                        if is_sel {
+                                                            active_rect = Some(rect);
+                                                        }
+                                                        slots.push(PaletteSlot {
+                                                            is_sel,
+                                                            rect,
+                                                            resp,
+                                                            kind: SlotKind::Note(hit),
+                                                        });
+                                                    }
+                                                    PaletteEntry::Command(cmd) => {
+                                                        if !shown_cmds_hdr {
+                                                            shown_cmds_hdr = true;
+                                                            if shown_notes_hdr {
+                                                                ui.add_space(8.0);
+                                                            }
+                                                            section_heading(
+                                                                ui,
+                                                                p,
+                                                                s.palette_actions_header,
+                                                            );
+                                                            ui.add_space(4.0);
+                                                        }
+                                                        let w = ui.available_width();
+                                                        let (rect, resp) = ui.allocate_exact_size(
+                                                            vec2(w, 30.0),
+                                                            Sense::click(),
+                                                        );
+                                                        if is_sel && nav_moved {
+                                                            resp.scroll_to_me(Some(egui::Align::Center));
+                                                        }
+                                                        if is_sel {
+                                                            active_rect = Some(rect);
+                                                        }
+                                                        slots.push(PaletteSlot {
+                                                            is_sel,
+                                                            rect,
+                                                            resp,
+                                                            kind: SlotKind::Command(cmd),
+                                                        });
+                                                    }
+                                                    PaletteEntry::Heading(h) => {
+                                                        if !shown_headings_hdr {
+                                                            shown_headings_hdr = true;
+                                                            ui.add_space(2.0);
+                                                            section_heading(
+                                                                ui,
+                                                                p,
+                                                                match lang {
+                                                                    Lang::Ru => "ЗАГОЛОВКИ ЗАМЕТКИ",
+                                                                    Lang::En => "NOTE HEADINGS",
+                                                                },
+                                                            );
+                                                            ui.add_space(4.0);
+                                                        }
+                                                        let w = ui.available_width();
+                                                        let (rect, resp) = ui.allocate_exact_size(
+                                                            vec2(w, 30.0),
+                                                            Sense::click(),
+                                                        );
+                                                        if is_sel && nav_moved {
+                                                            resp.scroll_to_me(Some(egui::Align::Center));
+                                                        }
+                                                        if is_sel {
+                                                            active_rect = Some(rect);
+                                                        }
+                                                        slots.push(PaletteSlot {
+                                                            is_sel,
+                                                            rect,
+                                                            resp,
+                                                            kind: SlotKind::Heading(h),
+                                                        });
+                                                    }
+                                                    PaletteEntry::QuickTask(text) => {
+                                                        let w = ui.available_width();
+                                                        let (rect, resp) = ui.allocate_exact_size(
+                                                            vec2(w, 38.0),
+                                                            Sense::click(),
+                                                        );
+                                                        if is_sel {
+                                                            active_rect = Some(rect);
+                                                        }
+                                                        slots.push(PaletteSlot {
+                                                            is_sel,
+                                                            rect,
+                                                            resp,
+                                                            kind: SlotKind::QuickTask(text.as_str()),
+                                                        });
+                                                    }
+                                                }
+                                            }
 
                                     // Paint smoothly gliding active selection pill behind rows
                                     if let Some(target) = active_rect {
@@ -732,7 +958,23 @@ pub fn render_command_palette(
                                                     );
                                                 }
 
-                                                if slot
+                                                if is_sel && ctrl_enter {
+                                                    match hit.kind {
+                                                        VaultFileKind::Board | VaultFileKind::Table => {
+                                                            actions.push(UiAction::OpenInSplit(
+                                                                NavTarget::Collection(hit.path.clone()),
+                                                            ));
+                                                            *open = false;
+                                                        }
+                                                        VaultFileKind::Canvas => {}
+                                                        _ => {
+                                                            actions.push(UiAction::OpenInSplit(
+                                                                NavTarget::Note(hit.path.clone()),
+                                                            ));
+                                                            *open = false;
+                                                        }
+                                                    }
+                                                } else if slot
                                                     .resp
                                                     .on_hover_cursor(CursorIcon::PointingHand)
                                                     .clicked()
@@ -798,10 +1040,133 @@ pub fn render_command_palette(
                                                     *open = false;
                                                 }
                                             }
+                                            SlotKind::Heading(h) => {
+                                                let badge = format!("H{}", h.level.clamp(1, 6));
+                                                let bg = ui.painter().layout_no_wrap(
+                                                    badge,
+                                                    font_mono(10.5),
+                                                    p.accent_text,
+                                                );
+                                                let badge_r = Rect::from_min_size(
+                                                    pos2(rect.left() + 8.0, rect.center().y - 9.0),
+                                                    vec2(24.0, 18.0),
+                                                );
+                                                ui.painter().rect_filled(
+                                                    badge_r,
+                                                    CornerRadius::same(4),
+                                                    p.accent_soft,
+                                                );
+                                                ui.painter().galley(
+                                                    pos2(
+                                                        badge_r.center().x - bg.size().x * 0.5,
+                                                        badge_r.center().y - bg.size().y * 0.5,
+                                                    ),
+                                                    bg,
+                                                    p.accent_text,
+                                                );
+                                                let g = ui.painter().layout_no_wrap(
+                                                    h.text.clone(),
+                                                    font_medium(13.0),
+                                                    p.text_primary,
+                                                );
+                                                ui.painter().galley(
+                                                    pos2(
+                                                        rect.left() + 38.0,
+                                                        rect.center().y - g.size().y * 0.5,
+                                                    ),
+                                                    g,
+                                                    p.text_primary,
+                                                );
+                                                if slot
+                                                    .resp
+                                                    .on_hover_cursor(CursorIcon::PointingHand)
+                                                    .clicked()
+                                                    || (enter_trigger && is_sel)
+                                                {
+                                                    actions.push(UiAction::JumpToHeading {
+                                                        path: None,
+                                                        line: h.line,
+                                                        text: h.text.clone(),
+                                                    });
+                                                    *open = false;
+                                                }
+                                            }
+                                            SlotKind::QuickTask(text) => {
+                                                let empty = text.trim().is_empty();
+                                                draw_icon(
+                                                    ui.painter(),
+                                                    Rect::from_center_size(
+                                                        pos2(rect.left() + 16.0, rect.center().y),
+                                                        vec2(14.0, 14.0),
+                                                    ),
+                                                    Icon::Task,
+                                                    p.accent_text,
+                                                );
+                                                let lbl = if empty {
+                                                    match lang {
+                                                        Lang::Ru => "Введите текст задачи после «+ »…".to_string(),
+                                                        Lang::En => "Type a task after \"+ \"…".to_string(),
+                                                    }
+                                                } else {
+                                                    match lang {
+                                                        Lang::Ru => format!("Добавить в сегодня: {text}"),
+                                                        Lang::En => format!("Add to Today: {text}"),
+                                                    }
+                                                };
+                                                let g = ui.painter().layout_no_wrap(
+                                                    lbl,
+                                                    font_medium(13.0),
+                                                    if empty { p.text_muted } else { p.text_primary },
+                                                );
+                                                ui.painter().galley(
+                                                    pos2(
+                                                        rect.left() + 34.0,
+                                                        rect.center().y - g.size().y * 0.5,
+                                                    ),
+                                                    g,
+                                                    if empty { p.text_muted } else { p.text_primary },
+                                                );
+                                                if !empty
+                                                    && (slot
+                                                        .resp
+                                                        .on_hover_cursor(CursorIcon::PointingHand)
+                                                        .clicked()
+                                                        || (enter_trigger && is_sel))
+                                                {
+                                                    actions.push(UiAction::QuickAddDailyTask(
+                                                        text.trim().to_string(),
+                                                    ));
+                                                    *open = false;
+                                                }
+                                            }
                                         }
                                     }
                                 });
                         });
+                        });
+
+                        if two_col {
+                            let sep_h = 356.0;
+                            let (sep_r, _) = ui.allocate_exact_size(vec2(1.0, sep_h), Sense::hover());
+                            ui.painter().line_segment(
+                                [sep_r.center_top(), sep_r.center_bottom()],
+                                Stroke::new(1.0_f32, p.border_hairline),
+                            );
+                            ui.vertical(|ui| {
+                                let right_w = (modal_w - left_w - 1.0).max(200.0);
+                                ui.set_width(right_w);
+                                render_palette_preview_pane(
+                                    ui,
+                                    p,
+                                    lang,
+                                    entries.get(*selected_idx),
+                                    &parsed_query.terms,
+                                    data,
+                                    embedded_notes_cache,
+                                );
+                            });
+                        }
+                    });
 
                     // Dedicated rounded footer bar BELOW ScrollArea so selected rows never bleed past 12px corners
                     hairline_h(ui, p);
@@ -837,6 +1202,23 @@ pub fn render_command_palette(
                                         .color(p.text_muted),
                                 );
                                 ui.add_space(8.0);
+                                keycap_badge(ui, p, "Ctrl+↵");
+                                ui.label(
+                                    egui::RichText::new("Split")
+                                        .font(font_body(11.5))
+                                        .color(p.text_muted),
+                                );
+                                ui.add_space(8.0);
+                                keycap_badge(ui, p, "Shift+↵");
+                                ui.label(
+                                    egui::RichText::new(match lang {
+                                        Lang::Ru => "Создать",
+                                        Lang::En => "New",
+                                    })
+                                    .font(font_body(11.5))
+                                    .color(p.text_muted),
+                                );
+                                ui.add_space(8.0);
                                 keycap_badge(ui, p, "Esc");
                                 ui.label(
                                     egui::RichText::new(s.palette_hint_close)
@@ -849,4 +1231,277 @@ pub fn render_command_palette(
         });
 
     (query_changed, actions)
+}
+
+fn render_palette_preview_pane(
+    ui: &mut egui::Ui,
+    p: &ThemePalette,
+    lang: Lang,
+    entry: Option<&PaletteEntry>,
+    terms: &[String],
+    data: &PaletteData<'_>,
+    embedded_notes_cache: &mut HashMap<String, (i64, EmbeddedNoteData)>,
+) {
+    egui::ScrollArea::vertical()
+        .id_salt("palette_preview_scroll")
+        .max_height(356.0)
+        .show(ui, |ui| {
+            egui::Frame::NONE
+                .inner_margin(Margin::symmetric(14, 12))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    let Some(entry) = entry else {
+                        ui.label(
+                            egui::RichText::new(match lang {
+                                Lang::Ru => "Выберите элемент слева",
+                                Lang::En => "Select an item on the left",
+                            })
+                            .font(font_body(12.5))
+                            .color(p.text_muted),
+                        );
+                        return;
+                    };
+
+                    match entry {
+                        PaletteEntry::Note(hit) => {
+                            let title = if hit.title.trim().is_empty() {
+                                vault_file_stem(&hit.path)
+                            } else {
+                                hit.title.trim()
+                            };
+                            ui.label(
+                                egui::RichText::new(title)
+                                    .font(font_semibold(14.0))
+                                    .color(p.text_primary),
+                            );
+                            ui.add_space(2.0);
+                            ui.label(
+                                egui::RichText::new(&hit.path)
+                                    .font(font_mono(11.0))
+                                    .color(p.text_muted),
+                            );
+                            ui.add_space(8.0);
+                            hairline_h(ui, p);
+                            ui.add_space(8.0);
+
+                            if is_encrypted_note(&hit.path) {
+                                ui.label(
+                                    egui::RichText::new(match lang {
+                                        Lang::Ru => "Зашифрованная заметка — содержимое скрыто",
+                                        Lang::En => "Encrypted note — content hidden",
+                                    })
+                                    .font(font_body(12.0))
+                                    .color(p.text_muted),
+                                );
+                                return;
+                            }
+
+                            if hit.kind != VaultFileKind::Markdown {
+                                if !hit.snippet.is_empty() {
+                                    ui.add(
+                                        egui::Label::new(
+                                            egui::RichText::new(&hit.snippet)
+                                                .font(font_body(12.0))
+                                                .color(p.text_secondary),
+                                        )
+                                        .wrap(),
+                                    );
+                                }
+                                return;
+                            }
+
+                            let key = hit.path.to_lowercase();
+                            let meta_mod = resolve_peek_note_meta(&hit.path, data.notes)
+                                .map(|m| m.modified)
+                                .unwrap_or(0);
+                            let cached_body = if meta_mod > 0 {
+                                embedded_notes_cache
+                                    .get(&key)
+                                    .filter(|(m, _)| *m == meta_mod)
+                                    .map(|(_, d)| d.body.clone())
+                            } else {
+                                None
+                            };
+                            let body = if let Some(b) = cached_body {
+                                b
+                            } else if let Ok((doc, disk_mod, _)) =
+                                read_note(data.vault_dir, &hit.path)
+                            {
+                                let d = EmbeddedNoteData {
+                                    path: hit.path.clone(),
+                                    title: doc.frontmatter.title.clone(),
+                                    body: doc.body.clone(),
+                                };
+                                embedded_notes_cache.insert(key, (disk_mod, d));
+                                doc.body
+                            } else {
+                                hit.snippet.clone()
+                            };
+
+                            let (lines, truncated) = extract_peek_preview_lines(&body, 12);
+                            if lines.is_empty() {
+                                ui.label(
+                                    egui::RichText::new(match lang {
+                                        Lang::Ru => "Пустая заметка",
+                                        Lang::En => "Empty note",
+                                    })
+                                    .font(font_body(12.0))
+                                    .color(p.text_muted),
+                                );
+                            } else {
+                                for line in lines {
+                                    let low = line.text.to_lowercase();
+                                    let has_term = !terms.is_empty()
+                                        && terms.iter().any(|t| low.contains(&t.to_lowercase()));
+                                    let col = if has_term {
+                                        p.accent_text
+                                    } else if matches!(line.kind, PeekLineKind::Heading) {
+                                        p.text_primary
+                                    } else {
+                                        p.text_secondary
+                                    };
+                                    let font = if matches!(line.kind, PeekLineKind::Heading) {
+                                        font_semibold(12.5)
+                                    } else {
+                                        font_body(12.0)
+                                    };
+                                    ui.add(
+                                        egui::Label::new(
+                                            egui::RichText::new(&line.text).font(font).color(col),
+                                        )
+                                        .wrap(),
+                                    );
+                                    ui.add_space(3.0);
+                                }
+                                if truncated {
+                                    ui.label(
+                                        egui::RichText::new("…")
+                                            .font(font_body(11.5))
+                                            .color(p.text_muted),
+                                    );
+                                }
+                            }
+                        }
+                        PaletteEntry::Heading(h) => {
+                            ui.label(
+                                egui::RichText::new(format!("H{} · {}", h.level, h.text))
+                                    .font(font_semibold(13.5))
+                                    .color(p.text_primary),
+                            );
+                            if !data.current_note_title.trim().is_empty() {
+                                ui.add_space(2.0);
+                                ui.label(
+                                    egui::RichText::new(data.current_note_title.trim())
+                                        .font(font_mono(11.0))
+                                        .color(p.text_muted),
+                                );
+                            }
+                            ui.add_space(8.0);
+                            hairline_h(ui, p);
+                            ui.add_space(8.0);
+                            for line in data
+                                .current_note_body
+                                .lines()
+                                .skip(h.line.saturating_add(1))
+                                .filter(|l| !l.trim().is_empty())
+                                .take(6)
+                            {
+                                ui.add(
+                                    egui::Label::new(
+                                        egui::RichText::new(line.trim())
+                                            .font(font_body(12.0))
+                                            .color(p.text_secondary),
+                                    )
+                                    .wrap(),
+                                );
+                                ui.add_space(3.0);
+                            }
+                        }
+                        PaletteEntry::Command(cmd) => {
+                            ui.label(
+                                egui::RichText::new(cmd.label)
+                                    .font(font_semibold(13.5))
+                                    .color(p.text_primary),
+                            );
+                            ui.add_space(6.0);
+                            ui.label(
+                                egui::RichText::new(match lang {
+                                    Lang::Ru => "Нажмите ↵ чтобы выполнить команду",
+                                    Lang::En => "Press ↵ to run command",
+                                })
+                                .font(font_body(12.0))
+                                .color(p.text_muted),
+                            );
+                        }
+                        PaletteEntry::QuickTask(text) => {
+                            ui.label(
+                                egui::RichText::new(match lang {
+                                    Lang::Ru => "Быстрая задача в ежедневник",
+                                    Lang::En => "Quick task to Today's daily note",
+                                })
+                                .font(font_semibold(13.5))
+                                .color(p.text_primary),
+                            );
+                            ui.add_space(8.0);
+                            let preview = if text.trim().is_empty() {
+                                "☐ …".to_string()
+                            } else {
+                                format!("☐ {}", text.trim())
+                            };
+                            ui.label(
+                                egui::RichText::new(preview)
+                                    .font(font_body(12.5))
+                                    .color(p.accent_text),
+                            );
+                        }
+                    }
+                });
+        });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_palette_mode_recognizes_commands_headings_quick_task_and_default() {
+        assert_eq!(parse_palette_mode("> split"), PaletteMode::Commands("split"));
+        assert_eq!(parse_palette_mode(" :theme"), PaletteMode::Commands("theme"));
+        assert_eq!(parse_palette_mode("@Итоги"), PaletteMode::Headings("Итоги"));
+        assert_eq!(parse_palette_mode("+ Купить молоко"), PaletteMode::QuickTask("Купить молоко"));
+        assert_eq!(parse_palette_mode("+"), PaletteMode::QuickTask(""));
+        assert_eq!(parse_palette_mode("#rust tag:work"), PaletteMode::All);
+    }
+
+    #[test]
+    fn filter_headings_matches_cyrillic_and_ascii_case_insensitively() {
+        let headings = vec![
+            Heading {
+                level: 1,
+                text: "Архитектура Krono".into(),
+                line: 0,
+            },
+            Heading {
+                level: 2,
+                text: "План релиза".into(),
+                line: 5,
+            },
+        ];
+        assert_eq!(filter_headings(&headings, "").len(), 2);
+        let ru = filter_headings(&headings, "релиз");
+        assert_eq!(ru.len(), 1);
+        assert_eq!(ru[0].line, 5);
+        let en = filter_headings(&headings, "krono");
+        assert_eq!(en.len(), 1);
+        assert_eq!(en[0].line, 0);
+    }
+
+    #[test]
+    fn char_offset_of_line_handles_utf8_and_bounds_safely() {
+        let body = "Привет\nМир\nТретья";
+        assert_eq!(char_offset_of_line(body, 0), 0);
+        assert_eq!(char_offset_of_line(body, 1), 7);
+        assert_eq!(char_offset_of_line(body, 2), 11);
+        assert_eq!(char_offset_of_line(body, 99), body.chars().count());
+    }
 }

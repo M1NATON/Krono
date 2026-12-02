@@ -380,15 +380,21 @@ fn render_inspector_contents(
                             );
                         }
                     });
-                    if ui
+                    let bl_resp = ui
                         .interact(
                             inner.response.rect,
                             ui.scope_id().with(("bl", &bl.source_path)),
                             Sense::click(),
                         )
-                        .on_hover_cursor(CursorIcon::PointingHand)
-                        .clicked()
-                    {
+                        .on_hover_cursor(CursorIcon::PointingHand);
+                    if bl_resp.hovered() {
+                        crate::ui::wikilink_peek::report_wikilink_hover(
+                            ctx,
+                            &bl.source_path,
+                            inner.response.rect,
+                        );
+                    }
+                    if bl_resp.clicked() {
                         actions.push(UiAction::OpenNote(bl.source_path.clone()));
                     }
                     ui.add_space(6.0);
@@ -447,6 +453,11 @@ fn render_inspector_contents(
                         col,
                     );
                     let resp = resp.on_hover_cursor(CursorIcon::PointingHand);
+                    if resp.hovered() {
+                        if let Some(ref rpath) = out.resolved_path {
+                            crate::ui::wikilink_peek::report_wikilink_hover(ctx, rpath, rect);
+                        }
+                    }
                     let resp = if !resolved {
                         resp.on_hover_text(s.tooltip_create_linked)
                     } else {

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.4 (2026-12-02)
+
+### Highlights
+- **Security & Reliability**: hardened `.md.enc` handling (direct purge without `.trash/` copy, auto-save before vault lock, safe background sync/reload, fail-closed SHA-256 updater), `Argon2id` session key caching, reliable `krono-mcp` search/append, GitHub Sync checkpoints, and `VaultWatcher` guards.
+- **144 / 240+ FPS Performance Engine**: `FrameRateMode` (`AutoVsync` / `Hz144` / `Hz240` / `Uncapped`) with reactive `0% CPU` idle pacer, `dt`-independent Graph physics, `Arc<Galley>` & Markdown AST/highlight LRU caching, granular `DirtyCaches`, virtualized tables/tasks, and async image decoding with a `192 MB` VRAM LRU budget.
+- **UX 2.0 & Live Tables**: `[[Wikilink]]` Hover Peek popover (`.md.enc`-safe), two-column Command Palette 2.0 (`@` headings, `>` commands, `+ ` quick task, `Ctrl+Enter` Split View, `Shift+Enter` create note), floating selection mini-toolbar, `Alt+↑/↓` line move, Read-mode heading folding (`H1–H3`), interactive folder breadcrumbs, Drag-and-Drop to Split View & Canvas, Canvas Distribute H/V, Graph View folder filter & smooth alpha-dimming, and Live Table improvements (editable text slots before/after tables, 1-click delete, instant rendering).
+- **Code Health**: zero `cargo clippy --workspace --all-targets -- -D warnings` warnings, modular `ui/settings/`, `ui/canvas/`, and `ui/collection/` packages, and `231` passing workspace tests.
+
 ## 0.3.3 (2026-12-01)
 
 ### Highlights

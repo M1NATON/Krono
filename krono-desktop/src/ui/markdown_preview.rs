@@ -205,6 +205,42 @@ pub fn render_markdown_preview(
     )
 }
 
+/// Computes block visibility and folded child counts for `H1..=H3` heading folding.
+pub fn compute_folded_block_mask(
+    heading_levels: &[Option<u8>],
+    folded_indices: &HashSet<usize>,
+) -> (Vec<bool>, Vec<usize>) {
+    let n = heading_levels.len();
+    let mut hidden = vec![false; n];
+    let mut counts = vec![0usize; n];
+    let mut active_fold: Option<(usize, u8)> = None;
+
+    for (idx, lvl_opt) in heading_levels.iter().enumerate() {
+        if let Some((fold_idx, fold_lvl)) = active_fold {
+            if let Some(lvl) = lvl_opt {
+                if *lvl <= fold_lvl {
+                    active_fold = None;
+                } else {
+                    hidden[idx] = true;
+                    counts[fold_idx] += 1;
+                    continue;
+                }
+            } else {
+                hidden[idx] = true;
+                counts[fold_idx] += 1;
+                continue;
+            }
+        }
+        if let Some(lvl) = lvl_opt {
+            if *lvl <= 3 && folded_indices.contains(&idx) {
+                active_fold = Some((idx, *lvl));
+            }
+        }
+    }
+
+    (hidden, counts)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn render_markdown_preview_inner(
     ui: &mut Ui,
@@ -229,7 +265,74 @@ fn render_markdown_preview_inner(
     let mut action: Option<PreviewAction> = None;
     let body_sz = font_size.clamp(7.5, 20.0);
 
+    let heading_levels: Vec<Option<u8>> = blocks
+        .iter()
+        .map(|b| match b {
+            Block::Heading { level, .. } => Some(*level),
+            _ => None,
+        })
+        .collect();
+    let mut seen_heading_counts: HashMap<String, usize> = HashMap::new();
+    let mut heading_keys: Vec<Option<String>> = vec![None; blocks.len()];
+    let mut heading_plains: Vec<Option<String>> = vec![None; blocks.len()];
+    for (idx, b) in blocks.iter().enumerate() {
+        if let Block::Heading { level, spans } = b {
+            let mut plain = String::new();
+            for sp in spans {
+                match sp {
+                    Span::Text { text, .. } => plain.push_str(text),
+                    Span::WikiLink { display, .. } => plain.push_str(display),
+                    Span::LineBreak => plain.push(' '),
+                }
+            }
+            let norm = plain.trim().to_lowercase();
+            let occ = seen_heading_counts.entry(norm.clone()).or_insert(0);
+            *occ += 1;
+            heading_keys[idx] = Some(format!("{level}:{norm}:{}", *occ));
+            heading_plains[idx] = Some(norm);
+        }
+    }
+
+    let fold_state_id = ui.scope_id().with("md_preview_folded_headings");
+    let mut folded_keys: HashSet<String> = ui
+        .ctx()
+        .data(|d| d.get_temp::<HashSet<String>>(fold_state_id))
+        .unwrap_or_default();
+    let mut fold_changed = false;
+
+    if let Some(jump) = crate::ui::command_palette::peek_heading_jump(ui.ctx()) {
+        let jump_low = jump.text.trim().to_lowercase();
+        if let Some(target_idx) = heading_plains
+            .iter()
+            .position(|p| p.as_deref() == Some(jump_low.as_str()))
+        {
+            if let Some(target_lvl) = heading_levels[target_idx] {
+                for i in (0..target_idx).rev() {
+                    if let Some(lvl) = heading_levels[i] {
+                        if lvl < target_lvl {
+                            if let Some(ref k) = heading_keys[i] {
+                                if folded_keys.remove(k) {
+                                    fold_changed = true;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let folded_indices: HashSet<usize> = heading_keys
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, k)| k.as_ref().filter(|s| folded_keys.contains(*s)).map(|_| idx))
+        .collect();
+    let (hidden_blocks, hidden_counts) = compute_folded_block_mask(&heading_levels, &folded_indices);
+
     for (b_idx, block) in blocks.iter().enumerate() {
+        if hidden_blocks[b_idx] {
+            continue;
+        }
         match block {
             Block::Heading { level, spans } => {
                 if b_idx > 0 {
@@ -239,24 +342,114 @@ fn render_markdown_preview_inner(
                         _ => (body_sz * 0.4).max(3.0),
                     });
                 }
+                let heading_top = ui.cursor().top();
                 let size = match level {
                     1 => body_sz * 1.55,
                     2 => body_sz * 1.28,
                     3 => body_sz * 1.12,
                     _ => body_sz * 1.03,
                 };
-                render_spans(
-                    ui,
-                    p,
-                    spans,
-                    size,
-                    *level,
-                    heading_serif,
-                    false,
-                    p.text_primary,
-                    resolved_titles,
-                    &mut action,
-                );
+                if *level <= 3 {
+                    let is_folded = heading_keys[b_idx]
+                        .as_ref()
+                        .is_some_and(|k| folded_keys.contains(k));
+                    let mut toggle_fold = false;
+                    ui.horizontal_top(|ui| {
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        let (ir, iresp) =
+                            ui.allocate_exact_size(vec2(16.0, (size * 1.22).max(18.0)), Sense::click());
+                        draw_icon(
+                            ui.painter(),
+                            Rect::from_center_size(ir.center(), vec2(11.0, 11.0)),
+                            if is_folded {
+                                Icon::ChevronRight
+                            } else {
+                                Icon::ChevronDown
+                            },
+                            if iresp.hovered() {
+                                p.accent_text
+                            } else {
+                                p.text_muted
+                            },
+                        );
+                        if iresp
+                            .on_hover_cursor(CursorIcon::PointingHand)
+                            .on_hover_text(match lang {
+                                Lang::Ru => "Свернуть / Развернуть раздел",
+                                Lang::En => "Collapse / Expand section",
+                            })
+                            .clicked()
+                        {
+                            toggle_fold = true;
+                        }
+                        render_spans(
+                            ui,
+                            p,
+                            spans,
+                            size,
+                            *level,
+                            heading_serif,
+                            false,
+                            p.text_primary,
+                            resolved_titles,
+                            &mut action,
+                        );
+                        if is_folded && hidden_counts[b_idx] > 0 {
+                            let badge = ui.add(
+                                egui::Button::new(
+                                    egui::RichText::new(format!("⋯ +{}", hidden_counts[b_idx]))
+                                        .font(font_mono(10.5))
+                                        .color(p.text_muted),
+                                )
+                                .fill(p.bg_hover)
+                                .corner_radius(CornerRadius::same(4))
+                                .min_size(vec2(0.0, 18.0)),
+                            );
+                            if badge.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                                toggle_fold = true;
+                            }
+                        }
+                    });
+                    if toggle_fold {
+                        if let Some(ref k) = heading_keys[b_idx] {
+                            if !folded_keys.remove(k) {
+                                folded_keys.insert(k.clone());
+                            }
+                            fold_changed = true;
+                        }
+                    }
+                } else {
+                    render_spans(
+                        ui,
+                        p,
+                        spans,
+                        size,
+                        *level,
+                        heading_serif,
+                        false,
+                        p.text_primary,
+                        resolved_titles,
+                        &mut action,
+                    );
+                }
+                if let Some(jump) = crate::ui::command_palette::peek_heading_jump(ui.ctx()) {
+                    let mut plain = String::new();
+                    for sp in spans {
+                        match sp {
+                            Span::Text { text, .. } => plain.push_str(text),
+                            Span::WikiLink { display, .. } => plain.push_str(display),
+                            Span::LineBreak => plain.push(' '),
+                        }
+                    }
+                    if plain.trim().to_lowercase() == jump.text.trim().to_lowercase() {
+                        let target_r = Rect::from_min_size(
+                            pos2(ui.cursor().left(), heading_top),
+                            vec2(ui.available_width().max(60.0), 32.0),
+                        );
+                        ui.scroll_to_rect(target_r, Some(egui::Align::TOP));
+                        crate::ui::command_palette::clear_heading_jump(ui.ctx());
+                    }
+                }
                 ui.add_space(4.0);
             }
             Block::Paragraph(spans) => {
@@ -973,6 +1166,11 @@ fn render_markdown_preview_inner(
         }
     }
 
+    if fold_changed {
+        ui.ctx()
+            .data_mut(|d| d.insert_temp(fold_state_id, folded_keys));
+    }
+
     action
 }
 
@@ -1369,7 +1567,11 @@ fn render_spans(
                         g,
                         fg,
                     );
-                    if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                    let resp = resp.on_hover_cursor(CursorIcon::PointingHand);
+                    if resp.hovered() && exists {
+                        crate::ui::wikilink_peek::report_wikilink_hover(ui.ctx(), target, rect);
+                    }
+                    if resp.clicked() {
                         *action = Some(PreviewAction::NavigateWikilink(target.clone()));
                     }
                 }
@@ -2270,5 +2472,16 @@ mod tests {
             .filter(|s| matches!(s, Span::LineBreak))
             .count();
         assert_eq!(br_count, 2, "expected <br> and <br /> to become Span::LineBreak");
+    }
+
+    #[test]
+    fn compute_folded_block_mask_hides_nested_subsections_until_same_or_higher_heading() {
+        // [H1, P, H2, P, H1, P]
+        let levels = [Some(1), None, Some(2), None, Some(1), None];
+        let mut folded = HashSet::new();
+        folded.insert(0);
+        let (hidden, counts) = compute_folded_block_mask(&levels, &folded);
+        assert_eq!(hidden, vec![false, true, true, true, false, false]);
+        assert_eq!(counts[0], 3);
     }
 }

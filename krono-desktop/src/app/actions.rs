@@ -843,6 +843,16 @@ impl KronoApp {
                 UiAction::QuickAddDailyTask(text) => {
                     self.quick_add_daily_task(&text);
                 }
+                UiAction::JumpToHeading { path, line, text } => {
+                    if let Some(p) = path {
+                        if self.selected_path.as_deref() != Some(p.as_str()) {
+                            self.open_note(&p);
+                        }
+                    }
+                    self.view_mode = ViewMode::Editor;
+                    crate::ui::command_palette::request_heading_jump(ctx, line, text);
+                    ctx.request_repaint();
+                }
             }
         }
     }

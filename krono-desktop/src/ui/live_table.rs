@@ -15,6 +15,12 @@ pub struct EditableMdTable {
     pub rows: Vec<Vec<String>>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LiveTableOutcome {
+    Replace(String),
+    Delete,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum BodySegment {
     Text { start: usize, end: usize },
@@ -80,32 +86,128 @@ pub fn split_body_segments(body: &str) -> Vec<BodySegment> {
         }];
     }
 
-    let mut segments = Vec::new();
-    let mut cursor = 0usize;
+    let mut parsed_tables: Vec<(usize, usize, EditableMdTable)> = Vec::new();
     for (t_start, t_end, aligns) in table_ranges {
         let raw_slice = &body[t_start..t_end];
         if let Some(table) = EditableMdTable::parse(raw_slice, aligns) {
-            if t_start > cursor {
-                segments.push(BodySegment::Text {
-                    start: cursor,
-                    end: t_start,
-                });
-            }
-            segments.push(BodySegment::Table {
-                start: t_start,
-                end: t_end,
-                table,
-            });
-            cursor = t_end;
+            parsed_tables.push((t_start, t_end, table));
         }
     }
-    if cursor < body.len() {
+
+    if parsed_tables.is_empty() {
+        return vec![BodySegment::Text {
+            start: 0,
+            end: body.len(),
+        }];
+    }
+
+    let mut segments = Vec::with_capacity(parsed_tables.len() * 2 + 1);
+    let mut cursor = 0usize;
+    for (t_start, t_end, table) in parsed_tables {
         segments.push(BodySegment::Text {
             start: cursor,
-            end: body.len(),
+            end: t_start,
         });
+        segments.push(BodySegment::Table {
+            start: t_start,
+            end: t_end,
+            table,
+        });
+        cursor = t_end;
     }
+    segments.push(BodySegment::Text {
+        start: cursor,
+        end: body.len(),
+    });
     segments
+}
+
+fn strip_leading_line_breaks(s: &str, max_count: usize) -> (&str, &str) {
+    let mut idx = 0usize;
+    for _ in 0..max_count {
+        let rest = &s[idx..];
+        if rest.starts_with("\r\n") {
+            idx += 2;
+        } else if rest.starts_with('\n') {
+            idx += 1;
+        } else {
+            break;
+        }
+    }
+    (&s[..idx], &s[idx..])
+}
+
+fn strip_trailing_line_breaks(s: &str, max_count: usize) -> (&str, &str) {
+    let mut idx = s.len();
+    for _ in 0..max_count {
+        let head = &s[..idx];
+        if head.ends_with("\r\n") {
+            idx -= 2;
+        } else if head.ends_with('\n') {
+            idx -= 1;
+        } else {
+            break;
+        }
+    }
+    (&s[..idx], &s[idx..])
+}
+
+pub fn strip_chunk_separators(raw: &str, after_table: bool, before_table: bool) -> (&str, &str, &str) {
+    let (leading_sep, rest) = if after_table {
+        strip_leading_line_breaks(raw, 2)
+    } else {
+        ("", raw)
+    };
+    let (editable, trailing_sep) = if before_table {
+        strip_trailing_line_breaks(rest, 2)
+    } else {
+        (rest, "")
+    };
+    (leading_sep, editable, trailing_sep)
+}
+
+pub fn reassemble_chunk(
+    edited: &str,
+    leading_sep: &str,
+    trailing_sep: &str,
+    after_table: bool,
+    before_table: bool,
+) -> String {
+    if edited.is_empty() {
+        return if after_table && before_table {
+            "\n\n".to_string()
+        } else {
+            String::new()
+        };
+    }
+    let lead = if !after_table {
+        ""
+    } else if leading_sep.is_empty() {
+        "\n\n"
+    } else {
+        leading_sep
+    };
+    let trail = if !before_table {
+        ""
+    } else if trailing_sep.is_empty() {
+        "\n\n"
+    } else {
+        trailing_sep
+    };
+    format!("{lead}{edited}{trail}")
+}
+
+pub fn remove_table_range(body: &str, start: usize, end: usize) -> String {
+    let s = start.min(body.len());
+    let e = end.min(body.len()).max(s);
+    let before = body[..s].trim_end_matches(['\r', '\n']);
+    let after = body[e..].trim_start_matches(['\r', '\n']);
+    match (before.is_empty(), after.is_empty()) {
+        (true, true) => String::new(),
+        (false, true) => before.to_string(),
+        (true, false) => after.to_string(),
+        (false, false) => format!("{before}\n\n{after}"),
+    }
 }
 
 impl EditableMdTable {
@@ -343,7 +445,7 @@ pub fn render_live_table(
     body_sz: f32,
     heading_serif: bool,
     resolved_titles: &HashSet<String>,
-) -> Option<String> {
+) -> Option<LiveTableOutcome> {
     let is_ru = matches!(lang, Lang::Ru);
     let raw_hash = hash_str(raw_slice);
     let mut state = ui
@@ -351,15 +453,20 @@ pub fn render_live_table(
         .data(|d| d.get_temp::<LiveTableUiState>(table_id))
         .unwrap_or_default();
 
-    if state.last_raw_hash != raw_hash && state.editing_cell.is_none() && !state.raw_mode {
+    if state.last_raw_hash != raw_hash {
+        state.raw_mode = false;
+        state.editing_cell = None;
+        state.raw_buf = raw_slice.to_string();
         state.last_raw_hash = raw_hash;
     }
 
-    let mut replacement: Option<String> = None;
+    let mut replacement: Option<LiveTableOutcome> = None;
 
-    // Top compact bar right-aligned: toggle raw markdown view
+    // Top compact bar right-aligned: delete table + toggle raw markdown view
+    let mut delete_clicked = false;
     ui.horizontal(|ui| {
         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
             let toggle_lbl = if state.raw_mode {
                 if is_ru { "Таблица" } else { "Table view" }
             } else {
@@ -378,12 +485,37 @@ pub fn render_live_table(
             if btn.on_hover_cursor(CursorIcon::PointingHand).clicked() {
                 state.raw_mode = !state.raw_mode;
                 if state.raw_mode {
-                    state.raw_buf = table.to_markdown();
+                    state.raw_buf = raw_slice.to_string();
+                    state.last_raw_hash = raw_hash;
                     state.editing_cell = None;
                 }
             }
+
+            let del_lbl = if is_ru { "Удалить" } else { "Delete" };
+            let del_tip = if is_ru { "Удалить таблицу" } else { "Delete table" };
+            let del_btn = ui.add(
+                egui::Button::new(
+                    egui::RichText::new(del_lbl)
+                        .font(font_medium(11.0))
+                        .color(p.text_muted),
+                )
+                .fill(p.bg_input)
+                .stroke(Stroke::new(1.0_f32, p.border_hairline))
+                .corner_radius(CornerRadius::same(5)),
+            );
+            if del_btn
+                .on_hover_cursor(CursorIcon::PointingHand)
+                .on_hover_text(del_tip)
+                .clicked()
+            {
+                delete_clicked = true;
+            }
         });
     });
+    if delete_clicked {
+        ui.ctx().data_mut(|d| d.remove::<LiveTableUiState>(table_id));
+        return Some(LiveTableOutcome::Delete);
+    }
     ui.add_space(3.0);
 
     if state.raw_mode {
@@ -406,7 +538,12 @@ pub fn render_live_table(
             did_undo,
         );
         if sc_changed || resp.changed() {
-            replacement = Some(state.raw_buf.clone());
+            if state.raw_buf.trim().is_empty() {
+                ui.ctx().data_mut(|d| d.remove::<LiveTableUiState>(table_id));
+                return Some(LiveTableOutcome::Delete);
+            }
+            state.last_raw_hash = hash_str(&state.raw_buf);
+            replacement = Some(LiveTableOutcome::Replace(state.raw_buf.clone()));
         }
         ui.ctx().data_mut(|d| d.insert_temp(table_id, state));
         return replacement;
@@ -677,6 +814,14 @@ pub fn render_live_table(
                                         ctx_action = Some(CellContextAction::AlignCol(c, Alignment::Right));
                                         ui.close();
                                     }
+                                    ui.separator();
+                                    if ui
+                                        .button(if is_ru { "Удалить таблицу" } else { "Delete table" })
+                                        .clicked()
+                                    {
+                                        ctx_action = Some(CellContextAction::DeleteTable);
+                                        ui.close();
+                                    }
                                 });
                             }
                         })
@@ -825,6 +970,10 @@ pub fn render_live_table(
             CellContextAction::InsertCol(idx) => table.insert_col(idx),
             CellContextAction::DeleteCol(idx) => table.delete_col(idx),
             CellContextAction::AlignCol(c, al) => table.set_alignment(c, al),
+            CellContextAction::DeleteTable => {
+                ui.ctx().data_mut(|d| d.remove::<LiveTableUiState>(table_id));
+                return Some(LiveTableOutcome::Delete);
+            }
         }
         pending_mutation = true;
     }
@@ -832,7 +981,7 @@ pub fn render_live_table(
     if pending_mutation {
         let md = table.to_markdown();
         state.last_raw_hash = hash_str(&md);
-        replacement = Some(md);
+        replacement = Some(LiveTableOutcome::Replace(md));
     }
 
     ui.ctx().data_mut(|d| d.insert_temp(table_id, state));
@@ -845,6 +994,7 @@ enum CellContextAction {
     InsertCol(usize),
     DeleteCol(usize),
     AlignCol(usize, Alignment),
+    DeleteTable,
 }
 
 #[cfg(test)]
@@ -892,5 +1042,56 @@ mod tests {
         assert!(md.contains("| A | B | Col 3 |"));
         assert!(md.contains("| --- | --- | ---: |"));
         assert!(md.contains("| 3 |  |  |"));
+    }
+
+    #[test]
+    fn split_body_segments_always_provides_editable_text_slots_around_tables() {
+        let only_table = "| A | B |\n| --- | --- |\n| 1 | 2 |";
+        let segs = split_body_segments(only_table);
+        assert_eq!(segs.len(), 3);
+        assert_eq!(segs[0], BodySegment::Text { start: 0, end: 0 });
+        assert!(matches!(segs[1], BodySegment::Table { .. }));
+        assert_eq!(
+            segs[2],
+            BodySegment::Text {
+                start: only_table.len(),
+                end: only_table.len(),
+            }
+        );
+
+        let two_tables = "| A | B |\n| --- | --- |\n| 1 | 2 |\n\n| C | D |\n| --- | --- |\n| 3 | 4 |";
+        let segs2 = split_body_segments(two_tables);
+        assert_eq!(segs2.len(), 5);
+        assert!(matches!(segs2[0], BodySegment::Text { .. }));
+        assert!(matches!(segs2[1], BodySegment::Table { .. }));
+        assert!(matches!(segs2[2], BodySegment::Text { .. }));
+        assert!(matches!(segs2[3], BodySegment::Table { .. }));
+        assert!(matches!(segs2[4], BodySegment::Text { .. }));
+    }
+
+    #[test]
+    fn chunk_separators_strip_and_reassemble_preserve_markdown_tables() {
+        let (lead, edit, trail) = strip_chunk_separators("\n\nHello\n\n", true, true);
+        assert_eq!((lead, edit, trail), ("\n\n", "Hello", "\n\n"));
+        assert_eq!(reassemble_chunk("World", lead, trail, true, true), "\n\nWorld\n\n");
+        assert_eq!(reassemble_chunk("", "\n\n", "\n\n", true, true), "\n\n");
+        assert_eq!(reassemble_chunk("", "", "", false, true), "");
+        assert_eq!(reassemble_chunk("Intro", "", "", false, true), "Intro\n\n");
+        assert_eq!(reassemble_chunk("Outro", "", "", true, false), "\n\nOutro");
+    }
+
+    #[test]
+    fn remove_table_range_cleans_surrounding_blank_lines() {
+        let only = "| A | B |\n| --- | --- |\n| 1 | 2 |";
+        assert_eq!(remove_table_range(only, 0, only.len()), "");
+
+        let between = "Intro\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\nOutro";
+        let tbl_start = between.find('|').unwrap();
+        let tbl_end = between.rfind('|').unwrap() + 1;
+        assert_eq!(remove_table_range(between, tbl_start, tbl_end), "Intro\n\nOutro");
+
+        let leading = "| A | B |\n| --- | --- |\n| 1 | 2 |\n\nOutro";
+        let l_end = leading.rfind('|').unwrap() + 1;
+        assert_eq!(remove_table_range(leading, 0, l_end), "Outro");
     }
 }

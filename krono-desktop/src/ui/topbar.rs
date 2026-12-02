@@ -157,7 +157,15 @@ pub fn render_topbar(
                             ViewMode::Editor => {
                                 if let Some(path) = doc.selected_note_path {
                                     if show_folder_crumb {
-                                        render_folder_crumb(ui, p, path);
+                                        render_folder_breadcrumbs(
+                                            ui,
+                                            p,
+                                            lang,
+                                            path,
+                                            doc.notes,
+                                            doc.collections,
+                                            &mut actions,
+                                        );
                                     }
                                     let title_show = if doc.note_title.trim().is_empty() {
                                         s.untitled_hint
@@ -187,7 +195,15 @@ pub fn render_topbar(
                             ViewMode::Collection => {
                                 if let Some(path) = doc.active_collection_path {
                                     if show_folder_crumb {
-                                        render_folder_crumb(ui, p, path);
+                                        render_folder_breadcrumbs(
+                                            ui,
+                                            p,
+                                            lang,
+                                            path,
+                                            doc.notes,
+                                            doc.collections,
+                                            &mut actions,
+                                        );
                                     }
                                     let cicon = match doc.collection_view {
                                         CollectionViewKind::Board => Icon::Board,
@@ -263,7 +279,15 @@ pub fn render_topbar(
                             ViewMode::Canvas => {
                                 if let Some(path) = doc.active_canvas_path {
                                     if show_folder_crumb {
-                                        render_folder_crumb(ui, p, path);
+                                        render_folder_breadcrumbs(
+                                            ui,
+                                            p,
+                                            lang,
+                                            path,
+                                            doc.notes,
+                                            doc.collections,
+                                            &mut actions,
+                                        );
                                     }
                                     let (ir, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
                                     draw_icon(ui.painter(), ir, Icon::Canvas, p.accent_text);
@@ -426,16 +450,239 @@ pub fn render_topbar(
     actions
 }
 
-fn render_folder_crumb(ui: &mut egui::Ui, p: &ThemePalette, path: &str) {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BreadcrumbSibling {
+    pub title: String,
+    pub path: String,
+    pub kind: VaultFileKind,
+}
+
+/// Lists direct children (notes and collections) inside `folder_prefix`, sorted by title.
+pub fn list_folder_siblings(
+    folder_prefix: &str,
+    notes: &[krono_core::note::NoteMeta],
+    collections: &[crate::storage::index::CollectionMeta],
+) -> Vec<BreadcrumbSibling> {
+    let norm = folder_prefix.trim().trim_matches('/');
+    let is_direct_child = |p: &str| -> bool {
+        if norm.is_empty() {
+            !p.contains('/')
+        } else {
+            let prefix_slash = format!("{norm}/");
+            p.strip_prefix(&prefix_slash)
+                .is_some_and(|rest| !rest.is_empty() && !rest.contains('/'))
+        }
+    };
+
+    let mut out = Vec::new();
+    for n in notes {
+        if is_direct_child(&n.path) {
+            let title = if n.title.trim().is_empty() {
+                krono_core::path::vault_file_stem(&n.path).to_string()
+            } else {
+                n.title.trim().to_string()
+            };
+            out.push(BreadcrumbSibling {
+                title,
+                path: n.path.clone(),
+                kind: VaultFileKind::from_path(&n.path).unwrap_or(VaultFileKind::Markdown),
+            });
+        }
+    }
+    for c in collections {
+        if is_direct_child(&c.path) {
+            let title = if c.title.trim().is_empty() {
+                krono_core::path::vault_file_stem(&c.path).to_string()
+            } else {
+                c.title.trim().to_string()
+            };
+            out.push(BreadcrumbSibling {
+                title,
+                path: c.path.clone(),
+                kind: c.kind,
+            });
+        }
+    }
+    out.sort_by_key(|item| item.title.to_lowercase());
+    out
+}
+
+fn render_folder_breadcrumbs(
+    ui: &mut egui::Ui,
+    p: &ThemePalette,
+    lang: Lang,
+    path: &str,
+    notes: &[krono_core::note::NoteMeta],
+    collections: &[crate::storage::index::CollectionMeta],
+    actions: &mut Vec<UiAction>,
+) {
     let parts: Vec<&str> = path.split('/').collect();
-    if parts.len() > 1 {
-        let folder = parts[..parts.len() - 1].join(" / ");
+    if parts.len() <= 1 {
+        return;
+    }
+
+    let popup_state_id = egui::Id::unique("krono_breadcrumb_dropdown_state");
+    let ctx = ui.ctx().clone();
+    let mut open_state = ctx.data(|d| d.get_temp::<Option<(String, Rect)>>(popup_state_id)).flatten();
+
+    for (idx, seg) in parts[..parts.len() - 1].iter().enumerate() {
+        let prefix = parts[..=idx].join("/");
+        let is_open = open_state
+            .as_ref()
+            .is_some_and(|(open_p, _)| open_p == &prefix);
+        let btn = ui
+            .add(
+                egui::Button::new(
+                    egui::RichText::new(*seg)
+                        .font(font_body(12.5))
+                        .color(if is_open { p.accent_text } else { p.text_muted }),
+                )
+                .fill(if is_open { p.bg_hover } else { egui::Color32::TRANSPARENT })
+                .corner_radius(CornerRadius::same(5))
+                .min_size(vec2(0.0, 20.0)),
+            )
+            .on_hover_cursor(CursorIcon::PointingHand);
+        if btn.clicked() {
+            if is_open {
+                open_state = None;
+            } else {
+                open_state = Some((prefix, btn.rect));
+            }
+        }
         ui.label(
-            egui::RichText::new(format!("{folder} /"))
+            egui::RichText::new("›")
                 .font(font_body(12.5))
                 .color(p.text_muted),
         );
     }
+
+    if let Some((ref open_prefix, anchor_rect)) = open_state.clone() {
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            open_state = None;
+        } else {
+            let siblings = list_folder_siblings(open_prefix, notes, collections);
+            let screen = ctx.viewport_rect();
+            let pop_w = 238.0_f32.min((screen.width() - 20.0).max(160.0));
+            let pop_x = anchor_rect
+                .left()
+                .clamp(screen.left() + 8.0, (screen.right() - pop_w - 8.0).max(screen.left() + 8.0));
+            let pop_y = anchor_rect.bottom() + 4.0;
+            let mut close_now = false;
+
+            let area_resp = egui::Area::new(egui::Id::unique("krono_breadcrumb_dropdown_area"))
+                .order(egui::Order::Foreground)
+                .fixed_pos(pos2(pop_x, pop_y))
+                .show(&ctx, |ui| {
+                    ui.set_width(pop_w);
+                    egui::Frame::NONE
+                        .fill(p.bg_elevated)
+                        .stroke(egui::Stroke::new(1.0_f32, p.border_subtle))
+                        .corner_radius(CornerRadius::same(8))
+                        .shadow(p.shadow_floating)
+                        .inner_margin(Margin::same(6))
+                        .show(ui, |ui| {
+                            ui.set_width(pop_w - 12.0);
+                            if siblings.is_empty() {
+                                ui.label(
+                                    egui::RichText::new(match lang {
+                                        Lang::Ru => "Пустая папка",
+                                        Lang::En => "Empty folder",
+                                    })
+                                    .font(font_body(12.0))
+                                    .color(p.text_muted),
+                                );
+                            } else {
+                                egui::ScrollArea::vertical()
+                                    .id_salt("breadcrumb_siblings_scroll")
+                                    .max_height(260.0)
+                                    .show(ui, |ui| {
+                                        for item in &siblings {
+                                            let is_cur = item.path == path;
+                                            let icon = match item.kind {
+                                                VaultFileKind::EncryptedMarkdown => Icon::Lock,
+                                                VaultFileKind::Board => Icon::Board,
+                                                VaultFileKind::Table => Icon::Table,
+                                                VaultFileKind::Canvas => Icon::Canvas,
+                                                _ => Icon::Document,
+                                            };
+                                            let row_w = ui.available_width();
+                                            let (rr, rresp) = ui.allocate_exact_size(
+                                                vec2(row_w, 26.0),
+                                                Sense::click(),
+                                            );
+                                            if is_cur {
+                                                ui.painter().rect_filled(
+                                                    rr,
+                                                    CornerRadius::same(5),
+                                                    p.bg_selected,
+                                                );
+                                            } else if rresp.hovered() {
+                                                ui.painter().rect_filled(
+                                                    rr,
+                                                    CornerRadius::same(5),
+                                                    p.bg_hover,
+                                                );
+                                            }
+                                            draw_icon(
+                                                ui.painter(),
+                                                Rect::from_center_size(
+                                                    pos2(rr.left() + 12.0, rr.center().y),
+                                                    vec2(12.0, 12.0),
+                                                ),
+                                                icon,
+                                                if is_cur { p.accent_text } else { p.text_secondary },
+                                            );
+                                            let g = ui.painter().layout_no_wrap(
+                                                item.title.clone(),
+                                                font_medium(12.0),
+                                                if is_cur { p.accent_text } else { p.text_primary },
+                                            );
+                                            ui.painter().galley(
+                                                pos2(rr.left() + 26.0, rr.center().y - g.size().y * 0.5),
+                                                g,
+                                                p.text_primary,
+                                            );
+                                            if rresp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                                                match item.kind {
+                                                    VaultFileKind::Board | VaultFileKind::Table => {
+                                                        actions.push(UiAction::OpenCollection(
+                                                            item.path.clone(),
+                                                        ));
+                                                    }
+                                                    VaultFileKind::Canvas => {
+                                                        actions.push(UiAction::OpenCanvas(
+                                                            item.path.clone(),
+                                                        ));
+                                                    }
+                                                    _ => {
+                                                        actions.push(UiAction::OpenNote(
+                                                            item.path.clone(),
+                                                        ));
+                                                    }
+                                                }
+                                                close_now = true;
+                                            }
+                                        }
+                                    });
+                            }
+                        });
+                });
+
+            if close_now
+                || (ctx.input(|i| i.pointer.primary_clicked())
+                    && !area_resp.response.rect.contains(
+                        ctx.pointer_hover_pos().unwrap_or(pos2(-1.0, -1.0)),
+                    )
+                    && !anchor_rect.contains(
+                        ctx.pointer_hover_pos().unwrap_or(pos2(-1.0, -1.0)),
+                    ))
+            {
+                open_state = None;
+            }
+        }
+    }
+
+    ctx.data_mut(|d| d.insert_temp(popup_state_id, open_state));
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1148,6 +1395,16 @@ pub fn render_recent_tabs_bar(
     if let Some(mut st) = drag_state {
         let primary_down = ctx.input(|i| i.pointer.primary_down());
         let ptr_pos = ctx.pointer_interact_pos().or_else(|| ctx.pointer_hover_pos());
+        let detached_from_bar =
+            ptr_pos.is_some_and(|pos| pos.y > panel_resp.response.rect.bottom() + 18.0);
+        fn tab_path(t: &NavTarget) -> Option<&str> {
+            match t {
+                NavTarget::Note(p) | NavTarget::Collection(p) | NavTarget::Canvas(p) => {
+                    Some(p.as_str())
+                }
+                NavTarget::View(_) => None,
+            }
+        }
         if primary_down {
             if let Some(pos) = ptr_pos {
                 if !st.active && (pos - st.start_pos).length() >= 5.0 {
@@ -1156,6 +1413,19 @@ pub fn render_recent_tabs_bar(
                 if st.active {
                     ctx.set_cursor_icon(CursorIcon::Grabbing);
                     ctx.request_repaint();
+                    if detached_from_bar {
+                        if let Some(tab) = recent_tabs.get(st.src_idx) {
+                            if let Some(path) = tab_path(&tab.target) {
+                                crate::ui::set_active_workspace_drag(
+                                    ctx,
+                                    crate::ui::WorkspaceDragPayload {
+                                        path: path.to_string(),
+                                        kind: tab.kind,
+                                    },
+                                );
+                            }
+                        }
+                    }
 
                     let group: Vec<(usize, Rect)> = tab_rects
                         .iter()
@@ -1271,17 +1541,32 @@ pub fn render_recent_tabs_bar(
             ctx.data_mut(|d| d.insert_temp(drag_id, st));
         } else {
             if st.active {
-                let group: Vec<(usize, Rect)> = tab_rects
-                    .iter()
-                    .filter(|&&(_, pin, _)| pin == st.pinned)
-                    .map(|&(i, _, r)| (i, r))
-                    .collect();
-                if let Some(&(global_to_index, _)) = group.get(st.target_in_group) {
-                    if let Some(item) = recent_tabs.get(st.src_idx) {
-                        actions.push(UiAction::ReorderRecentTab {
-                            target: item.target.clone(),
-                            to_index: global_to_index,
-                        });
+                if detached_from_bar {
+                    if let (Some(pos), Some(tab)) = (ptr_pos, recent_tabs.get(st.src_idx)) {
+                        if let Some(path) = tab_path(&tab.target) {
+                            crate::ui::publish_workspace_drop(
+                                ctx,
+                                crate::ui::WorkspaceDragPayload {
+                                    path: path.to_string(),
+                                    kind: tab.kind,
+                                },
+                                pos,
+                            );
+                        }
+                    }
+                } else {
+                    let group: Vec<(usize, Rect)> = tab_rects
+                        .iter()
+                        .filter(|&&(_, pin, _)| pin == st.pinned)
+                        .map(|&(i, _, r)| (i, r))
+                        .collect();
+                    if let Some(&(global_to_index, _)) = group.get(st.target_in_group) {
+                        if let Some(item) = recent_tabs.get(st.src_idx) {
+                            actions.push(UiAction::ReorderRecentTab {
+                                target: item.target.clone(),
+                                to_index: global_to_index,
+                            });
+                        }
                     }
                 }
             }
@@ -1291,4 +1576,55 @@ pub fn render_recent_tabs_bar(
 
     draw_outer_bottom_border(ctx, panel_resp.response.rect, p);
     actions
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::storage::index::CollectionMeta;
+    use krono_core::note::NoteMeta;
+
+    fn note_meta(path: &str, title: &str) -> NoteMeta {
+        NoteMeta {
+            path: path.to_string(),
+            title: title.to_string(),
+            status: None,
+            tags: Vec::new(),
+            excerpt: String::new(),
+            modified: 0,
+            word_count: 0,
+            pinned: false,
+            board_order: 0,
+        }
+    }
+
+    #[test]
+    fn list_folder_siblings_filters_direct_children_and_sorts_case_insensitively() {
+        let notes = vec![
+            note_meta("root.md", "Root Note"),
+            note_meta("work/specs/beta.md", "Beta Spec"),
+            note_meta("work/specs/alpha.md", "alpha spec"),
+            note_meta("work/specs/archive/old.md", "Old Nested"),
+        ];
+        let cols = vec![CollectionMeta {
+            path: "work/specs/tasks.board.json".into(),
+            kind: VaultFileKind::Board,
+            title: "Board Tasks".into(),
+            item_count: 2,
+            column_count: 3,
+            excerpt: String::new(),
+            modified: 0,
+            pinned: false,
+        }];
+
+        let nested = list_folder_siblings("work/specs", &notes, &cols);
+        assert_eq!(
+            nested.iter().map(|s| s.title.as_str()).collect::<Vec<_>>(),
+            vec!["alpha spec", "Beta Spec", "Board Tasks"]
+        );
+
+        let root = list_folder_siblings("", &notes, &cols);
+        assert_eq!(root.len(), 1);
+        assert_eq!(root[0].path, "root.md");
+    }
 }

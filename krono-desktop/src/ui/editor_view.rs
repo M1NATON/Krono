@@ -8,7 +8,10 @@ use crate::ui::components::{
 use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::embedded_board::render_embedded_board_widget;
 use crate::ui::image_cache::ImageTextureCache;
-use crate::ui::live_table::{render_live_table, split_body_segments, BodySegment};
+use crate::ui::live_table::{
+    reassemble_chunk, remove_table_range, render_live_table, split_body_segments,
+    strip_chunk_separators, BodySegment, LiveTableOutcome,
+};
 use crate::ui::markdown_editor::{render_markdown_editor, render_markdown_editor_chunk};
 use crate::ui::markdown_preview::{
     render_markdown_preview, resolve_embedded_board, EmbeddedNoteData, PreviewAction,
@@ -308,19 +311,31 @@ pub fn render_editor_view(
                                 );
                                 if changed {
                                     actions.push(UiAction::MarkDirty);
+                                    if doc.body.contains('|') {
+                                        ui.ctx().request_repaint();
+                                    }
                                 }
                                 if let Some(act) = extra {
                                     actions.push(act);
                                 }
                             } else {
                                 let mut pending_body_patch: Option<(usize, usize, String)> = None;
+                                let mut pending_table_delete: Option<(usize, usize)> = None;
                                 let mut text_chunk_idx = 0usize;
                                 let mut table_idx = 0usize;
                                 let total_segments = segments.len();
                                 for (seg_idx, seg) in segments.into_iter().enumerate() {
                                     match seg {
                                         BodySegment::Text { start, end } => {
-                                            let mut chunk = doc.body[start..end].to_string();
+                                            let after_table = seg_idx > 0;
+                                            let before_table = seg_idx + 1 < total_segments;
+                                            let (leading_sep, editable, trailing_sep) =
+                                                strip_chunk_separators(
+                                                    &doc.body[start..end],
+                                                    after_table,
+                                                    before_table,
+                                                );
+                                            let mut chunk = editable.to_string();
                                             let mut chunk_prefs = prefs;
                                             if text_chunk_idx > 0 {
                                                 chunk_prefs.md_show_toolbar = false;
@@ -344,8 +359,18 @@ pub fn render_editor_view(
                                                 is_last_seg,
                                                 if is_last_seg { 4 } else { 1 },
                                             );
-                                            if changed && pending_body_patch.is_none() {
-                                                pending_body_patch = Some((start, end, chunk));
+                                            if changed
+                                                && pending_body_patch.is_none()
+                                                && pending_table_delete.is_none()
+                                            {
+                                                let replacement = reassemble_chunk(
+                                                    &chunk,
+                                                    leading_sep,
+                                                    trailing_sep,
+                                                    after_table,
+                                                    before_table,
+                                                );
+                                                pending_body_patch = Some((start, end, replacement));
                                             }
                                             if let Some(act) = extra {
                                                 actions.push(act);
@@ -359,7 +384,7 @@ pub fn render_editor_view(
                                         } => {
                                             ui.add_space(4.0);
                                             let tbl_id = ed_id.with(("live_table", rel_path, table_idx));
-                                            if let Some(new_md) = render_live_table(
+                                            match render_live_table(
                                                 ui,
                                                 p,
                                                 lang,
@@ -370,19 +395,38 @@ pub fn render_editor_view(
                                                 prefs.heading_serif,
                                                 resolved_titles,
                                             ) {
-                                                if pending_body_patch.is_none() {
+                                                Some(LiveTableOutcome::Replace(new_md))
+                                                    if pending_body_patch.is_none()
+                                                        && pending_table_delete.is_none() =>
+                                                {
                                                     pending_body_patch = Some((start, end, new_md));
                                                 }
+                                                Some(LiveTableOutcome::Delete)
+                                                    if pending_body_patch.is_none()
+                                                        && pending_table_delete.is_none() =>
+                                                {
+                                                    pending_table_delete = Some((start, end));
+                                                }
+                                                Some(
+                                                    LiveTableOutcome::Replace(_)
+                                                    | LiveTableOutcome::Delete,
+                                                )
+                                                | None => {}
                                             }
                                             ui.add_space(8.0);
                                             table_idx += 1;
                                         }
                                     }
                                 }
-                                if let Some((start, end, replacement)) = pending_body_patch {
+                                if let Some((start, end)) = pending_table_delete {
+                                    *doc.body = remove_table_range(doc.body, start, end);
+                                    actions.push(UiAction::MarkDirty);
+                                    ui.ctx().request_repaint();
+                                } else if let Some((start, end, replacement)) = pending_body_patch {
                                     if start <= end && end <= doc.body.len() {
                                         doc.body.replace_range(start..end, &replacement);
                                         actions.push(UiAction::MarkDirty);
+                                        ui.ctx().request_repaint();
                                     }
                                 }
                             }

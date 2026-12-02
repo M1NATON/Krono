@@ -730,6 +730,12 @@ impl KronoApp {
 
 
     fn refresh_palette_hits(&mut self) {
+        if crate::ui::command_palette::parse_palette_mode(&self.palette_query)
+            != crate::ui::command_palette::PaletteMode::All
+        {
+            self.palette_hits.clear();
+            return;
+        }
         self.palette_hits = self.index.search(&self.palette_query).unwrap_or_default();
     }
 

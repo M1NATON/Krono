@@ -297,6 +297,88 @@ impl CanvasEditorState {
         true
     }
 
+    pub fn distribute_selected_horizontal(&mut self) -> bool {
+        self.distribute_selected(true)
+    }
+
+    pub fn distribute_selected_vertical(&mut self) -> bool {
+        self.distribute_selected(false)
+    }
+
+    fn distribute_selected(&mut self, horizontal: bool) -> bool {
+        let ids: HashSet<String> = self.selected_node_ids_vec().into_iter().collect();
+        if ids.len() < 3 {
+            return false;
+        }
+        let mut idxs: Vec<usize> = self
+            .doc
+            .nodes
+            .iter()
+            .enumerate()
+            .filter(|(_, n)| ids.contains(&n.id))
+            .map(|(i, _)| i)
+            .collect();
+        if idxs.len() < 3 {
+            return false;
+        }
+
+        idxs.sort_by(|&a, &b| {
+            let na = &self.doc.nodes[a];
+            let nb = &self.doc.nodes[b];
+            let (pa, sa) = if horizontal { (na.x, na.y) } else { (na.y, na.x) };
+            let (pb, sb) = if horizontal { (nb.x, nb.y) } else { (nb.y, nb.x) };
+            pa.total_cmp(&pb)
+                .then_with(|| sa.total_cmp(&sb))
+                .then_with(|| na.id.cmp(&nb.id))
+        });
+
+        let pos_of = |n: &CanvasNode| if horizontal { n.x } else { n.y };
+        let size_of = |n: &CanvasNode| if horizontal { n.width } else { n.height };
+
+        let first = &self.doc.nodes[idxs[0]];
+        let last = &self.doc.nodes[idxs[idxs.len() - 1]];
+        let first_start = pos_of(first);
+        let last_start = pos_of(last);
+        let last_end = last_start + size_of(last);
+        let total_sizes: f32 = idxs.iter().map(|&i| size_of(&self.doc.nodes[i])).sum();
+        let gaps = (idxs.len() - 1) as f32;
+        let free_space = last_end - first_start - total_sizes;
+
+        let mut targets: Vec<(usize, f32)> = Vec::with_capacity(idxs.len() - 2);
+        if free_space >= 0.0 {
+            let gap = free_space / gaps;
+            let mut cursor = first_start + size_of(first) + gap;
+            for &ni in &idxs[1..idxs.len() - 1] {
+                let target = snap(cursor, self.snap_to_grid);
+                targets.push((ni, target));
+                cursor += size_of(&self.doc.nodes[ni]) + gap;
+            }
+        } else {
+            let step = (last_start - first_start) / gaps;
+            for (rank, &ni) in idxs[1..idxs.len() - 1].iter().enumerate() {
+                let target = snap(first_start + step * (rank + 1) as f32, self.snap_to_grid);
+                targets.push((ni, target));
+            }
+        }
+
+        let any_diff = targets
+            .iter()
+            .any(|&(ni, target)| (pos_of(&self.doc.nodes[ni]) - target).abs() > 0.5);
+        if !any_diff {
+            return false;
+        }
+
+        self.push_undo();
+        for (ni, target) in targets {
+            if horizontal {
+                self.doc.nodes[ni].x = target;
+            } else {
+                self.doc.nodes[ni].y = target;
+            }
+        }
+        true
+    }
+
     fn reconcile_selection_after_doc_replace(&mut self) {
         self.selected_node_ids
             .retain(|nid| self.doc.nodes.iter().any(|n| &n.id == nid));
@@ -433,5 +515,60 @@ impl CanvasEditorState {
 
         self.needs_fit = true;
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_node(id: &str, x: f32, y: f32, width: f32, height: f32) -> CanvasNode {
+        CanvasNode {
+            id: id.into(),
+            kind: CanvasNodeKind::Text,
+            x,
+            y,
+            width,
+            height,
+            color: None,
+            text: Some(id.into()),
+            file: None,
+            subpath: None,
+            url: None,
+            label: None,
+        }
+    }
+
+    #[test]
+    fn distribute_selected_evenly_spaces_three_or_more_nodes_and_ignores_two() {
+        let mut state = CanvasEditorState {
+            snap_to_grid: false,
+            ..Default::default()
+        };
+        state.doc.nodes = vec![
+            test_node("a", 0.0, 0.0, 100.0, 80.0),
+            test_node("b", 110.0, 300.0, 100.0, 80.0),
+            test_node("c", 500.0, 400.0, 100.0, 80.0),
+        ];
+
+        // 2 selected nodes -> ignored
+        state.selected_node_ids = ["a".into(), "b".into()].into_iter().collect();
+        assert!(!state.distribute_selected_horizontal());
+        assert!(!state.distribute_selected_vertical());
+
+        // 3 selected nodes -> horizontal distribution (0..600 total, 300 widths -> gap=150 -> b.x=250)
+        state.selected_node_ids = ["a".into(), "b".into(), "c".into()].into_iter().collect();
+        assert!(state.distribute_selected_horizontal());
+        assert!((state.doc.nodes[1].x - 250.0).abs() < 0.01);
+        assert_eq!(state.undo_stack.len(), 1);
+
+        // Vertical distribution (0..480 total, 240 heights -> gap=120 -> b.y=200)
+        assert!(state.distribute_selected_vertical());
+        assert!((state.doc.nodes[1].y - 200.0).abs() < 0.01);
+        assert_eq!(state.undo_stack.len(), 2);
+
+        // Idempotent when already distributed
+        assert!(!state.distribute_selected_horizontal());
+        assert!(!state.distribute_selected_vertical());
     }
 }

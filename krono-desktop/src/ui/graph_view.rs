@@ -37,6 +37,7 @@ pub struct GraphNode {
     pub pos: Pos2,
     pub vel: Vec2,
     pub degree: usize,
+    pub display_alpha: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -57,6 +58,7 @@ pub struct GraphState {
     pub filter_query: String,
     pub status_filter: Option<NoteStatus>,
     pub tag_filter: Option<String>,
+    pub folder_filter: Option<String>,
     pub show_orphans: bool,
     pub show_collections: bool,
     pub color_mode: GraphColorMode,
@@ -80,6 +82,7 @@ impl Default for GraphState {
             filter_query: String::new(),
             status_filter: None,
             tag_filter: None,
+            folder_filter: None,
             show_orphans: true,
             show_collections: true,
             color_mode: GraphColorMode::ByStatus,
@@ -193,6 +196,7 @@ impl GraphState {
                 pos,
                 vel: Vec2::ZERO,
                 degree: 0,
+                display_alpha: 1.0,
             });
         }
         let base_idx = nodes.len();
@@ -210,6 +214,7 @@ impl GraphState {
                 pos,
                 vel: Vec2::ZERO,
                 degree: 0,
+                display_alpha: 1.0,
             });
         }
 
@@ -395,6 +400,91 @@ impl GraphState {
         true
     }
 
+    pub fn available_folders(&self) -> Vec<String> {
+        let mut seen: HashMap<String, String> = HashMap::new();
+        for n in &self.nodes {
+            if let Some(folder) = node_top_folder(&n.path) {
+                seen.entry(folder.to_lowercase())
+                    .or_insert_with(|| folder.to_string());
+            }
+        }
+        let mut folders: Vec<String> = seen.into_values().collect();
+        folders.sort_by_key(|f| f.to_lowercase());
+        folders
+    }
+
+    pub fn has_live_filter(&self) -> bool {
+        !self.filter_query.trim().is_empty()
+            || self.status_filter.is_some()
+            || self.tag_filter.is_some()
+            || self.folder_filter.is_some()
+    }
+
+    pub fn layout_mask(&self) -> Vec<bool> {
+        let mut base: Vec<bool> = self
+            .nodes
+            .iter()
+            .map(|n| self.show_collections || n.kind == VaultFileKind::Markdown)
+            .collect();
+
+        if !self.show_orphans {
+            let mut has_visible_edge = vec![false; self.nodes.len()];
+            for e in &self.edges {
+                if base[e.a] && base[e.b] {
+                    has_visible_edge[e.a] = true;
+                    has_visible_edge[e.b] = true;
+                }
+            }
+            for i in 0..base.len() {
+                if !has_visible_edge[i] {
+                    base[i] = false;
+                }
+            }
+        }
+        base
+    }
+
+    pub fn filter_match_mask(&self, layout_mask: &[bool]) -> Vec<bool> {
+        let q = self.filter_query.trim().to_lowercase();
+        self.nodes
+            .iter()
+            .enumerate()
+            .map(|(i, n)| {
+                if !layout_mask.get(i).copied().unwrap_or(false) {
+                    return false;
+                }
+                if let Some(st) = self.status_filter {
+                    if n.kind != VaultFileKind::Markdown || n.status != Some(st) {
+                        return false;
+                    }
+                }
+                if let Some(tag) = &self.tag_filter {
+                    if !n.tags.iter().any(|t| t.eq_ignore_ascii_case(tag)) {
+                        return false;
+                    }
+                }
+                if let Some(folder) = &self.folder_filter {
+                    if !node_top_folder(&n.path).is_some_and(|f| f.eq_ignore_ascii_case(folder)) {
+                        return false;
+                    }
+                }
+                if !q.is_empty() {
+                    let hay = format!(
+                        "{} {} {}",
+                        n.title.to_lowercase(),
+                        n.path.to_lowercase(),
+                        n.tags.join(" ").to_lowercase()
+                    );
+                    if !hay.contains(&q) {
+                        return false;
+                    }
+                }
+                true
+            })
+            .collect()
+    }
+
+    #[cfg(test)]
     pub fn visible_mask(&self) -> Vec<bool> {
         let q = self.filter_query.trim().to_lowercase();
         let mut base: Vec<bool> = self
@@ -411,6 +501,11 @@ impl GraphState {
                 }
                 if let Some(tag) = &self.tag_filter {
                     if !n.tags.iter().any(|t| t.eq_ignore_ascii_case(tag)) {
+                        return false;
+                    }
+                }
+                if let Some(folder) = &self.folder_filter {
+                    if !node_top_folder(&n.path).is_some_and(|f| f.eq_ignore_ascii_case(folder)) {
                         return false;
                     }
                 }
@@ -539,8 +634,10 @@ pub fn render_graph_view(
     }
 
     let filters_open = *state.filters_open.get_or_insert(!layout.is_mobile());
-    let mask = state.visible_mask();
-    let fit_bounds = state.bounds(&mask);
+    let layout_mask = state.layout_mask();
+    let match_mask = state.filter_match_mask(&layout_mask);
+    let filter_active = state.has_live_filter();
+    let fit_bounds = state.bounds(&layout_mask);
     if state.needs_fit {
         if let Some(b) = fit_bounds {
             state.viewport.fit_bounds(canvas_rect, b, 58.0, true);
@@ -601,7 +698,7 @@ pub fn render_graph_view(
     if let Some(mp) = pointer_pos {
         let mut best_d = f32::INFINITY;
         for (i, node) in state.nodes.iter().enumerate() {
-            if !mask[i] {
+            if !layout_mask[i] {
                 continue;
             }
             let sp = state.viewport.world_to_screen(canvas_rect, node.pos);
@@ -636,8 +733,22 @@ pub fn render_graph_view(
         }
         ctx.set_cursor_icon(CursorIcon::Grabbing);
     } else {
-        if hovered.is_some() {
+        if let Some(hi) = hovered {
             ctx.set_cursor_icon(CursorIcon::PointingHand);
+            if let Some(node) = state.nodes.get(hi) {
+                if matches!(
+                    node.kind,
+                    VaultFileKind::Markdown | VaultFileKind::EncryptedMarkdown
+                ) {
+                    let sp = state.viewport.world_to_screen(canvas_rect, node.pos);
+                    let sr = (node_world_radius(node.degree) * state.viewport.zoom).max(9.0);
+                    crate::ui::wikilink_peek::report_wikilink_hover(
+                        ctx,
+                        &node.path,
+                        Rect::from_center_size(sp, vec2(sr * 2.0, sr * 2.0)),
+                    );
+                }
+            }
         }
         state
             .viewport
@@ -659,7 +770,7 @@ pub fn render_graph_view(
             .nodes
             .iter()
             .enumerate()
-            .position(|(i, n)| mask[i] && n.path == sp)
+            .position(|(i, n)| layout_mask[i] && n.path == sp)
     });
 
     let active_focus = hovered.or(selected_idx);
@@ -667,7 +778,7 @@ pub fn render_graph_view(
     if let Some(fi) = active_focus {
         neighbor_set.insert(fi);
         for e in &state.edges {
-            if !mask[e.a] || !mask[e.b] {
+            if !layout_mask[e.a] || !layout_mask[e.b] {
                 continue;
             }
             if e.a == fi {
@@ -678,18 +789,48 @@ pub fn render_graph_view(
         }
     }
 
+    // Smoothly animate node alpha toward target (filter dimming + hover/focus dimming)
+    let alpha_step = (dt * 14.0).min(1.0);
+    let mut any_alpha_animating = false;
+    for (i, node) in state.nodes.iter_mut().enumerate() {
+        if !layout_mask[i] {
+            continue;
+        }
+        let filter_alpha: f32 = if !filter_active || match_mask[i] {
+            1.0
+        } else {
+            0.14
+        };
+        let focus_alpha: f32 = if active_focus.is_none() || neighbor_set.contains(&i) {
+            1.0
+        } else {
+            0.22
+        };
+        let target_alpha = (filter_alpha * focus_alpha).max(0.10);
+        let diff = target_alpha - node.display_alpha;
+        if diff.abs() <= 0.008 {
+            node.display_alpha = target_alpha;
+        } else {
+            node.display_alpha += diff * alpha_step;
+            any_alpha_animating = true;
+        }
+    }
+    if any_alpha_animating {
+        ctx.request_repaint();
+    }
+
     // 3. Draw Edges & Nodes
     let visible_edges = state
         .edges
         .iter()
-        .filter(|e| mask[e.a] && mask[e.b])
+        .filter(|e| match_mask[e.a] && match_mask[e.b])
         .count();
     let mut vis_notes = 0usize;
     let mut vis_boards = 0usize;
     let mut vis_tables = 0usize;
     let mut vis_canvases = 0usize;
     for (idx, node) in state.nodes.iter().enumerate() {
-        if !mask[idx] {
+        if !match_mask[idx] {
             continue;
         }
         match node.kind {
@@ -700,7 +841,7 @@ pub fn render_graph_view(
             VaultFileKind::Asset => {}
         }
     }
-    let visible_nodes = vis_notes + vis_boards + vis_tables + vis_canvases;
+    let layout_visible_nodes = layout_mask.iter().filter(|&&v| v).count();
     let stats_lbl = format_graph_stats_label(
         lang,
         vis_notes,
@@ -711,7 +852,7 @@ pub fn render_graph_view(
     );
 
     for edge in &state.edges {
-        if !mask[edge.a] || !mask[edge.b] {
+        if !layout_mask[edge.a] || !layout_mask[edge.b] {
             continue;
         }
         let pa = state
@@ -723,19 +864,22 @@ pub fn render_graph_view(
         if !canvas_rect.expand(40.0).intersects(Rect::from_two_pos(pa, pb)) {
             continue;
         }
+        let edge_alpha = state.nodes[edge.a]
+            .display_alpha
+            .min(state.nodes[edge.b].display_alpha);
         let is_focus_edge = active_focus.is_some_and(|fi| edge.a == fi || edge.b == fi);
         let col = if active_focus.is_none() {
-            with_alpha(p.border_subtle, 0.72)
+            with_alpha(p.border_subtle, 0.72 * edge_alpha)
         } else if is_focus_edge {
-            with_alpha(p.accent, 0.85)
+            with_alpha(p.accent, 0.85 * edge_alpha)
         } else {
-            with_alpha(p.border_hairline, 0.22)
+            with_alpha(p.border_hairline, 0.22 * edge_alpha)
         };
         let sw = if is_focus_edge { 1.7_f32 } else { 1.05_f32 };
         painter.line_segment([pa, pb], Stroke::new(sw, col));
     }
 
-    if visible_nodes == 0 {
+    if layout_visible_nodes == 0 {
         painter.text(
             canvas_rect.center(),
             Align2::CENTER_CENTER,
@@ -745,7 +889,7 @@ pub fn render_graph_view(
         );
     } else {
         for (i, node) in state.nodes.iter().enumerate() {
-            if !mask[i] {
+            if !layout_mask[i] {
                 continue;
             }
             let sp = state.viewport.world_to_screen(canvas_rect, node.pos);
@@ -755,8 +899,7 @@ pub fn render_graph_view(
             }
 
             let is_focus = active_focus == Some(i);
-            let is_neighbor = active_focus.is_none() || neighbor_set.contains(&i);
-            let alpha = if is_neighbor { 1.0 } else { 0.22 };
+            let alpha = node.display_alpha;
             let base_col = node_color(p, node, state.color_mode);
 
             if is_focus {
@@ -776,13 +919,16 @@ pub fn render_graph_view(
                 ),
             );
 
-            let show_label = is_focus
-                || (active_focus.is_some() && neighbor_set.contains(&i))
-                || if state.viewport.zoom < 0.45 {
-                    node.degree >= 5
-                } else {
-                    state.viewport.zoom >= 0.65 || node.degree >= 2
-                };
+            let matches_or_focused =
+                !filter_active || match_mask[i] || is_focus || (active_focus.is_some() && neighbor_set.contains(&i));
+            let show_label = matches_or_focused
+                && (is_focus
+                    || (active_focus.is_some() && neighbor_set.contains(&i))
+                    || if state.viewport.zoom < 0.45 {
+                        node.degree >= 5
+                    } else {
+                        state.viewport.zoom >= 0.65 || node.degree >= 2
+                    });
             if show_label {
                 let lbl_col = if is_focus {
                     p.text_primary
@@ -945,11 +1091,85 @@ pub fn render_graph_view(
                     }
                 });
 
-                ui.add_space(7.0);
-                if secondary_button(ui, p, Some(Icon::RotateCcw), s.graph_reheat).clicked() {
-                    state.reheat();
-                    ctx.request_repaint();
+                let folders = state.available_folders();
+                if !folders.is_empty() {
+                    ui.add_space(6.0);
+                    let folder_hdr = match lang {
+                        Lang::Ru => "Папка",
+                        Lang::En => "Folder",
+                    };
+                    ui.label(
+                        egui::RichText::new(folder_hdr)
+                            .font(font_medium(10.5))
+                            .color(p.text_muted),
+                    );
+                    ui.add_space(3.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+                        let mut shown: Vec<String> = folders.iter().take(8).cloned().collect();
+                        if let Some(active_f) = &state.folder_filter {
+                            if !shown.iter().any(|f| f.eq_ignore_ascii_case(active_f)) {
+                                shown.push(active_f.clone());
+                            }
+                        }
+                        for folder in shown {
+                            let active = state
+                                .folder_filter
+                                .as_deref()
+                                .is_some_and(|f| f.eq_ignore_ascii_case(&folder));
+                            let fg = if active { p.accent_text } else { p.text_secondary };
+                            let g = ui.painter().layout_no_wrap(folder.clone(), font_medium(10.5), fg);
+                            let (fr, fresp) =
+                                ui.allocate_exact_size(vec2(g.size().x + 14.0, 20.0), Sense::click());
+                            ui.painter().rect_filled(
+                                fr,
+                                CornerRadius::same(5),
+                                if active {
+                                    with_alpha(p.accent, 0.16)
+                                } else {
+                                    p.bg_input
+                                },
+                            );
+                            if active {
+                                ui.painter().rect_stroke(
+                                    fr,
+                                    CornerRadius::same(5),
+                                    Stroke::new(1.0_f32, p.accent),
+                                    egui::StrokeKind::Inside,
+                                );
+                            }
+                            ui.painter().galley(
+                                pos2(fr.left() + 7.0, fr.center().y - g.size().y * 0.5),
+                                g,
+                                fg,
+                            );
+                            if fresp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                                state.folder_filter = if active { None } else { Some(folder) };
+                            }
+                        }
+                    });
                 }
+
+                ui.add_space(7.0);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    if secondary_button(ui, p, Some(Icon::RotateCcw), s.graph_reheat).clicked() {
+                        state.reheat();
+                        ctx.request_repaint();
+                    }
+                    if state.has_live_filter() {
+                        let reset_lbl = match lang {
+                            Lang::Ru => "Сброс",
+                            Lang::En => "Reset",
+                        };
+                        if secondary_button(ui, p, None, reset_lbl).clicked() {
+                            state.filter_query.clear();
+                            state.status_filter = None;
+                            state.tag_filter = None;
+                            state.folder_filter = None;
+                        }
+                    }
+                });
             })
     };
     ctx.data_mut(|d| {
@@ -1080,6 +1300,7 @@ pub fn build_local_graph(
             pos: Pos2::ZERO,
             vel: Vec2::ZERO,
             degree: 0,
+            display_alpha: 1.0,
         });
     }
     for c in collections {
@@ -1092,6 +1313,7 @@ pub fn build_local_graph(
             pos: Pos2::ZERO,
             vel: Vec2::ZERO,
             degree: 0,
+            display_alpha: 1.0,
         });
     }
 
@@ -1399,6 +1621,13 @@ fn format_graph_stats_label(
     parts.join(" · ")
 }
 
+fn node_top_folder(path: &str) -> Option<&str> {
+    if !path.contains('/') && !path.contains('\\') {
+        return None;
+    }
+    path.split(['/', '\\']).next().filter(|s| !s.is_empty())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1552,5 +1781,31 @@ mod tests {
         let d0 = g60.nodes[0].pos.distance(g144.nodes[0].pos);
         let d1 = g60.nodes[1].pos.distance(g144.nodes[1].pos);
         assert!(d0 < 2.0 && d1 < 2.0, "positions diverged: d0={d0}, d1={d1}");
+    }
+
+    #[test]
+    fn graph_folder_filter_dims_non_matching_nodes_without_hiding_layout() {
+        let notes = vec![
+            sample_note("work/spec.md", "Spec", NoteStatus::InProgress, &[]),
+            sample_note("personal/diary.md", "Diary", NoteStatus::Done, &[]),
+            sample_note("root.md", "Root", NoteStatus::Todo, &[]),
+        ];
+        let mut state = GraphState::default();
+        state.rebuild(&notes, &[], &[]);
+
+        assert_eq!(state.available_folders(), vec!["personal", "work"]);
+        assert!(!state.has_live_filter());
+
+        state.folder_filter = Some("work".into());
+        assert!(state.has_live_filter());
+
+        // Layout mask keeps all structurally visible nodes so layout never resets/jumps
+        let layout_mask = state.layout_mask();
+        assert_eq!(layout_mask, vec![true, true, true]);
+
+        // Filter match mask highlights only nodes inside "work/"
+        let match_mask = state.filter_match_mask(&layout_mask);
+        assert_eq!(match_mask, vec![true, false, false]);
+        assert_eq!(state.visible_mask(), vec![true, false, false]);
     }
 }

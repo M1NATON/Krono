@@ -2681,4 +2681,166 @@ mod tests {
         // Already at bottom -> None
         assert!(swap_selected_lines("A\nB", 2, 3, false).is_none());
     }
+
+    #[test]
+    fn markdown_editor_supports_copy_cut_and_paste_events() {
+        let ctx = egui::Context::default();
+        crate::ui::theme::setup_fonts(&ctx);
+        let p = ThemePalette::for_preset(
+            crate::config::ThemePreset::Graphite,
+            crate::config::AccentPreset::SteelBlue,
+        );
+        let ed_id = egui::Id::unique("test_md_clipboard_ed");
+        let mut body = "Привет мир".to_string();
+        let mut spellchecker = SpellChecker::new(std::path::Path::new("."));
+        let prefs = EditorPrefs {
+            font_size: 14.0,
+            heading_serif: false,
+            max_width: 720.0,
+            show_footer: false,
+            md_slash_menu: false,
+            md_wikilink_autocomplete: false,
+            md_auto_lists: false,
+            md_auto_pairs: false,
+            spellcheck: false,
+            md_show_toolbar: false,
+            md_slash_trigger: crate::config::SlashTrigger::Slash,
+            zen_mode: false,
+            pane_salt: "",
+        };
+        let today = SimpleDate::from_ymd(2026, 12, 2).unwrap();
+        let resolved = HashSet::new();
+
+        // Frame 1: initialize editor & gain focus
+        let mut out1 = ctx.run_ui(egui::RawInput::default(), |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
+                render_markdown_editor(
+                    ui,
+                    &p,
+                    Lang::Ru,
+                    today,
+                    &mut body,
+                    ed_id,
+                    prefs,
+                    &[],
+                    &[],
+                    &resolved,
+                    true,
+                    &mut spellchecker,
+                );
+            });
+        });
+        out1.textures_delta.clear();
+
+        // Select "Привет" (0..6) and send Event::Copy
+        let mut st = egui::TextEdit::load_state(&ctx, ed_id).unwrap_or_default();
+        st.cursor.set_char_range(Some(egui::text::CCursorRange::two(
+            egui::text::CCursor::new(0),
+            egui::text::CCursor::new(6),
+        )));
+        st.store(&ctx, ed_id);
+        let mut out_copy = ctx.run_ui(
+            egui::RawInput {
+                events: vec![egui::Event::Copy],
+                ..Default::default()
+            },
+            |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
+                    render_markdown_editor(
+                        ui,
+                        &p,
+                        Lang::Ru,
+                        today,
+                        &mut body,
+                        ed_id,
+                        prefs,
+                        &[],
+                        &[],
+                        &resolved,
+                        false,
+                        &mut spellchecker,
+                    );
+                });
+            },
+        );
+        out_copy.textures_delta.clear();
+        assert!(
+            out_copy
+                .platform_output
+                .commands
+                .contains(&egui::OutputCommand::CopyText("Привет".to_string())),
+            "expected CopyText(\"Привет\"), got {:?}",
+            out_copy.platform_output.commands
+        );
+
+        // Send Event::Paste("Здравствуй") replacing "Привет"
+        let mut out_paste = ctx.run_ui(
+            egui::RawInput {
+                events: vec![egui::Event::Paste("Здравствуй".to_string())],
+                ..Default::default()
+            },
+            |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
+                    render_markdown_editor(
+                        ui,
+                        &p,
+                        Lang::Ru,
+                        today,
+                        &mut body,
+                        ed_id,
+                        prefs,
+                        &[],
+                        &[],
+                        &resolved,
+                        false,
+                        &mut spellchecker,
+                    );
+                });
+            },
+        );
+        out_paste.textures_delta.clear();
+        assert_eq!(body, "Здравствуй мир");
+
+        // Select "Здравствуй" (0..10) and send Event::Cut
+        let mut st2 = egui::TextEdit::load_state(&ctx, ed_id).unwrap_or_default();
+        st2.cursor.set_char_range(Some(egui::text::CCursorRange::two(
+            egui::text::CCursor::new(0),
+            egui::text::CCursor::new(10),
+        )));
+        st2.store(&ctx, ed_id);
+        let mut out_cut = ctx.run_ui(
+            egui::RawInput {
+                events: vec![egui::Event::Cut],
+                ..Default::default()
+            },
+            |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
+                    render_markdown_editor(
+                        ui,
+                        &p,
+                        Lang::Ru,
+                        today,
+                        &mut body,
+                        ed_id,
+                        prefs,
+                        &[],
+                        &[],
+                        &resolved,
+                        false,
+                        &mut spellchecker,
+                    );
+                });
+            },
+        );
+        out_cut.textures_delta.clear();
+        assert!(
+            out_cut
+                .platform_output
+                .commands
+                .contains(&egui::OutputCommand::CopyText("Здравствуй".to_string())),
+            "expected CopyText(\"Здравствуй\") on cut, got {:?}",
+            out_cut.platform_output.commands
+        );
+        assert_eq!(body, " мир");
+    }
 }

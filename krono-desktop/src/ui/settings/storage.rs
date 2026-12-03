@@ -12,6 +12,20 @@ use eframe::egui::{
     self, pos2, vec2, Align, CornerRadius, CursorIcon, Layout, Margin, Rect, Sense, Stroke, Ui,
 };
 
+fn ru_plural(n: usize, one: &'static str, few: &'static str, many: &'static str) -> &'static str {
+    let n100 = n % 100;
+    let n10 = n % 10;
+    if (11..=14).contains(&n100) {
+        many
+    } else if n10 == 1 {
+        one
+    } else if (2..=4).contains(&n10) {
+        few
+    } else {
+        many
+    }
+}
+
 pub(super) fn render_storage_tab(
     ui: &mut Ui,
     p: &ThemePalette,
@@ -78,15 +92,20 @@ pub(super) fn render_storage_tab(
                             s.settings_vault_autolock_desc,
                             180.0,
                             |ui| {
+                                let (m5, m10, m15) = if matches!(lang, crate::i18n::Lang::Ru) {
+                                    ("5 мин", "10 мин", "15 мин")
+                                } else {
+                                    ("5m", "10m", "15m")
+                                };
                                 if segmented_control(
                                     ui,
                                     p,
                                     "settings_autolock_seg",
                                     &mut cfg.vault_autolock_minutes,
                                     &[
-                                        (5u32, None, "5m"),
-                                        (10u32, None, "10m"),
-                                        (15u32, None, "15m"),
+                                        (5u32, None, m5),
+                                        (10u32, None, m10),
+                                        (15u32, None, m15),
                                         (0u32, None, s.settings_autolock_off),
                                     ],
                                 ) {
@@ -106,16 +125,71 @@ pub(super) fn render_storage_tab(
                         );
                         ui.add_space(12.0);
 
+                        let is_ru = matches!(lang, crate::i18n::Lang::Ru);
                         ui.columns(3, |cols| {
-                            index_stat_tile(&mut cols[0], p, counts.notes, s.stat_notes_count);
-                            index_stat_tile(&mut cols[1], p, counts.boards, s.stat_boards_count);
-                            index_stat_tile(&mut cols[2], p, counts.tables, s.stat_tables_count);
+                            index_stat_tile(
+                                &mut cols[0],
+                                p,
+                                counts.notes,
+                                if is_ru {
+                                    ru_plural(counts.notes, "Заметка", "Заметки", "Заметок")
+                                } else {
+                                    s.stat_notes_count
+                                },
+                            );
+                            index_stat_tile(
+                                &mut cols[1],
+                                p,
+                                counts.boards,
+                                if is_ru {
+                                    ru_plural(counts.boards, "Доска", "Доски", "Досок")
+                                } else {
+                                    s.stat_boards_count
+                                },
+                            );
+                            index_stat_tile(
+                                &mut cols[2],
+                                p,
+                                counts.tables,
+                                if is_ru {
+                                    ru_plural(counts.tables, "Таблица", "Таблицы", "Таблиц")
+                                } else {
+                                    s.stat_tables_count
+                                },
+                            );
                         });
                         ui.add_space(8.0);
                         ui.columns(3, |cols| {
-                            index_stat_tile(&mut cols[0], p, counts.canvases, s.stat_canvases_count);
-                            index_stat_tile(&mut cols[1], p, counts.tags, s.stat_tags_count);
-                            index_stat_tile(&mut cols[2], p, counts.links, s.stat_links_count);
+                            index_stat_tile(
+                                &mut cols[0],
+                                p,
+                                counts.canvases,
+                                if is_ru {
+                                    ru_plural(counts.canvases, "Канвас", "Канваса", "Канвасов")
+                                } else {
+                                    s.stat_canvases_count
+                                },
+                            );
+                            index_stat_tile(
+                                &mut cols[1],
+                                p,
+                                counts.tags,
+                                if is_ru {
+                                    ru_plural(counts.tags, "Тег", "Тега", "Тегов")
+                                } else {
+                                    s.stat_tags_count
+                                },
+                            );
+                            index_stat_tile(
+                                &mut cols[2],
+                                p,
+                                counts.links,
+                                if is_ru {
+                                    ru_plural(counts.links, "Связь", "Связи", "Связей")
+                                } else {
+                                    s.stat_links_count
+                                },
+                            );
                         });
 
                         ui.add_space(14.0);

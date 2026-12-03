@@ -520,11 +520,11 @@ pub fn render_vault_map_view(
             let (col, width) = if focused {
                 (with_alpha(p.accent, 0.88), (2.2 * zoom).clamp(1.3, 3.0))
             } else if focus_path.is_some() {
-                (with_alpha(p.border_strong, 0.22), 1.0)
+                (with_alpha(p.border_strong, 0.14), 1.0)
             } else {
-                (with_alpha(p.accent, 0.34), (1.3 * zoom).clamp(0.9, 2.0))
+                (with_alpha(p.accent, 0.22), (1.2 * zoom).clamp(0.8, 1.8))
             };
-            let dx = (sb.x - sa.x).abs().max(40.0) * 0.42;
+            let dx = (sb.x - sa.x).abs().max(44.0) * 0.50;
             let c1 = pos2(sa.x + if sb.x >= sa.x { dx } else { -dx }, sa.y);
             let c2 = pos2(sb.x - if sb.x >= sa.x { dx } else { -dx }, sb.y);
             painter.add(Shape::CubicBezier(egui::epaint::CubicBezierShape::from_points_stroke(
@@ -602,12 +602,12 @@ pub fn render_vault_map_view(
                     let tg = card_painter.layout_no_wrap(
                         tags_str,
                         font_mono((10.0 * zoom).clamp(8.0, 11.0)),
-                        p.text_muted,
+                        p.text_secondary,
                     );
                     card_painter.galley(
                         pos2(srect.left() + pad, srect.bottom() - pad - tg.size().y),
                         tg,
-                        p.text_muted,
+                        p.text_secondary,
                     );
                 }
             }

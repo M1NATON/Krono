@@ -289,6 +289,7 @@ pub fn render_custom_board(
 
     let mut h_sa = egui::ScrollArea::horizontal()
         .id_salt("custom_board_cols_scroll")
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
         .scroll_source(egui::scroll_area::ScrollSource {
             drag: if dnd.is_dragging() {
                 egui::scroll_area::DragScroll::Never

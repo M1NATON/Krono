@@ -188,6 +188,7 @@ pub fn render_embedded_board_widget(
 
             egui::ScrollArea::horizontal()
                 .id_salt(("emb_board_cols", board_path, id_salt))
+                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
                     ui.horizontal_top(|ui| {

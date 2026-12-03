@@ -529,6 +529,7 @@ fn render_tab_scroll(
 ) {
     egui::ScrollArea::vertical()
         .id_salt(("settings_scroll", tab as u8))
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
         .auto_shrink([false, false])
         .show(ui, |ui| {
             let content_w = ui.available_width();

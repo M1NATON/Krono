@@ -1143,12 +1143,14 @@ impl KronoApp {
             "05_polish_graph_diary_hubs",
             "06_polish_mobile_create_modal",
         ];
-        const FEATURES_SHOTS: [&str; 5] = [
+        const FEATURES_SHOTS: [&str; 7] = [
             "01_feat_create_modal_contrast",
             "02_feat_canvas_edge_search_image",
             "03_feat_note_split_image_kanban",
             "04_feat_settings_autosync",
             "05_feat_board_quickadd_diary",
+            "06_feat_find_in_note_split",
+            "07_feat_compact_960x720",
         ];
         const MEGA_SHOTS: [&str; 6] = [
             "01_mega_tabs_task_meta_diary_boards",
@@ -1349,6 +1351,23 @@ impl KronoApp {
                         }
                         4 => {
                             self.view_mode = ViewMode::Collection;
+                        }
+                        5 => {
+                            self.view_mode = ViewMode::Editor;
+                            self.editor_mode = EditorMode::Split;
+                            let find_id = crate::ui::editor_view::in_note_find_id("");
+                            let mut st = crate::ui::editor_view::InNoteFindState::default();
+                            st.open = true;
+                            st.rel_path = self.selected_path.clone().unwrap_or_default();
+                            st.query = "Krono".into();
+                            ctx.data_mut(|d| d.insert_temp(find_id, st));
+                        }
+                        6 => {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
+                                960.0, 720.0,
+                            )));
+                            self.view_mode = ViewMode::Editor;
+                            self.editor_mode = EditorMode::Split;
                         }
                         _ => {}
                     }

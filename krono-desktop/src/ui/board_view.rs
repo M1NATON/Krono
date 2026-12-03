@@ -788,10 +788,11 @@ fn render_mobile_board_card(
             });
 
             if !item.excerpt.is_empty() {
+                let clean_excerpt = strip_wikilinks_plain(&item.excerpt);
                 ui.add_space(4.0);
                 let ex = ui.add(
                     egui::Label::new(
-                        egui::RichText::new(&item.excerpt)
+                        egui::RichText::new(clean_excerpt)
                             .font(font_body(12.0))
                             .color(p.text_secondary),
                     )
@@ -1100,7 +1101,7 @@ fn paint_card_contents(
             if !item.excerpt.is_empty() {
                 ui.add_space(5.0);
                 let mut job = egui::text::LayoutJob::single_section(
-                    item.excerpt.clone(),
+                    strip_wikilinks_plain(&item.excerpt),
                     egui::TextFormat {
                         font_id: font_body(12.0),
                         color: p.text_secondary,
@@ -1259,4 +1260,32 @@ fn draw_dashed_board_rect(
             t += step;
         }
     }
+}
+
+fn strip_wikilinks_plain(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some(idx) = rest.find("[[") {
+        let before = &rest[..idx];
+        let trimmed_before = before.strip_suffix('!').unwrap_or(before);
+        let after = &rest[idx + 2..];
+        if let Some(end) = after.find("]]") {
+            let inner = after[..end].trim();
+            out.push_str(trimmed_before);
+            if !inner.is_empty() {
+                let display = match inner.split_once('|') {
+                    Some((_, alias)) if !alias.trim().is_empty() => alias.trim(),
+                    _ => inner.split('|').next().unwrap_or(inner).trim(),
+                };
+                out.push_str(display);
+            }
+            rest = &after[end + 2..];
+        } else {
+            out.push_str(before);
+            out.push_str("[[");
+            rest = after;
+        }
+    }
+    out.push_str(rest);
+    out
 }

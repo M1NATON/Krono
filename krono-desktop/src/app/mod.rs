@@ -852,7 +852,10 @@ impl eframe::App for KronoApp {
                 }
             }
         }
-        if self.active_collection.dirty && self.config.auto_save_enabled {
+        if self.active_collection.dirty
+            && !self.active_collection.external_conflict
+            && self.config.auto_save_enabled
+        {
             if let Some(t) = self.active_collection.last_edit_at {
                 if t.elapsed() >= Duration::from_millis(1200) {
                     self.save_current_collection();
@@ -861,7 +864,10 @@ impl eframe::App for KronoApp {
                 }
             }
         }
-        if self.active_canvas.dirty && self.config.auto_save_enabled {
+        if self.active_canvas.dirty
+            && !self.active_canvas.external_conflict
+            && self.config.auto_save_enabled
+        {
             if let Some(t) = self.active_canvas.last_edit_at {
                 if t.elapsed() >= Duration::from_millis(1200) {
                     self.save_current_canvas();
@@ -871,7 +877,11 @@ impl eframe::App for KronoApp {
             }
         }
         if self.config.auto_save_enabled
-            && self.split.right.as_ref().is_some_and(|r| r.is_dirty())
+            && self
+                .split
+                .right
+                .as_ref()
+                .is_some_and(|r| r.is_dirty() && !r.has_external_conflict())
         {
             if let Some(t) = self.split.right.as_ref().and_then(|r| r.last_edit_at()) {
                 if t.elapsed() >= Duration::from_millis(1200) {
@@ -893,6 +903,7 @@ impl eframe::App for KronoApp {
             && !self.dirty
             && !self.active_collection.dirty
             && !self.active_canvas.dirty
+            && !self.split.right.as_ref().is_some_and(|r| r.is_dirty())
             && !self.sync_worker.is_busy()
             && self.config.is_github_configured(self.has_saved_github_token)
         {

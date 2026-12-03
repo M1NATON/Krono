@@ -9,7 +9,7 @@ use crate::ui::{
 use eframe::egui;
 use krono_core::{
     note::NoteDocument,
-    path::VaultFileKind,
+    path::{conflict_path, is_encrypted_note, VaultFileKind},
     tasks::toggle_task_in_markdown,
 };
 use std::time::Instant;
@@ -25,6 +25,7 @@ pub struct SplitNoteState {
     pub doc: NoteDocument,
     pub modified: i64,
     pub dirty: bool,
+    pub external_conflict: bool,
     pub last_edit_at: Option<Instant>,
     pub editor_mode: EditorMode,
     pub new_tag_input: String,
@@ -50,6 +51,13 @@ impl SplitContent {
         match self {
             Self::Note(n) => n.dirty,
             Self::Collection(c) => c.dirty,
+        }
+    }
+
+    pub fn has_external_conflict(&self) -> bool {
+        match self {
+            Self::Note(n) => n.external_conflict,
+            Self::Collection(c) => c.external_conflict,
         }
     }
 
@@ -102,6 +110,7 @@ impl KronoApp {
                             doc,
                             modified,
                             dirty: false,
+                            external_conflict: false,
                             last_edit_at: None,
                             editor_mode: EditorMode::Edit,
                             new_tag_input: String::new(),
@@ -192,6 +201,62 @@ impl KronoApp {
         self.split.active_pane = SplitPane::Left;
     }
 
+    pub(super) fn reload_split_pane_from_disk(&mut self) {
+        let Some(content) = self.split.right.as_mut() else {
+            return;
+        };
+        match content {
+            SplitContent::Note(n) => {
+                if is_encrypted_note(&n.path) {
+                    match super::sync::reload_encrypted_note_from_disk(
+                        &self.config.vault_dir,
+                        &n.path,
+                        n.dirty,
+                        self.vault_crypto.master_password(),
+                    ) {
+                        super::sync::EncryptedReloadOutcome::KeepDirtyConflict => {
+                            n.external_conflict = true;
+                        }
+                        super::sync::EncryptedReloadOutcome::Updated { doc, modified } => {
+                            n.doc = doc;
+                            n.modified = modified;
+                            n.external_conflict = false;
+                        }
+                        super::sync::EncryptedReloadOutcome::DeletedOnDisk
+                        | super::sync::EncryptedReloadOutcome::NeedsUnlock => {
+                            self.split.right = None;
+                        }
+                    }
+                    return;
+                }
+                if n.dirty {
+                    n.external_conflict = true;
+                } else if let Ok((doc, modified, _)) = read_note(&self.config.vault_dir, &n.path) {
+                    n.doc = doc;
+                    n.modified = modified;
+                    n.external_conflict = false;
+                } else {
+                    self.split.right = None;
+                }
+            }
+            SplitContent::Collection(c) => {
+                let Some(ref path) = c.path else {
+                    return;
+                };
+                if c.dirty {
+                    c.external_conflict = true;
+                } else if let Ok((doc, modified, _, _)) = read_collection(&self.config.vault_dir, path)
+                {
+                    c.doc = doc;
+                    c.modified = modified;
+                    c.external_conflict = false;
+                } else {
+                    self.split.right = None;
+                }
+            }
+        }
+    }
+
     pub(super) fn save_split_pane(&mut self) {
         let Some(ref mut content) = self.split.right else {
             return;
@@ -272,6 +337,99 @@ impl KronoApp {
                 }
                 UiAction::CommitCurrentNoteTitle => {
                     self.save_split_pane();
+                }
+                UiAction::ExternalReloadFromDisk => {
+                    if let Some(SplitContent::Note(ref mut n)) = self.split.right {
+                        n.dirty = false;
+                        n.external_conflict = false;
+                    }
+                    self.reload_split_pane_from_disk();
+                }
+                UiAction::ExternalKeepMine => {
+                    if let Some(SplitContent::Note(ref mut n)) = self.split.right {
+                        n.external_conflict = false;
+                    }
+                    self.save_split_pane();
+                }
+                UiAction::ExternalSaveConflictCopy => {
+                    let info = match self.split.right {
+                        Some(SplitContent::Note(ref n)) => Some((n.path.clone(), n.doc.clone())),
+                        _ => None,
+                    };
+                    if let Some((path, doc)) = info {
+                        let ts = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
+                        let copy_rel = conflict_path(&path, &ts);
+                        let res = if is_encrypted_note(&path) {
+                            if let Some(pw) = self.vault_crypto.master_password().map(str::to_string)
+                            {
+                                self.save_encrypted_note_doc(&copy_rel, &doc, &pw)
+                                    .map(|(m, s)| (m, s, true))
+                            } else {
+                                Err("vault is locked".to_string())
+                            }
+                        } else {
+                            let _write_guard = self.watcher.scoped_write();
+                            save_note(&self.config.vault_dir, &copy_rel, &doc)
+                                .map(|(m, s)| (m, s, false))
+                        };
+                        match res {
+                            Ok((modified, size, encrypted)) => {
+                                if !encrypted {
+                                    let _ = self.index.upsert_note(&copy_rel, &doc, modified, size);
+                                }
+                                if let Some(SplitContent::Note(ref mut n)) = self.split.right {
+                                    n.dirty = false;
+                                    n.external_conflict = false;
+                                }
+                                self.reload_split_pane_from_disk();
+                                self.reload_index_caches();
+                            }
+                            Err(e) => self.push_toast(e, ToastKind::Error),
+                        }
+                    }
+                }
+                UiAction::CollectionExternalReload => {
+                    if let Some(SplitContent::Collection(ref mut c)) = self.split.right {
+                        c.dirty = false;
+                        c.external_conflict = false;
+                    }
+                    self.reload_split_pane_from_disk();
+                }
+                UiAction::CollectionExternalKeepMine => {
+                    if let Some(SplitContent::Collection(ref mut c)) = self.split.right {
+                        c.external_conflict = false;
+                    }
+                    self.save_split_pane();
+                }
+                UiAction::CollectionExternalSaveConflictCopy => {
+                    let info = match self.split.right {
+                        Some(SplitContent::Collection(ref c)) => {
+                            c.path.clone().map(|p| (p, c.doc.clone()))
+                        }
+                        _ => None,
+                    };
+                    if let Some((path, doc)) = info {
+                        let ts = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
+                        let copy_rel = conflict_path(&path, &ts);
+                        let _write_guard = self.watcher.scoped_write();
+                        match save_collection(&self.config.vault_dir, &copy_rel, &doc) {
+                            Ok((modified, size)) => {
+                                let kind = VaultFileKind::from_path(&copy_rel)
+                                    .unwrap_or(VaultFileKind::Board);
+                                let _ = self
+                                    .index
+                                    .upsert_collection(&copy_rel, kind, &doc, modified, size);
+                                if let Some(SplitContent::Collection(ref mut c)) = self.split.right
+                                {
+                                    c.dirty = false;
+                                    c.external_conflict = false;
+                                }
+                                self.reload_split_pane_from_disk();
+                                self.reload_index_caches();
+                            }
+                            Err(e) => self.push_toast(e, ToastKind::Error),
+                        }
+                    }
                 }
                 UiAction::SetEditorMode(mode) => {
                     if let Some(SplitContent::Note(ref mut n)) = self.split.right {

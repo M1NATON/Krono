@@ -17,7 +17,7 @@ use crate::ui::{
     components::ToastKind, embedded_board::EmbeddedBoardAction, NavTarget, ViewMode,
 };
 use krono_core::{
-    collection::{CollectionViewKind, ColumnDef, ColumnType, FieldValue},
+    collection::{CollectionDoc, CollectionViewKind, ColumnDef, ColumnType, FieldValue},
     daily::parse_daily_note_path,
     markdown::{
         extract_embedded_boards, extract_nth_task_line, parse_inline_task_meta,
@@ -406,6 +406,50 @@ impl KronoApp {
         }
     }
 
+    fn load_collection_for_embedded_edit(
+        &self,
+        board_path: &str,
+    ) -> Result<(CollectionDoc, VaultFileKind), String> {
+        let fallback_kind = VaultFileKind::from_path(board_path).unwrap_or(VaultFileKind::Board);
+        if self.active_collection.path.as_deref() == Some(board_path)
+            && self.active_collection.dirty
+        {
+            return Ok((self.active_collection.doc.clone(), fallback_kind));
+        }
+        if let Some(super::split::SplitContent::Collection(c)) = self.split.right.as_ref() {
+            if c.path.as_deref() == Some(board_path) && c.dirty {
+                return Ok((c.doc.clone(), fallback_kind));
+            }
+        }
+        read_collection(&self.config.vault_dir, board_path).map(|(doc, _, _, kind)| (doc, kind))
+    }
+
+    fn sync_saved_embedded_board_into_editors(
+        &mut self,
+        board_path: &str,
+        doc: &CollectionDoc,
+        modified: i64,
+    ) {
+        self.embedded_boards
+            .insert(board_path.to_string(), doc.clone());
+        if self.active_collection.path.as_deref() == Some(board_path) {
+            self.active_collection.doc = doc.clone();
+            self.active_collection.modified = modified;
+            self.active_collection.dirty = false;
+            self.active_collection.last_edit_at = None;
+            self.active_collection.external_conflict = false;
+        }
+        if let Some(super::split::SplitContent::Collection(ref mut c)) = self.split.right {
+            if c.path.as_deref() == Some(board_path) {
+                c.doc = doc.clone();
+                c.modified = modified;
+                c.dirty = false;
+                c.last_edit_at = None;
+                c.external_conflict = false;
+            }
+        }
+    }
+
     pub(super) fn handle_embedded_board_action(&mut self, act: EmbeddedBoardAction) {
         match act {
             EmbeddedBoardAction::OpenFull(path) => {
@@ -419,8 +463,8 @@ impl KronoApp {
                 title,
             } => {
                 let _write_guard = self.watcher.scoped_write();
-                match read_collection(&self.config.vault_dir, &board_path) {
-                    Ok((mut doc, _, _, kind)) => {
+                match self.load_collection_for_embedded_edit(&board_path) {
+                    Ok((mut doc, kind)) => {
                         let gid = doc.effective_group_column_id().map(str::to_string);
                         let rec_id = doc.add_record(
                             &title,
@@ -445,11 +489,11 @@ impl KronoApp {
                             let _ = self
                                 .index
                                 .upsert_collection(&board_path, kind, &doc, modified, size);
-                            self.embedded_boards.insert(board_path.clone(), doc.clone());
-                            if self.active_collection.path.as_deref() == Some(board_path.as_str()) {
-                                self.active_collection.doc = doc;
-                                self.active_collection.modified = modified;
-                            }
+                            self.sync_saved_embedded_board_into_editors(
+                                &board_path,
+                                &doc,
+                                modified,
+                            );
                             self.reload_index_caches();
                             self.refresh_document_derivations();
                             self.refresh_embedded_boards();
@@ -465,8 +509,8 @@ impl KronoApp {
                 target_option_id,
             } => {
                 let _write_guard = self.watcher.scoped_write();
-                match read_collection(&self.config.vault_dir, &board_path) {
-                    Ok((mut doc, _, _, kind)) => {
+                match self.load_collection_for_embedded_edit(&board_path) {
+                    Ok((mut doc, kind)) => {
                         if let Some(gid) = doc.effective_group_column_id().map(str::to_string) {
                             doc.move_record_to_group(&record_id, &gid, &target_option_id, None);
                             if let Ok((modified, size)) =
@@ -475,11 +519,11 @@ impl KronoApp {
                                 let _ = self
                                     .index
                                     .upsert_collection(&board_path, kind, &doc, modified, size);
-                                self.embedded_boards.insert(board_path.clone(), doc.clone());
-                                if self.active_collection.path.as_deref() == Some(board_path.as_str()) {
-                                    self.active_collection.doc = doc;
-                                    self.active_collection.modified = modified;
-                                }
+                                self.sync_saved_embedded_board_into_editors(
+                                    &board_path,
+                                    &doc,
+                                    modified,
+                                );
                                 self.reload_index_caches();
                                 self.last_local_save_at = Some(Instant::now());
                             }
@@ -494,8 +538,8 @@ impl KronoApp {
                 delta,
             } => {
                 let _write_guard = self.watcher.scoped_write();
-                match read_collection(&self.config.vault_dir, &board_path) {
-                    Ok((mut doc, _, _, kind)) => {
+                match self.load_collection_for_embedded_edit(&board_path) {
+                    Ok((mut doc, kind)) => {
                         if let Some(gid) = doc.effective_group_column_id().map(str::to_string) {
                             if doc.shift_record_in_group(&record_id, &gid, delta) {
                                 if let Ok((modified, size)) =
@@ -504,11 +548,11 @@ impl KronoApp {
                                     let _ = self
                                         .index
                                         .upsert_collection(&board_path, kind, &doc, modified, size);
-                                    self.embedded_boards.insert(board_path.clone(), doc.clone());
-                                    if self.active_collection.path.as_deref() == Some(board_path.as_str()) {
-                                        self.active_collection.doc = doc;
-                                        self.active_collection.modified = modified;
-                                    }
+                                    self.sync_saved_embedded_board_into_editors(
+                                        &board_path,
+                                        &doc,
+                                        modified,
+                                    );
                                     self.reload_index_caches();
                                     self.last_local_save_at = Some(Instant::now());
                                 }
@@ -523,8 +567,8 @@ impl KronoApp {
                 record_id,
             } => {
                 let _write_guard = self.watcher.scoped_write();
-                match read_collection(&self.config.vault_dir, &board_path) {
-                    Ok((mut doc, _, _, kind)) => {
+                match self.load_collection_for_embedded_edit(&board_path) {
+                    Ok((mut doc, kind)) => {
                         doc.remove_record(&record_id);
                         if let Ok((modified, size)) =
                             save_collection(&self.config.vault_dir, &board_path, &doc)
@@ -532,11 +576,11 @@ impl KronoApp {
                             let _ = self
                                 .index
                                 .upsert_collection(&board_path, kind, &doc, modified, size);
-                            self.embedded_boards.insert(board_path.clone(), doc.clone());
-                            if self.active_collection.path.as_deref() == Some(board_path.as_str()) {
-                                self.active_collection.doc = doc;
-                                self.active_collection.modified = modified;
-                            }
+                            self.sync_saved_embedded_board_into_editors(
+                                &board_path,
+                                &doc,
+                                modified,
+                            );
                             self.reload_index_caches();
                             self.last_local_save_at = Some(Instant::now());
                         }

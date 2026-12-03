@@ -997,7 +997,7 @@ impl KronoApp {
                                     extra_lines: &mut sn.doc.frontmatter.extra_lines,
                                     body: &mut sn.doc.body,
                                     modified: sn.modified,
-                                    external_conflict: false,
+                                    external_conflict: sn.external_conflict,
                                 };
                                 right_pane_actions.extend(render_editor_view(
                                     ui,

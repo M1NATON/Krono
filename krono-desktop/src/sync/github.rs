@@ -145,6 +145,7 @@ enum PendingDiskOp {
         rel_path: String,
         bytes: Vec<u8>,
         committed_sha: Option<String>,
+        check_local_race: bool,
     },
     SoftDelete {
         rel_path: String,
@@ -160,22 +161,8 @@ pub(crate) fn write_sync_checkpoint(
     base: &HashMap<String, String>,
 ) -> Result<(), String> {
     let cp_path = sync_checkpoint_path(vault_dir);
-    if let Some(parent) = cp_path.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("create checkpoint dir: {e}"))?;
-    }
     let bytes = serde_json::to_vec(base).map_err(|e| format!("serialize sync checkpoint: {e}"))?;
-    let tmp_path = cp_path.with_extension("json.tmp");
-    fs::write(&tmp_path, &bytes).map_err(|e| format!("write sync checkpoint tmp: {e}"))?;
-    if fs::rename(&tmp_path, &cp_path).is_err() {
-        if cp_path.exists() {
-            let _ = fs::remove_file(&cp_path);
-        }
-        fs::rename(&tmp_path, &cp_path).map_err(|e| {
-            let _ = fs::remove_file(&tmp_path);
-            format!("rename sync checkpoint: {e}")
-        })?;
-    }
-    Ok(())
+    crate::config::write_file_atomic(&cp_path, &bytes)
 }
 
 pub(crate) fn load_sync_checkpoint(vault_dir: &Path) -> Option<HashMap<String, String>> {
@@ -201,10 +188,21 @@ pub(crate) fn reconcile_sync_checkpoint(
     index.load_sync_state().unwrap_or_default()
 }
 
+fn current_disk_blob_sha(vault_dir: &Path, rel_path: &str) -> Option<String> {
+    let full = crate::storage::vault::full_vault_path(vault_dir, rel_path).ok()?;
+    let raw = fs::read(&full).ok()?;
+    let is_bin = VaultFileKind::from_path(rel_path).is_some_and(VaultFileKind::is_binary);
+    let bytes = if is_bin { raw } else { normalize_lf_bytes(&raw) };
+    Some(git_blob_sha1(&bytes))
+}
+
 fn apply_pending_disk_ops_with_checkpoint(
     vault_dir: &Path,
     pending_disk: Vec<PendingDiskOp>,
     committed_base: &mut HashMap<String, String>,
+    snapshot_local_hashes: &HashMap<String, String>,
+    conflict_ts: &str,
+    conflicts: &mut Vec<String>,
     has_remote_commit: bool,
 ) -> Result<(), String> {
     let did_disk_ops = !pending_disk.is_empty();
@@ -217,7 +215,21 @@ fn apply_pending_disk_ops_with_checkpoint(
                 rel_path,
                 bytes,
                 committed_sha,
+                check_local_race,
             } => {
+                if check_local_race {
+                    let expected = snapshot_local_hashes.get(&rel_path).cloned();
+                    let current = current_disk_blob_sha(vault_dir, &rel_path);
+                    if current != expected {
+                        let copy = conflict_path(&rel_path, conflict_ts);
+                        if let Err(e) = write_note_bytes_atomic(vault_dir, &copy, &bytes) {
+                            let _ = write_sync_checkpoint(vault_dir, committed_base);
+                            return Err(e);
+                        }
+                        conflicts.push(copy);
+                        continue;
+                    }
+                }
                 if let Err(e) = write_note_bytes_atomic(vault_dir, &rel_path, &bytes) {
                     let _ = write_sync_checkpoint(vault_dir, committed_base);
                     return Err(e);
@@ -227,6 +239,12 @@ fn apply_pending_disk_ops_with_checkpoint(
                 }
             }
             PendingDiskOp::SoftDelete { rel_path } => {
+                let expected = snapshot_local_hashes.get(&rel_path).cloned();
+                let current = current_disk_blob_sha(vault_dir, &rel_path);
+                if current.is_some() && current != expected {
+                    conflicts.push(rel_path);
+                    continue;
+                }
                 if let Err(e) = delete_note(vault_dir, &rel_path) {
                     let _ = write_sync_checkpoint(vault_dir, committed_base);
                     return Err(e);
@@ -548,6 +566,7 @@ pub fn sync_with_github(
                             rel_path: safe_conflict.clone(),
                             bytes: bytes.clone(),
                             committed_sha: Some(sha),
+                            check_local_race: false,
                         });
                         push_queue.push((safe_conflict.clone(), bytes));
                         conflicts.push(safe_conflict.clone());
@@ -559,6 +578,7 @@ pub fn sync_with_github(
                             rel_path: path.clone(),
                             bytes,
                             committed_sha: Some(remote_sha),
+                            check_local_race: true,
                         });
                         pulled += 1;
                     }
@@ -571,6 +591,7 @@ pub fn sync_with_github(
                             rel_path: backup.clone(),
                             bytes: local_data.clone(),
                             committed_sha: Some(sha),
+                            check_local_race: false,
                         });
                         push_queue.push((backup.clone(), local_data.clone()));
                         conflicts.push(backup);
@@ -591,6 +612,7 @@ pub fn sync_with_github(
                         rel_path: path.clone(),
                         bytes: remote_bytes,
                         committed_sha: Some(remote_sha),
+                        check_local_race: true,
                     });
                     pulled += 1;
                 }
@@ -695,6 +717,9 @@ pub fn sync_with_github(
             vault_dir,
             pending_disk,
             &mut committed_base,
+            &local_hashes,
+            &conflict_ts,
+            &mut conflicts,
             did_remote_commit,
         )?;
 
@@ -878,16 +903,28 @@ mod tests {
                 rel_path: "ok_pulled.md".to_string(),
                 bytes: pulled_bytes.clone(),
                 committed_sha: Some(pulled_sha.clone()),
+                check_local_race: false,
             },
             PendingDiskOp::Write {
                 rel_path: "../bad_path.md".to_string(),
                 bytes: b"boom".to_vec(),
                 committed_sha: Some("deadbeef".to_string()),
+                check_local_race: false,
             },
         ];
 
-        let err = apply_pending_disk_ops_with_checkpoint(&dir, pending, &mut committed_base, true)
-            .unwrap_err();
+        let snapshot_local_hashes = HashMap::new();
+        let mut conflicts = Vec::new();
+        let err = apply_pending_disk_ops_with_checkpoint(
+            &dir,
+            pending,
+            &mut committed_base,
+            &snapshot_local_hashes,
+            "20261203-1200",
+            &mut conflicts,
+            true,
+        )
+        .unwrap_err();
         assert!(!err.is_empty());
 
         let recovered = load_sync_checkpoint(&dir).expect("checkpoint must exist after partial step 7");
@@ -912,6 +949,69 @@ mod tests {
 
         clear_sync_checkpoint(&dir);
         assert!(load_sync_checkpoint(&dir).is_none());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn user_edits_during_sync_preserve_local_and_save_conflict_copy() {
+        let dir =
+            std::env::temp_dir().join(format!("krono_sync_race_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let base_note = b"base\n";
+        let base_del = b"to delete\n";
+        write_note_bytes_atomic(&dir, "note.md", base_note).unwrap();
+        write_note_bytes_atomic(&dir, "del.md", base_del).unwrap();
+
+        let mut snapshot_hashes = HashMap::new();
+        snapshot_hashes.insert("note.md".to_string(), git_blob_sha1(base_note));
+        snapshot_hashes.insert("del.md".to_string(), git_blob_sha1(base_del));
+
+        // User edits both files while sync is in flight
+        write_note_bytes_atomic(&dir, "note.md", b"local edit during sync\n").unwrap();
+        write_note_bytes_atomic(&dir, "del.md", b"kept edit\n").unwrap();
+
+        let remote_bytes = b"remote\n".to_vec();
+        let remote_sha = git_blob_sha1(&remote_bytes);
+        let mut committed_base = snapshot_hashes.clone();
+        let mut conflicts = Vec::new();
+        let pending = vec![
+            PendingDiskOp::Write {
+                rel_path: "note.md".to_string(),
+                bytes: remote_bytes,
+                committed_sha: Some(remote_sha.clone()),
+                check_local_race: true,
+            },
+            PendingDiskOp::SoftDelete {
+                rel_path: "del.md".to_string(),
+            },
+        ];
+
+        apply_pending_disk_ops_with_checkpoint(
+            &dir,
+            pending,
+            &mut committed_base,
+            &snapshot_hashes,
+            "20261203-1200",
+            &mut conflicts,
+            false,
+        )
+        .unwrap();
+
+        assert_eq!(
+            fs::read(dir.join("note.md")).unwrap(),
+            b"local edit during sync\n"
+        );
+        assert_eq!(
+            fs::read(dir.join("note.conflict-20261203-1200.md")).unwrap(),
+            b"remote\n"
+        );
+        assert_eq!(fs::read(dir.join("del.md")).unwrap(), b"kept edit\n");
+        assert!(conflicts.contains(&"note.conflict-20261203-1200.md".to_string()));
+        assert!(conflicts.contains(&"del.md".to_string()));
+        assert_ne!(committed_base.get("note.md"), Some(&remote_sha));
+
         let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -21,14 +21,14 @@ use std::{fs, path::Path, sync::mpsc};
 use zeroize::Zeroize;
 
 #[derive(Debug, PartialEq)]
-enum EncryptedReloadOutcome {
+pub(super) enum EncryptedReloadOutcome {
     KeepDirtyConflict,
     Updated { doc: NoteDocument, modified: i64 },
     DeletedOnDisk,
     NeedsUnlock,
 }
 
-fn reload_encrypted_note_from_disk(
+pub(super) fn reload_encrypted_note_from_disk(
     vault_dir: &Path,
     rel_path: &str,
     is_dirty: bool,
@@ -185,6 +185,15 @@ impl KronoApp {
                             }
                         }
                     }
+                    if self
+                        .split
+                        .right
+                        .as_ref()
+                        .and_then(|r| r.path())
+                        .is_some_and(|p| report.touches(p))
+                    {
+                        self.reload_split_pane_from_disk();
+                    }
                     self.refresh_document_derivations();
                     self.refresh_embedded_boards();
                 }
@@ -230,7 +239,9 @@ impl KronoApp {
                     self.reload_index_caches();
                     self.reload_selected_note_from_disk();
                     if let Some(col_path) = self.active_collection.path.clone() {
-                        if let Ok((doc, modified, _, _)) =
+                        if self.active_collection.dirty {
+                            self.active_collection.external_conflict = true;
+                        } else if let Ok((doc, modified, _, _)) =
                             read_collection(&self.config.vault_dir, &col_path)
                         {
                             self.active_collection.doc = doc;
@@ -244,7 +255,9 @@ impl KronoApp {
                         }
                     }
                     if let Some(canvas_path) = self.active_canvas.path.clone() {
-                        if let Ok((doc, modified, _)) =
+                        if self.active_canvas.dirty {
+                            self.active_canvas.external_conflict = true;
+                        } else if let Ok((doc, modified, _)) =
                             read_canvas(&self.config.vault_dir, &canvas_path)
                         {
                             self.active_canvas.doc = doc;
@@ -257,6 +270,7 @@ impl KronoApp {
                             }
                         }
                     }
+                    self.reload_split_pane_from_disk();
                     self.refresh_document_derivations();
                     self.refresh_embedded_boards();
                     self.last_local_save_at = None;

@@ -21,6 +21,7 @@ pub struct EditableMdTable {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LiveTableOutcome {
     Replace(String),
+    ReplaceTyping(String),
     Delete,
 }
 
@@ -761,6 +762,7 @@ pub fn render_live_table(
     }
 
     let mut pending_mutation = false;
+    let mut cell_typed = false;
     let mut ctx_action: Option<CellContextAction> = None;
     let total_rows = table.total_rows();
 
@@ -832,7 +834,7 @@ pub fn render_live_table(
                                                     if sc_changed || te_resp.changed() {
                                                         let new_cell = edit_text_to_cell(&state.edit_buf);
                                                         table.set_cell(r_idx, c, new_cell);
-                                                        pending_mutation = true;
+                                                        cell_typed = true;
                                                     }
                                                     if te_resp.lost_focus() && tab_nav.is_none() {
                                                         state.editing_cell = None;
@@ -1128,6 +1130,10 @@ pub fn render_live_table(
         let md = table.to_markdown();
         state.last_raw_hash = hash_str(&md);
         replacement = Some(LiveTableOutcome::Replace(md));
+    } else if cell_typed {
+        let md = table.to_markdown();
+        state.last_raw_hash = hash_str(&md);
+        replacement = Some(LiveTableOutcome::ReplaceTyping(md));
     }
 
     let block_rect = Rect::from_min_max(block_top, ui.min_rect().max);

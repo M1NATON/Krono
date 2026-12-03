@@ -1652,6 +1652,20 @@ pub fn render_markdown_editor_chunk_ex(
                 && i.consume_key(egui::Modifiers::ALT, egui::Key::Enter)
         });
 
+    let spell_screen = ui.ctx().viewport_rect();
+    let clamp_spell_pos = |raw: Pos2| -> Pos2 {
+        pos2(
+            raw.x.clamp(
+                spell_screen.left() + 8.0,
+                (spell_screen.right() - 232.0).max(spell_screen.left() + 8.0),
+            ),
+            raw.y.clamp(
+                spell_screen.top() + 8.0,
+                (spell_screen.bottom() - 148.0).max(spell_screen.top() + 8.0),
+            ),
+        )
+    };
+
     let open_spell_popup_for = |ui: &mut Ui, sp: &SpellWordSpan, spellchecker: &mut SpellChecker, select_word: bool| {
         if select_word {
             let mut st = egui::TextEdit::load_state(ui.ctx(), editor_id).unwrap_or_default();
@@ -1669,10 +1683,11 @@ pub fn render_markdown_editor_chunk_ex(
             }
         }
         let sugs = spellchecker.suggest(&sp.word, 3);
-        let pos = rects
+        let raw_pos = rects
             .first()
             .map(|r| pos2(r.left(), r.bottom() + 4.0))
             .unwrap_or_else(|| output.response.rect.left_top() + vec2(12.0, 24.0));
+        let pos = clamp_spell_pos(raw_pos);
         ui.data_mut(|d| {
             d.insert_temp(
                 spell_alt_id,
@@ -1726,6 +1741,17 @@ pub fn render_markdown_editor_chunk_ex(
         }
 
         let mut close_alt = sp_esc || ui.ctx().input(|i| i.key_pressed(egui::Key::Escape));
+        let word_rects = word_galley_rects(&output.galley, output.galley_pos, st.cs, st.ce);
+        if let Some(wr) = word_rects.first() {
+            let clip = ui.clip_rect();
+            if wr.bottom() < clip.top() || wr.top() > clip.bottom() {
+                close_alt = true;
+            } else {
+                st.pos = clamp_spell_pos(pos2(wr.left(), wr.bottom() + 4.0));
+            }
+        } else {
+            st.pos = clamp_spell_pos(st.pos);
+        }
         if let Some(digit_idx) = sp_digit {
             if let Some(sug) = st.sugs.get(digit_idx) {
                 let snap = body.clone();

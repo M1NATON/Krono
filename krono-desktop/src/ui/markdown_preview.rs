@@ -1943,34 +1943,65 @@ fn push_text_with_wikilinks(
 ) {
     let mut rest = raw;
     while let Some(start) = rest.find("[[") {
-        let before = &rest[..start];
-        if !before.is_empty() {
-            out.push(Span::Text {
-                text: before.to_string(),
-                bold,
-                italic,
-                strike,
-                code: false,
-                url: url.clone(),
-            });
-        }
+        let mut before = &rest[..start];
         let after = &rest[start + 2..];
         if let Some(end) = after.find("]]") {
             let inner = after[..end].trim();
-            if !inner.is_empty() {
+            let parsed = if !inner.is_empty() {
                 let (target, display) = match inner.split_once('|') {
                     Some((t, a)) => (t.trim(), a.trim()),
                     None => (inner, inner),
                 };
                 if !target.is_empty() {
-                    out.push(Span::WikiLink {
-                        target: target.to_string(),
-                        display: display.to_string(),
+                    Some((target, display))
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+            if let Some((target, display)) = parsed {
+                if before.ends_with('!') {
+                    before = &before[..before.len() - 1];
+                }
+                if !before.is_empty() {
+                    out.push(Span::Text {
+                        text: before.to_string(),
+                        bold,
+                        italic,
+                        strike,
+                        code: false,
+                        url: url.clone(),
                     });
                 }
+                out.push(Span::WikiLink {
+                    target: target.to_string(),
+                    display: display.to_string(),
+                });
+            } else {
+                let raw_end = start + 2 + end + 2;
+                out.push(Span::Text {
+                    text: rest[..raw_end].to_string(),
+                    bold,
+                    italic,
+                    strike,
+                    code: false,
+                    url: url.clone(),
+                });
             }
             rest = &after[end + 2..];
         } else {
+            if !before.is_empty() {
+                out.push(Span::Text {
+                    text: before.to_string(),
+                    bold,
+                    italic,
+                    strike,
+                    code: false,
+                    url: url.clone(),
+                });
+            }
+            rest = &rest[start..];
             break;
         }
     }
@@ -2396,6 +2427,37 @@ fn try_parse_embed_line(raw: &str) -> Option<Block> {
     }
 }
 
+fn match_task_prefix(trimmed: &str) -> Option<(String, &str)> {
+    let bytes = trimmed.as_bytes();
+    let (marker_end, rest_after_marker) = if matches!(bytes.first(), Some(b'-' | b'*' | b'+'))
+        && bytes.get(1) == Some(&b' ')
+    {
+        (2usize, &trimmed[2..])
+    } else {
+        let digits_len = bytes.iter().take_while(|b| b.is_ascii_digit()).count();
+        if digits_len > 0
+            && matches!(bytes.get(digits_len), Some(b'.' | b')'))
+            && bytes.get(digits_len + 1) == Some(&b' ')
+        {
+            let end = digits_len + 2;
+            (end, &trimmed[end..])
+        } else {
+            return None;
+        }
+    };
+    let marker = &trimmed[..marker_end];
+    if let Some(rest) = rest_after_marker.strip_prefix("[ ] ") {
+        Some((format!("{marker}[x] "), rest))
+    } else if let Some(rest) = rest_after_marker
+        .strip_prefix("[x] ")
+        .or_else(|| rest_after_marker.strip_prefix("[X] "))
+    {
+        Some((format!("{marker}[ ] "), rest))
+    } else {
+        None
+    }
+}
+
 /// Toggles the `target_idx`-th Markdown task checkbox outside fenced code blocks.
 #[allow(dead_code)]
 pub fn toggle_markdown_task(body: &str, target_idx: usize) -> Option<String> {
@@ -2427,25 +2489,10 @@ pub fn toggle_markdown_task(body: &str, target_idx: usize) -> Option<String> {
         if in_fence.is_none() && !toggled {
             let indent = segment.len() - trimmed_start.len();
             let prefix = &segment[..indent];
-            let replacements = [
-                ("- [ ] ", "- [x] "),
-                ("- [x] ", "- [ ] "),
-                ("- [X] ", "- [ ] "),
-                ("* [ ] ", "* [x] "),
-                ("* [x] ", "* [ ] "),
-                ("* [X] ", "* [ ] "),
-            ];
-            let mut matched = None;
-            for (from, to) in replacements {
-                if let Some(rest) = trimmed_start.strip_prefix(from) {
-                    matched = Some((to, rest));
-                    break;
-                }
-            }
-            if let Some((to, rest)) = matched {
+            if let Some((to, rest)) = match_task_prefix(trimmed_start) {
                 if current_idx == target_idx {
                     out.push_str(prefix);
-                    out.push_str(to);
+                    out.push_str(&to);
                     out.push_str(rest);
                     toggled = true;
                     continue;
@@ -2682,5 +2729,25 @@ mod tests {
         assert_eq!(items[2].1, 1);
         assert_eq!(items[3].0, Some((1, true)));
         assert_eq!(items[3].1, 0);
+    }
+
+    #[test]
+    fn toggle_markdown_task_supports_plus_and_ordered_lists() {
+        let md = "- [ ] a\n+ [ ] b\n1. [ ] c\n2) [x] d\n";
+        let toggled_b = toggle_markdown_task(md, 1).unwrap();
+        assert!(toggled_b.contains("+ [x] b"));
+        let toggled_c = toggle_markdown_task(md, 2).unwrap();
+        assert!(toggled_c.contains("1. [x] c"));
+        let toggled_d = toggle_markdown_task(md, 3).unwrap();
+        assert!(toggled_d.contains("2) [ ] d"));
+    }
+
+    #[test]
+    fn push_text_with_wikilinks_handles_empty_and_inline_embed() {
+        let mut out = Vec::new();
+        push_text_with_wikilinks(&mut out, "see ![[]] and ![[Note|Alias]]", false, false, false, &None);
+        assert!(out.iter().any(|s| matches!(s, Span::Text { text, .. } if text.contains("[[]]"))));
+        assert!(out.iter().any(|s| matches!(s, Span::WikiLink { target, display } if target == "Note" && display == "Alias")));
+        assert!(!out.iter().any(|s| matches!(s, Span::Text { text, .. } if text.ends_with('!'))));
     }
 }

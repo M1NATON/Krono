@@ -357,6 +357,7 @@ pub fn render_image_lightbox(
     let s = strings(lang);
     let screen = ctx.viewport_rect();
     let tex_info = cache.get_or_load(ctx, vault_dir, &rel_path);
+    let is_loading = cache.is_loading(&rel_path);
 
     egui::Area::new(egui::Id::unique("krono_image_lightbox_backdrop"))
         .order(egui::Order::Middle)
@@ -449,11 +450,28 @@ pub fn render_image_lightbox(
                     } else {
                         ui.set_width(280.0);
                         ui.horizontal(|ui| {
-                            ui.label(
-                                egui::RichText::new(format!("{} ({rel_path})", s.image_not_found))
+                            if is_loading {
+                                ui.spinner();
+                                ui.label(
+                                    egui::RichText::new(if matches!(lang, Lang::Ru) {
+                                        "Загрузка изображения…"
+                                    } else {
+                                        "Loading image…"
+                                    })
+                                    .font(font_medium(12.5))
+                                    .color(p.text_secondary),
+                                );
+                                ctx.request_repaint();
+                            } else {
+                                ui.label(
+                                    egui::RichText::new(format!(
+                                        "{} ({rel_path})",
+                                        s.image_not_found
+                                    ))
                                     .font(font_medium(12.5))
                                     .color(p.text_muted),
-                            );
+                                );
+                            }
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {

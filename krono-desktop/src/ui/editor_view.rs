@@ -1394,6 +1394,13 @@ pub fn render_editor_view(
                                                     pending_body_patch =
                                                         Some((start, end, new_md, false));
                                                 }
+                                                Some(LiveTableOutcome::ReplaceTyping(new_md))
+                                                    if pending_body_patch.is_none()
+                                                        && pending_table_delete.is_none() =>
+                                                {
+                                                    pending_body_patch =
+                                                        Some((start, end, new_md, true));
+                                                }
                                                 Some(LiveTableOutcome::Delete)
                                                     if pending_body_patch.is_none()
                                                         && pending_table_delete.is_none() =>
@@ -1402,6 +1409,7 @@ pub fn render_editor_view(
                                                 }
                                                 Some(
                                                     LiveTableOutcome::Replace(_)
+                                                    | LiveTableOutcome::ReplaceTyping(_)
                                                     | LiveTableOutcome::Delete,
                                                 )
                                                 | None => {}
@@ -1440,6 +1448,13 @@ pub fn render_editor_view(
                                                     pending_body_patch =
                                                         Some((start, end, new_md, false));
                                                 }
+                                                Some(LiveTableOutcome::ReplaceTyping(new_md))
+                                                    if pending_body_patch.is_none()
+                                                        && pending_table_delete.is_none() =>
+                                                {
+                                                    pending_body_patch =
+                                                        Some((start, end, new_md, true));
+                                                }
                                                 Some(LiveTableOutcome::Delete)
                                                     if pending_body_patch.is_none()
                                                         && pending_table_delete.is_none() =>
@@ -1448,6 +1463,7 @@ pub fn render_editor_view(
                                                 }
                                                 Some(
                                                     LiveTableOutcome::Replace(_)
+                                                    | LiveTableOutcome::ReplaceTyping(_)
                                                     | LiveTableOutcome::Delete,
                                                 )
                                                 | None => {}

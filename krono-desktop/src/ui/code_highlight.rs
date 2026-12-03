@@ -183,8 +183,34 @@ fn tokenize_code<'a>(code: &'a str, lang: CodeLang) -> Vec<(&'a str, TokenKind)>
             }
         }
 
-        // Strings: ", ', ` (JS/TS template)
+        // Rust lifetimes ('a, 'static, '_) vs char literals ('x', '\n')
         let b = bytes[i];
+        if lang == CodeLang::Rust && b == b'\'' {
+            let after = &code[i + 1..];
+            let is_char_lit = if let Some(esc_rest) = after.strip_prefix('\\') {
+                esc_rest
+                    .bytes()
+                    .take(12)
+                    .position(|c| c == b'\'' || c == b'\n')
+                    .is_some_and(|p| esc_rest.as_bytes()[p] == b'\'')
+            } else if let Some(ch) = after.chars().next() {
+                ch != '\'' && ch != '\n' && after[ch.len_utf8()..].starts_with('\'')
+            } else {
+                false
+            };
+            if !is_char_lit && bytes.get(i + 1).is_some_and(|&c| c.is_ascii_alphabetic() || c == b'_')
+            {
+                let mut j = i + 2;
+                while j < len && (bytes[j].is_ascii_alphanumeric() || bytes[j] == b'_') {
+                    j += 1;
+                }
+                push_tok(&mut out, &code[i..j], TokenKind::Keyword);
+                i = j;
+                continue;
+            }
+        }
+
+        // Strings: ", ', ` (JS/TS template)
         if b == b'"' || b == b'\'' || (b == b'`' && lang == CodeLang::JsTs) {
             let quote = b;
             let mut j = i + 1;
@@ -348,5 +374,15 @@ mod tests {
         // Must never panic on unclosed strings/comments or UTF-8
         let unclosed = tokenize_code("/* незакрытый \"строка", CodeLang::Rust);
         assert!(!unclosed.is_empty());
+    }
+
+    #[test]
+    fn rust_lifetimes_are_not_highlighted_as_strings() {
+        let toks = tokenize_code("fn foo<'a>(s: &'static str) -> &'a str { let c = 'x'; \"ok\" }", CodeLang::Rust);
+        assert!(!toks.iter().any(|(t, k)| t.contains("static") && *k == TokenKind::String));
+        assert!(toks.iter().any(|(t, k)| *t == "'a" && *k == TokenKind::Keyword));
+        assert!(toks.iter().any(|(t, k)| *t == "'static" && *k == TokenKind::Keyword));
+        assert!(toks.iter().any(|(t, k)| *t == "'x'" && *k == TokenKind::String));
+        assert!(toks.iter().any(|(t, k)| *t == "\"ok\"" && *k == TokenKind::String));
     }
 }

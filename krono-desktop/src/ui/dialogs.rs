@@ -714,9 +714,17 @@ pub fn render_delete_modal(
                     .color(with_alpha(p.danger, anim_t)),
             );
             ui.add_space(8.0);
+            let confirm_msg = if target.ends_with('/') {
+                match lang {
+                    Lang::Ru => "Удалить папку и переместить все вложенные заметки и коллекции в корзину (.trash)?",
+                    Lang::En => "Delete this folder and move all contained notes and collections to .trash?",
+                }
+            } else {
+                s.delete_dialog_confirm
+            };
             ui.add(
                 egui::Label::new(
-                    egui::RichText::new(s.delete_dialog_confirm)
+                    egui::RichText::new(confirm_msg)
                         .font(font_body(13.0))
                         .color(with_alpha(p.text_secondary, anim_t)),
                 )

@@ -217,6 +217,12 @@ impl CanvasEditorState {
         self.selected_edge_id = None;
     }
 
+    pub fn select_single_edge(&mut self, id: String) {
+        self.selected_node_ids.clear();
+        self.selected_node_id = None;
+        self.selected_edge_id = Some(id);
+    }
+
     pub fn is_node_selected(&self, id: &str) -> bool {
         self.selected_node_id.as_deref() == Some(id) || self.selected_node_ids.contains(id)
     }
@@ -570,5 +576,25 @@ mod tests {
         // Idempotent when already distributed
         assert!(!state.distribute_selected_horizontal());
         assert!(!state.distribute_selected_vertical());
+    }
+
+    #[test]
+    fn select_single_node_and_edge_clear_multi_selection() {
+        let mut state = CanvasEditorState {
+            selected_node_ids: ["a".into(), "b".into()].into_iter().collect(),
+            ..Default::default()
+        };
+
+        state.select_single_node("c".into());
+        assert_eq!(state.selected_node_ids.len(), 1);
+        assert!(state.selected_node_ids.contains("c"));
+        assert_eq!(state.selected_node_id.as_deref(), Some("c"));
+        assert!(state.selected_edge_id.is_none());
+
+        state.selected_node_ids = ["a".into(), "b".into()].into_iter().collect();
+        state.select_single_edge("e1".into());
+        assert!(state.selected_node_ids.is_empty());
+        assert!(state.selected_node_id.is_none());
+        assert_eq!(state.selected_edge_id.as_deref(), Some("e1"));
     }
 }

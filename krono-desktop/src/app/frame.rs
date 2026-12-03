@@ -1314,7 +1314,11 @@ impl KronoApp {
         if let Some(del_path) =
             render_delete_modal(ctx, &palette, lang, &mut self.delete_target)
         {
-            self.perform_delete(&del_path);
+            if let Some(folder) = del_path.strip_suffix('/') {
+                self.delete_folder(folder);
+            } else {
+                self.perform_delete(&del_path);
+            }
         }
 
         // 6b. Fullscreen Image Lightbox

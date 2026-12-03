@@ -116,7 +116,10 @@ impl KronoApp {
                     self.close_tab_and_update_view(&target);
                 }
                 UiAction::DeleteFolder(folder) => {
-                    self.delete_folder(&folder);
+                    let clean = folder.trim_end_matches('/');
+                    if !clean.is_empty() {
+                        self.delete_target = Some(format!("{clean}/"));
+                    }
                 }
                 UiAction::OpenCreateModalInFolder(folder) => {
                     self.create_modal.open_with(CreateItemKind::Note);

@@ -1072,8 +1072,7 @@ pub fn render_canvas_view(
                 .doc
                 .add_edge(&from_id, Some(from_side), &to_id, Some(to_side), None)
             {
-                state.selected_edge_id = Some(eid);
-                state.selected_node_id = None;
+                state.select_single_edge(eid);
                 state.edge_label_draft.clear();
                 dirty = true;
             }
@@ -1108,8 +1107,7 @@ pub fn render_canvas_view(
                     let _ = state
                         .doc
                         .add_edge(&from_id, Some(from_side), &new_id, Some(to_side), None);
-                    state.selected_node_id = Some(new_id.clone());
-                    state.selected_edge_id = None;
+                    state.select_single_node(new_id.clone());
                     state.editing_node_id = Some(new_id);
                     dirty = true;
                 }
@@ -1324,8 +1322,7 @@ pub fn render_canvas_view(
                 }
             }
             if let Some((node_id, kind, file)) = hit_content {
-                state.selected_node_id = Some(node_id.clone());
-                state.selected_edge_id = None;
+                state.select_single_node(node_id.clone());
                 if kind == CanvasNodeKind::Text {
                     state.push_undo();
                     state.editing_node_id = Some(node_id);
@@ -1338,8 +1335,7 @@ pub fn render_canvas_view(
             }
             if !dc_handled {
                 if let Some(eid) = hovered_edge_id.clone() {
-                    state.selected_edge_id = Some(eid.clone());
-                    state.selected_node_id = None;
+                    state.select_single_edge(eid.clone());
                     state.editing_node_id = None;
                     state.edge_label_draft = state
                         .doc
@@ -1369,7 +1365,7 @@ pub fn render_canvas_view(
                 }
                 if let Some(gid) = hit_group {
                     state.push_undo();
-                    state.selected_node_id = Some(gid.clone());
+                    state.select_single_node(gid.clone());
                     state.editing_node_id = Some(gid);
                     dc_handled = true;
                 }
@@ -1383,8 +1379,7 @@ pub fn render_canvas_view(
                         if lang == Lang::Ru { "Новая карточка" } else { "New card" },
                         Some("5"),
                     );
-                    state.selected_node_id = Some(id.clone());
-                    state.selected_edge_id = None;
+                    state.select_single_node(id.clone());
                     state.editing_node_id = Some(id);
                     dirty = true;
                 }
@@ -1406,13 +1401,11 @@ pub fn render_canvas_view(
             state.context_menu_pos = Some(mp);
             state.context_menu_world = wp;
             if let Some(nid) = hit_node {
-                state.selected_node_id = Some(nid.clone());
-                state.selected_edge_id = None;
+                state.select_single_node(nid.clone());
                 state.context_menu_node = Some(nid);
                 state.context_menu_edge = None;
             } else if let Some(eid) = hovered_edge_id.clone() {
-                state.selected_edge_id = Some(eid.clone());
-                state.selected_node_id = None;
+                state.select_single_edge(eid.clone());
                 state.context_menu_node = None;
                 state.context_menu_edge = Some(eid);
             } else {
@@ -1425,8 +1418,7 @@ pub fn render_canvas_view(
                     }
                 }
                 if let Some(gid) = hit_group {
-                    state.selected_node_id = Some(gid.clone());
-                    state.selected_edge_id = None;
+                    state.select_single_node(gid.clone());
                     state.context_menu_node = Some(gid);
                     state.context_menu_edge = None;
                 } else {

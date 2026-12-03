@@ -199,6 +199,13 @@ impl UndoHistRef {
     fn redo(&self, current_body: &str, current_cursor: usize) -> Option<(String, usize)> {
         self.0.lock().ok()?.redo(current_body, current_cursor)
     }
+
+    fn has_history(&self) -> bool {
+        self.0
+            .lock()
+            .ok()
+            .is_some_and(|h| !h.undo.is_empty() || !h.redo.is_empty())
+    }
 }
 
 fn global_cursor_id(doc_editor_id: egui::Id) -> egui::Id {
@@ -278,6 +285,11 @@ pub fn try_doc_undo_redo(
     } else {
         None
     }
+}
+
+pub fn has_doc_undo_history(ctx: &egui::Context, doc_editor_id: egui::Id) -> bool {
+    ctx.data(|d| d.get_temp::<UndoHistRef>(doc_undo_id(doc_editor_id)))
+        .is_some_and(|h| h.has_history())
 }
 
 #[derive(Clone)]
@@ -444,7 +456,11 @@ pub fn render_markdown_editor_chunk_ex(
     let last_sel_id = editor_id.with("last_selection");
     let undo_hist_id = doc_undo_id(doc_editor_id);
 
-    let undo_hist = UndoHistRef::get_or_init(ui.ctx(), undo_hist_id);
+    let undo_hist = if is_chunked {
+        UndoHistRef::default()
+    } else {
+        UndoHistRef::get_or_init(ui.ctx(), undo_hist_id)
+    };
     let pre_cursor = raw_state_selection_range(ui, editor_id, body).0;
     if !is_chunked {
         undo_hist.sync_external(body, pre_cursor);
@@ -3468,5 +3484,23 @@ mod tests {
             out_cut.platform_output.commands
         );
         assert_eq!(body, " мир");
+    }
+
+    #[test]
+    fn doc_undo_restores_deleted_last_table() {
+        let ctx = egui::Context::default();
+        let ed_id = egui::Id::unique("test_doc_undo_last_table");
+        let original = "Intro\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\nOutro".to_string();
+        let mut body = original.clone();
+
+        sync_doc_undo_external(&ctx, ed_id, &body, 0);
+        record_doc_undo_checkpoint(&ctx, ed_id, &body, 7);
+        body = "Intro\n\nOutro".to_string();
+        sync_doc_undo_after_mutation(&ctx, ed_id, &body, 7);
+
+        assert!(has_doc_undo_history(&ctx, ed_id));
+        let restored = try_doc_undo_redo(&ctx, ed_id, &mut body, 7, false);
+        assert!(restored.is_some());
+        assert_eq!(body, original);
     }
 }

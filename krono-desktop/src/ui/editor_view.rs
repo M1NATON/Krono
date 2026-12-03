@@ -13,9 +13,9 @@ use crate::ui::live_table::{
     strip_chunk_separators, BodySegment, LiveTableOutcome,
 };
 use crate::ui::markdown_editor::{
-    get_global_cursor_char, record_doc_typing, record_doc_undo_checkpoint, render_markdown_editor,
-    render_markdown_editor_chunk_ex, set_global_cursor_char, sync_doc_undo_after_mutation,
-    sync_doc_undo_external, try_doc_undo_redo, ChunkContext,
+    get_global_cursor_char, has_doc_undo_history, record_doc_typing, record_doc_undo_checkpoint,
+    render_markdown_editor, render_markdown_editor_chunk_ex, set_global_cursor_char,
+    sync_doc_undo_after_mutation, sync_doc_undo_external, try_doc_undo_redo, ChunkContext,
 };
 use crate::ui::markdown_preview::{
     render_markdown_preview, resolve_embedded_board, EmbeddedNoteData, PreviewAction,
@@ -976,7 +976,7 @@ pub fn render_editor_view(
                             let pre_has_live = segments
                                 .iter()
                                 .any(|seg| !matches!(seg, BodySegment::Text { .. }));
-                            if pre_has_live {
+                            if pre_has_live || has_doc_undo_history(ui.ctx(), ed_id) {
                                 let focused_id = ui.ctx().memory(|m| m.focused());
                                 let prev_chunk_ids = ui
                                     .data(|d| d.get_temp::<Vec<egui::Id>>(active_chunks_id))

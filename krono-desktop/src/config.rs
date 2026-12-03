@@ -561,21 +561,96 @@ pub fn open_in_file_manager(path: &Path) -> Result<(), String> {
 }
 
 pub fn write_file_atomic(target: &Path, bytes: &[u8]) -> Result<(), String> {
+    use std::io::Write;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static ATOMIC_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
     if let Some(parent) = target.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("create parent dir: {e}"))?;
-    }
-    let tmp = target.with_extension("krono.tmp");
-    fs::write(&tmp, bytes).map_err(|e| format!("write temp file: {e}"))?;
-    if fs::rename(&tmp, target).is_err() {
-        if target.exists() {
-            let _ = fs::remove_file(target);
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent).map_err(|e| format!("create parent dir: {e}"))?;
         }
-        fs::rename(&tmp, target).map_err(|e| {
-            let _ = fs::remove_file(&tmp);
-            format!("rename temp file: {e}")
-        })?;
+    }
+
+    let seq = ATOMIC_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let pid = std::process::id();
+    let file_name = target
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("file");
+    let tmp_name = format!(".{file_name}.{pid}.{seq}.krono.tmp");
+    let tmp = match target.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent.join(tmp_name),
+        _ => PathBuf::from(tmp_name),
+    };
+
+    let write_res = (|| -> std::io::Result<()> {
+        let mut file = fs::File::create(&tmp)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        Ok(())
+    })();
+    if let Err(e) = write_res {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("write temp file: {e}"));
+    }
+
+    #[cfg(unix)]
+    if let Ok(meta) = fs::metadata(target) {
+        let _ = fs::set_permissions(&tmp, meta.permissions());
+    }
+
+    if let Err(e) = replace_file_atomic(&tmp, target) {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("rename temp file: {e}"));
     }
     Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn replace_file_atomic(tmp: &Path, target: &Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+
+    const MOVEFILE_REPLACE_EXISTING: u32 = 0x1;
+    const MOVEFILE_WRITE_THROUGH: u32 = 0x8;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn MoveFileExW(
+            lp_existing_file_name: *const u16,
+            lp_new_file_name: *const u16,
+            dw_flags: u32,
+        ) -> i32;
+    }
+
+    let src_w: Vec<u16> = tmp
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    let dst_w: Vec<u16> = target
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+
+    let ok = unsafe {
+        MoveFileExW(
+            src_w.as_ptr(),
+            dst_w.as_ptr(),
+            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+        )
+    };
+    if ok == 0 {
+        Err(std::io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn replace_file_atomic(tmp: &Path, target: &Path) -> std::io::Result<()> {
+    fs::rename(tmp, target)
 }
 
 /// Accepts `"owner/repo"` or `"https://github.com/owner/repo(.git)"`.
@@ -703,6 +778,34 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn write_file_atomic_creates_replaces_and_cleans_temp() {
+        let dir = std::env::temp_dir()
+            .join(format!("krono_atomic_write_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let target = dir.join("note.md");
+        write_file_atomic(&target, b"v1").unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"v1");
+
+        write_file_atomic(&target, b"v2-updated").unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"v2-updated");
+
+        let blocker_dir = dir.join("dir_target");
+        std::fs::create_dir_all(&blocker_dir).unwrap();
+        assert!(write_file_atomic(&blocker_dir, b"fail").is_err());
+
+        let leftovers: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".krono.tmp"))
+            .collect();
+        assert!(leftovers.is_empty(), "leftover temp files: {leftovers:?}");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -772,17 +875,8 @@ impl VaultUiState {
 
     pub fn save(&self, vault_dir: &Path) -> Result<(), String> {
         let path = Self::state_path(vault_dir);
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| format!("create .krono dir: {e}"))?;
-        }
         let json = serde_json::to_string_pretty(self)
             .map_err(|e| format!("serialize ui_state: {e}"))?;
-        let tmp = path.with_extension("json.tmp");
-        std::fs::write(&tmp, json).map_err(|e| format!("write ui_state tmp: {e}"))?;
-        if path.exists() {
-            let _ = std::fs::remove_file(&path);
-        }
-        std::fs::rename(&tmp, &path).map_err(|e| format!("rename ui_state: {e}"))?;
-        Ok(())
+        write_file_atomic(&path, json.as_bytes())
     }
 }

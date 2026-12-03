@@ -446,15 +446,24 @@ pub fn delete_note(vault_dir: &Path, rel_path: &str) -> Result<(), String> {
     };
     if full.exists() {
         let trash_dir = vault_dir.join(".trash");
+        fs::create_dir_all(&trash_dir)
+            .map_err(|e| format!("create .trash dir for '{rel_path}': {e}"))?;
         let ts = chrono::Utc::now().format("%Y%m%d-%H%M%S-%3f");
         let flat = clean.replace('/', "__");
-        let trash_dest = trash_dir.join(format!("{ts}_{flat}"));
-        if fs::create_dir_all(&trash_dir).is_ok() && fs::rename(&full, &trash_dest).is_err() {
-            if fs::copy(&full, &trash_dest).is_ok() {
-                fs::remove_file(&full).map_err(|e| format!("delete '{rel_path}': {e}"))?;
-            } else {
-                fs::remove_file(&full).map_err(|e| format!("delete '{rel_path}': {e}"))?;
-            }
+        let mut trash_dest = trash_dir.join(format!("{ts}_{flat}"));
+        let mut seq = 1u32;
+        while trash_dest.exists() {
+            trash_dest = trash_dir.join(format!("{ts}_{seq}_{flat}"));
+            seq += 1;
+        }
+        if let Err(rename_err) = fs::rename(&full, &trash_dest) {
+            fs::copy(&full, &trash_dest).map_err(|copy_err| {
+                let _ = fs::remove_file(&trash_dest);
+                format!(
+                    "backup '{rel_path}' to .trash failed (rename: {rename_err}; copy: {copy_err})"
+                )
+            })?;
+            fs::remove_file(&full).map_err(|e| format!("delete '{rel_path}': {e}"))?;
         }
     }
     Ok(())
@@ -1463,6 +1472,22 @@ mod tests {
         assert_eq!(trash_entries.len(), 1);
         // Hidden .trash must never appear in active vault scans
         assert!(list_vault_files(&dir).is_empty());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn soft_delete_fails_without_removing_original_when_trash_blocked() {
+        let dir = std::env::temp_dir()
+            .join(format!("krono_vault_trash_blocked_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        fs::write(dir.join(".trash"), b"blocker").unwrap();
+        let _ = write_note_bytes_atomic(&dir, "important.md", b"precious").unwrap();
+
+        assert!(delete_note(&dir, "important.md").is_err());
+        assert_eq!(fs::read(dir.join("important.md")).unwrap(), b"precious");
 
         let _ = fs::remove_dir_all(&dir);
     }

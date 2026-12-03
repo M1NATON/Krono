@@ -54,6 +54,7 @@ pub struct Frontmatter {
     pub pinned: bool,
     pub board_order: Option<i64>,
     pub extra_lines: Vec<(String, String)>,
+    pub raw_yaml_extra: Vec<String>,
 }
 
 impl Frontmatter {
@@ -65,6 +66,7 @@ impl Frontmatter {
             pinned: false,
             board_order: None,
             extra_lines: Vec::new(),
+            raw_yaml_extra: Vec::new(),
         }
     }
 }
@@ -91,6 +93,36 @@ pub struct NoteMeta {
 impl NoteMeta {
     pub fn is_encrypted(&self) -> bool {
         crate::path::is_encrypted_note(&self.path)
+    }
+}
+
+fn unescape_yaml_scalar(s: &str) -> String {
+    let trimmed = s.trim();
+    if trimmed.len() >= 2 && trimmed.starts_with('"') && trimmed.ends_with('"') {
+        let inner = &trimmed[1..trimmed.len() - 1];
+        let mut out = String::with_capacity(inner.len());
+        let mut chars = inner.chars();
+        while let Some(ch) = chars.next() {
+            if ch == '\\' {
+                match chars.next() {
+                    Some('"') => out.push('"'),
+                    Some('\\') => out.push('\\'),
+                    Some('n') => out.push(' '),
+                    Some(other) => {
+                        out.push('\\');
+                        out.push(other);
+                    }
+                    None => out.push('\\'),
+                }
+            } else {
+                out.push(ch);
+            }
+        }
+        out
+    } else if trimmed.len() >= 2 && trimmed.starts_with('\'') && trimmed.ends_with('\'') {
+        trimmed[1..trimmed.len() - 1].replace("''", "'")
+    } else {
+        trimmed.to_string()
     }
 }
 
@@ -145,11 +177,18 @@ pub fn normalize_tags(tags: impl IntoIterator<Item = String>) -> Vec<String> {
 }
 
 fn yaml_scalar(val: &str) -> String {
-    let trimmed = val.trim();
-    if trimmed.contains('\n') || trimmed.contains('\r') {
-        trimmed.replace(['\r', '\n'], " ")
+    let cleaned = val.trim().replace(['\r', '\n'], " ");
+    let needs_quote = cleaned.contains(": ")
+        || cleaned.contains(" #")
+        || cleaned.ends_with(':')
+        || cleaned.starts_with([
+            '"', '\'', '[', '{', '*', '&', '!', '|', '>', '%', '@', '`', '?', '-',
+        ]);
+    if needs_quote {
+        let escaped = cleaned.replace('\\', "\\\\").replace('"', "\\\"");
+        format!("\"{escaped}\"")
     } else {
-        trimmed.to_string()
+        cleaned
     }
 }
 
@@ -183,12 +222,18 @@ impl NoteDocument {
                 let mut in_tags_list = false;
                 for raw_line in yaml_block.lines() {
                     let trimmed = raw_line.trim();
-                    if trimmed.is_empty() || trimmed.starts_with('#') {
+                    if trimmed.is_empty() {
                         continue;
                     }
+                    if trimmed.starts_with('#') {
+                        fm.raw_yaml_extra.push(raw_line.to_string());
+                        continue;
+                    }
+                    let indented = raw_line.starts_with(' ') || raw_line.starts_with('\t');
                     if in_tags_list {
                         if let Some(item) = trimmed.strip_prefix("- ") {
-                            let tag = strip_quotes(item).trim().trim_start_matches('#').trim();
+                            let tag = unescape_yaml_scalar(item);
+                            let tag = tag.trim().trim_start_matches('#').trim();
                             if !tag.is_empty()
                                 && !fm.tags.iter().any(|t| t.eq_ignore_ascii_case(tag))
                             {
@@ -199,6 +244,10 @@ impl NoteDocument {
                             in_tags_list = false;
                         }
                     }
+                    if indented {
+                        fm.raw_yaml_extra.push(raw_line.to_string());
+                        continue;
+                    }
 
                     if let Some((k, v)) = raw_line.split_once(':') {
                         let key_raw = k.trim();
@@ -206,13 +255,14 @@ impl NoteDocument {
                         let val_raw = v.trim();
                         match key_lower.as_str() {
                             "title" => {
-                                let t = strip_quotes(val_raw);
+                                let t = unescape_yaml_scalar(val_raw);
                                 if !t.is_empty() {
-                                    fm.title = t.to_string();
+                                    fm.title = t;
                                 }
                             }
                             "status" => {
-                                fm.status = NoteStatus::parse_optional(strip_quotes(val_raw));
+                                let sv = unescape_yaml_scalar(val_raw);
+                                fm.status = NoteStatus::parse_optional(&sv);
                             }
                             "tags" => {
                                 if val_raw.is_empty() {
@@ -222,17 +272,22 @@ impl NoteDocument {
                                 }
                             }
                             "pinned" => {
-                                let v = strip_quotes(val_raw).trim().to_lowercase();
-                                fm.pinned = matches!(v.as_str(), "true" | "1" | "yes");
+                                let pv = unescape_yaml_scalar(val_raw).trim().to_lowercase();
+                                fm.pinned = matches!(pv.as_str(), "true" | "1" | "yes");
                             }
                             "order" | "board_order" => {
-                                if let Ok(ord) = strip_quotes(val_raw).trim().parse::<i64>() {
+                                let ov = unescape_yaml_scalar(val_raw);
+                                if let Ok(ord) = ov.trim().parse::<i64>() {
                                     fm.board_order = Some(ord);
                                 }
                             }
                             _ => {
-                                fm.extra_lines
-                                    .push((key_raw.to_string(), val_raw.to_string()));
+                                if val_raw.is_empty() {
+                                    fm.raw_yaml_extra.push(raw_line.to_string());
+                                } else {
+                                    fm.extra_lines
+                                        .push((key_raw.to_string(), unescape_yaml_scalar(val_raw)));
+                                }
                             }
                         }
                     }
@@ -272,6 +327,10 @@ impl NoteDocument {
                     out.push_str(&format!("{key}: {}\n", yaml_scalar(v)));
                 }
             }
+        }
+        for raw_line in &self.frontmatter.raw_yaml_extra {
+            out.push_str(raw_line);
+            out.push('\n');
         }
         out.push_str("---\n\n");
         let body_lf = self.body.replace("\r\n", "\n").replace('\r', "\n");
@@ -365,5 +424,20 @@ mod tests {
         let mut cleared = doc;
         cleared.frontmatter.board_order = None;
         assert!(!cleared.serialize().contains("order:"));
+    }
+
+    #[test]
+    fn lossless_yaml_preserves_comments_nested_blocks_and_quoting() {
+        let raw = "---\n# project metadata\ntitle: \"Plan: v1 #draft\"\nstatus: Todo\ntags: [core]\nmeta:\n  owner: Alice\n  items:\n    - one\n    - two\n---\nBody\n";
+        let doc = NoteDocument::parse(raw, "fallback");
+        assert_eq!(doc.frontmatter.title, "Plan: v1 #draft");
+
+        let out = doc.serialize();
+        assert!(out.contains("# project metadata\n"));
+        assert!(out.contains("title: \"Plan: v1 #draft\"\n"));
+        assert!(out.contains("meta:\n  owner: Alice\n  items:\n    - one\n    - two\n"));
+
+        let reparsed = NoteDocument::parse(&out, "fallback");
+        assert_eq!(reparsed.frontmatter, doc.frontmatter);
     }
 }

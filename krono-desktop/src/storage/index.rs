@@ -1674,6 +1674,7 @@ mod tests {
                 pinned: false,
                 board_order: None,
                 extra_lines: vec![],
+                raw_yaml_extra: vec![],
             },
             body: "Быстрый нативный редактор заметок со ссылкой на [[Дорожная карта]].".into(),
         };

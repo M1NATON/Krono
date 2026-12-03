@@ -33,6 +33,7 @@ pub struct SplitNoteState {
     pub focus_body_next: bool,
 }
 
+#[allow(clippy::large_enum_variant)]
 pub enum SplitContent {
     Note(SplitNoteState),
     Collection(Box<CollectionEditorState>),

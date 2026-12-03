@@ -996,8 +996,18 @@ impl eframe::App for KronoApp {
                 _ => None,
             };
             if let Some(period) = target {
-                while frame_start.elapsed() < period {
-                    std::thread::yield_now();
+                let spin_margin = Duration::from_micros(1_500);
+                loop {
+                    let elapsed = frame_start.elapsed();
+                    if elapsed >= period {
+                        break;
+                    }
+                    let remaining = period - elapsed;
+                    if remaining > spin_margin {
+                        std::thread::sleep(remaining - spin_margin);
+                    } else {
+                        std::thread::yield_now();
+                    }
                 }
             }
         }

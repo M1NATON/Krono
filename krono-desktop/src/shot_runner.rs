@@ -551,6 +551,7 @@ impl KronoApp {
                 pinned: true,
                 board_order: None,
                 extra_lines: Vec::new(),
+                raw_yaml_extra: Vec::new(),
             },
             body: "## Рабочее пространство\n\n- [x] Быстрая иерархия дневника по годам и месяцам\n- [x] Модальное окно создания с пресетами\n- [ ] Этап 6: кроссплатформенный krono-web\n\nСмотри также [[Architecture]] и [[Дорожная карта]].\n".into(),
         };
@@ -655,6 +656,7 @@ impl KronoApp {
                 pinned: true,
                 board_order: None,
                 extra_lines: Vec::new(),
+                raw_yaml_extra: Vec::new(),
             },
             body: "## Визуальный обзор\n\n![Архитектура Krono](assets/demo.png)\n\n## Связанная доска задач\n\n![[projects/tasks.board.json]]\n\n- [x] Контраст модального окна\n- [x] Приоритет слоёв и связи Canvas\n".into(),
         };
@@ -731,6 +733,7 @@ impl KronoApp {
                 pinned: false,
                 board_order: None,
                 extra_lines: Vec::new(),
+                raw_yaml_extra: Vec::new(),
             },
             body: "## Задачи дня\n\n- [ ] Закрыть ревью Smart-фильтров и Saved Views @2026-11-18 !high #ui\n- [ ] Собрать релиз Krono под Windows и проверить иконки @2026-11-20 !med #release\n- [ ] Документировать архитектуру Canvas Marquee @2026-11-25 !low #canvas\n- [x] Перенести доски дневника в daily/boards/2026/11\n\n## Связи\n\nСмотри [[Architecture]] и [[Задачи релиза]].\n".into(),
         };
@@ -1094,6 +1097,7 @@ impl KronoApp {
                 pinned: true,
                 board_order: None,
                 extra_lines: Vec::new(),
+                raw_yaml_extra: Vec::new(),
             },
             body: concat!(
                 "# Local-First Workspace\n\n",

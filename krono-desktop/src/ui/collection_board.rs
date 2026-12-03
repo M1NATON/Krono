@@ -17,8 +17,8 @@ use eframe::egui::{
 };
 use krono_core::{
     collection::{
-        compare_records, record_matches_smart_filter, strip_link_target, ColorToken, ColumnDef,
-        ColumnType, RecordItem, SortDirection,
+        compare_records, record_matches_min_number, record_matches_smart_filter, strip_link_target,
+        ColorToken, ColumnDef, ColumnType, RecordItem, SortDirection,
     },
     daily::SimpleDate,
     markdown::card_preview_excerpt,
@@ -104,6 +104,21 @@ pub fn render_custom_board(
         .select_filter
         .as_ref()
         .map(|(c, o)| (c.as_str(), o.as_str()));
+    let min_num_filter = state
+        .min_number_filter
+        .as_ref()
+        .map(|(c, v)| (c.as_str(), *v));
+    let genre_filter = state.genre_filter.as_deref();
+    let genres_col = state
+        .doc
+        .columns
+        .iter()
+        .find(|c| {
+            c.id == "genres"
+                || c.name.eq_ignore_ascii_case("жанры")
+                || c.name.eq_ignore_ascii_case("genres")
+        })
+        .map(|c| c.id.clone());
     for rec in &state.doc.records {
         if !record_matches_smart_filter(
             rec,
@@ -113,11 +128,28 @@ pub fn render_custom_board(
             state.tag_filter.as_deref(),
             sel_filter,
             today,
-        ) || !crate::ui::collection_gallery::record_matches_media_category(
-            rec,
-            state.media_category_filter.as_deref(),
-        ) {
+        ) || !record_matches_min_number(rec, min_num_filter)
+            || !crate::ui::collection_gallery::record_matches_media_category(
+                rec,
+                state.media_category_filter.as_deref(),
+            )
+        {
             continue;
+        }
+        if let Some(gf) = genre_filter {
+            let Some(gcol) = genres_col.as_deref() else {
+                continue;
+            };
+            let gf_low = gf.trim().to_lowercase();
+            let matches_genre = rec.values.get(gcol).is_some_and(|v| {
+                v.as_text().split([',', ';', '/']).any(|part| {
+                    krono_core::collection::normalize_genre_label(part, is_ru).to_lowercase()
+                        == gf_low
+                })
+            });
+            if !matches_genre {
+                continue;
+            }
         }
         let raw_val = rec
             .values

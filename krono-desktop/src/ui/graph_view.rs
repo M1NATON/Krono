@@ -53,6 +53,7 @@ pub struct GraphState {
     pub viewport: Viewport2D,
     pub needs_fit: bool,
     pub dragging_idx: Option<usize>,
+    drag_candidate: Option<(usize, Pos2)>,
     pub selected_path: Option<String>,
     pub hovered_idx: Option<usize>,
     pub filter_query: String,
@@ -77,6 +78,7 @@ impl Default for GraphState {
             viewport: Viewport2D::default(),
             needs_fit: true,
             dragging_idx: None,
+            drag_candidate: None,
             selected_path: None,
             hovered_idx: None,
             filter_query: String::new(),
@@ -243,6 +245,7 @@ impl GraphState {
         self.nodes = nodes;
         self.edges = edges;
         self.dragging_idx = None;
+        self.drag_candidate = None;
         self.hovered_idx = None;
 
         if !had_existing {
@@ -712,15 +715,26 @@ pub fn render_graph_view(
     }
     state.hovered_idx = hovered;
 
+    const DRAG_THRESHOLD: f32 = 5.0;
     if primary_pressed {
         if let Some(hi) = hovered {
-            state.dragging_idx = Some(hi);
+            state.drag_candidate = raw_pointer_pos.map(|mp| (hi, mp));
             state.selected_path = Some(state.nodes[hi].path.clone());
-            state.energy = state.energy.max(0.35);
         }
     }
-    if !primary_down {
+    if primary_down {
+        if state.dragging_idx.is_none() {
+            if let (Some((ci, start_mp)), Some(mp)) = (state.drag_candidate, raw_pointer_pos) {
+                if mp.distance(start_mp) >= DRAG_THRESHOLD {
+                    state.dragging_idx = Some(ci);
+                    state.drag_candidate = None;
+                    state.energy = state.energy.max(0.35);
+                }
+            }
+        }
+    } else {
         state.dragging_idx = None;
+        state.drag_candidate = None;
     }
 
     if let Some(di) = state.dragging_idx {
@@ -1181,7 +1195,13 @@ pub fn render_graph_view(
 
     // 5. Floating Bottom-Left Selected Node Preview Card
     if let Some(sel_path) = state.selected_path.clone() {
-        if let Some(sel_node) = state.nodes.iter().find(|n| n.path == sel_path).cloned() {
+        if let Some(sel_node) = state
+            .nodes
+            .iter()
+            .enumerate()
+            .find(|(i, n)| layout_mask[*i] && n.path == sel_path)
+            .map(|(_, n)| n.clone())
+        {
             let card_w = 248.0_f32.min((canvas_rect.width() - 184.0).max(168.0));
             let card_h = 84.0;
             let card_rect = Rect::from_min_size(

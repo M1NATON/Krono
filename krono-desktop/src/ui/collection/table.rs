@@ -571,17 +571,38 @@ pub(super) fn render_inline_field_cell(
             }
         }
         ColumnType::Number => {
-            let mut txt = rec.values.get(&col.id).map(FieldValue::as_text).unwrap_or_default();
+            let num_id = cell_id.with("num");
+            let buf_id = num_id.with("edit_buf");
+            let is_focused = ui.ctx().memory(|m| m.has_focus(num_id));
+            let mut txt = if is_focused {
+                ui.ctx()
+                    .data(|d| d.get_temp::<String>(buf_id))
+                    .unwrap_or_else(|| {
+                        rec.values
+                            .get(&col.id)
+                            .map(FieldValue::as_text)
+                            .unwrap_or_default()
+                    })
+            } else {
+                rec.values
+                    .get(&col.id)
+                    .map(FieldValue::as_text)
+                    .unwrap_or_default()
+            };
             let r = ui.add(
                 egui::TextEdit::singleline(&mut txt)
-                    .id(cell_id.with("num"))
+                    .id(num_id)
                     .frame(egui::Frame::NONE)
                     .hint_text("0")
                     .font(font_mono(12.5))
                     .text_color(p.text_primary)
                     .desired_width(max_w),
             );
+            if r.gained_focus() {
+                ui.ctx().data_mut(|d| d.insert_temp(buf_id, txt.clone()));
+            }
             if r.changed() {
+                ui.ctx().data_mut(|d| d.insert_temp(buf_id, txt.clone()));
                 let clean = txt.trim();
                 if clean.is_empty() {
                     rec.values.remove(&col.id);
@@ -592,6 +613,9 @@ pub(super) fn render_inline_field_cell(
                         .insert(col.id.clone(), FieldValue::Text(clean.to_string()));
                 }
                 changed = true;
+            }
+            if r.lost_focus() {
+                ui.ctx().data_mut(|d| d.remove::<String>(buf_id));
             }
         }
         ColumnType::Checkbox => {

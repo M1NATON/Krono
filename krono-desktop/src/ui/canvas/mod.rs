@@ -98,7 +98,23 @@ pub fn render_canvas_view(
 
     let mut dirty = false;
 
-    // Keyboard shortcuts: Delete/Backspace, Ctrl+Z/Y, Ctrl+D Duplicate, Ctrl+F Search, Arrow Nudging
+    // Ctrl+F toggles Canvas search even while editing a card or focused in the search box
+    if !state.file_picker_open && state.convert_card_modal.is_none() {
+        let toggle_search = ctx.input_mut(|i| {
+            i.modifiers.command
+                && !i.modifiers.shift
+                && !i.modifiers.alt
+                && i.consume_key(egui::Modifiers::COMMAND, egui::Key::F)
+        });
+        if toggle_search {
+            state.search_open = !state.search_open;
+            if state.search_open {
+                state.editing_node_id = None;
+            }
+        }
+    }
+
+    // Keyboard shortcuts: Delete/Backspace, Ctrl+Z/Y, Ctrl+D Duplicate, Arrow Nudging
     if state.editing_node_id.is_none()
         && !state.file_picker_open
         && state.convert_card_modal.is_none()
@@ -108,16 +124,13 @@ pub fn render_canvas_view(
         let mut redo_hit = false;
         let mut dup_hit = false;
         let mut del_hit = false;
-        let mut search_hit = false;
         let mut marquee_hit = false;
         let mut nudge = Vec2::ZERO;
 
         ctx.input(|i| {
             let cmd = i.modifiers.command;
             let shift = i.modifiers.shift;
-            if cmd && i.key_pressed(egui::Key::F) {
-                search_hit = true;
-            } else if cmd && !shift && i.key_pressed(egui::Key::Z) {
+            if cmd && !shift && i.key_pressed(egui::Key::Z) {
                 undo_hit = true;
             } else if (cmd && shift && i.key_pressed(egui::Key::Z))
                 || (cmd && i.key_pressed(egui::Key::Y))
@@ -152,9 +165,7 @@ pub fn render_canvas_view(
             }
         });
 
-        if search_hit {
-            state.search_open = !state.search_open;
-        } else if marquee_hit {
+        if marquee_hit {
             state.marquee_mode = !state.marquee_mode;
         } else if (undo_hit && state.undo())
             || (redo_hit && state.redo())

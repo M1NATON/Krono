@@ -909,6 +909,7 @@ impl KronoApp {
                     }
                 }
                 TmdbEvent::Details {
+                    target_collection_path,
                     target_status,
                     fallback,
                     result,
@@ -917,6 +918,11 @@ impl KronoApp {
                         .tmdb_ui
                         .pending_add_keys
                         .remove(&fallback.tmdb_id);
+                    if target_collection_path.is_some()
+                        && self.active_collection.path != target_collection_path
+                    {
+                        continue;
+                    }
                     let details = match result {
                         Ok(d) => *d,
                         Err(_) => TmdbMediaDetails {
@@ -1102,6 +1108,7 @@ impl KronoApp {
                 self.tmdb_tx.clone(),
                 token.to_string(),
                 item,
+                self.active_collection.path.clone(),
                 status_opt,
                 self.config.language,
                 self.config.effective_tmdb_language(),

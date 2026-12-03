@@ -70,6 +70,7 @@ pub enum TmdbEvent {
         result: Result<Vec<BookSearchItem>, String>,
     },
     Details {
+        target_collection_path: Option<String>,
         target_status: String,
         fallback: Box<TmdbSearchItem>,
         result: Result<Box<TmdbMediaDetails>, String>,
@@ -158,11 +159,13 @@ pub fn spawn_search_multi(
         });
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn spawn_fetch_details(
     ctx: egui::Context,
     tx: mpsc::Sender<TmdbEvent>,
     token: String,
     item: TmdbSearchItem,
+    target_collection_path: Option<String>,
     target_status: String,
     lang: Lang,
     tmdb_lang: &'static str,
@@ -172,6 +175,7 @@ pub fn spawn_fetch_details(
         .spawn(move || {
             let res = fetch_details_sync(&token, &item, lang, tmdb_lang);
             let _ = tx.send(TmdbEvent::Details {
+                target_collection_path,
                 target_status,
                 fallback: Box::new(item),
                 result: res.map(Box::new),

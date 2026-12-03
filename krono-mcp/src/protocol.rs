@@ -30,7 +30,13 @@ fn jsonrpc_err(id: Value, code: i64, message: impl Into<String>) -> String {
 pub fn handle_json_line(line: &str, sandbox: &VaultSandbox) -> Option<String> {
     let msg: Value = match serde_json::from_str(line) {
         Ok(v) => v,
-        Err(e) => return Some(jsonrpc_err(Value::Null, -32700, format!("Parse error: {e}"))),
+        Err(e) => {
+            return Some(jsonrpc_err(
+                Value::Null,
+                -32700,
+                format!("Parse error: {e}"),
+            ))
+        }
     };
 
     let obj = match msg.as_object() {
@@ -69,7 +75,10 @@ pub fn handle_json_line(line: &str, sandbox: &VaultSandbox) -> Option<String> {
             }),
         )),
         "ping" => Some(jsonrpc_ok(req_id, json!({}))),
-        "tools/list" => Some(jsonrpc_ok(req_id, json!({ "tools": build_tool_list(sandbox) }))),
+        "tools/list" => Some(jsonrpc_ok(
+            req_id,
+            json!({ "tools": build_tool_list(sandbox) }),
+        )),
         "tools/call" => Some(handle_tools_call(req_id, &params, sandbox)),
         _ => Some(jsonrpc_err(
             req_id,
@@ -197,7 +206,10 @@ fn handle_tools_call(req_id: Value, params: &Value, sandbox: &VaultSandbox) -> S
     let Some(name) = params.get("name").and_then(Value::as_str) else {
         return jsonrpc_err(req_id, -32602, "Missing params.name");
     };
-    let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+    let args = params
+        .get("arguments")
+        .cloned()
+        .unwrap_or_else(|| json!({}));
 
     let result = match name {
         "list_files" => {
@@ -280,11 +292,8 @@ mod tests {
 
     fn temp_vault() -> PathBuf {
         let id = PROTO_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "krono_mcp_proto_{}_{}",
-            std::process::id(),
-            id
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("krono_mcp_proto_{}_{}", std::process::id(), id));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("notes")).unwrap();
         fs::write(dir.join("notes/hello.md"), "# Hello\nWorld\n").unwrap();

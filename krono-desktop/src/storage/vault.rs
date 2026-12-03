@@ -11,8 +11,8 @@ use krono_core::{
     markdown::rewrite_wikilinks,
     note::{normalize_tags, Frontmatter, NoteDocument, NoteStatus},
     path::{
-        slugify_title, unique_note_path, unique_vault_path, validate_rel_path,
-        validate_vault_path, vault_file_stem, VaultFileKind,
+        slugify_title, unique_note_path, unique_vault_path, validate_rel_path, validate_vault_path,
+        vault_file_stem, VaultFileKind,
     },
     templates::{english_lesson_template, render_template, sanitize_template_id, TemplateVars},
 };
@@ -189,7 +189,11 @@ fn split_folder_and_title(raw_input: &str) -> (Option<String>, String) {
     }
 }
 
-pub fn note_preset_body(preset_id: &str, title: &str, lang: Lang) -> (Option<NoteStatus>, Vec<String>, String) {
+pub fn note_preset_body(
+    preset_id: &str,
+    title: &str,
+    lang: Lang,
+) -> (Option<NoteStatus>, Vec<String>, String) {
     match (preset_id, lang) {
         ("meeting", Lang::Ru) => (
             None,
@@ -341,11 +345,12 @@ pub fn create_note_with_preset(
     if let Some(custom_id) = preset_id.strip_prefix("custom:") {
         let raw = read_custom_template(vault_dir, custom_id)?;
         let now = chrono::Local::now().date_naive();
-        let today = SimpleDate::from_ymd(now.year(), now.month(), now.day()).unwrap_or(SimpleDate {
-            year: 2026,
-            month: 1,
-            day: 1,
-        });
+        let today =
+            SimpleDate::from_ymd(now.year(), now.month(), now.day()).unwrap_or(SimpleDate {
+                year: 2026,
+                month: 1,
+                day: 1,
+            });
         let date_str = today.format_iso();
         let month_str = format_daily_month_title(lang, today.year, today.month);
         let rendered = render_template(
@@ -368,7 +373,14 @@ pub fn create_note_with_preset(
         );
     }
     let (status, tags, body) = note_preset_body(preset_id, &title, lang);
-    create_note_with_tags(vault_dir, raw_title_or_path, status, tags, &body, existing_paths)
+    create_note_with_tags(
+        vault_dir,
+        raw_title_or_path,
+        status,
+        tags,
+        &body,
+        existing_paths,
+    )
 }
 
 pub fn create_language_lesson_note(
@@ -381,7 +393,14 @@ pub fn create_language_lesson_note(
     let (_, title) = split_folder_and_title(raw_title_or_path);
     let (tags, body) =
         krono_core::templates::language_lesson_template(&title, study_language, lang == Lang::Ru);
-    create_note_with_tags(vault_dir, raw_title_or_path, None, tags, &body, existing_paths)
+    create_note_with_tags(
+        vault_dir,
+        raw_title_or_path,
+        None,
+        tags,
+        &body,
+        existing_paths,
+    )
 }
 
 pub fn rename_note(
@@ -397,9 +416,7 @@ pub fn rename_note(
         return Err("title cannot be empty".to_string());
     }
 
-    let folder = clean_old
-        .rsplit_once('/')
-        .map(|(dir, _)| dir.to_string());
+    let folder = clean_old.rsplit_once('/').map(|(dir, _)| dir.to_string());
 
     let mut filtered_existing = existing_paths.clone();
     filtered_existing.remove(&clean_old);
@@ -645,7 +662,13 @@ pub fn ensure_daily_hubs_for_date(
                 Lang::Ru => format!("# {year_title}\n\n## Месяцы\n{month_bullet}\n"),
                 Lang::En => format!("# {year_title}\n\n## Months\n{month_bullet}\n"),
             };
-            (NoteDocument { frontmatter: fm, body: heading }, false)
+            (
+                NoteDocument {
+                    frontmatter: fm,
+                    body: heading,
+                },
+                false,
+            )
         }
     };
     let mut year_changed = !year_existed;
@@ -674,11 +697,17 @@ pub fn ensure_daily_hubs_for_date(
                 Lang::Ru => format!(
                     "# {month_title}\n\nГод: [[{year_title}]]\n\n## Дни месяца\n{day_bullet}\n"
                 ),
-                Lang::En => format!(
-                    "# {month_title}\n\nYear: [[{year_title}]]\n\n## Days\n{day_bullet}\n"
-                ),
+                Lang::En => {
+                    format!("# {month_title}\n\nYear: [[{year_title}]]\n\n## Days\n{day_bullet}\n")
+                }
             };
-            (NoteDocument { frontmatter: fm, body }, false)
+            (
+                NoteDocument {
+                    frontmatter: fm,
+                    body,
+                },
+                false,
+            )
         }
     };
     let mut month_changed = !month_existed;
@@ -869,8 +898,12 @@ pub fn rename_collection(
     let mut filtered_existing = existing_paths.clone();
     filtered_existing.remove(&clean_old);
 
-    let new_rel_path =
-        unique_vault_path(folder.as_deref(), clean_title, kind.extension(), &filtered_existing);
+    let new_rel_path = unique_vault_path(
+        folder.as_deref(),
+        clean_title,
+        kind.extension(),
+        &filtered_existing,
+    );
     doc.title = clean_title.to_string();
 
     if new_rel_path == clean_old {
@@ -895,8 +928,12 @@ pub fn duplicate_collection(
     let (mut doc, _, _, _) = read_collection(vault_dir, &clean)?;
     let folder = clean.rsplit_once('/').map(|(d, _)| d.to_string());
     let copy_title = format!("{} (Copy)", doc.title);
-    let new_rel =
-        unique_vault_path(folder.as_deref(), &copy_title, kind.extension(), existing_paths);
+    let new_rel = unique_vault_path(
+        folder.as_deref(),
+        &copy_title,
+        kind.extension(),
+        existing_paths,
+    );
     doc.title = copy_title;
     let (modified, size) = save_collection(vault_dir, &new_rel, &doc)?;
     Ok((new_rel, doc, modified, size, kind))
@@ -940,7 +977,11 @@ pub fn read_canvas(vault_dir: &Path, rel_path: &str) -> Result<(CanvasDoc, i64, 
     Ok((doc, modified, size))
 }
 
-pub fn save_canvas(vault_dir: &Path, rel_path: &str, doc: &CanvasDoc) -> Result<(i64, u64), String> {
+pub fn save_canvas(
+    vault_dir: &Path,
+    rel_path: &str,
+    doc: &CanvasDoc,
+) -> Result<(i64, u64), String> {
     let (_, kind) = validate_vault_path(rel_path)?;
     if kind != VaultFileKind::Canvas {
         return Err(format!("not a canvas file: {rel_path}"));
@@ -1172,7 +1213,8 @@ pub fn migrate_diary_hierarchy(vault_dir: &Path, lang: Lang) -> Result<usize, St
             if let Some(first_nl) = doc.body.find('\n') {
                 let first_line = doc.body[..first_nl].trim_start();
                 if first_line.starts_with('#') {
-                    doc.body.insert_str(first_nl + 1, &format!("\n{month_lbl}\n"));
+                    doc.body
+                        .insert_str(first_nl + 1, &format!("\n{month_lbl}\n"));
                 } else {
                     doc.body = format!("{month_lbl}\n\n{}", doc.body);
                 }
@@ -1210,25 +1252,26 @@ pub fn migrate_diary_hierarchy(vault_dir: &Path, lang: Lang) -> Result<usize, St
     }
 
     // 2. Organize diary Kanban boards under daily/boards/YYYY/MM/ (or daily/boards/ if undated)
-    let board_candidates: Vec<(DiskFileInfo, CollectionDoc, String)> = list_collection_files(vault_dir)
-        .into_iter()
-        .filter(|c| c.kind == VaultFileKind::Board && c.rel_path.starts_with("daily/"))
-        .filter_map(|c| {
-            let Ok((doc, _, _, _)) = read_collection(vault_dir, &c.rel_path) else {
-                return None;
-            };
-            let target_dir = match infer_diary_board_ym(&c.rel_path, &doc) {
-                Some((y, m)) => format!("daily/boards/{y:04}/{m:02}"),
-                None => "daily/boards".to_string(),
-            };
-            let cur_dir = c.rel_path.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
-            if cur_dir == target_dir {
-                None
-            } else {
-                Some((c, doc, target_dir))
-            }
-        })
-        .collect();
+    let board_candidates: Vec<(DiskFileInfo, CollectionDoc, String)> =
+        list_collection_files(vault_dir)
+            .into_iter()
+            .filter(|c| c.kind == VaultFileKind::Board && c.rel_path.starts_with("daily/"))
+            .filter_map(|c| {
+                let Ok((doc, _, _, _)) = read_collection(vault_dir, &c.rel_path) else {
+                    return None;
+                };
+                let target_dir = match infer_diary_board_ym(&c.rel_path, &doc) {
+                    Some((y, m)) => format!("daily/boards/{y:04}/{m:02}"),
+                    None => "daily/boards".to_string(),
+                };
+                let cur_dir = c.rel_path.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
+                if cur_dir == target_dir {
+                    None
+                } else {
+                    Some((c, doc, target_dir))
+                }
+            })
+            .collect();
 
     if !board_candidates.is_empty() {
         let mut existing: HashSet<String> = list_vault_files(vault_dir)
@@ -1237,11 +1280,7 @@ pub fn migrate_diary_hierarchy(vault_dir: &Path, lang: Lang) -> Result<usize, St
             .collect();
 
         for (info, doc, target_dir) in board_candidates {
-            let file_name = info
-                .rel_path
-                .rsplit('/')
-                .next()
-                .unwrap_or(&info.rel_path);
+            let file_name = info.rel_path.rsplit('/').next().unwrap_or(&info.rel_path);
             let direct_target = format!("{target_dir}/{file_name}");
             let new_path = if !existing.contains(&direct_target)
                 && !full_vault_path(vault_dir, &direct_target)
@@ -1445,7 +1484,10 @@ mod tests {
                 .unwrap();
         assert_eq!(count, 2);
         assert_eq!(updated.len(), 1);
-        assert!(updated[0].1.body.contains("See [[New Name]] and [[New Name|Alias]]."));
+        assert!(updated[0]
+            .1
+            .body
+            .contains("See [[New Name]] and [[New Name|Alias]]."));
         assert!(updated[0].1.body.contains("```\n[[Old Name]]\n```"));
 
         let _ = fs::remove_dir_all(&dir);
@@ -1478,8 +1520,8 @@ mod tests {
 
     #[test]
     fn soft_delete_fails_without_removing_original_when_trash_blocked() {
-        let dir = std::env::temp_dir()
-            .join(format!("krono_vault_trash_blocked_{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("krono_vault_trash_blocked_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
 
@@ -1494,8 +1536,7 @@ mod tests {
 
     #[test]
     fn creates_renames_duplicates_and_trashes_collections() {
-        let dir =
-            std::env::temp_dir().join(format!("krono_vault_col_crud_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("krono_vault_col_crud_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
 
@@ -1542,14 +1583,20 @@ mod tests {
 
     #[test]
     fn creates_renames_duplicates_and_trashes_canvases() {
-        let dir = std::env::temp_dir().join(format!("krono_vault_canvas_crud_{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("krono_vault_canvas_crud_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
 
         let existing = HashSet::new();
-        let (path, mut doc, _, _) =
-            create_canvas_preset(&dir, "youtube/Сценарий ролика", "storyboard", true, &existing)
-                .unwrap();
+        let (path, mut doc, _, _) = create_canvas_preset(
+            &dir,
+            "youtube/Сценарий ролика",
+            "storyboard",
+            true,
+            &existing,
+        )
+        .unwrap();
         assert_eq!(path, "youtube/сценарий-ролика.canvas");
 
         doc.add_file_node(120.0, 40.0, "old.md", None);
@@ -1606,16 +1653,26 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
 
         let mut existing = HashSet::new();
-        let (p1, _, sz1) =
-            save_image_bytes_to_assets(&dir, "Скрин экрана", "PNG", b"\x89PNG\r\n\x1a\n123", &existing)
-                .unwrap();
+        let (p1, _, sz1) = save_image_bytes_to_assets(
+            &dir,
+            "Скрин экрана",
+            "PNG",
+            b"\x89PNG\r\n\x1a\n123",
+            &existing,
+        )
+        .unwrap();
         assert_eq!(p1, "assets/скрин-экрана.png");
         assert_eq!(sz1, 11);
         existing.insert(p1.clone());
 
-        let (p2, _, _) =
-            save_image_bytes_to_assets(&dir, "Скрин экрана", ".png", b"\x89PNG\r\n\x1a\n456", &existing)
-                .unwrap();
+        let (p2, _, _) = save_image_bytes_to_assets(
+            &dir,
+            "Скрин экрана",
+            ".png",
+            b"\x89PNG\r\n\x1a\n456",
+            &existing,
+        )
+        .unwrap();
         assert_eq!(p2, "assets/скрин-экрана-2.png");
         assert!(dir.join(&p1).exists());
         assert!(dir.join(&p2).exists());
@@ -1677,7 +1734,11 @@ mod tests {
         let (migrated_board, _, _, _) =
             read_collection(&dir, "daily/boards/2026/11/tasks.board.json").unwrap();
         assert_eq!(
-            migrated_board.records[0].values.get(&nl_id).unwrap().as_text(),
+            migrated_board.records[0]
+                .values
+                .get(&nl_id)
+                .unwrap()
+                .as_text(),
             "daily/2026/11/2026-11-20.md"
         );
 
@@ -1750,7 +1811,9 @@ pub fn list_vault_folders(vault_dir: &Path) -> Vec<String> {
             if name.starts_with('.') {
                 return false;
             }
-            if e.depth() == 1 && (name.eq_ignore_ascii_case("assets") || name.eq_ignore_ascii_case("daily")) {
+            if e.depth() == 1
+                && (name.eq_ignore_ascii_case("assets") || name.eq_ignore_ascii_case("daily"))
+            {
                 return false;
             }
             true
@@ -1782,7 +1845,10 @@ pub fn create_vault_folder(
         return Err("folder name cannot be empty".to_string());
     }
     let parent_clean = parent.trim().trim_matches('/').replace('\\', "/");
-    if parent_clean.split('/').any(|s| s == ".." || s.starts_with('.')) {
+    if parent_clean
+        .split('/')
+        .any(|s| s == ".." || s.starts_with('.'))
+    {
         return Err("invalid parent folder".to_string());
     }
     let rel = if parent_clean.is_empty() {
@@ -1889,11 +1955,8 @@ mod move_tests {
     #[test]
     fn moves_notes_boards_and_encrypted_files_between_folders() {
         let id = MOVE_TEST_ID.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "krono_move_test_{}_{}",
-            std::process::id(),
-            id
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("krono_move_test_{}_{}", std::process::id(), id));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("work")).unwrap();
         fs::write(dir.join("note.md"), "# Note\n").unwrap();
@@ -1941,11 +2004,8 @@ mod move_tests {
     #[test]
     fn purge_vault_file_removes_plaintext_without_leaving_trash_copy() {
         let id = MOVE_TEST_ID.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "krono_purge_test_{}_{}",
-            std::process::id(),
-            id
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("krono_purge_test_{}_{}", std::process::id(), id));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("notes/nested")).unwrap();
         fs::write(dir.join("notes/nested/secret.md"), "top secret plaintext\n").unwrap();

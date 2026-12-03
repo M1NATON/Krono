@@ -57,9 +57,9 @@ impl KronoApp {
                 self.active_canvas.dirty = false;
                 self.active_canvas.external_conflict = false;
                 self.active_canvas.last_edit_at = None;
-                let _ = self
-                    .index
-                    .upsert_canvas(&rel_path, &self.active_canvas.doc, modified, size);
+                let _ =
+                    self.index
+                        .upsert_canvas(&rel_path, &self.active_canvas.doc, modified, size);
                 self.reload_dirty_caches(super::DirtyCaches::CANVAS_SAVE);
                 self.refresh_document_derivations();
                 self.refresh_embedded_boards();
@@ -78,9 +78,9 @@ impl KronoApp {
         let _write_guard = self.watcher.scoped_write();
         match save_canvas(&self.config.vault_dir, &copy_rel, &self.active_canvas.doc) {
             Ok((modified, size)) => {
-                let _ = self
-                    .index
-                    .upsert_canvas(&copy_rel, &self.active_canvas.doc, modified, size);
+                let _ =
+                    self.index
+                        .upsert_canvas(&copy_rel, &self.active_canvas.doc, modified, size);
                 self.active_canvas.dirty = false;
                 self.active_canvas.external_conflict = false;
                 self.open_canvas(&sel);
@@ -191,7 +191,6 @@ impl KronoApp {
             Err(e) => self.push_toast(e, ToastKind::Error),
         }
     }
-
 
     pub(super) fn insert_markdown_into_current_note(&mut self, ctx: &egui::Context, snippet: &str) {
         if self.selected_path.is_none() {
@@ -343,7 +342,10 @@ impl KronoApp {
             }
         }
         let s = strings(self.config.language);
-        self.push_toast(format!("{} ({rel_path})", s.toast_image_inserted), ToastKind::Success);
+        self.push_toast(
+            format!("{} ({rel_path})", s.toast_image_inserted),
+            ToastKind::Success,
+        );
     }
 
     pub(super) fn spawn_image_picker(&mut self, ctx: &egui::Context, target: ImagePickTarget) {
@@ -362,7 +364,11 @@ impl KronoApp {
         });
     }
 
-    pub(super) fn try_paste_image_from_clipboard(&mut self, ctx: &egui::Context, warn_if_empty: bool) {
+    pub(super) fn try_paste_image_from_clipboard(
+        &mut self,
+        ctx: &egui::Context,
+        warn_if_empty: bool,
+    ) {
         let target = if self.view_mode == ViewMode::Canvas && self.active_canvas.path.is_some() {
             ImagePickTarget::Canvas
         } else if self.view_mode == ViewMode::Editor && self.selected_path.is_some() {
@@ -390,14 +396,7 @@ impl KronoApp {
                         Ok((rel_path, modified, size)) => {
                             let dims = Some((img.width as u32, img.height as u32));
                             self.handle_imported_image(
-                                ctx,
-                                target,
-                                rel_path,
-                                &png_bytes,
-                                modified,
-                                size,
-                                dims,
-                                0,
+                                ctx, target, rel_path, &png_bytes, modified, size, dims, 0,
                             );
                             ctx.request_repaint();
                         }
@@ -421,14 +420,7 @@ impl KronoApp {
                     Ok((rel_path, bytes, modified, size)) => {
                         let dims = image_dimensions_from_bytes(&bytes);
                         self.handle_imported_image(
-                            ctx,
-                            target,
-                            rel_path,
-                            &bytes,
-                            modified,
-                            size,
-                            dims,
-                            imported,
+                            ctx, target, rel_path, &bytes, modified, size, dims, imported,
                         );
                         imported += 1;
                         ctx.request_repaint();
@@ -476,14 +468,7 @@ impl KronoApp {
                     Ok((rel_path, bytes, modified, size)) => {
                         let dims = image_dimensions_from_bytes(&bytes);
                         self.handle_imported_image(
-                            ctx,
-                            target,
-                            rel_path,
-                            &bytes,
-                            modified,
-                            size,
-                            dims,
-                            idx,
+                            ctx, target, rel_path, &bytes, modified, size, dims, idx,
                         );
                     }
                     Err(e) => self.push_toast(e, ToastKind::Error),
@@ -511,18 +496,17 @@ impl KronoApp {
                     .unwrap_or("dropped");
                 let existing = self.existing_paths_set();
                 let _write_guard = self.watcher.scoped_write();
-                match save_image_bytes_to_assets(&self.config.vault_dir, stem, ext, &bytes, &existing) {
+                match save_image_bytes_to_assets(
+                    &self.config.vault_dir,
+                    stem,
+                    ext,
+                    &bytes,
+                    &existing,
+                ) {
                     Ok((rel_path, modified, size)) => {
                         let dims = image_dimensions_from_bytes(&bytes);
                         self.handle_imported_image(
-                            ctx,
-                            target,
-                            rel_path,
-                            &bytes,
-                            modified,
-                            size,
-                            dims,
-                            idx,
+                            ctx, target, rel_path, &bytes, modified, size, dims, idx,
                         );
                     }
                     Err(e) => self.push_toast(e, ToastKind::Error),
@@ -530,5 +514,4 @@ impl KronoApp {
             }
         }
     }
-
 }

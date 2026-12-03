@@ -1,8 +1,6 @@
 use crate::i18n::{strings, Lang};
 use crate::storage::cover_cache::CoverCache;
-use crate::ui::collection_gallery::{
-    has_media_columns, media_creator_label, render_poster_box,
-};
+use crate::ui::collection_gallery::{has_media_columns, media_creator_label, render_poster_box};
 use crate::ui::components::{
     focus_on_modal_open, hairline_h, icon_button, normalize_tag_input, primary_button,
     secondary_button, styled_text_input, tag_autocomplete_input, tag_chip,
@@ -11,21 +9,16 @@ use crate::ui::icons::{draw_icon, paint_star, Icon};
 use crate::ui::theme::{font_body, font_medium, font_mono, font_semibold, ThemePalette};
 use crate::ui::UiAction;
 use eframe::egui::{
-    self, pos2, vec2, Align, Align2, Color32, CursorIcon, Layout, Margin,
-    CornerRadius, Sense, Stroke, Ui,
+    self, pos2, vec2, Align, Align2, Color32, CornerRadius, CursorIcon, Layout, Margin, Sense,
+    Stroke, Ui,
 };
 use krono_core::{
-    collection::{
-        strip_link_target, ChecklistItem, ColumnDef, ColumnType,
-        FieldValue, RecordItem,
-    },
+    collection::{strip_link_target, ChecklistItem, ColumnDef, ColumnType, FieldValue, RecordItem},
     note::NoteMeta,
 };
 
 use super::table::render_inline_field_cell;
-use super::widgets::{
-    column_type_icon, render_custom_checkbox,
-};
+use super::widgets::{column_type_icon, render_custom_checkbox};
 use super::CollectionEditorState;
 
 #[allow(clippy::too_many_arguments)] // Internal UI collection modal renderer
@@ -125,8 +118,14 @@ pub(super) fn render_record_detail_modal(
                             }
                             if is_media_col {
                                 if let Some(ref note_path) = linked_note_path {
-                                    if icon_button(ui, p, Icon::Document, s.col_ctx_open_note, false)
-                                        .clicked()
+                                    if icon_button(
+                                        ui,
+                                        p,
+                                        Icon::Document,
+                                        s.col_ctx_open_note,
+                                        false,
+                                    )
+                                    .clicked()
                                     {
                                         actions.push(UiAction::OpenNote(note_path.clone()));
                                         close_modal = true;
@@ -180,301 +179,329 @@ pub(super) fn render_record_detail_modal(
                         .auto_shrink([false, true])
                         .max_height(scroll_max_h)
                         .show(ui, |ui| {
-                    let mut tech_col_indices: Vec<usize> = Vec::new();
+                            let mut tech_col_indices: Vec<usize> = Vec::new();
 
-                    if use_two_cols {
-                        ui.horizontal_top(|ui| {
-                            ui.allocate_ui_with_layout(
-                                vec2(props_w, 10.0),
-                                Layout::top_down(Align::LEFT),
-                                |ui| {
-                                    render_record_props_list(
-                                        ui,
-                                        p,
-                                        lang,
-                                        is_media_col,
-                                        &media_type,
-                                        &cols_snapshot,
-                                        rec,
-                                        &mut dirty,
-                                        all_notes,
-                                        &mut modal_note_search,
-                                        actions,
-                                        &mut tech_col_indices,
-                                        props_w,
-                                    );
-                                },
-                            );
-                            ui.add_space(16.0);
-                            ui.allocate_ui_with_layout(
-                                vec2(162.0, 280.0),
-                                Layout::top_down(Align::Center),
-                                |ui| {
-                                    let poster_url = rec
-                                        .values
-                                        .get("poster_path")
-                                        .map(FieldValue::as_text)
-                                        .unwrap_or_default();
-                                    let poster_resp = render_poster_box(
-                                        ctx,
-                                        ui,
-                                        p,
-                                        cover_cache,
-                                        &poster_url,
-                                        vec2(160.0, 240.0),
-                                        10.0,
-                                    );
-                                    ui.add_space(6.0);
-                                    let btn_lbl = if poster_url.trim().is_empty() {
-                                        s.media_add_cover
-                                    } else {
-                                        s.media_change_cover
-                                    };
-                                    if (poster_resp.hovered()
-                                        || poster_url.trim().is_empty()
-                                        || editing_cover_url)
-                                        && secondary_button(ui, p, Some(Icon::Image), btn_lbl)
-                                            .clicked()
-                                    {
-                                        editing_cover_url = !editing_cover_url;
-                                    }
-                                    if editing_cover_url {
-                                        ui.add_space(4.0);
-                                        let mut url_edit = poster_url;
-                                        let r = styled_text_input(
-                                            ui,
-                                            p,
-                                            &mut url_edit,
-                                            s.media_manual_cover_url,
-                                            false,
-                                            160.0,
-                                        );
-                                        if r.changed() {
-                                            if url_edit.trim().is_empty() {
-                                                rec.values.remove("poster_path");
-                                            } else {
-                                                rec.values.insert(
-                                                    "poster_path".into(),
-                                                    FieldValue::Text(url_edit.trim().to_string()),
-                                                );
-                                            }
-                                            dirty = true;
-                                        }
-                                    }
-                                },
-                            );
-                        });
-                    } else {
-                        render_record_props_list(
-                            ui,
-                            p,
-                            lang,
-                            is_media_col,
-                            &media_type,
-                            &cols_snapshot,
-                            rec,
-                            &mut dirty,
-                            all_notes,
-                            &mut modal_note_search,
-                            actions,
-                            &mut tech_col_indices,
-                            props_w,
-                        );
-                    }
-
-                    if !tech_col_indices.is_empty() {
-                        ui.add_space(4.0);
-                        egui::CollapsingHeader::new(
-                            egui::RichText::new(s.col_tech_fields)
-                                .font(font_medium(12.0))
-                                .color(p.text_muted),
-                        )
-                        .default_open(false)
-                        .show(ui, |ui| {
-                            for idx in tech_col_indices {
-                                let col = &cols_snapshot[idx];
-                                ui.horizontal(|ui| {
+                            if use_two_cols {
+                                ui.horizontal_top(|ui| {
                                     ui.allocate_ui_with_layout(
-                                        vec2(120.0, 26.0),
-                                        Layout::left_to_right(Align::Center),
+                                        vec2(props_w, 10.0),
+                                        Layout::top_down(Align::LEFT),
                                         |ui| {
-                                            let (ir, _) =
-                                                ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
-                                            draw_icon(
-                                                ui.painter(),
-                                                ir,
-                                                column_type_icon(col.col_type),
-                                                p.text_muted,
-                                            );
-                                            ui.add_space(4.0);
-                                            ui.label(
-                                                egui::RichText::new(&col.name)
-                                                    .font(font_body(12.0))
-                                                    .color(p.text_muted),
+                                            render_record_props_list(
+                                                ui,
+                                                p,
+                                                lang,
+                                                is_media_col,
+                                                &media_type,
+                                                &cols_snapshot,
+                                                rec,
+                                                &mut dirty,
+                                                all_notes,
+                                                &mut modal_note_search,
+                                                actions,
+                                                &mut tech_col_indices,
+                                                props_w,
                                             );
                                         },
                                     );
-                                    if render_inline_field_cell(
-                                        ui,
-                                        p,
-                                        lang,
-                                        "mdl",
-                                        col,
-                                        rec,
-                                        (modal_w - 140.0).max(120.0),
-                                        all_notes,
-                                        &mut modal_note_search,
-                                        actions,
-                                    ) {
-                                        dirty = true;
+                                    ui.add_space(16.0);
+                                    ui.allocate_ui_with_layout(
+                                        vec2(162.0, 280.0),
+                                        Layout::top_down(Align::Center),
+                                        |ui| {
+                                            let poster_url = rec
+                                                .values
+                                                .get("poster_path")
+                                                .map(FieldValue::as_text)
+                                                .unwrap_or_default();
+                                            let poster_resp = render_poster_box(
+                                                ctx,
+                                                ui,
+                                                p,
+                                                cover_cache,
+                                                &poster_url,
+                                                vec2(160.0, 240.0),
+                                                10.0,
+                                            );
+                                            ui.add_space(6.0);
+                                            let btn_lbl = if poster_url.trim().is_empty() {
+                                                s.media_add_cover
+                                            } else {
+                                                s.media_change_cover
+                                            };
+                                            if (poster_resp.hovered()
+                                                || poster_url.trim().is_empty()
+                                                || editing_cover_url)
+                                                && secondary_button(
+                                                    ui,
+                                                    p,
+                                                    Some(Icon::Image),
+                                                    btn_lbl,
+                                                )
+                                                .clicked()
+                                            {
+                                                editing_cover_url = !editing_cover_url;
+                                            }
+                                            if editing_cover_url {
+                                                ui.add_space(4.0);
+                                                let mut url_edit = poster_url;
+                                                let r = styled_text_input(
+                                                    ui,
+                                                    p,
+                                                    &mut url_edit,
+                                                    s.media_manual_cover_url,
+                                                    false,
+                                                    160.0,
+                                                );
+                                                if r.changed() {
+                                                    if url_edit.trim().is_empty() {
+                                                        rec.values.remove("poster_path");
+                                                    } else {
+                                                        rec.values.insert(
+                                                            "poster_path".into(),
+                                                            FieldValue::Text(
+                                                                url_edit.trim().to_string(),
+                                                            ),
+                                                        );
+                                                    }
+                                                    dirty = true;
+                                                }
+                                            }
+                                        },
+                                    );
+                                });
+                            } else {
+                                render_record_props_list(
+                                    ui,
+                                    p,
+                                    lang,
+                                    is_media_col,
+                                    &media_type,
+                                    &cols_snapshot,
+                                    rec,
+                                    &mut dirty,
+                                    all_notes,
+                                    &mut modal_note_search,
+                                    actions,
+                                    &mut tech_col_indices,
+                                    props_w,
+                                );
+                            }
+
+                            if !tech_col_indices.is_empty() {
+                                ui.add_space(4.0);
+                                egui::CollapsingHeader::new(
+                                    egui::RichText::new(s.col_tech_fields)
+                                        .font(font_medium(12.0))
+                                        .color(p.text_muted),
+                                )
+                                .default_open(false)
+                                .show(ui, |ui| {
+                                    for idx in tech_col_indices {
+                                        let col = &cols_snapshot[idx];
+                                        ui.horizontal(|ui| {
+                                            ui.allocate_ui_with_layout(
+                                                vec2(120.0, 26.0),
+                                                Layout::left_to_right(Align::Center),
+                                                |ui| {
+                                                    let (ir, _) = ui.allocate_exact_size(
+                                                        vec2(14.0, 14.0),
+                                                        Sense::hover(),
+                                                    );
+                                                    draw_icon(
+                                                        ui.painter(),
+                                                        ir,
+                                                        column_type_icon(col.col_type),
+                                                        p.text_muted,
+                                                    );
+                                                    ui.add_space(4.0);
+                                                    ui.label(
+                                                        egui::RichText::new(&col.name)
+                                                            .font(font_body(12.0))
+                                                            .color(p.text_muted),
+                                                    );
+                                                },
+                                            );
+                                            if render_inline_field_cell(
+                                                ui,
+                                                p,
+                                                lang,
+                                                "mdl",
+                                                col,
+                                                rec,
+                                                (modal_w - 140.0).max(120.0),
+                                                all_notes,
+                                                &mut modal_note_search,
+                                                actions,
+                                            ) {
+                                                dirty = true;
+                                            }
+                                        });
                                     }
                                 });
                             }
-                        });
-                    }
 
-                    ui.add_space(10.0);
-                    // Tags row
-                    ui.horizontal_wrapped(|ui| {
-                        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-                        let mut remove_tag: Option<usize> = None;
-                        for (ti, tag) in rec.tags.iter().enumerate() {
-                            let (_, rm) = tag_chip(ui, p, tag, true);
-                            if rm {
-                                remove_tag = Some(ti);
-                            }
-                        }
-                        if let Some(ti) = remove_tag {
-                            rec.tags.remove(ti);
-                            dirty = true;
-                        }
-                        if let Some(new_tag) = tag_autocomplete_input(
-                            ui,
-                            p,
-                            lang,
-                            ("c_rec_tag_inp", &rec_id),
-                            &mut state.modal_new_tag,
-                            s.add_tag_hint,
-                            128.0,
-                            available_tags,
-                            &rec.tags,
-                        ) {
-                            let clean = normalize_tag_input(&new_tag);
-                            if !clean.is_empty()
-                                && !rec.tags.iter().any(|t| normalize_tag_input(t) == clean)
-                            {
-                                rec.tags.push(clean);
-                                dirty = true;
-                            }
-                            state.modal_new_tag.clear();
-                        }
-                    });
-
-                    ui.add_space(12.0);
-                    // Description
-                    ui.label(
-                        egui::RichText::new(s.col_record_desc)
-                            .font(font_medium(12.0))
-                            .color(p.text_muted),
-                    );
-                    ui.add_space(4.0);
-                    egui::Frame::NONE
-                        .fill(p.bg_input)
-                        .stroke(Stroke::new(1.0_f32, p.border_subtle))
-                        .corner_radius(CornerRadius::same(8))
-                        .inner_margin(Margin::same(10))
-                        .show(ui, |ui| {
-                            let ed_id = egui::Id::unique(("col_rec_desc", &rec.id));
-                            let (sc_changed, did_undo) =
-                                crate::ui::markdown_editor::handle_unicode_text_shortcuts(
+                            ui.add_space(10.0);
+                            // Tags row
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                                let mut remove_tag: Option<usize> = None;
+                                for (ti, tag) in rec.tags.iter().enumerate() {
+                                    let (_, rm) = tag_chip(ui, p, tag, true);
+                                    if rm {
+                                        remove_tag = Some(ti);
+                                    }
+                                }
+                                if let Some(ti) = remove_tag {
+                                    rec.tags.remove(ti);
+                                    dirty = true;
+                                }
+                                if let Some(new_tag) = tag_autocomplete_input(
                                     ui,
-                                    ed_id,
-                                    &mut rec.description,
-                                );
-                            let dr = ui.add(
-                                egui::TextEdit::multiline(&mut rec.description)
-                                    .id(ed_id)
-                                    .frame(egui::Frame::NONE)
-                                    .desired_rows(3)
-                                    .desired_width(f32::INFINITY)
-                                    .hint_text(s.col_record_desc_hint)
-                                    .font(font_body(13.0))
-                                    .text_color(p.text_primary),
-                            );
-                            crate::ui::markdown_editor::finish_unicode_text_shortcuts(
-                                ui,
-                                ed_id,
-                                &rec.description,
-                                dr.changed(),
-                                did_undo,
-                            );
-                            if sc_changed || dr.changed() {
-                                dirty = true;
-                            }
-                        });
-
-                    ui.add_space(12.0);
-                    // Checklist
-                    ui.label(
-                        egui::RichText::new(s.col_record_checklist)
-                            .font(font_medium(12.0))
-                            .color(p.text_muted),
-                    );
-                    ui.add_space(4.0);
-                    let mut rm_chk: Option<usize> = None;
-                    for (ci, item) in rec.checklist.iter_mut().enumerate() {
-                        ui.horizontal(|ui| {
-                            if render_custom_checkbox(ui, p, ("mdl_chk", &rec.id, ci), &mut item.done) {
-                                dirty = true;
-                            }
-                            let cr = ui.add(
-                                egui::TextEdit::singleline(&mut item.text)
-                                    .frame(egui::Frame::NONE)
-                                    .font(font_body(13.0))
-                                    .text_color(if item.done { p.text_muted } else { p.text_primary })
-                                    .desired_width((modal_w - 86.0).max(120.0)),
-                            );
-                            if cr.changed() {
-                                dirty = true;
-                            }
-                            if icon_button(ui, p, Icon::Close, s.delete_btn, false).clicked() {
-                                rm_chk = Some(ci);
-                            }
-                        });
-                    }
-                    if let Some(ci) = rm_chk {
-                        rec.checklist.remove(ci);
-                        dirty = true;
-                    }
-                    ui.horizontal(|ui| {
-                        let ir = styled_text_input(
-                            ui,
-                            p,
-                            &mut state.modal_new_check_item,
-                            s.col_record_item_hint,
-                            false,
-                            (modal_w - 110.0).max(140.0),
-                        );
-                        let enter = ir.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                        if (secondary_button(ui, p, Some(Icon::Plus), s.col_record_add_item).clicked()
-                            || enter)
-                            && !state.modal_new_check_item.trim().is_empty()
-                        {
-                            rec.checklist.push(ChecklistItem {
-                                text: state.modal_new_check_item.trim().to_string(),
-                                done: false,
+                                    p,
+                                    lang,
+                                    ("c_rec_tag_inp", &rec_id),
+                                    &mut state.modal_new_tag,
+                                    s.add_tag_hint,
+                                    128.0,
+                                    available_tags,
+                                    &rec.tags,
+                                ) {
+                                    let clean = normalize_tag_input(&new_tag);
+                                    if !clean.is_empty()
+                                        && !rec.tags.iter().any(|t| normalize_tag_input(t) == clean)
+                                    {
+                                        rec.tags.push(clean);
+                                        dirty = true;
+                                    }
+                                    state.modal_new_tag.clear();
+                                }
                             });
-                            state.modal_new_check_item.clear();
-                            dirty = true;
-                        }
-                    });
-                    });
+
+                            ui.add_space(12.0);
+                            // Description
+                            ui.label(
+                                egui::RichText::new(s.col_record_desc)
+                                    .font(font_medium(12.0))
+                                    .color(p.text_muted),
+                            );
+                            ui.add_space(4.0);
+                            egui::Frame::NONE
+                                .fill(p.bg_input)
+                                .stroke(Stroke::new(1.0_f32, p.border_subtle))
+                                .corner_radius(CornerRadius::same(8))
+                                .inner_margin(Margin::same(10))
+                                .show(ui, |ui| {
+                                    let ed_id = egui::Id::unique(("col_rec_desc", &rec.id));
+                                    let (sc_changed, did_undo) =
+                                        crate::ui::markdown_editor::handle_unicode_text_shortcuts(
+                                            ui,
+                                            ed_id,
+                                            &mut rec.description,
+                                        );
+                                    let dr = ui.add(
+                                        egui::TextEdit::multiline(&mut rec.description)
+                                            .id(ed_id)
+                                            .frame(egui::Frame::NONE)
+                                            .desired_rows(3)
+                                            .desired_width(f32::INFINITY)
+                                            .hint_text(s.col_record_desc_hint)
+                                            .font(font_body(13.0))
+                                            .text_color(p.text_primary),
+                                    );
+                                    crate::ui::markdown_editor::finish_unicode_text_shortcuts(
+                                        ui,
+                                        ed_id,
+                                        &rec.description,
+                                        dr.changed(),
+                                        did_undo,
+                                    );
+                                    if sc_changed || dr.changed() {
+                                        dirty = true;
+                                    }
+                                });
+
+                            ui.add_space(12.0);
+                            // Checklist
+                            ui.label(
+                                egui::RichText::new(s.col_record_checklist)
+                                    .font(font_medium(12.0))
+                                    .color(p.text_muted),
+                            );
+                            ui.add_space(4.0);
+                            let mut rm_chk: Option<usize> = None;
+                            for (ci, item) in rec.checklist.iter_mut().enumerate() {
+                                ui.horizontal(|ui| {
+                                    if render_custom_checkbox(
+                                        ui,
+                                        p,
+                                        ("mdl_chk", &rec.id, ci),
+                                        &mut item.done,
+                                    ) {
+                                        dirty = true;
+                                    }
+                                    let cr = ui.add(
+                                        egui::TextEdit::singleline(&mut item.text)
+                                            .frame(egui::Frame::NONE)
+                                            .font(font_body(13.0))
+                                            .text_color(if item.done {
+                                                p.text_muted
+                                            } else {
+                                                p.text_primary
+                                            })
+                                            .desired_width((modal_w - 86.0).max(120.0)),
+                                    );
+                                    if cr.changed() {
+                                        dirty = true;
+                                    }
+                                    if icon_button(ui, p, Icon::Close, s.delete_btn, false)
+                                        .clicked()
+                                    {
+                                        rm_chk = Some(ci);
+                                    }
+                                });
+                            }
+                            if let Some(ci) = rm_chk {
+                                rec.checklist.remove(ci);
+                                dirty = true;
+                            }
+                            ui.horizontal(|ui| {
+                                let ir = styled_text_input(
+                                    ui,
+                                    p,
+                                    &mut state.modal_new_check_item,
+                                    s.col_record_item_hint,
+                                    false,
+                                    (modal_w - 110.0).max(140.0),
+                                );
+                                let enter = ir.lost_focus()
+                                    && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                                if (secondary_button(
+                                    ui,
+                                    p,
+                                    Some(Icon::Plus),
+                                    s.col_record_add_item,
+                                )
+                                .clicked()
+                                    || enter)
+                                    && !state.modal_new_check_item.trim().is_empty()
+                                {
+                                    rec.checklist.push(ChecklistItem {
+                                        text: state.modal_new_check_item.trim().to_string(),
+                                        done: false,
+                                    });
+                                    state.modal_new_check_item.clear();
+                                    dirty = true;
+                                }
+                            });
+                        });
 
                     ui.add_space(14.0);
                     hairline_h(ui, p);
                     ui.add_space(10.0);
                     ui.horizontal(|ui| {
-                        if secondary_button(ui, p, Some(Icon::Trash), s.col_record_delete).clicked() {
+                        if secondary_button(ui, p, Some(Icon::Trash), s.col_record_delete).clicked()
+                        {
                             delete_me = true;
                         }
                         if let Some(note_path) = linked_note_path {
@@ -564,7 +591,12 @@ fn render_record_props_list(
                 Layout::left_to_right(Align::Center),
                 |ui| {
                     let (ir, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
-                    draw_icon(ui.painter(), ir, column_type_icon(col.col_type), p.text_muted);
+                    draw_icon(
+                        ui.painter(),
+                        ir,
+                        column_type_icon(col.col_type),
+                        p.text_muted,
+                    );
                     ui.add_space(4.0);
                     ui.label(
                         egui::RichText::new(label_text)
@@ -592,9 +624,7 @@ fn render_record_props_list(
                         let ed_id = egui::Id::unique(("col_rec_prop_ml", &rec.id, &col.id));
                         let (sc_changed, did_undo) =
                             crate::ui::markdown_editor::handle_unicode_text_shortcuts(
-                                ui,
-                                ed_id,
-                                &mut val,
+                                ui, ed_id, &mut val,
                             );
                         let r = ui.add(
                             egui::TextEdit::multiline(&mut val)
@@ -664,9 +694,9 @@ fn render_interactive_star_rating(
         let (strip_rect, strip_resp) = ui.allocate_exact_size(vec2(strip_w, 22.0), Sense::click());
         let hovered_star = if strip_resp.hovered() {
             ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
-            strip_resp.hover_pos().map(|pos| {
-                (((pos.x - strip_rect.left()) / step_w).floor() as i32 + 1).clamp(1, 10)
-            })
+            strip_resp
+                .hover_pos()
+                .map(|pos| (((pos.x - strip_rect.left()) / step_w).floor() as i32 + 1).clamp(1, 10))
         } else {
             None
         };
@@ -746,14 +776,30 @@ fn resolve_record_linked_note_path(
         .iter()
         .filter(|c| c.col_type == ColumnType::NoteLink)
         .find_map(|c| {
-            let txt = rec.values.get(&c.id).map(FieldValue::as_text).unwrap_or_default();
+            let txt = rec
+                .values
+                .get(&c.id)
+                .map(FieldValue::as_text)
+                .unwrap_or_default();
             let clean = strip_link_target(&txt);
-            if clean.is_empty() { None } else { Some(clean.to_string()) }
+            if clean.is_empty() {
+                None
+            } else {
+                Some(clean.to_string())
+            }
         })
         .or_else(|| {
-            let txt = rec.values.get("note").map(FieldValue::as_text).unwrap_or_default();
+            let txt = rec
+                .values
+                .get("note")
+                .map(FieldValue::as_text)
+                .unwrap_or_default();
             let clean = strip_link_target(&txt);
-            if clean.is_empty() { None } else { Some(clean.to_string()) }
+            if clean.is_empty() {
+                None
+            } else {
+                Some(clean.to_string())
+            }
         })?;
 
     if let Some(note) = all_notes

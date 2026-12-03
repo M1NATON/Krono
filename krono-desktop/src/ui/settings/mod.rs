@@ -116,14 +116,7 @@ pub fn render_settings_view(
                     } else {
                         (row_w - 28.0).max(140.0)
                     };
-                    styled_text_input(
-                        ui,
-                        p,
-                        &mut search_q,
-                        s.settings_search_hint,
-                        false,
-                        inp_w,
-                    );
+                    styled_text_input(ui, p, &mut search_q, s.settings_search_hint, false, inp_w);
                     if !search_q.trim().is_empty()
                         && icon_button(ui, p, Icon::Close, s.col_clear_filters, false).clicked()
                     {
@@ -180,14 +173,38 @@ pub fn render_settings_view(
                 ui.ctx().data_mut(|d| d.insert_temp(search_id, search_q));
 
                 let nav_items = [
-                    (SettingsTab::General, Some(Icon::Settings), s.settings_tab_general),
-                    (SettingsTab::Appearance, Some(Icon::Palette), s.settings_tab_appearance),
+                    (
+                        SettingsTab::General,
+                        Some(Icon::Settings),
+                        s.settings_tab_general,
+                    ),
+                    (
+                        SettingsTab::Appearance,
+                        Some(Icon::Palette),
+                        s.settings_tab_appearance,
+                    ),
                     (SettingsTab::Editor, Some(Icon::Type), s.settings_tab_editor),
-                    (SettingsTab::Shortcuts, Some(Icon::Keyboard), s.settings_tab_shortcuts),
-                    (SettingsTab::Storage, Some(Icon::HardDrive), s.settings_tab_storage),
-                    (SettingsTab::GitHub, Some(Icon::GitHub), s.settings_tab_github),
+                    (
+                        SettingsTab::Shortcuts,
+                        Some(Icon::Keyboard),
+                        s.settings_tab_shortcuts,
+                    ),
+                    (
+                        SettingsTab::Storage,
+                        Some(Icon::HardDrive),
+                        s.settings_tab_storage,
+                    ),
+                    (
+                        SettingsTab::GitHub,
+                        Some(Icon::GitHub),
+                        s.settings_tab_github,
+                    ),
                     (SettingsTab::About, Some(Icon::Sync), s.settings_tab_about),
-                    (SettingsTab::MarkdownHelp, Some(Icon::CircleHelp), s.settings_tab_md_help),
+                    (
+                        SettingsTab::MarkdownHelp,
+                        Some(Icon::CircleHelp),
+                        s.settings_tab_md_help,
+                    ),
                 ];
                 egui::ScrollArea::horizontal()
                     .id_salt("settings_top_tabs")
@@ -312,17 +329,45 @@ pub fn render_settings_view(
                             }
                             let nav_rows = [
                                 NavRow::Header(s.settings_nav_group_app),
-                                NavRow::Item(SettingsTab::General, Icon::Settings, s.settings_tab_general),
-                                NavRow::Item(SettingsTab::Appearance, Icon::Palette, s.settings_tab_appearance),
-                                NavRow::Item(SettingsTab::Editor, Icon::Type, s.settings_tab_editor),
-                                NavRow::Item(SettingsTab::Shortcuts, Icon::Keyboard, s.settings_tab_shortcuts),
+                                NavRow::Item(
+                                    SettingsTab::General,
+                                    Icon::Settings,
+                                    s.settings_tab_general,
+                                ),
+                                NavRow::Item(
+                                    SettingsTab::Appearance,
+                                    Icon::Palette,
+                                    s.settings_tab_appearance,
+                                ),
+                                NavRow::Item(
+                                    SettingsTab::Editor,
+                                    Icon::Type,
+                                    s.settings_tab_editor,
+                                ),
+                                NavRow::Item(
+                                    SettingsTab::Shortcuts,
+                                    Icon::Keyboard,
+                                    s.settings_tab_shortcuts,
+                                ),
                                 NavRow::Header(s.settings_nav_group_data),
-                                NavRow::Item(SettingsTab::Storage, Icon::HardDrive, s.settings_tab_storage),
-                                NavRow::Item(SettingsTab::GitHub, Icon::GitHub, s.settings_tab_github),
+                                NavRow::Item(
+                                    SettingsTab::Storage,
+                                    Icon::HardDrive,
+                                    s.settings_tab_storage,
+                                ),
+                                NavRow::Item(
+                                    SettingsTab::GitHub,
+                                    Icon::GitHub,
+                                    s.settings_tab_github,
+                                ),
                                 NavRow::Divider,
                                 NavRow::Header(s.settings_nav_group_system),
                                 NavRow::Item(SettingsTab::About, Icon::Sync, s.settings_tab_about),
-                                NavRow::Item(SettingsTab::MarkdownHelp, Icon::CircleHelp, s.settings_tab_md_help),
+                                NavRow::Item(
+                                    SettingsTab::MarkdownHelp,
+                                    Icon::CircleHelp,
+                                    s.settings_tab_md_help,
+                                ),
                             ];
 
                             struct NavSlot {
@@ -347,26 +392,25 @@ pub fn render_settings_view(
                                         if row_i > 0 {
                                             ui.add_space(8.0);
                                         }
-                                        let (hrect, _) = ui.allocate_exact_size(
-                                            vec2(nav_w, 18.0),
-                                            Sense::hover(),
-                                        );
+                                        let (hrect, _) = ui
+                                            .allocate_exact_size(vec2(nav_w, 18.0), Sense::hover());
                                         let hg = ui.painter().layout_no_wrap(
                                             title.to_string(),
                                             font_semibold(10.0),
                                             p.text_muted,
                                         );
                                         ui.painter().galley(
-                                            pos2(hrect.left() + 10.0, hrect.center().y - hg.size().y * 0.5),
+                                            pos2(
+                                                hrect.left() + 10.0,
+                                                hrect.center().y - hg.size().y * 0.5,
+                                            ),
                                             hg,
                                             p.text_muted,
                                         );
                                     }
                                     NavRow::Item(t_val, icon, label) => {
-                                        let (rect, resp) = ui.allocate_exact_size(
-                                            vec2(nav_w, 33.0),
-                                            Sense::click(),
-                                        );
+                                        let (rect, resp) = ui
+                                            .allocate_exact_size(vec2(nav_w, 33.0), Sense::click());
                                         let active = *tab == t_val;
                                         if active {
                                             active_rect = Some(rect);
@@ -392,8 +436,11 @@ pub fn render_settings_view(
                                 );
                                 let pill_r =
                                     Rect::from_min_size(pos2(target.left(), pill_y), target.size());
-                                ui.painter()
-                                    .rect_filled(pill_r, CornerRadius::same(7), p.bg_selected);
+                                ui.painter().rect_filled(
+                                    pill_r,
+                                    CornerRadius::same(7),
+                                    p.bg_selected,
+                                );
                                 let bar_r = Rect::from_center_size(
                                     pos2(pill_r.left() + 3.0, pill_r.center().y),
                                     vec2(2.5, 16.0),
@@ -455,7 +502,11 @@ pub fn render_settings_view(
                                         font_mono(10.5),
                                         p.text_muted,
                                     );
-                                    let right_pad = if update_ui.available.is_some() { 18.0 } else { 8.0 };
+                                    let right_pad = if update_ui.available.is_some() {
+                                        18.0
+                                    } else {
+                                        8.0
+                                    };
                                     ui.painter().galley(
                                         pos2(
                                             slot.rect.right() - right_pad - vg.size().x,
@@ -472,7 +523,11 @@ pub fn render_settings_view(
                                         );
                                     }
                                 }
-                                if slot.resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                                if slot
+                                    .resp
+                                    .on_hover_cursor(CursorIcon::PointingHand)
+                                    .clicked()
+                                {
                                     *tab = slot.tab;
                                 }
                             }
@@ -519,7 +574,6 @@ pub fn render_settings_view(
     actions
 }
 
-
 fn render_tab_scroll(
     ui: &mut Ui,
     p: &ThemePalette,
@@ -540,13 +594,25 @@ fn render_tab_scroll(
 
             match tab {
                 SettingsTab::General => general::render_general_tab(ui, p, sctx.cfg, sctx.actions),
-                SettingsTab::Appearance => appearance::render_appearance_tab(ui, p, sctx.cfg, sctx.actions),
+                SettingsTab::Appearance => {
+                    appearance::render_appearance_tab(ui, p, sctx.cfg, sctx.actions)
+                }
                 SettingsTab::Editor => editor::render_editor_tab(ui, p, sctx),
-                SettingsTab::MarkdownHelp => help::render_markdown_cheatsheet_tab(ui, p, sctx.cfg, sctx.actions),
+                SettingsTab::MarkdownHelp => {
+                    help::render_markdown_cheatsheet_tab(ui, p, sctx.cfg, sctx.actions)
+                }
                 SettingsTab::Storage => storage::render_storage_tab(ui, p, sctx),
-                SettingsTab::About => help::render_about_tab(ui, p, sctx.cfg, sctx.update_ui, sctx.actions),
+                SettingsTab::About => {
+                    help::render_about_tab(ui, p, sctx.cfg, sctx.update_ui, sctx.actions)
+                }
                 SettingsTab::GitHub => github::render_github_tab(ui, p, sctx),
-                SettingsTab::Shortcuts => shortcuts::render_shortcuts_tab(ui, p, sctx.cfg, sctx.recording_shortcut, sctx.actions),
+                SettingsTab::Shortcuts => shortcuts::render_shortcuts_tab(
+                    ui,
+                    p,
+                    sctx.cfg,
+                    sctx.recording_shortcut,
+                    sctx.actions,
+                ),
             }
 
             ui.add_space(56.0);

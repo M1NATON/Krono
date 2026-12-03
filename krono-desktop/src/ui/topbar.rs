@@ -10,7 +10,9 @@ use crate::ui::{
     EditorMode, LayoutClass, NavTarget, RecentTabItem, SettingsTab, SyncUiState, TopbarDocContext,
     UiAction, ViewMode,
 };
-use eframe::egui::{self, pos2, vec2, Align, CursorIcon, Layout, Margin, Rect, CornerRadius, Sense};
+use eframe::egui::{
+    self, pos2, vec2, Align, CornerRadius, CursorIcon, Layout, Margin, Rect, Sense,
+};
 use krono_core::{collection::CollectionViewKind, path::VaultFileKind};
 
 #[allow(clippy::too_many_arguments)]
@@ -42,7 +44,10 @@ pub fn render_topbar(
         .frame(
             egui::Frame::NONE
                 .fill(p.bg_canvas)
-                .inner_margin(Margin::symmetric((h_margin).round().clamp(-128.0, 127.0) as i8, 6)),
+                .inner_margin(Margin::symmetric(
+                    (h_margin).round().clamp(-128.0, 127.0) as i8,
+                    6,
+                )),
         )
         .show(root_ui, |ui| {
             let inner = ui.max_rect();
@@ -73,7 +78,9 @@ pub fn render_topbar(
             let compact = layout == LayoutClass::Compact;
             let show_sidebar_btn = !sidebar_open || compact;
             let active_dirty = match view_mode {
-                ViewMode::Collection => doc.collection_dirty && doc.active_collection_path.is_some(),
+                ViewMode::Collection => {
+                    doc.collection_dirty && doc.active_collection_path.is_some()
+                }
                 ViewMode::Canvas => doc.canvas_dirty && doc.active_canvas_path.is_some(),
                 ViewMode::Editor => doc.note_dirty && doc.selected_note_path.is_some(),
                 _ => false,
@@ -91,7 +98,11 @@ pub fn render_topbar(
                     let base = 104.0 + sync_w + 24.0;
                     let save_w = if active_dirty { 92.0 } else { 0.0 };
                     let mode_w = if doc.selected_note_path.is_some() {
-                        if layout.is_desktop() { 256.0 } else { 168.0 }
+                        if layout.is_desktop() {
+                            256.0
+                        } else {
+                            168.0
+                        }
                     } else {
                         0.0
                     };
@@ -135,14 +146,8 @@ pub fn render_topbar(
                         }
 
                         if !compact {
-                            if nav_arrow_button(
-                                ui,
-                                p,
-                                Icon::ChevronLeft,
-                                s.nav_back_tip,
-                                can_back,
-                            )
-                            .clicked()
+                            if nav_arrow_button(ui, p, Icon::ChevronLeft, s.nav_back_tip, can_back)
+                                .clicked()
                             {
                                 actions.push(UiAction::NavBack);
                             }
@@ -189,7 +194,8 @@ pub fn render_topbar(
                                     );
                                     if active_dirty {
                                         ui.add_space(6.0);
-                                        let (dr, dresp) = ui.allocate_exact_size(vec2(6.0, 12.0), Sense::hover());
+                                        let (dr, dresp) =
+                                            ui.allocate_exact_size(vec2(6.0, 12.0), Sense::hover());
                                         paint_badge_dot(ui.painter(), dr.center(), p.warning);
                                         dresp.on_hover_text(s.unsaved_label);
                                     }
@@ -219,7 +225,8 @@ pub fn render_topbar(
                                         CollectionViewKind::Table => Icon::Table,
                                         CollectionViewKind::Gallery => Icon::Image,
                                     };
-                                    let (ir, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
+                                    let (ir, _) =
+                                        ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
                                     draw_icon(ui.painter(), ir, cicon, p.accent_text);
                                     ui.add_space(4.0);
                                     let title_show = if doc.collection_title.trim().is_empty() {
@@ -237,7 +244,8 @@ pub fn render_topbar(
                                     );
                                     if active_dirty {
                                         ui.add_space(6.0);
-                                        let (dr, dresp) = ui.allocate_exact_size(vec2(6.0, 12.0), Sense::hover());
+                                        let (dr, dresp) =
+                                            ui.allocate_exact_size(vec2(6.0, 12.0), Sense::hover());
                                         paint_badge_dot(ui.painter(), dr.center(), p.warning);
                                         dresp.on_hover_text(s.unsaved_label);
                                     }
@@ -258,7 +266,8 @@ pub fn render_topbar(
                                 );
                             }
                             ViewMode::Graph => {
-                                let (ir, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
+                                let (ir, _) =
+                                    ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
                                 draw_icon(ui.painter(), ir, Icon::Graph, p.accent_text);
                                 ui.add_space(4.0);
                                 ui.label(
@@ -268,7 +277,8 @@ pub fn render_topbar(
                                 );
                             }
                             ViewMode::Overview => {
-                                let (ir, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
+                                let (ir, _) =
+                                    ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
                                 draw_icon(ui.painter(), ir, Icon::LayoutGrid, p.accent_text);
                                 ui.add_space(4.0);
                                 ui.label(
@@ -278,7 +288,8 @@ pub fn render_topbar(
                                 );
                             }
                             ViewMode::Tasks => {
-                                let (ir, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
+                                let (ir, _) =
+                                    ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
                                 draw_icon(ui.painter(), ir, Icon::Task, p.accent_text);
                                 ui.add_space(4.0);
                                 ui.label(
@@ -300,7 +311,8 @@ pub fn render_topbar(
                                             &mut actions,
                                         );
                                     }
-                                    let (ir, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
+                                    let (ir, _) =
+                                        ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
                                     draw_icon(ui.painter(), ir, Icon::Canvas, p.accent_text);
                                     ui.add_space(4.0);
                                     let title_show = if doc.canvas_title.trim().is_empty() {
@@ -318,7 +330,8 @@ pub fn render_topbar(
                                     );
                                     if active_dirty {
                                         ui.add_space(6.0);
-                                        let (dr, dresp) = ui.allocate_exact_size(vec2(6.0, 12.0), Sense::hover());
+                                        let (dr, dresp) =
+                                            ui.allocate_exact_size(vec2(6.0, 12.0), Sense::hover());
                                         paint_badge_dot(ui.painter(), dr.center(), p.warning);
                                         dresp.on_hover_text(s.unsaved_label);
                                     }
@@ -392,15 +405,8 @@ pub fn render_topbar(
                         )
                         .clicked()
                     } else {
-                        ghost_sync_button(
-                            ui,
-                            p,
-                            sync_label,
-                            sync.busy,
-                            sync.angle,
-                            sync.configured,
-                        )
-                        .clicked()
+                        ghost_sync_button(ui, p, sync_label, sync.busy, sync.angle, sync.configured)
+                            .clicked()
                     };
                     if sync_clicked {
                         if sync.configured {
@@ -451,7 +457,9 @@ pub fn render_topbar(
                             *editor_mode = mode;
                             actions.push(UiAction::SetEditorMode(mode));
                         }
-                    } else if view_mode == ViewMode::Collection && doc.active_collection_path.is_some() {
+                    } else if view_mode == ViewMode::Collection
+                        && doc.active_collection_path.is_some()
+                    {
                         let mut cview = doc.collection_view;
                         if segmented_control(
                             ui,
@@ -459,9 +467,21 @@ pub fn render_topbar(
                             "topbar_col_view_mode",
                             &mut cview,
                             &[
-                                (CollectionViewKind::Board, Some(Icon::Board), s.col_view_board),
-                                (CollectionViewKind::Table, Some(Icon::Table), s.col_view_table),
-                                (CollectionViewKind::Gallery, Some(Icon::Image), s.col_view_gallery),
+                                (
+                                    CollectionViewKind::Board,
+                                    Some(Icon::Board),
+                                    s.col_view_board,
+                                ),
+                                (
+                                    CollectionViewKind::Table,
+                                    Some(Icon::Table),
+                                    s.col_view_table,
+                                ),
+                                (
+                                    CollectionViewKind::Gallery,
+                                    Some(Icon::Image),
+                                    s.col_view_gallery,
+                                ),
                             ],
                         ) {
                             actions.push(UiAction::SetCollectionView(cview));
@@ -548,7 +568,9 @@ fn render_folder_breadcrumbs(
 
     let popup_state_id = egui::Id::unique("krono_breadcrumb_dropdown_state");
     let ctx = ui.ctx().clone();
-    let mut open_state = ctx.data(|d| d.get_temp::<Option<(String, Rect)>>(popup_state_id)).flatten();
+    let mut open_state = ctx
+        .data(|d| d.get_temp::<Option<(String, Rect)>>(popup_state_id))
+        .flatten();
 
     for (idx, seg) in parts[..parts.len() - 1].iter().enumerate() {
         let prefix = parts[..=idx].join("/");
@@ -562,7 +584,11 @@ fn render_folder_breadcrumbs(
                         .font(font_body(12.5))
                         .color(if is_open { p.accent_text } else { p.text_muted }),
                 )
-                .fill(if is_open { p.bg_hover } else { egui::Color32::TRANSPARENT })
+                .fill(if is_open {
+                    p.bg_hover
+                } else {
+                    egui::Color32::TRANSPARENT
+                })
                 .corner_radius(CornerRadius::same(5))
                 .min_size(vec2(0.0, 20.0)),
             )
@@ -588,9 +614,10 @@ fn render_folder_breadcrumbs(
             let siblings = list_folder_siblings(open_prefix, notes, collections);
             let screen = ctx.viewport_rect();
             let pop_w = 238.0_f32.min((screen.width() - 20.0).max(160.0));
-            let pop_x = anchor_rect
-                .left()
-                .clamp(screen.left() + 8.0, (screen.right() - pop_w - 8.0).max(screen.left() + 8.0));
+            let pop_x = anchor_rect.left().clamp(
+                screen.left() + 8.0,
+                (screen.right() - pop_w - 8.0).max(screen.left() + 8.0),
+            );
             let pop_y = anchor_rect.bottom() + 4.0;
             let mut close_now = false;
 
@@ -655,19 +682,33 @@ fn render_folder_breadcrumbs(
                                                     vec2(12.0, 12.0),
                                                 ),
                                                 icon,
-                                                if is_cur { p.accent_text } else { p.text_secondary },
+                                                if is_cur {
+                                                    p.accent_text
+                                                } else {
+                                                    p.text_secondary
+                                                },
                                             );
                                             let g = ui.painter().layout_no_wrap(
                                                 item.title.clone(),
                                                 font_medium(12.0),
-                                                if is_cur { p.accent_text } else { p.text_primary },
+                                                if is_cur {
+                                                    p.accent_text
+                                                } else {
+                                                    p.text_primary
+                                                },
                                             );
                                             ui.painter().galley(
-                                                pos2(rr.left() + 26.0, rr.center().y - g.size().y * 0.5),
+                                                pos2(
+                                                    rr.left() + 26.0,
+                                                    rr.center().y - g.size().y * 0.5,
+                                                ),
                                                 g,
                                                 p.text_primary,
                                             );
-                                            if rresp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                                            if rresp
+                                                .on_hover_cursor(CursorIcon::PointingHand)
+                                                .clicked()
+                                            {
                                                 match item.kind {
                                                     VaultFileKind::Board | VaultFileKind::Table => {
                                                         actions.push(UiAction::OpenCollection(
@@ -695,12 +736,11 @@ fn render_folder_breadcrumbs(
 
             if close_now
                 || (ctx.input(|i| i.pointer.primary_clicked())
-                    && !area_resp.response.rect.contains(
-                        ctx.pointer_hover_pos().unwrap_or(pos2(-1.0, -1.0)),
-                    )
-                    && !anchor_rect.contains(
-                        ctx.pointer_hover_pos().unwrap_or(pos2(-1.0, -1.0)),
-                    ))
+                    && !area_resp
+                        .response
+                        .rect
+                        .contains(ctx.pointer_hover_pos().unwrap_or(pos2(-1.0, -1.0)))
+                    && !anchor_rect.contains(ctx.pointer_hover_pos().unwrap_or(pos2(-1.0, -1.0))))
             {
                 open_state = None;
             }
@@ -736,9 +776,14 @@ fn render_mobile_topbar(
     };
 
     let render_mob_sync = |ui: &mut egui::Ui, actions: &mut Vec<UiAction>| {
-        let resp = compact_sync_icon_button(ui, p, sync_tip, sync.busy, sync.angle, sync.configured);
+        let resp =
+            compact_sync_icon_button(ui, p, sync_tip, sync.busy, sync.angle, sync.configured);
         if sync.configured && !sync.busy && sync.pending_changes > 0 {
-            paint_badge_dot(ui.painter(), pos2(resp.rect.right() - 4.0, resp.rect.top() + 5.0), p.warning);
+            paint_badge_dot(
+                ui.painter(),
+                pos2(resp.rect.right() - 4.0, resp.rect.top() + 5.0),
+                p.warning,
+            );
         }
         if resp.clicked() {
             if sync.configured {
@@ -817,7 +862,8 @@ fn render_mobile_topbar(
                             .truncate(),
                         );
                         if doc.note_dirty && doc.selected_note_path.is_some() {
-                            let (dot_r, _) = ui.allocate_exact_size(vec2(8.0, 12.0), Sense::hover());
+                            let (dot_r, _) =
+                                ui.allocate_exact_size(vec2(8.0, 12.0), Sense::hover());
                             paint_badge_dot(ui.painter(), dot_r.center(), p.warning);
                         }
                     }
@@ -839,7 +885,8 @@ fn render_mobile_topbar(
                             .truncate(),
                         );
                         if doc.collection_dirty {
-                            let (dot_r, _) = ui.allocate_exact_size(vec2(8.0, 12.0), Sense::hover());
+                            let (dot_r, _) =
+                                ui.allocate_exact_size(vec2(8.0, 12.0), Sense::hover());
                             paint_badge_dot(ui.painter(), dot_r.center(), p.warning);
                         }
                     }
@@ -896,7 +943,8 @@ fn render_mobile_topbar(
                             .truncate(),
                         );
                         if doc.canvas_dirty {
-                            let (dot_r, _) = ui.allocate_exact_size(vec2(8.0, 12.0), Sense::hover());
+                            let (dot_r, _) =
+                                ui.allocate_exact_size(vec2(8.0, 12.0), Sense::hover());
                             paint_badge_dot(ui.painter(), dot_r.center(), p.warning);
                         }
                     }
@@ -1058,7 +1106,10 @@ fn back_pill_button(
     };
     draw_icon(
         ui.painter(),
-        Rect::from_center_size(pos2(brect.left() + 12.0, brect.center().y), vec2(13.5, 13.5)),
+        Rect::from_center_size(
+            pos2(brect.left() + 12.0, brect.center().y),
+            vec2(13.5, 13.5),
+        ),
         Icon::ArrowLeft,
         fg,
     );
@@ -1077,10 +1128,15 @@ fn nav_arrow_button(
     tooltip: &str,
     enabled: bool,
 ) -> egui::Response {
-    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
     let (rect, resp) = ui.allocate_exact_size(vec2(24.0, 24.0), sense);
     if enabled && resp.hovered() {
-        ui.painter().rect_filled(rect, CornerRadius::same(6), p.bg_hover);
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(6), p.bg_hover);
     }
     let col = if !enabled {
         with_alpha(p.text_muted, 0.42)
@@ -1171,67 +1227,76 @@ pub fn render_recent_tabs_bar(
                 hscroll = hscroll.horizontal_scroll_offset(target_x);
             }
             let scroll_out = hscroll.show(ui, |ui| {
-                    ui.horizontal_centered(|ui| {
-                        ui.spacing_mut().item_spacing.x = 5.0;
-                        let mut group_idx_counter = [0usize, 0usize]; // [unpinned, pinned]
-                        for (idx, tab) in recent_tabs.iter().enumerate() {
-                            let g_slot = usize::from(tab.pinned);
-                            let my_g_idx = group_idx_counter[g_slot];
-                            group_idx_counter[g_slot] += 1;
+                ui.horizontal_centered(|ui| {
+                    ui.spacing_mut().item_spacing.x = 5.0;
+                    let mut group_idx_counter = [0usize, 0usize]; // [unpinned, pinned]
+                    for (idx, tab) in recent_tabs.iter().enumerate() {
+                        let g_slot = usize::from(tab.pinned);
+                        let my_g_idx = group_idx_counter[g_slot];
+                        group_idx_counter[g_slot] += 1;
 
-                            let icon = match tab.kind {
-                                VaultFileKind::Board => Icon::Board,
-                                VaultFileKind::Table => Icon::Table,
-                                VaultFileKind::Canvas => Icon::Canvas,
-                                _ => Icon::Document,
-                            };
-                            let fg = if tab.active { p.text_primary } else { p.text_secondary };
-                            let max_chars = if tab.pinned { 14 } else { 24 };
-                            let label: String = tab.title.chars().take(max_chars).collect();
-                            let title_show = if tab.title.chars().count() > max_chars {
-                                format!("{label}…")
-                            } else {
-                                label
-                            };
-                            let g = ui.painter().layout_no_wrap(
-                                title_show,
-                                font_medium(11.5),
-                                fg,
-                            );
-                            let dot_w = if tab.dirty { 9.0 } else { 0.0 };
-                            let pin_w = if tab.pinned { 13.0 } else { 0.0 };
-                            let right_pad = if tab.pinned { 10.0 } else { 22.0 };
-                            let min_w = if tab.pinned { 56.0 } else { 76.0 };
-                            let pill_w = (22.0 + pin_w + dot_w + g.size().x + right_pad).max(min_w);
-                            let (base_rect, resp) =
-                                ui.allocate_exact_size(vec2(pill_w, 23.0), Sense::click_and_drag());
-                            tab_rects.push((idx, tab.pinned, base_rect));
+                        let icon = match tab.kind {
+                            VaultFileKind::Board => Icon::Board,
+                            VaultFileKind::Table => Icon::Table,
+                            VaultFileKind::Canvas => Icon::Canvas,
+                            _ => Icon::Document,
+                        };
+                        let fg = if tab.active {
+                            p.text_primary
+                        } else {
+                            p.text_secondary
+                        };
+                        let max_chars = if tab.pinned { 14 } else { 24 };
+                        let label: String = tab.title.chars().take(max_chars).collect();
+                        let title_show = if tab.title.chars().count() > max_chars {
+                            format!("{label}…")
+                        } else {
+                            label
+                        };
+                        let g = ui
+                            .painter()
+                            .layout_no_wrap(title_show, font_medium(11.5), fg);
+                        let dot_w = if tab.dirty { 9.0 } else { 0.0 };
+                        let pin_w = if tab.pinned { 13.0 } else { 0.0 };
+                        let right_pad = if tab.pinned { 10.0 } else { 22.0 };
+                        let min_w = if tab.pinned { 56.0 } else { 76.0 };
+                        let pill_w = (22.0 + pin_w + dot_w + g.size().x + right_pad).max(min_w);
+                        let (base_rect, resp) =
+                            ui.allocate_exact_size(vec2(pill_w, 23.0), Sense::click_and_drag());
+                        tab_rects.push((idx, tab.pinned, base_rect));
 
-                            if resp.drag_started() {
-                                if let Some(pos) = ctx.pointer_interact_pos() {
-                                    drag_state = Some(TabDragState {
-                                        src_idx: idx,
-                                        pinned: tab.pinned,
-                                        start_pos: pos,
-                                        grab_offset_x: (pos.x - base_rect.left()).clamp(8.0, pill_w - 8.0),
-                                        tab_w: pill_w,
-                                        target_in_group: my_g_idx,
-                                        active: false,
-                                    });
-                                }
+                        if resp.drag_started() {
+                            if let Some(pos) = ctx.pointer_interact_pos() {
+                                drag_state = Some(TabDragState {
+                                    src_idx: idx,
+                                    pinned: tab.pinned,
+                                    start_pos: pos,
+                                    grab_offset_x: (pos.x - base_rect.left())
+                                        .clamp(8.0, pill_w - 8.0),
+                                    tab_w: pill_w,
+                                    target_in_group: my_g_idx,
+                                    active: false,
+                                });
                             }
+                        }
 
-                            let is_dragging_this = active_drag
-                                .as_ref()
-                                .is_some_and(|st| st.src_idx == idx);
+                        let is_dragging_this =
+                            active_drag.as_ref().is_some_and(|st| st.src_idx == idx);
 
-                            // Smooth slot shift animation like board_dnd
-                            let target_shift_x = if let (Some(st), Some(src_g)) = (&active_drag, src_group_pos) {
+                        // Smooth slot shift animation like board_dnd
+                        let target_shift_x =
+                            if let (Some(st), Some(src_g)) = (&active_drag, src_group_pos) {
                                 if tab.pinned == st.pinned && !is_dragging_this {
                                     let shift_amt = st.tab_w + 5.0;
-                                    if st.target_in_group > src_g && my_g_idx > src_g && my_g_idx <= st.target_in_group {
+                                    if st.target_in_group > src_g
+                                        && my_g_idx > src_g
+                                        && my_g_idx <= st.target_in_group
+                                    {
                                         -shift_amt
-                                    } else if st.target_in_group < src_g && my_g_idx >= st.target_in_group && my_g_idx < src_g {
+                                    } else if st.target_in_group < src_g
+                                        && my_g_idx >= st.target_in_group
+                                        && my_g_idx < src_g
+                                    {
                                         shift_amt
                                     } else {
                                         0.0
@@ -1242,166 +1307,162 @@ pub fn render_recent_tabs_bar(
                             } else {
                                 0.0
                             };
-                            let shift_x = crate::ui::motion::anim_value_smooth(
-                                ctx,
-                                ui.make_persistent_id(("rtab_shift_x", idx)),
-                                target_shift_x,
-                                0.11,
-                            );
-                            let rect = base_rect.translate(vec2(shift_x, 0.0));
+                        let shift_x = crate::ui::motion::anim_value_smooth(
+                            ctx,
+                            ui.make_persistent_id(("rtab_shift_x", idx)),
+                            target_shift_x,
+                            0.11,
+                        );
+                        let rect = base_rect.translate(vec2(shift_x, 0.0));
 
-                            if !is_dragging_this {
-                                let hov = anim_bool_eased(
-                                    ctx,
-                                    ui.make_persistent_id(("rtab_hov", idx)),
-                                    resp.hovered(),
-                                    0.09,
+                        if !is_dragging_this {
+                            let hov = anim_bool_eased(
+                                ctx,
+                                ui.make_persistent_id(("rtab_hov", idx)),
+                                resp.hovered(),
+                                0.09,
+                            );
+                            let bg = if tab.active {
+                                p.bg_elevated
+                            } else if hov > 0.01 {
+                                with_alpha(p.bg_hover, hov)
+                            } else {
+                                egui::Color32::TRANSPARENT
+                            };
+                            if bg.a() > 0 {
+                                ui.painter().rect_filled(rect, CornerRadius::same(6), bg);
+                            }
+                            if tab.active {
+                                ui.painter().rect_stroke(
+                                    rect,
+                                    CornerRadius::same(6),
+                                    egui::Stroke::new(1.0_f32, p.border_subtle),
+                                    egui::StrokeKind::Inside,
                                 );
-                                let bg = if tab.active {
-                                    p.bg_elevated
-                                } else if hov > 0.01 {
-                                    with_alpha(p.bg_hover, hov)
-                                } else {
-                                    egui::Color32::TRANSPARENT
-                                };
-                                if bg.a() > 0 {
-                                    ui.painter().rect_filled(rect, CornerRadius::same(6), bg);
-                                }
+                            }
+                            draw_icon(
+                                ui.painter(),
+                                Rect::from_center_size(
+                                    pos2(rect.left() + 11.0, rect.center().y),
+                                    vec2(12.0, 12.0),
+                                ),
+                                icon,
                                 if tab.active {
-                                    ui.painter().rect_stroke(
-                                        rect,
-                                        CornerRadius::same(6),
-                                        egui::Stroke::new(1.0_f32, p.border_subtle), egui::StrokeKind::Inside);
-                                }
+                                    p.accent_text
+                                } else {
+                                    p.text_muted
+                                },
+                            );
+                            let mut text_x = rect.left() + 21.0;
+                            if tab.pinned {
                                 draw_icon(
                                     ui.painter(),
                                     Rect::from_center_size(
-                                        pos2(rect.left() + 11.0, rect.center().y),
-                                        vec2(12.0, 12.0),
+                                        pos2(text_x + 4.0, rect.center().y),
+                                        vec2(10.0, 10.0),
                                     ),
-                                    icon,
-                                    if tab.active { p.accent_text } else { p.text_muted },
+                                    Icon::Pin,
+                                    p.accent_text,
                                 );
-                                let mut text_x = rect.left() + 21.0;
-                                if tab.pinned {
-                                    draw_icon(
-                                        ui.painter(),
-                                        Rect::from_center_size(
-                                            pos2(text_x + 4.0, rect.center().y),
-                                            vec2(10.0, 10.0),
-                                        ),
-                                        Icon::Pin,
-                                        p.accent_text,
-                                    );
-                                    text_x += 13.0;
-                                }
-                                if tab.dirty {
-                                    paint_badge_dot(
-                                        ui.painter(),
-                                        pos2(text_x + 3.0, rect.center().y),
-                                        p.warning,
-                                    );
-                                    text_x += 9.0;
-                                }
-                                ui.painter().galley(
-                                    pos2(text_x, rect.center().y - g.size().y * 0.5),
-                                    g,
-                                    fg,
+                                text_x += 13.0;
+                            }
+                            if tab.dirty {
+                                paint_badge_dot(
+                                    ui.painter(),
+                                    pos2(text_x + 3.0, rect.center().y),
+                                    p.warning,
                                 );
+                                text_x += 9.0;
+                            }
+                            ui.painter().galley(
+                                pos2(text_x, rect.center().y - g.size().y * 0.5),
+                                g,
+                                fg,
+                            );
 
-                                let close_r = Rect::from_center_size(
-                                    pos2(rect.right() - 10.0, rect.center().y),
-                                    vec2(15.0, 15.0),
-                                );
-                                let ptr = ui.ctx().pointer_hover_pos();
-                                let close_hov = !tab.pinned && ptr.is_some_and(|mp| close_r.contains(mp));
-                                if !tab.pinned && (tab.active || resp.hovered() || close_hov) {
-                                    if close_hov {
-                                        ui.painter().rect_filled(
-                                            close_r,
-                                            CornerRadius::same(4),
-                                            p.bg_hover,
-                                        );
-                                    }
-                                    draw_icon(
-                                        ui.painter(),
-                                        Rect::from_center_size(close_r.center(), vec2(9.5, 9.5)),
-                                        Icon::Close,
-                                        if close_hov { p.text_primary } else { p.text_muted },
+                            let close_r = Rect::from_center_size(
+                                pos2(rect.right() - 10.0, rect.center().y),
+                                vec2(15.0, 15.0),
+                            );
+                            let ptr = ui.ctx().pointer_hover_pos();
+                            let close_hov =
+                                !tab.pinned && ptr.is_some_and(|mp| close_r.contains(mp));
+                            if !tab.pinned && (tab.active || resp.hovered() || close_hov) {
+                                if close_hov {
+                                    ui.painter().rect_filled(
+                                        close_r,
+                                        CornerRadius::same(4),
+                                        p.bg_hover,
                                     );
                                 }
-
-                                if resp.clicked() {
+                                draw_icon(
+                                    ui.painter(),
+                                    Rect::from_center_size(close_r.center(), vec2(9.5, 9.5)),
+                                    Icon::Close,
                                     if close_hov {
-                                        actions.push(UiAction::CloseRecentTab(tab.target.clone()));
+                                        p.text_primary
                                     } else {
-                                        actions.push(UiAction::OpenNavTarget(tab.target.clone()));
-                                    }
-                                } else if !tab.pinned && resp.middle_clicked() {
-                                    actions.push(UiAction::CloseRecentTab(tab.target.clone()));
-                                }
+                                        p.text_muted
+                                    },
+                                );
                             }
 
-                            let tab_target_ctx = tab.target.clone();
-                            let is_pinned = tab.pinned;
-                            let can_split = matches!(
-                                tab.target,
-                                NavTarget::Note(_) | NavTarget::Collection(_)
-                            );
-                            resp.context_menu(|ui| {
-                                ui.set_min_width(160.0);
-                                let pin_lbl = if is_pinned {
-                                    s.tab_ctx_unpin
+                            if resp.clicked() {
+                                if close_hov {
+                                    actions.push(UiAction::CloseRecentTab(tab.target.clone()));
                                 } else {
-                                    s.tab_ctx_pin
-                                };
-                                let pin_icon = if is_pinned { Icon::PinOff } else { Icon::Pin };
-                                if context_menu_row(ui, p, pin_icon, pin_lbl, false).clicked() {
-                                    actions.push(UiAction::TogglePinTab(tab_target_ctx.clone()));
-                                    ui.close();
+                                    actions.push(UiAction::OpenNavTarget(tab.target.clone()));
                                 }
-                                if can_split
-                                    && context_menu_row(
-                                        ui,
-                                        p,
-                                        Icon::Split,
-                                        s.tab_ctx_open_right,
-                                        false,
-                                    )
+                            } else if !tab.pinned && resp.middle_clicked() {
+                                actions.push(UiAction::CloseRecentTab(tab.target.clone()));
+                            }
+                        }
+
+                        let tab_target_ctx = tab.target.clone();
+                        let is_pinned = tab.pinned;
+                        let can_split =
+                            matches!(tab.target, NavTarget::Note(_) | NavTarget::Collection(_));
+                        resp.context_menu(|ui| {
+                            ui.set_min_width(160.0);
+                            let pin_lbl = if is_pinned {
+                                s.tab_ctx_unpin
+                            } else {
+                                s.tab_ctx_pin
+                            };
+                            let pin_icon = if is_pinned { Icon::PinOff } else { Icon::Pin };
+                            if context_menu_row(ui, p, pin_icon, pin_lbl, false).clicked() {
+                                actions.push(UiAction::TogglePinTab(tab_target_ctx.clone()));
+                                ui.close();
+                            }
+                            if can_split
+                                && context_menu_row(ui, p, Icon::Split, s.tab_ctx_open_right, false)
+                                    .clicked()
+                            {
+                                actions.push(UiAction::OpenInSplit(tab_target_ctx.clone()));
+                                ui.close();
+                            }
+                            if !is_pinned {
+                                ui.add_space(3.0);
+                                hairline_h(ui, p);
+                                ui.add_space(3.0);
+                                if context_menu_row(ui, p, Icon::Close, s.tab_ctx_close, false)
                                     .clicked()
                                 {
-                                    actions.push(UiAction::OpenInSplit(tab_target_ctx.clone()));
+                                    actions.push(UiAction::CloseRecentTab(tab_target_ctx));
                                     ui.close();
                                 }
-                                if !is_pinned {
-                                    ui.add_space(3.0);
-                                    hairline_h(ui, p);
-                                    ui.add_space(3.0);
-                                    if context_menu_row(
-                                        ui,
-                                        p,
-                                        Icon::Close,
-                                        s.tab_ctx_close,
-                                        false,
-                                    )
-                                    .clicked()
-                                    {
-                                        actions.push(UiAction::CloseRecentTab(tab_target_ctx));
-                                        ui.close();
-                                    }
-                                }
-                            });
+                            }
+                        });
 
-                            let _ = resp.on_hover_cursor(if is_dragging_this {
-                                CursorIcon::Grabbing
-                            } else {
-                                CursorIcon::PointingHand
-                            });
-                        }
-                    });
+                        let _ = resp.on_hover_cursor(if is_dragging_this {
+                            CursorIcon::Grabbing
+                        } else {
+                            CursorIcon::PointingHand
+                        });
+                    }
                 });
-            let max_scroll_x =
-                (scroll_out.content_size.x - scroll_out.inner_rect.width()).max(0.0);
+            });
+            let max_scroll_x = (scroll_out.content_size.x - scroll_out.inner_rect.width()).max(0.0);
             if max_scroll_x > 2.0 {
                 let cur_x = scroll_out.state.clamped_offset().x;
                 let hovered_bar = ctx
@@ -1475,7 +1536,9 @@ pub fn render_recent_tabs_bar(
     // Drag-reorder with 5px threshold, hysteresis, and lifted floating ghost pill
     if let Some(mut st) = drag_state {
         let primary_down = ctx.input(|i| i.pointer.primary_down());
-        let ptr_pos = ctx.pointer_interact_pos().or_else(|| ctx.pointer_hover_pos());
+        let ptr_pos = ctx
+            .pointer_interact_pos()
+            .or_else(|| ctx.pointer_hover_pos());
         let detached_from_bar =
             ptr_pos.is_some_and(|pos| pos.y > panel_resp.response.rect.bottom() + 18.0);
         fn tab_path(t: &NavTarget) -> Option<&str> {
@@ -1558,16 +1621,21 @@ pub fn render_recent_tabs_bar(
                             ph_p.rect_stroke(
                                 ph_r,
                                 CornerRadius::same(6),
-                                egui::Stroke::new(1.0_f32, with_alpha(p.accent, 0.45)), egui::StrokeKind::Inside);
+                                egui::Stroke::new(1.0_f32, with_alpha(p.accent, 0.45)),
+                                egui::StrokeKind::Inside,
+                            );
                         }
 
                         // Draw floating lifted ghost pill following cursor horizontally
                         if let Some(tab) = recent_tabs.get(st.src_idx) {
                             let bar_r = panel_resp.response.rect;
-                            let ghost_x = (pos.x - st.grab_offset_x)
-                                .clamp(bar_r.left() + 6.0, (bar_r.right() - st.tab_w - 6.0).max(bar_r.left() + 6.0));
+                            let ghost_x = (pos.x - st.grab_offset_x).clamp(
+                                bar_r.left() + 6.0,
+                                (bar_r.right() - st.tab_w - 6.0).max(bar_r.left() + 6.0),
+                            );
                             let ghost_y = bar_r.top() + 2.0; // lifted 2px
-                            let ghost_r = Rect::from_min_size(pos2(ghost_x, ghost_y), vec2(st.tab_w, 23.0));
+                            let ghost_r =
+                                Rect::from_min_size(pos2(ghost_x, ghost_y), vec2(st.tab_w, 23.0));
                             let gp = ctx.layer_painter(egui::LayerId::new(
                                 egui::Order::Tooltip,
                                 egui::Id::unique("krono_tab_drag_ghost"),
@@ -1582,7 +1650,9 @@ pub fn render_recent_tabs_bar(
                             gp.rect_stroke(
                                 ghost_r,
                                 CornerRadius::same(6),
-                                egui::Stroke::new(1.2_f32, p.accent), egui::StrokeKind::Inside);
+                                egui::Stroke::new(1.2_f32, p.accent),
+                                egui::StrokeKind::Inside,
+                            );
 
                             let icon = match tab.kind {
                                 VaultFileKind::Board => Icon::Board,

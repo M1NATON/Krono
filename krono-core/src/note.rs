@@ -249,7 +249,10 @@ impl NoteDocument {
     pub fn serialize(&self) -> String {
         let mut out = String::new();
         out.push_str("---\n");
-        out.push_str(&format!("title: {}\n", yaml_scalar(&self.frontmatter.title)));
+        out.push_str(&format!(
+            "title: {}\n",
+            yaml_scalar(&self.frontmatter.title)
+        ));
         if let Some(status) = self.frontmatter.status {
             out.push_str(&format!("status: {}\n", status.as_yaml_str()));
         }

@@ -3,7 +3,7 @@ use crate::ui::components::{focus_on_modal_open, hairline_h, primary_button, sec
 use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::theme::{font_body, font_medium, font_mono, ThemePalette};
 use eframe::egui::{
-    self, vec2, Align, Align2, Color32, CursorIcon, Layout, Margin, CornerRadius, Sense, Stroke,
+    self, vec2, Align, Align2, Color32, CornerRadius, CursorIcon, Layout, Margin, Sense, Stroke,
 };
 use krono_core::bulk_edit::FileReplacePreview;
 use std::collections::HashSet;
@@ -97,133 +97,136 @@ pub fn render_global_replace_modal(
     let is_ru = lang == Lang::Ru;
     let mut keep_open = state.open;
 
-    bulk_modal_shell(ctx, p, "global_replace_modal", 640.0, &mut keep_open, |ui| {
-        ui.horizontal(|ui| {
-            let (ir, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
-            draw_icon(ui.painter(), ir, Icon::Search, p.accent_text);
-            ui.label(
-                egui::RichText::new(s.bulk_replace_title)
-                    .font(font_medium(15.0))
-                    .color(p.text_primary),
-            );
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.add(egui::Button::new("×").frame(false)).clicked() {
-                    outcome = BulkModalOutcome::None;
-                    state.open = false;
-                }
-            });
-        });
-        ui.add_space(10.0);
-
-        let mut inputs_changed = false;
-        ui.horizontal(|ui| {
-            ui.set_width(ui.available_width());
-            let half_w = ((ui.available_width() - 96.0) * 0.5).max(120.0);
-            let r1 = ui.add(
-                egui::TextEdit::singleline(&mut state.find)
-                    .hint_text(s.bulk_find_hint)
-                    .font(font_body(13.0))
-                    .desired_width(half_w),
-            );
-            focus_on_modal_open(
-                ui.ctx(),
-                egui::Id::unique("bulk_replace_focus_gate"),
-                r1.id,
-            );
-            let r2 = ui.add(
-                egui::TextEdit::singleline(&mut state.replace)
-                    .hint_text(s.bulk_replace_hint)
-                    .font(font_body(13.0))
-                    .desired_width(half_w),
-            );
-            if r1.changed() || r2.changed() {
-                inputs_changed = true;
-            }
-            if secondary_button(ui, p, None, s.bulk_scan_btn).clicked()
-                || ((r1.lost_focus() || r2.lost_focus())
-                    && ui.input(|i| i.key_pressed(egui::Key::Enter)))
-            {
-                outcome = BulkModalOutcome::Rescan;
-            }
-        });
-        ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            if ui
-                .checkbox(&mut state.case_sensitive, s.bulk_case_sensitive)
-                .changed()
-            {
-                inputs_changed = true;
-            }
-            if !state.previews.is_empty() {
-                ui.add_space(12.0);
-                if ui.small_button(s.bulk_select_all).clicked() {
-                    state.excluded_paths.clear();
-                }
-                if ui.small_button(s.bulk_select_none).clicked() {
-                    for prev in &state.previews {
-                        state.excluded_paths.insert(prev.path.clone());
-                    }
-                }
-            }
-        });
-
-        if inputs_changed && !state.find.is_empty() {
-            outcome = BulkModalOutcome::Rescan;
-        }
-
-        ui.add_space(8.0);
-        hairline_h(ui, p);
-        ui.add_space(8.0);
-
-        render_preview_list(
-            ui,
-            p,
-            is_ru,
-            &state.previews,
-            &mut state.excluded_paths,
-            state.scanned,
-            s.bulk_no_matches,
-        );
-
-        ui.add_space(10.0);
-        hairline_h(ui, p);
-        ui.add_space(8.0);
-
-        let selected_files = state
-            .previews
-            .iter()
-            .filter(|prev| !state.excluded_paths.contains(&prev.path))
-            .count();
-        let selected_hits: usize = state
-            .previews
-            .iter()
-            .filter(|prev| !state.excluded_paths.contains(&prev.path))
-            .map(|prev| prev.match_count)
-            .sum();
-
-        ui.horizontal(|ui| {
-            let summary = if is_ru {
-                format!("Выбрано файлов: {selected_files} · совпадений: {selected_hits}")
-            } else {
-                format!("Selected files: {selected_files} · matches: {selected_hits}")
-            };
-            ui.label(
-                egui::RichText::new(summary)
-                    .font(font_body(12.0))
-                    .color(p.text_secondary),
-            );
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.add_enabled_ui(selected_files > 0 && !state.find.is_empty(), |ui| {
-                    if primary_button(ui, p, None, s.bulk_apply_btn, false).clicked() {
-                        outcome = BulkModalOutcome::Apply;
+    bulk_modal_shell(
+        ctx,
+        p,
+        "global_replace_modal",
+        640.0,
+        &mut keep_open,
+        |ui| {
+            ui.horizontal(|ui| {
+                let (ir, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
+                draw_icon(ui.painter(), ir, Icon::Search, p.accent_text);
+                ui.label(
+                    egui::RichText::new(s.bulk_replace_title)
+                        .font(font_medium(15.0))
+                        .color(p.text_primary),
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui.add(egui::Button::new("×").frame(false)).clicked() {
+                        outcome = BulkModalOutcome::None;
+                        state.open = false;
                     }
                 });
-                if secondary_button(ui, p, None, s.cancel_btn).clicked() {
-                    state.open = false;
+            });
+            ui.add_space(10.0);
+
+            let mut inputs_changed = false;
+            ui.horizontal(|ui| {
+                ui.set_width(ui.available_width());
+                let half_w = ((ui.available_width() - 96.0) * 0.5).max(120.0);
+                let r1 = ui.add(
+                    egui::TextEdit::singleline(&mut state.find)
+                        .hint_text(s.bulk_find_hint)
+                        .font(font_body(13.0))
+                        .desired_width(half_w),
+                );
+                focus_on_modal_open(ui.ctx(), egui::Id::unique("bulk_replace_focus_gate"), r1.id);
+                let r2 = ui.add(
+                    egui::TextEdit::singleline(&mut state.replace)
+                        .hint_text(s.bulk_replace_hint)
+                        .font(font_body(13.0))
+                        .desired_width(half_w),
+                );
+                if r1.changed() || r2.changed() {
+                    inputs_changed = true;
+                }
+                if secondary_button(ui, p, None, s.bulk_scan_btn).clicked()
+                    || ((r1.lost_focus() || r2.lost_focus())
+                        && ui.input(|i| i.key_pressed(egui::Key::Enter)))
+                {
+                    outcome = BulkModalOutcome::Rescan;
                 }
             });
-        });
-    });
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                if ui
+                    .checkbox(&mut state.case_sensitive, s.bulk_case_sensitive)
+                    .changed()
+                {
+                    inputs_changed = true;
+                }
+                if !state.previews.is_empty() {
+                    ui.add_space(12.0);
+                    if ui.small_button(s.bulk_select_all).clicked() {
+                        state.excluded_paths.clear();
+                    }
+                    if ui.small_button(s.bulk_select_none).clicked() {
+                        for prev in &state.previews {
+                            state.excluded_paths.insert(prev.path.clone());
+                        }
+                    }
+                }
+            });
+
+            if inputs_changed && !state.find.is_empty() {
+                outcome = BulkModalOutcome::Rescan;
+            }
+
+            ui.add_space(8.0);
+            hairline_h(ui, p);
+            ui.add_space(8.0);
+
+            render_preview_list(
+                ui,
+                p,
+                is_ru,
+                &state.previews,
+                &mut state.excluded_paths,
+                state.scanned,
+                s.bulk_no_matches,
+            );
+
+            ui.add_space(10.0);
+            hairline_h(ui, p);
+            ui.add_space(8.0);
+
+            let selected_files = state
+                .previews
+                .iter()
+                .filter(|prev| !state.excluded_paths.contains(&prev.path))
+                .count();
+            let selected_hits: usize = state
+                .previews
+                .iter()
+                .filter(|prev| !state.excluded_paths.contains(&prev.path))
+                .map(|prev| prev.match_count)
+                .sum();
+
+            ui.horizontal(|ui| {
+                let summary = if is_ru {
+                    format!("Выбрано файлов: {selected_files} · совпадений: {selected_hits}")
+                } else {
+                    format!("Selected files: {selected_files} · matches: {selected_hits}")
+                };
+                ui.label(
+                    egui::RichText::new(summary)
+                        .font(font_body(12.0))
+                        .color(p.text_secondary),
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.add_enabled_ui(selected_files > 0 && !state.find.is_empty(), |ui| {
+                        if primary_button(ui, p, None, s.bulk_apply_btn, false).clicked() {
+                            outcome = BulkModalOutcome::Apply;
+                        }
+                    });
+                    if secondary_button(ui, p, None, s.cancel_btn).clicked() {
+                        state.open = false;
+                    }
+                });
+            });
+        },
+    );
 
     if !keep_open {
         state.open = false;

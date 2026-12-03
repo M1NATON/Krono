@@ -2,8 +2,8 @@ use super::KronoApp;
 use crate::i18n::Lang;
 use crate::storage::vault::{
     create_canvas_preset, create_collection_preset, create_daily_note_with_template,
-    create_language_lesson_note, create_note_with_preset,
-    create_note_with_tags, ensure_daily_hubs_for_date, read_note, save_note,
+    create_language_lesson_note, create_note_with_preset, create_note_with_tags,
+    ensure_daily_hubs_for_date, read_note, save_note,
 };
 use crate::ui::{
     components::ToastKind,
@@ -92,7 +92,6 @@ impl KronoApp {
         }
         set
     }
-
 
     pub(crate) fn open_note(&mut self, rel_path: &str) {
         self.flush_unsaved_documents();
@@ -266,7 +265,12 @@ impl KronoApp {
         }
     }
 
-    pub(super) fn create_and_open_note(&mut self, title: &str, status: Option<NoteStatus>, body: &str) {
+    pub(super) fn create_and_open_note(
+        &mut self,
+        title: &str,
+        status: Option<NoteStatus>,
+        body: &str,
+    ) {
         self.create_and_open_note_with_tags(title, status, Vec::new(), body);
     }
 
@@ -275,10 +279,11 @@ impl KronoApp {
         body: &str,
     ) -> std::collections::HashMap<String, crate::ui::markdown_preview::EmbeddedNoteData> {
         let mut out = std::collections::HashMap::new();
-        let mut queue: Vec<(String, usize)> = krono_core::markdown::extract_note_transclusions(body)
-            .into_iter()
-            .map(|e| (e.target, 0usize))
-            .collect();
+        let mut queue: Vec<(String, usize)> =
+            krono_core::markdown::extract_note_transclusions(body)
+                .into_iter()
+                .map(|e| (e.target, 0usize))
+                .collect();
         self.fill_embedded_notes_queue(&mut queue, &mut out);
         out
     }
@@ -288,10 +293,7 @@ impl KronoApp {
         paths: &[String],
     ) -> std::collections::HashMap<String, crate::ui::markdown_preview::EmbeddedNoteData> {
         let mut out = std::collections::HashMap::new();
-        let mut queue: Vec<(String, usize)> = paths
-            .iter()
-            .map(|p| (p.clone(), 0usize))
-            .collect();
+        let mut queue: Vec<(String, usize)> = paths.iter().map(|p| (p.clone(), 0usize)).collect();
         self.fill_embedded_notes_queue(&mut queue, &mut out);
         out
     }
@@ -356,7 +358,8 @@ impl KronoApp {
                     title: doc.frontmatter.title.clone(),
                     body: doc.body,
                 };
-                self.embedded_notes_cache.insert(key.clone(), (disk_mod, d.clone()));
+                self.embedded_notes_cache
+                    .insert(key.clone(), (disk_mod, d.clone()));
                 d
             } else {
                 continue;
@@ -426,7 +429,9 @@ impl KronoApp {
             Ok((rel_path, doc, modified, size)) => {
                 let _ = self.index.upsert_note(&rel_path, &doc, modified, size);
                 let link = format!("[[{}]]", doc.frontmatter.title);
-                self.current_doc.body.replace_range(byte_start..byte_end, &link);
+                self.current_doc
+                    .body
+                    .replace_range(byte_start..byte_end, &link);
                 self.dirty = true;
                 self.save_current_note();
                 self.reload_index_caches();
@@ -505,7 +510,10 @@ impl KronoApp {
     ) {
         self.flush_unsaved_documents();
         let is_ru = self.config.language == Lang::Ru;
-        let study_dir = self.config.localized_study_language().replace(['/', '\\'], " ");
+        let study_dir = self
+            .config
+            .localized_study_language()
+            .replace(['/', '\\'], " ");
         let study_lessons_dir = if is_ru {
             format!("{study_dir}/Уроки")
         } else {
@@ -662,9 +670,7 @@ impl KronoApp {
         match read_note(&self.config.vault_dir, rel_path) {
             Ok((mut doc, _, _)) => {
                 doc.frontmatter.status = new_status;
-                if let Ok((modified, size)) =
-                    save_note(&self.config.vault_dir, rel_path, &doc)
-                {
+                if let Ok((modified, size)) = save_note(&self.config.vault_dir, rel_path, &doc) {
                     let _ = self.index.upsert_note(rel_path, &doc, modified, size);
                     self.reload_index_caches();
                     self.refresh_document_derivations();
@@ -676,7 +682,11 @@ impl KronoApp {
         }
     }
 
-    pub(super) fn sorted_board_column_paths(&self, status: NoteStatus, exclude: Option<&str>) -> Vec<String> {
+    pub(super) fn sorted_board_column_paths(
+        &self,
+        status: NoteStatus,
+        exclude: Option<&str>,
+    ) -> Vec<String> {
         let mut items: Vec<&NoteMeta> = self
             .notes
             .iter()
@@ -691,7 +701,11 @@ impl KronoApp {
         items.into_iter().map(|n| n.path.clone()).collect()
     }
 
-    pub(super) fn apply_board_column_order(&mut self, status: NoteStatus, ordered_paths: &[String]) {
+    pub(super) fn apply_board_column_order(
+        &mut self,
+        status: NoteStatus,
+        ordered_paths: &[String],
+    ) {
         let _write_guard = self.watcher.scoped_write();
         let mut any_changed = false;
         for (idx, rel_path) in ordered_paths.iter().enumerate() {
@@ -768,7 +782,6 @@ impl KronoApp {
         self.apply_board_column_order(cur_status, &col_paths);
     }
 
-
     pub(super) fn open_or_create_daily_note(&mut self, date: SimpleDate) {
         let nested_rel = daily_note_rel_path(date);
         let legacy_rel = daily_legacy_rel_path(date);
@@ -825,9 +838,12 @@ impl KronoApp {
             Some(&self.config.daily_template),
         ) {
             Ok(res) => {
-                let _ = self
-                    .index
-                    .upsert_note(&res.day_path, &res.day_doc, res.day_modified, res.day_size);
+                let _ = self.index.upsert_note(
+                    &res.day_path,
+                    &res.day_doc,
+                    res.day_modified,
+                    res.day_size,
+                );
                 for (hp, hdoc, hm, hsz) in &res.hubs {
                     let _ = self.index.upsert_note(hp, hdoc, *hm, *hsz);
                 }
@@ -872,5 +888,4 @@ impl KronoApp {
             Err(e) => self.push_toast(e, ToastKind::Error),
         }
     }
-
 }

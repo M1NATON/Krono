@@ -92,7 +92,9 @@ impl KronoApp {
         let ref_date = parse_daily_note_path(path).unwrap_or(today);
 
         if self.selected_path.as_deref() == Some(path) {
-            if let Some(updated) = toggle_task_in_markdown(&self.current_doc.body, task_idx, ref_date) {
+            if let Some(updated) =
+                toggle_task_in_markdown(&self.current_doc.body, task_idx, ref_date)
+            {
                 self.current_doc.body = updated;
                 self.dirty = true;
                 self.last_edit_at = Some(Instant::now());
@@ -179,7 +181,10 @@ impl KronoApp {
         self.dirty = true;
         self.last_edit_at = Some(Instant::now());
         self.save_current_note_inner(false);
-        self.push_toast(format!("{} {}", s.tasks_carry_over_done, added), ToastKind::Success);
+        self.push_toast(
+            format!("{} {}", s.tasks_carry_over_done, added),
+            ToastKind::Success,
+        );
     }
 
     pub(super) fn tick_task_notifications(&mut self) {
@@ -248,7 +253,9 @@ impl KronoApp {
         ) {
             Ok((new_rel_path, new_doc, modified, size)) => {
                 self.last_local_save_at = Some(Instant::now());
-                let _ = self.index.upsert_note(&new_rel_path, &new_doc, modified, size);
+                let _ = self
+                    .index
+                    .upsert_note(&new_rel_path, &new_doc, modified, size);
 
                 let link_target = vault_file_stem(&new_rel_path);
                 if let Some(updated_src) =

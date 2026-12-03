@@ -9,11 +9,6 @@ use crate::ui::markdown_assist::{
     handle_auto_list_on_enter, handle_auto_pair, render_assist_popup, AssistPopupAction,
     AssistTrigger,
 };
-use krono_core::smart_text::{
-    classify_smart_paste, delete_word_backward, delete_word_forward, html_to_clean_markdown,
-    next_word_boundary_char, prev_word_boundary_char, smart_markdown_cleanup, CleanupLang,
-    SmartPasteOutcome,
-};
 use crate::ui::motion::{anim_bool_eased, lerp_color, with_alpha};
 use crate::ui::theme::{
     font_body, font_bold, font_medium, font_mono, font_semibold, font_serif_bold,
@@ -21,10 +16,15 @@ use crate::ui::theme::{
 };
 use crate::ui::{EditorPrefs, SettingsTab, UiAction};
 use eframe::egui::{
-    self, pos2, vec2, Color32, CursorIcon, FontId, Pos2, Rect, CornerRadius, Sense, Stroke,
+    self, pos2, vec2, Color32, CornerRadius, CursorIcon, FontId, Pos2, Rect, Sense, Stroke,
     TextFormat, Ui,
 };
 use egui::text::LayoutJob;
+use krono_core::smart_text::{
+    classify_smart_paste, delete_word_backward, delete_word_forward, html_to_clean_markdown,
+    next_word_boundary_char, prev_word_boundary_char, smart_markdown_cleanup, CleanupLang,
+    SmartPasteOutcome,
+};
 use krono_core::{daily::SimpleDate, note::NoteMeta};
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
@@ -466,7 +466,9 @@ pub fn render_markdown_editor_chunk_ex(
         undo_hist.sync_external(body, pre_cursor);
     }
 
-    let was_popup_open = ui.data(|d| d.get_temp::<bool>(popup_open_id)).unwrap_or(false);
+    let was_popup_open = ui
+        .data(|d| d.get_temp::<bool>(popup_open_id))
+        .unwrap_or(false);
     let spell_alt_id = editor_id.with("spell_alt_popup");
     let was_spell_open = ui
         .data(|d| d.get_temp::<SpellAltPopupState>(spell_alt_id))
@@ -584,7 +586,8 @@ pub fn render_markdown_editor_chunk_ex(
 
             if has_undo {
                 i.events.retain(|ev| {
-                    !key_is(ev, egui::Key::Z) && !matches!(ev, egui::Event::Text(t) if t == "\u{1a}")
+                    !key_is(ev, egui::Key::Z)
+                        && !matches!(ev, egui::Event::Text(t) if t == "\u{1a}")
                 });
                 undo_dir = -1;
             } else if has_redo {
@@ -604,11 +607,15 @@ pub fn render_markdown_editor_chunk_ex(
                 i.events.retain(|ev| !key_is(ev, egui::Key::Delete));
                 word_del_dir = 1;
             } else if has_nav_left || has_nav_right {
-                i.events.retain(|ev| !key_is(ev, egui::Key::ArrowLeft) && !key_is(ev, egui::Key::ArrowRight));
+                i.events.retain(|ev| {
+                    !key_is(ev, egui::Key::ArrowLeft) && !key_is(ev, egui::Key::ArrowRight)
+                });
                 word_nav_dir = if has_nav_left { -1 } else { 1 };
                 word_nav_select = nav_shift;
             } else if alt_move_dir != 0 {
-                i.events.retain(|ev| !key_is(ev, egui::Key::ArrowUp) && !key_is(ev, egui::Key::ArrowDown));
+                i.events.retain(|ev| {
+                    !key_is(ev, egui::Key::ArrowUp) && !key_is(ev, egui::Key::ArrowDown)
+                });
             } else if run_smart_cleanup {
                 i.events.retain(|ev| !key_is(ev, egui::Key::M));
             } else if run_clean_html_paste {
@@ -828,15 +835,7 @@ pub fn render_markdown_editor_chunk_ex(
                 pending_fmt = Some(InlineFmt::WikiLink);
                 toolbar_clicked = true;
             }
-            if toolbar_icon_chip(
-                ui,
-                p,
-                Icon::Image,
-                None,
-                s.toolbar_insert_image,
-                false,
-            )
-            .clicked()
+            if toolbar_icon_chip(ui, p, Icon::Image, None, s.toolbar_insert_image, false).clicked()
             {
                 extra_action = Some(UiAction::PickImageForEditor);
             }
@@ -853,28 +852,14 @@ pub fn render_markdown_editor_chunk_ex(
                 pending_fmt = Some(InlineFmt::TodayDate);
                 toolbar_clicked = true;
             }
-            if toolbar_icon_chip(
-                ui,
-                p,
-                Icon::Sparkles,
-                None,
-                s.toolbar_smart_cleanup,
-                false,
-            )
-            .clicked()
+            if toolbar_icon_chip(ui, p, Icon::Sparkles, None, s.toolbar_smart_cleanup, false)
+                .clicked()
             {
                 run_smart_cleanup = true;
                 toolbar_clicked = true;
             }
-            if toolbar_icon_chip(
-                ui,
-                p,
-                Icon::FileOutput,
-                None,
-                s.toolbar_extract_note,
-                false,
-            )
-            .clicked()
+            if toolbar_icon_chip(ui, p, Icon::FileOutput, None, s.toolbar_extract_note, false)
+                .clicked()
             {
                 request_extract_selection = true;
                 toolbar_clicked = true;
@@ -917,13 +902,13 @@ pub fn render_markdown_editor_chunk_ex(
                     ui.data(|d| d.get_temp::<(usize, DeferredToolbarCmd)>(deferred_cmd_id))
                 {
                     if target_chunk == cctx.chunk_idx {
-                        ui.data_mut(|d| {
-                            d.remove::<(usize, DeferredToolbarCmd)>(deferred_cmd_id)
-                        });
+                        ui.data_mut(|d| d.remove::<(usize, DeferredToolbarCmd)>(deferred_cmd_id));
                         match cmd {
                             DeferredToolbarCmd::Fmt(fmt) => pending_fmt = Some(fmt),
                             DeferredToolbarCmd::SmartCleanup => run_smart_cleanup = true,
-                            DeferredToolbarCmd::ExtractSelection => request_extract_selection = true,
+                            DeferredToolbarCmd::ExtractSelection => {
+                                request_extract_selection = true
+                            }
                         }
                     }
                 }
@@ -962,9 +947,12 @@ pub fn render_markdown_editor_chunk_ex(
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(
-                        egui::RichText::new(format!("{} [[{note_title}]]?", s.paste_wikilink_prompt))
-                            .font(font_medium(12.0))
-                            .color(p.text_secondary),
+                        egui::RichText::new(format!(
+                            "{} [[{note_title}]]?",
+                            s.paste_wikilink_prompt
+                        ))
+                        .font(font_medium(12.0))
+                        .color(p.text_secondary),
                     );
                     if ui
                         .add(
@@ -986,8 +974,8 @@ pub fn render_markdown_editor_chunk_ex(
                             body.replace_range(bs..be, &link);
                             let nc = h_start + link.chars().count();
                             undo_hist.sync_after_mutation(body, nc);
-                            let mut st = egui::TextEdit::load_state(ui.ctx(), editor_id)
-                                .unwrap_or_default();
+                            let mut st =
+                                egui::TextEdit::load_state(ui.ctx(), editor_id).unwrap_or_default();
                             st.cursor.set_char_range(Some(egui::text::CCursorRange::one(
                                 egui::text::CCursor::new(nc),
                             )));
@@ -1033,9 +1021,11 @@ pub fn render_markdown_editor_chunk_ex(
         let mut state = egui::TextEdit::load_state(ui.ctx(), editor_id).unwrap_or_default();
         if state.cursor.char_range().is_none() {
             let end_c = body.chars().count();
-            state.cursor.set_char_range(Some(egui::text::CCursorRange::one(
-                egui::text::CCursor::new(end_c),
-            )));
+            state
+                .cursor
+                .set_char_range(Some(egui::text::CCursorRange::one(
+                    egui::text::CCursor::new(end_c),
+                )));
             state.store(ui.ctx(), editor_id);
         }
         ui.memory_mut(|m| m.request_focus(editor_id));
@@ -1057,9 +1047,10 @@ pub fn render_markdown_editor_chunk_ex(
             pal_hash,
         );
         if let Some((cached_key, cached_galley)) = ui.data(|d| {
-            d.get_temp::<((u64, usize, u32, u32, bool, u64), std::sync::Arc<egui::Galley>)>(
-                galley_cache_id,
-            )
+            d.get_temp::<(
+                (u64, usize, u32, u32, bool, u64),
+                std::sync::Arc<egui::Galley>,
+            )>(galley_cache_id)
         }) {
             if cached_key == key {
                 return cached_galley;
@@ -1088,9 +1079,15 @@ pub fn render_markdown_editor_chunk_ex(
             let nav_req_id = doc_editor_id.with("chunk_nav_req");
             let mut move_dir: i8 = 0;
             ui.input_mut(|i| {
-                let no_mods = !i.modifiers.ctrl && !i.modifiers.command && !i.modifiers.alt && !i.modifiers.shift;
+                let no_mods = !i.modifiers.ctrl
+                    && !i.modifiers.command
+                    && !i.modifiers.alt
+                    && !i.modifiers.shift;
                 if no_mods {
-                    if at_top && cctx.chunk_idx > 0 && i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp) {
+                    if at_top
+                        && cctx.chunk_idx > 0
+                        && i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp)
+                    {
                         move_dir = -1;
                     } else if at_bot
                         && cctx.chunk_idx + 1 < cctx.chunk_count
@@ -1161,10 +1158,9 @@ pub fn render_markdown_editor_chunk_ex(
         if let Some(line_idx) = matched_line {
             let ch_off = crate::ui::command_palette::char_offset_of_line(body, line_idx);
             let mut st = egui::TextEdit::load_state(ui.ctx(), editor_id).unwrap_or_default();
-            st.cursor
-                .set_char_range(Some(egui::text::CCursorRange::one(egui::text::CCursor::new(
-                    ch_off,
-                ))));
+            st.cursor.set_char_range(Some(egui::text::CCursorRange::one(
+                egui::text::CCursor::new(ch_off),
+            )));
             st.store(ui.ctx(), editor_id);
             ui.ctx().memory_mut(|m| m.request_focus(editor_id));
             let target_rect = output
@@ -1274,7 +1270,11 @@ pub fn render_markdown_editor_chunk_ex(
         .map(|r| {
             let a = r.primary.index.0;
             let b = r.secondary.index.0;
-            if a <= b { (a, b) } else { (b, a) }
+            if a <= b {
+                (a, b)
+            } else {
+                (b, a)
+            }
         })
         .unwrap_or((0, 0));
 
@@ -1292,10 +1292,14 @@ pub fn render_markdown_editor_chunk_ex(
             }
             let line_h = (prefs.font_size * 1.4).max(14.0);
             let total_h = output.galley.size().y.max(line_h);
-            let at_edges = output.state.cursor.char_range().map_or((false, false), |cr| {
-                let r = output.galley.pos_from_cursor(cr.primary);
-                (r.min.y <= line_h * 0.6, r.max.y >= total_h - line_h * 0.6)
-            });
+            let at_edges = output
+                .state
+                .cursor
+                .char_range()
+                .map_or((false, false), |cr| {
+                    let r = output.galley.pos_from_cursor(cr.primary);
+                    (r.min.y <= line_h * 0.6, r.max.y >= total_h - line_h * 0.6)
+                });
             ui.data_mut(|d| d.insert_temp(editor_id.with("chunk_edges"), at_edges));
         }
         if sel_a_ctx < sel_b_ctx {
@@ -1400,7 +1404,10 @@ pub fn render_markdown_editor_chunk_ex(
                                 ],
                             };
                             for (fmt, label, tip) in items {
-                                let is_mono = matches!(fmt, InlineFmt::Code | InlineFmt::WikiLink | InlineFmt::Task);
+                                let is_mono = matches!(
+                                    fmt,
+                                    InlineFmt::Code | InlineFmt::WikiLink | InlineFmt::Task
+                                );
                                 let font = if is_mono {
                                     FontId::monospace(11.5)
                                 } else if matches!(fmt, InlineFmt::Bold) {
@@ -1442,15 +1449,12 @@ pub fn render_markdown_editor_chunk_ex(
         ui.data_mut(|d| d.remove::<Rect>(mini_bar_rect_id));
     }
 
-    let caret_char = output
-        .state
-        .cursor
-        .char_range()
-        .map(|r| r.primary.index.0);
+    let caret_char = output.state.cursor.char_range().map(|r| r.primary.index.0);
     let spell_ctx_id = editor_id.with("spell_ctx_word");
     let mut misspelled_rects: Vec<(SpellWordSpan, Vec<Rect>)> = Vec::new();
     let mut all_misspelled: Option<std::sync::Arc<Vec<SpellWordSpan>>> = None;
-    let editor_focused_now = output.response.has_focus() || ui.ctx().memory(|m| m.has_focus(editor_id));
+    let editor_focused_now =
+        output.response.has_focus() || ui.ctx().memory(|m| m.has_focus(editor_id));
 
     if !is_drag_selecting && prefs.spellcheck && spellchecker.is_ready() {
         let spell_clip = ui.clip_rect().intersect(output.response.rect);
@@ -1484,9 +1488,10 @@ pub fn render_markdown_editor_chunk_ex(
             list
         };
 
-        let top_cc = output
-            .galley
-            .cursor_from_pos(vec2(0.0, (spell_clip.top() - output.galley_pos.y - 24.0).max(0.0)));
+        let top_cc = output.galley.cursor_from_pos(vec2(
+            0.0,
+            (spell_clip.top() - output.galley_pos.y - 24.0).max(0.0),
+        ));
         let bot_cc = output.galley.cursor_from_pos(vec2(
             output.galley.size().x,
             (spell_clip.bottom() - output.galley_pos.y + 24.0).max(0.0),
@@ -1501,8 +1506,12 @@ pub fn render_markdown_editor_chunk_ex(
             if !in_visible && !cursor_inside {
                 continue;
             }
-            let rects =
-                word_galley_rects(&output.galley, output.galley_pos, sp.char_start, sp.char_end);
+            let rects = word_galley_rects(
+                &output.galley,
+                output.galley_pos,
+                sp.char_start,
+                sp.char_end,
+            );
             if !cursor_inside {
                 for r in &rects {
                     draw_wavy_underline(
@@ -1526,9 +1535,10 @@ pub fn render_markdown_editor_chunk_ex(
         let find_painter = ui.painter().with_clip_rect(find_clip);
         let chunk_char_len = body.chars().count();
         let chunk_end = chunk_char_offset + chunk_char_len;
-        let top_cc = output
-            .galley
-            .cursor_from_pos(vec2(0.0, (find_clip.top() - output.galley_pos.y - 24.0).max(0.0)));
+        let top_cc = output.galley.cursor_from_pos(vec2(
+            0.0,
+            (find_clip.top() - output.galley_pos.y - 24.0).max(0.0),
+        ));
         let bot_cc = output.galley.cursor_from_pos(vec2(
             output.galley.size().x,
             (find_clip.bottom() - output.galley_pos.y + 24.0).max(0.0),
@@ -1565,11 +1575,7 @@ pub fn render_markdown_editor_chunk_ex(
                         egui::StrokeKind::Inside,
                     );
                 } else {
-                    find_painter.rect_filled(
-                        hl,
-                        CornerRadius::same(3),
-                        with_alpha(p.accent, 0.22),
-                    );
+                    find_painter.rect_filled(hl, CornerRadius::same(3), with_alpha(p.accent, 0.22));
                 }
             }
             if is_active && find_scroll_pending {
@@ -1666,42 +1672,48 @@ pub fn render_markdown_editor_chunk_ex(
         )
     };
 
-    let open_spell_popup_for = |ui: &mut Ui, sp: &SpellWordSpan, spellchecker: &mut SpellChecker, select_word: bool| {
-        if select_word {
-            let mut st = egui::TextEdit::load_state(ui.ctx(), editor_id).unwrap_or_default();
-            st.cursor.set_char_range(Some(egui::text::CCursorRange::two(
-                egui::text::CCursor::new(sp.char_start),
-                egui::text::CCursor::new(sp.char_end),
-            )));
-            st.store(ui.ctx(), editor_id);
-            ui.memory_mut(|m| m.request_focus(editor_id));
-        }
-        let rects = word_galley_rects(&output.galley, output.galley_pos, sp.char_start, sp.char_end);
-        if select_word {
-            if let Some(r) = rects.first() {
-                ui.scroll_to_rect(r.expand(24.0), None);
+    let open_spell_popup_for =
+        |ui: &mut Ui, sp: &SpellWordSpan, spellchecker: &mut SpellChecker, select_word: bool| {
+            if select_word {
+                let mut st = egui::TextEdit::load_state(ui.ctx(), editor_id).unwrap_or_default();
+                st.cursor.set_char_range(Some(egui::text::CCursorRange::two(
+                    egui::text::CCursor::new(sp.char_start),
+                    egui::text::CCursor::new(sp.char_end),
+                )));
+                st.store(ui.ctx(), editor_id);
+                ui.memory_mut(|m| m.request_focus(editor_id));
             }
-        }
-        let sugs = spellchecker.suggest(&sp.word, 3);
-        let raw_pos = rects
-            .first()
-            .map(|r| pos2(r.left(), r.bottom() + 4.0))
-            .unwrap_or_else(|| output.response.rect.left_top() + vec2(12.0, 24.0));
-        let pos = clamp_spell_pos(raw_pos);
-        ui.data_mut(|d| {
-            d.insert_temp(
-                spell_alt_id,
-                SpellAltPopupState {
-                    pos,
-                    cs: sp.char_start,
-                    ce: sp.char_end,
-                    word: sp.word.clone(),
-                    sugs,
-                    selected: 0,
-                },
+            let rects = word_galley_rects(
+                &output.galley,
+                output.galley_pos,
+                sp.char_start,
+                sp.char_end,
             );
-        });
-    };
+            if select_word {
+                if let Some(r) = rects.first() {
+                    ui.scroll_to_rect(r.expand(24.0), None);
+                }
+            }
+            let sugs = spellchecker.suggest(&sp.word, 3);
+            let raw_pos = rects
+                .first()
+                .map(|r| pos2(r.left(), r.bottom() + 4.0))
+                .unwrap_or_else(|| output.response.rect.left_top() + vec2(12.0, 24.0));
+            let pos = clamp_spell_pos(raw_pos);
+            ui.data_mut(|d| {
+                d.insert_temp(
+                    spell_alt_id,
+                    SpellAltPopupState {
+                        pos,
+                        cs: sp.char_start,
+                        ce: sp.char_end,
+                        word: sp.word.clone(),
+                        sugs,
+                        selected: 0,
+                    },
+                );
+            });
+        };
 
     if quick_fix_prev {
         if let Some(ref list) = all_misspelled {
@@ -1982,7 +1994,9 @@ pub fn render_markdown_editor_chunk_ex(
                 AssistTrigger::Slash { start_char, .. } => *start_char,
                 AssistTrigger::WikiLink { start_char, .. } => *start_char,
             };
-            let dismissed_at = ui.data(|d| d.get_temp::<Option<usize>>(dismissed_at_id)).flatten();
+            let dismissed_at = ui
+                .data(|d| d.get_temp::<Option<usize>>(dismissed_at_id))
+                .flatten();
             if dismissed_at != Some(trig_start) {
                 ui.data_mut(|d| d.insert_temp::<Option<usize>>(dismissed_at_id, None));
 
@@ -2008,7 +2022,10 @@ pub fn render_markdown_editor_chunk_ex(
                         .galley
                         .pos_from_cursor(egui::text::CCursor::new(cursor_char));
                     let anchor = output.galley_pos
-                        + vec2(local_rect.left(), local_rect.bottom().max(local_rect.top() + font_size));
+                        + vec2(
+                            local_rect.left(),
+                            local_rect.bottom().max(local_rect.top() + font_size),
+                        );
 
                     let mut sel_idx = ui.data(|d| d.get_temp::<usize>(popup_sel_id)).unwrap_or(0);
                     let act = render_assist_popup(
@@ -2122,9 +2139,11 @@ fn replace_char_span_in_body(
         body.replace_range(bs..be, replacement);
         let nc = start_char + replacement.chars().count();
         let mut state = egui::TextEdit::load_state(ui.ctx(), editor_id).unwrap_or_default();
-        state.cursor.set_char_range(Some(egui::text::CCursorRange::one(
-            egui::text::CCursor::new(nc),
-        )));
+        state
+            .cursor
+            .set_char_range(Some(egui::text::CCursorRange::one(
+                egui::text::CCursor::new(nc),
+            )));
         state.store(ui.ctx(), editor_id);
         ui.memory_mut(|m| m.request_focus(editor_id));
     }
@@ -2210,7 +2229,11 @@ fn raw_state_selection_range(ui: &Ui, editor_id: egui::Id, body: &str) -> (usize
         .map(|r| {
             let a = r.primary.index.0.min(total);
             let b = r.secondary.index.0.min(total);
-            if a <= b { (a, b) } else { (b, a) }
+            if a <= b {
+                (a, b)
+            } else {
+                (b, a)
+            }
         })
         .unwrap_or((total, total))
 }
@@ -2221,7 +2244,9 @@ fn current_selection_char_range(ui: &Ui, editor_id: egui::Id, body: &str) -> (us
     if a < b {
         return (a, b);
     }
-    if let Some((la, lb)) = ui.data(|d| d.get_temp::<(usize, usize)>(editor_id.with("last_selection"))) {
+    if let Some((la, lb)) =
+        ui.data(|d| d.get_temp::<(usize, usize)>(editor_id.with("last_selection")))
+    {
         let la = la.min(total);
         let lb = lb.min(total);
         if la < lb {
@@ -2238,19 +2263,16 @@ fn replace_editor_selection(ui: &Ui, editor_id: egui::Id, body: &mut String, rep
     body.replace_range(bs..be, replacement);
     let new_c = a + replacement.chars().count();
     let mut state = egui::TextEdit::load_state(ui.ctx(), editor_id).unwrap_or_default();
-    state.cursor.set_char_range(Some(egui::text::CCursorRange::one(
-        egui::text::CCursor::new(new_c),
-    )));
+    state
+        .cursor
+        .set_char_range(Some(egui::text::CCursorRange::one(
+            egui::text::CCursor::new(new_c),
+        )));
     state.store(ui.ctx(), editor_id);
     ui.memory_mut(|m| m.request_focus(editor_id));
 }
 
-fn apply_smart_cleanup(
-    ui: &Ui,
-    editor_id: egui::Id,
-    body: &mut String,
-    lang: CleanupLang,
-) -> bool {
+fn apply_smart_cleanup(ui: &Ui, editor_id: egui::Id, body: &mut String, lang: CleanupLang) -> bool {
     let (a, b) = current_selection_char_range(ui, editor_id, body);
     if a < b {
         let bs = char_to_byte(body, a);
@@ -2262,10 +2284,12 @@ fn apply_smart_cleanup(
         body.replace_range(bs..be, &cleaned);
         let new_b = a + cleaned.chars().count();
         let mut state = egui::TextEdit::load_state(ui.ctx(), editor_id).unwrap_or_default();
-        state.cursor.set_char_range(Some(egui::text::CCursorRange::two(
-            egui::text::CCursor::new(a),
-            egui::text::CCursor::new(new_b),
-        )));
+        state
+            .cursor
+            .set_char_range(Some(egui::text::CCursorRange::two(
+                egui::text::CCursor::new(a),
+                egui::text::CCursor::new(new_b),
+            )));
         state.store(ui.ctx(), editor_id);
         true
     } else {
@@ -2281,9 +2305,11 @@ fn apply_smart_cleanup(
             .char_range()
             .map(|r| r.primary.index.0.min(end_c))
             .unwrap_or(end_c);
-        state.cursor.set_char_range(Some(egui::text::CCursorRange::one(
-            egui::text::CCursor::new(cur),
-        )));
+        state
+            .cursor
+            .set_char_range(Some(egui::text::CCursorRange::one(
+                egui::text::CCursor::new(cur),
+            )));
         state.store(ui.ctx(), editor_id);
         true
     }
@@ -2297,7 +2323,11 @@ fn toolbar_icon_chip(
     tooltip: &str,
     accented: bool,
 ) -> egui::Response {
-    let fg_rest = if accented { p.accent_text } else { p.text_muted };
+    let fg_rest = if accented {
+        p.accent_text
+    } else {
+        p.text_muted
+    };
     let label_galley = label_opt.map(|l| {
         ui.painter()
             .layout_no_wrap(l.to_string(), font_medium(11.5), fg_rest)
@@ -2472,7 +2502,12 @@ fn apply_toolbar_format(
         } else {
             (sel_end, sel_start)
         };
-        let pos = insert_standalone_block(body, char_to_byte(body, a), char_to_byte(body, b), table_tpl);
+        let pos = insert_standalone_block(
+            body,
+            char_to_byte(body, a),
+            char_to_byte(body, b),
+            table_tpl,
+        );
         (pos, pos)
     } else {
         apply_wrap_or_insert(body, sel_start, sel_end, prefix, suffix, line_prefix)
@@ -2757,12 +2792,7 @@ fn detect_bullet_line(line: &str) -> Option<(&str, &str)> {
     None
 }
 
-fn append_inline_markdown(
-    job: &mut LayoutJob,
-    line: &str,
-    base: &TextFormat,
-    p: &ThemePalette,
-) {
+fn append_inline_markdown(job: &mut LayoutJob, line: &str, base: &TextFormat, p: &ThemePalette) {
     let mut i = 0usize;
     let mut plain_start = 0usize;
 
@@ -2832,7 +2862,11 @@ fn append_inline_markdown(
             bold_fmt.font_id = font_bold(base.font_id.size);
             job.append(&line[i..i + 2], 0.0, muted_marker(base, p));
             job.append(&line[i + 2..i + 2 + end_rel], 0.0, bold_fmt);
-            job.append(&line[i + 2 + end_rel..i + span_len], 0.0, muted_marker(base, p));
+            job.append(
+                &line[i + 2 + end_rel..i + span_len],
+                0.0,
+                muted_marker(base, p),
+            );
             i += span_len;
             plain_start = i;
             continue;
@@ -2852,7 +2886,11 @@ fn append_inline_markdown(
             it_fmt.italics = true;
             job.append(&line[i..i + 1], 0.0, muted_marker(base, p));
             job.append(&line[i + 1..i + 1 + end_rel], 0.0, it_fmt);
-            job.append(&line[i + 1 + end_rel..i + span_len], 0.0, muted_marker(base, p));
+            job.append(
+                &line[i + 1 + end_rel..i + span_len],
+                0.0,
+                muted_marker(base, p),
+            );
             i += span_len;
             plain_start = i;
             continue;
@@ -2973,8 +3011,9 @@ pub fn handle_unicode_text_shortcuts(
                 i.events.retain(|ev| !key_is(ev, egui::Key::Delete));
                 word_del_dir = 1;
             } else if has_nav_left || has_nav_right {
-                i.events
-                    .retain(|ev| !key_is(ev, egui::Key::ArrowLeft) && !key_is(ev, egui::Key::ArrowRight));
+                i.events.retain(|ev| {
+                    !key_is(ev, egui::Key::ArrowLeft) && !key_is(ev, egui::Key::ArrowRight)
+                });
                 word_nav_dir = if has_nav_left { -1 } else { 1 };
                 word_nav_select = nav_shift;
             }
@@ -3471,10 +3510,11 @@ mod tests {
 
         // Select "Здравствуй" (0..10) and send Event::Cut
         let mut st2 = egui::TextEdit::load_state(&ctx, ed_id).unwrap_or_default();
-        st2.cursor.set_char_range(Some(egui::text::CCursorRange::two(
-            egui::text::CCursor::new(0),
-            egui::text::CCursor::new(10),
-        )));
+        st2.cursor
+            .set_char_range(Some(egui::text::CCursorRange::two(
+                egui::text::CCursor::new(0),
+                egui::text::CCursor::new(10),
+            )));
         st2.store(&ctx, ed_id);
         let mut out_cut = ctx.run_ui(
             egui::RawInput {

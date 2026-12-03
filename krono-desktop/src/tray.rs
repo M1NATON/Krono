@@ -173,9 +173,7 @@ impl SystemTrayHandle {
                 }
 
                 while let Ok(ev) = hk_rx.try_recv() {
-                    if ev.state == HotKeyState::Pressed
-                        && hotkey_id.is_some_and(|id| ev.id == id)
-                    {
+                    if ev.state == HotKeyState::Pressed && hotkey_id.is_some_and(|id| ev.id == id) {
                         if tx.send(TrayCommand::ToggleScratchpad).is_err() {
                             return;
                         }

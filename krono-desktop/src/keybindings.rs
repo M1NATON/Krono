@@ -332,13 +332,21 @@ impl KeyCombo {
     pub fn format_display(self) -> String {
         let mut parts: Vec<&'static str> = Vec::with_capacity(4);
         if self.ctrl {
-            parts.push(if cfg!(target_os = "macos") { "⌘" } else { "Ctrl" });
+            parts.push(if cfg!(target_os = "macos") {
+                "⌘"
+            } else {
+                "Ctrl"
+            });
         }
         if self.shift {
             parts.push("Shift");
         }
         if self.alt {
-            parts.push(if cfg!(target_os = "macos") { "⌥" } else { "Alt" });
+            parts.push(if cfg!(target_os = "macos") {
+                "⌥"
+            } else {
+                "Alt"
+            });
         }
         parts.push(self.key.label());
         parts.join("+")
@@ -660,7 +668,8 @@ pub fn capture_pressed_combo(i: &egui::InputState) -> Option<KeyCombo> {
             let Some(code) = KeyCode::from_egui(*key) else {
                 continue;
             };
-            let ctrl = modifiers.ctrl || modifiers.command || i.modifiers.ctrl || i.modifiers.command;
+            let ctrl =
+                modifiers.ctrl || modifiers.command || i.modifiers.ctrl || i.modifiers.command;
             let shift = modifiers.shift || i.modifiers.shift;
             let alt = modifiers.alt || i.modifiers.alt;
             if ctrl || shift || alt || code.is_function_key() {
@@ -679,7 +688,10 @@ mod tests {
     fn default_keybindings_have_zero_conflicts() {
         let cfg = KeybindingsConfig::default();
         let conflicts = find_conflicts(&cfg);
-        assert!(conflicts.is_empty(), "expected 0 conflicts, got: {conflicts:?}");
+        assert!(
+            conflicts.is_empty(),
+            "expected 0 conflicts, got: {conflicts:?}"
+        );
     }
 
     #[test]
@@ -689,8 +701,14 @@ mod tests {
         cfg.set(ShortcutAction::CloseTab, combo);
         let two = find_conflicts(&cfg);
         assert_eq!(two.len(), 2);
-        assert_eq!(two[&ShortcutAction::CommandPalette], vec![ShortcutAction::CloseTab]);
-        assert_eq!(two[&ShortcutAction::CloseTab], vec![ShortcutAction::CommandPalette]);
+        assert_eq!(
+            two[&ShortcutAction::CommandPalette],
+            vec![ShortcutAction::CloseTab]
+        );
+        assert_eq!(
+            two[&ShortcutAction::CloseTab],
+            vec![ShortcutAction::CommandPalette]
+        );
 
         cfg.set(ShortcutAction::NewItem, combo);
         let three = find_conflicts(&cfg);
@@ -712,7 +730,10 @@ mod tests {
         } else {
             assert_eq!(c2.format_display(), "Alt+1");
         }
-        assert_eq!(KeyCombo::new(false, false, false, KeyCode::F11).format_display(), "F11");
+        assert_eq!(
+            KeyCombo::new(false, false, false, KeyCode::F11).format_display(),
+            "F11"
+        );
 
         let mut cfg = KeybindingsConfig::default();
         cfg.set(ShortcutAction::CloseTab, c1);

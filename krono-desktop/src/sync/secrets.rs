@@ -17,8 +17,7 @@ pub const TMDB_KEYRING: KeyringSlot = KeyringSlot(KEYRING_TMDB_USER);
 
 impl KeyringSlot {
     fn entry(&self) -> Result<keyring::Entry, String> {
-        keyring::Entry::new(KEYRING_SERVICE, self.0)
-            .map_err(|e| format!("keyring init error: {e}"))
+        keyring::Entry::new(KEYRING_SERVICE, self.0).map_err(|e| format!("keyring init error: {e}"))
     }
 }
 
@@ -152,7 +151,10 @@ mod tests {
         let migrated = migrate_legacy_token_with(&mut legacy, &backend).unwrap();
         assert!(migrated);
         assert!(legacy.is_empty());
-        assert_eq!(backend.get().unwrap().as_deref().map(String::as_str), Some("ghp_secret_123"));
+        assert_eq!(
+            backend.get().unwrap().as_deref().map(String::as_str),
+            Some("ghp_secret_123")
+        );
     }
 
     #[test]

@@ -131,7 +131,8 @@ fn tokenize_code<'a>(code: &'a str, lang: CodeLang) -> Vec<(&'a str, TokenKind)>
             return;
         }
         if let Some((prev, prev_kind)) = out.last_mut() {
-            if *prev_kind == kind && prev.as_ptr() as usize + prev.len() == slice.as_ptr() as usize {
+            if *prev_kind == kind && prev.as_ptr() as usize + prev.len() == slice.as_ptr() as usize
+            {
                 let merged_len = prev.len() + slice.len();
                 let start = prev.as_ptr() as usize - code.as_ptr() as usize;
                 *prev = &code[start..start + merged_len];
@@ -143,12 +144,10 @@ fn tokenize_code<'a>(code: &'a str, lang: CodeLang) -> Vec<(&'a str, TokenKind)>
 
     while i < len {
         // Line comments
-        let is_slash_comment =
-            matches!(lang, CodeLang::Rust | CodeLang::JsTs | CodeLang::Json)
-                && code[i..].starts_with("//");
+        let is_slash_comment = matches!(lang, CodeLang::Rust | CodeLang::JsTs | CodeLang::Json)
+            && code[i..].starts_with("//");
         let is_hash_comment =
-            matches!(lang, CodeLang::Python | CodeLang::Toml | CodeLang::Shell)
-                && bytes[i] == b'#';
+            matches!(lang, CodeLang::Python | CodeLang::Toml | CodeLang::Shell) && bytes[i] == b'#';
         let is_sql_comment = lang == CodeLang::Sql && code[i..].starts_with("--");
         if is_slash_comment || is_hash_comment || is_sql_comment {
             let end = code[i..].find('\n').map(|rel| i + rel).unwrap_or(len);
@@ -171,10 +170,7 @@ fn tokenize_code<'a>(code: &'a str, lang: CodeLang) -> Vec<(&'a str, TokenKind)>
         }
 
         // TOML [section] headers at line start
-        if lang == CodeLang::Toml
-            && bytes[i] == b'['
-            && (i == 0 || bytes[i - 1] == b'\n')
-        {
+        if lang == CodeLang::Toml && bytes[i] == b'[' && (i == 0 || bytes[i - 1] == b'\n') {
             let line_end = code[i..].find('\n').map(|rel| i + rel).unwrap_or(len);
             if let Some(close) = code[i..line_end].find(']') {
                 push_tok(&mut out, &code[i..=i + close], TokenKind::Key);
@@ -198,7 +194,10 @@ fn tokenize_code<'a>(code: &'a str, lang: CodeLang) -> Vec<(&'a str, TokenKind)>
             } else {
                 false
             };
-            if !is_char_lit && bytes.get(i + 1).is_some_and(|&c| c.is_ascii_alphabetic() || c == b'_')
+            if !is_char_lit
+                && bytes
+                    .get(i + 1)
+                    .is_some_and(|&c| c.is_ascii_alphabetic() || c == b'_')
             {
                 let mut j = i + 2;
                 while j < len && (bytes[j].is_ascii_alphanumeric() || bytes[j] == b'_') {
@@ -228,11 +227,12 @@ fn tokenize_code<'a>(code: &'a str, lang: CodeLang) -> Vec<(&'a str, TokenKind)>
                 }
                 j += 1;
             }
-            let kind = if lang == CodeLang::Json && quote == b'"' && is_followed_by_colon(&code[j..]) {
-                TokenKind::Key
-            } else {
-                TokenKind::String
-            };
+            let kind =
+                if lang == CodeLang::Json && quote == b'"' && is_followed_by_colon(&code[j..]) {
+                    TokenKind::Key
+                } else {
+                    TokenKind::String
+                };
             push_tok(&mut out, &code[i..j], kind);
             i = j;
             continue;
@@ -244,9 +244,7 @@ fn tokenize_code<'a>(code: &'a str, lang: CodeLang) -> Vec<(&'a str, TokenKind)>
         {
             let mut j = i + 1;
             while j < len
-                && (bytes[j].is_ascii_alphanumeric()
-                    || bytes[j] == b'_'
-                    || bytes[j] == b'.')
+                && (bytes[j].is_ascii_alphanumeric() || bytes[j] == b'_' || bytes[j] == b'.')
             {
                 j += 1;
             }
@@ -308,43 +306,193 @@ fn is_keyword(lang: CodeLang, ident: &str) -> bool {
     match lang {
         CodeLang::Rust => matches!(
             ident,
-            "fn" | "let" | "mut" | "const" | "static" | "pub" | "struct" | "enum" | "impl"
-                | "trait" | "type" | "where" | "for" | "in" | "while" | "loop" | "if" | "else"
-                | "match" | "return" | "break" | "continue" | "use" | "mod" | "crate" | "super"
-                | "self" | "Self" | "async" | "await" | "move" | "ref" | "true" | "false"
-                | "Some" | "None" | "Ok" | "Err" | "Option" | "Result" | "String" | "Vec"
+            "fn" | "let"
+                | "mut"
+                | "const"
+                | "static"
+                | "pub"
+                | "struct"
+                | "enum"
+                | "impl"
+                | "trait"
+                | "type"
+                | "where"
+                | "for"
+                | "in"
+                | "while"
+                | "loop"
+                | "if"
+                | "else"
+                | "match"
+                | "return"
+                | "break"
+                | "continue"
+                | "use"
+                | "mod"
+                | "crate"
+                | "super"
+                | "self"
+                | "Self"
+                | "async"
+                | "await"
+                | "move"
+                | "ref"
+                | "true"
+                | "false"
+                | "Some"
+                | "None"
+                | "Ok"
+                | "Err"
+                | "Option"
+                | "Result"
+                | "String"
+                | "Vec"
         ),
         CodeLang::Python => matches!(
             ident,
-            "def" | "class" | "if" | "elif" | "else" | "for" | "while" | "break" | "continue"
-                | "return" | "yield" | "import" | "from" | "as" | "with" | "try" | "except"
-                | "finally" | "raise" | "pass" | "lambda" | "and" | "or" | "not" | "in" | "is"
-                | "async" | "await" | "True" | "False" | "None" | "self"
+            "def"
+                | "class"
+                | "if"
+                | "elif"
+                | "else"
+                | "for"
+                | "while"
+                | "break"
+                | "continue"
+                | "return"
+                | "yield"
+                | "import"
+                | "from"
+                | "as"
+                | "with"
+                | "try"
+                | "except"
+                | "finally"
+                | "raise"
+                | "pass"
+                | "lambda"
+                | "and"
+                | "or"
+                | "not"
+                | "in"
+                | "is"
+                | "async"
+                | "await"
+                | "True"
+                | "False"
+                | "None"
+                | "self"
         ),
         CodeLang::JsTs => matches!(
             ident,
-            "function" | "const" | "let" | "var" | "if" | "else" | "for" | "while" | "do"
-                | "switch" | "case" | "default" | "break" | "continue" | "return" | "throw"
-                | "try" | "catch" | "finally" | "class" | "extends" | "new" | "this" | "super"
-                | "import" | "export" | "from" | "async" | "await" | "interface" | "type"
-                | "enum" | "implements" | "public" | "private" | "readonly" | "true" | "false"
-                | "null" | "undefined"
+            "function"
+                | "const"
+                | "let"
+                | "var"
+                | "if"
+                | "else"
+                | "for"
+                | "while"
+                | "do"
+                | "switch"
+                | "case"
+                | "default"
+                | "break"
+                | "continue"
+                | "return"
+                | "throw"
+                | "try"
+                | "catch"
+                | "finally"
+                | "class"
+                | "extends"
+                | "new"
+                | "this"
+                | "super"
+                | "import"
+                | "export"
+                | "from"
+                | "async"
+                | "await"
+                | "interface"
+                | "type"
+                | "enum"
+                | "implements"
+                | "public"
+                | "private"
+                | "readonly"
+                | "true"
+                | "false"
+                | "null"
+                | "undefined"
         ),
         CodeLang::Json => matches!(ident, "true" | "false" | "null"),
         CodeLang::Toml => matches!(ident, "true" | "false"),
         CodeLang::Shell => matches!(
             ident,
-            "if" | "then" | "else" | "elif" | "fi" | "for" | "in" | "do" | "done" | "while"
-                | "case" | "esac" | "function" | "return" | "exit" | "export" | "local"
-                | "readonly" | "echo" | "cd" | "true" | "false"
+            "if" | "then"
+                | "else"
+                | "elif"
+                | "fi"
+                | "for"
+                | "in"
+                | "do"
+                | "done"
+                | "while"
+                | "case"
+                | "esac"
+                | "function"
+                | "return"
+                | "exit"
+                | "export"
+                | "local"
+                | "readonly"
+                | "echo"
+                | "cd"
+                | "true"
+                | "false"
         ),
         CodeLang::Sql => matches!(
             ident.to_ascii_uppercase().as_str(),
-            "SELECT" | "FROM" | "WHERE" | "INSERT" | "INTO" | "VALUES" | "UPDATE" | "SET"
-                | "DELETE" | "CREATE" | "TABLE" | "DROP" | "ALTER" | "JOIN" | "LEFT" | "RIGHT"
-                | "INNER" | "ON" | "AS" | "AND" | "OR" | "NOT" | "NULL" | "IS" | "IN"
-                | "ORDER" | "BY" | "GROUP" | "HAVING" | "LIMIT" | "OFFSET" | "ASC" | "DESC"
-                | "PRIMARY" | "KEY" | "UNIQUE" | "INDEX" | "DISTINCT" | "COUNT"
+            "SELECT"
+                | "FROM"
+                | "WHERE"
+                | "INSERT"
+                | "INTO"
+                | "VALUES"
+                | "UPDATE"
+                | "SET"
+                | "DELETE"
+                | "CREATE"
+                | "TABLE"
+                | "DROP"
+                | "ALTER"
+                | "JOIN"
+                | "LEFT"
+                | "RIGHT"
+                | "INNER"
+                | "ON"
+                | "AS"
+                | "AND"
+                | "OR"
+                | "NOT"
+                | "NULL"
+                | "IS"
+                | "IN"
+                | "ORDER"
+                | "BY"
+                | "GROUP"
+                | "HAVING"
+                | "LIMIT"
+                | "OFFSET"
+                | "ASC"
+                | "DESC"
+                | "PRIMARY"
+                | "KEY"
+                | "UNIQUE"
+                | "INDEX"
+                | "DISTINCT"
+                | "COUNT"
         ),
         CodeLang::Plain => false,
     }
@@ -356,20 +504,44 @@ mod tests {
 
     #[test]
     fn tokenizes_rust_python_json_sql_and_handles_unclosed_literals() {
-        let rust_toks = tokenize_code("fn main() {\n  let x = 42; // hi\n  let s = \"ok\";\n}", CodeLang::Rust);
-        assert!(rust_toks.iter().any(|(t, k)| *t == "fn" && *k == TokenKind::Keyword));
-        assert!(rust_toks.iter().any(|(t, k)| *t == "42" && *k == TokenKind::Number));
-        assert!(rust_toks.iter().any(|(t, k)| t.starts_with("//") && *k == TokenKind::Comment));
-        assert!(rust_toks.iter().any(|(t, k)| *t == "\"ok\"" && *k == TokenKind::String));
+        let rust_toks = tokenize_code(
+            "fn main() {\n  let x = 42; // hi\n  let s = \"ok\";\n}",
+            CodeLang::Rust,
+        );
+        assert!(rust_toks
+            .iter()
+            .any(|(t, k)| *t == "fn" && *k == TokenKind::Keyword));
+        assert!(rust_toks
+            .iter()
+            .any(|(t, k)| *t == "42" && *k == TokenKind::Number));
+        assert!(rust_toks
+            .iter()
+            .any(|(t, k)| t.starts_with("//") && *k == TokenKind::Comment));
+        assert!(rust_toks
+            .iter()
+            .any(|(t, k)| *t == "\"ok\"" && *k == TokenKind::String));
 
-        let json_toks = tokenize_code("{\"name\": \"krono\", \"v\": 1, \"ok\": true}", CodeLang::Json);
-        assert!(json_toks.iter().any(|(t, k)| *t == "\"name\"" && *k == TokenKind::Key));
-        assert!(json_toks.iter().any(|(t, k)| *t == "\"krono\"" && *k == TokenKind::String));
-        assert!(json_toks.iter().any(|(t, k)| *t == "true" && *k == TokenKind::Keyword));
+        let json_toks = tokenize_code(
+            "{\"name\": \"krono\", \"v\": 1, \"ok\": true}",
+            CodeLang::Json,
+        );
+        assert!(json_toks
+            .iter()
+            .any(|(t, k)| *t == "\"name\"" && *k == TokenKind::Key));
+        assert!(json_toks
+            .iter()
+            .any(|(t, k)| *t == "\"krono\"" && *k == TokenKind::String));
+        assert!(json_toks
+            .iter()
+            .any(|(t, k)| *t == "true" && *k == TokenKind::Keyword));
 
         let sql_toks = tokenize_code("select id from notes where id = 1 -- end", CodeLang::Sql);
-        assert!(sql_toks.iter().any(|(t, k)| *t == "select" && *k == TokenKind::Keyword));
-        assert!(sql_toks.iter().any(|(t, k)| t.starts_with("--") && *k == TokenKind::Comment));
+        assert!(sql_toks
+            .iter()
+            .any(|(t, k)| *t == "select" && *k == TokenKind::Keyword));
+        assert!(sql_toks
+            .iter()
+            .any(|(t, k)| t.starts_with("--") && *k == TokenKind::Comment));
 
         // Must never panic on unclosed strings/comments or UTF-8
         let unclosed = tokenize_code("/* незакрытый \"строка", CodeLang::Rust);
@@ -378,11 +550,24 @@ mod tests {
 
     #[test]
     fn rust_lifetimes_are_not_highlighted_as_strings() {
-        let toks = tokenize_code("fn foo<'a>(s: &'static str) -> &'a str { let c = 'x'; \"ok\" }", CodeLang::Rust);
-        assert!(!toks.iter().any(|(t, k)| t.contains("static") && *k == TokenKind::String));
-        assert!(toks.iter().any(|(t, k)| *t == "'a" && *k == TokenKind::Keyword));
-        assert!(toks.iter().any(|(t, k)| *t == "'static" && *k == TokenKind::Keyword));
-        assert!(toks.iter().any(|(t, k)| *t == "'x'" && *k == TokenKind::String));
-        assert!(toks.iter().any(|(t, k)| *t == "\"ok\"" && *k == TokenKind::String));
+        let toks = tokenize_code(
+            "fn foo<'a>(s: &'static str) -> &'a str { let c = 'x'; \"ok\" }",
+            CodeLang::Rust,
+        );
+        assert!(!toks
+            .iter()
+            .any(|(t, k)| t.contains("static") && *k == TokenKind::String));
+        assert!(toks
+            .iter()
+            .any(|(t, k)| *t == "'a" && *k == TokenKind::Keyword));
+        assert!(toks
+            .iter()
+            .any(|(t, k)| *t == "'static" && *k == TokenKind::Keyword));
+        assert!(toks
+            .iter()
+            .any(|(t, k)| *t == "'x'" && *k == TokenKind::String));
+        assert!(toks
+            .iter()
+            .any(|(t, k)| *t == "\"ok\"" && *k == TokenKind::String));
     }
 }

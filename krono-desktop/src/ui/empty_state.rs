@@ -5,8 +5,10 @@ use crate::ui::motion::{anim_bool_eased, lerp_color, with_alpha};
 use crate::ui::theme::{font_body, font_medium, font_mono, font_semibold, ThemePalette};
 use crate::ui::{CreateItemKind, NavTarget, UiAction};
 use eframe::egui::{
-    self, epaint::{Mesh, RectShape, Vertex}, pos2, vec2, Color32, CursorIcon, InnerResponse,
-    Margin, Pos2, Rect, CornerRadius, Sense, Shape, Stroke, TextureId,
+    self,
+    epaint::{Mesh, RectShape, Vertex},
+    pos2, vec2, Color32, CornerRadius, CursorIcon, InnerResponse, Margin, Pos2, Rect, Sense, Shape,
+    Stroke, TextureId,
 };
 use std::sync::OnceLock;
 
@@ -55,7 +57,11 @@ fn decode_chronos_raw_mask(bytes: &[u8]) -> Option<DecodedChronosMask> {
     if full_w == 0 || full_h == 0 {
         return None;
     }
-    let full_alpha: Vec<u8> = luma.as_raw().iter().map(|&l| luminance_to_alpha(l)).collect();
+    let full_alpha: Vec<u8> = luma
+        .as_raw()
+        .iter()
+        .map(|&l| luminance_to_alpha(l))
+        .collect();
     let half_w = (full_w / 2).max(1);
     let half_h = (full_h / 2).max(1);
     let mut half_alpha = Vec::with_capacity(half_w * half_h);
@@ -256,10 +262,30 @@ fn rounded_rect_perimeter(rect: Rect, rounding: CornerRadius) -> Vec<Pos2> {
 
     let pi = std::f32::consts::PI;
     let half_pi = std::f32::consts::FRAC_PI_2;
-    push_arc(pos2(rect.left() + r_nw, rect.top() + r_nw), r_nw, pi, pi + half_pi);
-    push_arc(pos2(rect.right() - r_ne, rect.top() + r_ne), r_ne, -half_pi, 0.0);
-    push_arc(pos2(rect.right() - r_se, rect.bottom() - r_se), r_se, 0.0, half_pi);
-    push_arc(pos2(rect.left() + r_sw, rect.bottom() - r_sw), r_sw, half_pi, pi);
+    push_arc(
+        pos2(rect.left() + r_nw, rect.top() + r_nw),
+        r_nw,
+        pi,
+        pi + half_pi,
+    );
+    push_arc(
+        pos2(rect.right() - r_ne, rect.top() + r_ne),
+        r_ne,
+        -half_pi,
+        0.0,
+    );
+    push_arc(
+        pos2(rect.right() - r_se, rect.bottom() - r_se),
+        r_se,
+        0.0,
+        half_pi,
+    );
+    push_arc(
+        pos2(rect.left() + r_sw, rect.bottom() - r_sw),
+        r_sw,
+        half_pi,
+        pi,
+    );
     pts
 }
 
@@ -377,7 +403,8 @@ fn build_horizontal_glint(
         return None;
     }
     let xs = [x0, x0 + span * 0.22, x0 + span * 0.78, x1];
-    let zero_col = Color32::from_rgba_unmultiplied(peak_color.r(), peak_color.g(), peak_color.b(), 0);
+    let zero_col =
+        Color32::from_rgba_unmultiplied(peak_color.r(), peak_color.g(), peak_color.b(), 0);
     let cols = [zero_col, peak_color, peak_color, zero_col];
 
     let mut mesh = Mesh::default();
@@ -395,7 +422,8 @@ fn build_horizontal_glint(
     }
     for seg in 0..3u32 {
         let b = seg * 2;
-        mesh.indices.extend_from_slice(&[b, b + 2, b + 3, b, b + 3, b + 1]);
+        mesh.indices
+            .extend_from_slice(&[b, b + 2, b + 3, b, b + 3, b + 1]);
     }
     Some(mesh)
 }
@@ -406,7 +434,14 @@ fn build_top_specular_glint(
     peak_color: Color32,
 ) -> Option<Mesh> {
     let y0 = rect.top() + 0.5;
-    build_horizontal_glint(rect, rounding.nw as f32, rounding.ne as f32, y0, y0 + 1.0, peak_color)
+    build_horizontal_glint(
+        rect,
+        rounding.nw as f32,
+        rounding.ne as f32,
+        y0,
+        y0 + 1.0,
+        peak_color,
+    )
 }
 
 fn sub_uv_for_rect(screen: Rect, surface: Rect, full_uv: Rect) -> Rect {
@@ -454,9 +489,12 @@ fn paint_frosted_screen_layer(
     } else {
         p.text_muted
     };
-    ui.painter()
-        .with_clip_rect(rect)
-        .image(tex.id(), rect, uv, with_alpha(frost_base, frost_alpha));
+    ui.painter().with_clip_rect(rect).image(
+        tex.id(),
+        rect,
+        uv,
+        with_alpha(frost_base, frost_alpha),
+    );
 }
 
 pub fn paint_chrome_glass_overlay(
@@ -484,13 +522,19 @@ pub fn paint_chrome_glass_overlay(
 
     let top_edge_alpha = if p.is_dark { 0.06 } else { 0.45 };
     painter.line_segment(
-        [pos2(rect.left(), rect.top() + 0.5), pos2(rect.right(), rect.top() + 0.5)],
+        [
+            pos2(rect.left(), rect.top() + 0.5),
+            pos2(rect.right(), rect.top() + 0.5),
+        ],
         Stroke::new(1.0_f32, with_alpha(Color32::WHITE, top_edge_alpha)),
     );
     if !is_horizontal_bar {
         let side_alpha = if p.is_dark { 0.05 } else { 0.30 };
         painter.line_segment(
-            [pos2(rect.right() - 0.5, rect.top()), pos2(rect.right() - 0.5, rect.bottom())],
+            [
+                pos2(rect.right() - 0.5, rect.top()),
+                pos2(rect.right() - 0.5, rect.bottom()),
+            ],
             Stroke::new(1.0_f32, with_alpha(Color32::WHITE, side_alpha)),
         );
     }
@@ -529,7 +573,9 @@ pub fn glass_frame<R>(
     }
 
     let bg_idx = ui.painter().add(Shape::Noop);
-    let inner = egui::Frame::NONE.inner_margin(margin).show(ui, add_contents);
+    let inner = egui::Frame::NONE
+        .inner_margin(margin)
+        .show(ui, add_contents);
     let rect = inner.response.rect;
     if !rect.is_positive() || a <= 0.005 {
         return inner;
@@ -553,7 +599,11 @@ pub fn glass_frame<R>(
     } else {
         p.bg_card
     };
-    shapes.push(Shape::rect_filled(rect, rounding, with_alpha(base_col, base_alpha)));
+    shapes.push(Shape::rect_filled(
+        rect,
+        rounding,
+        with_alpha(base_col, base_alpha),
+    ));
 
     if settings.enabled {
         if let Some(tex) = get_or_load_frosted_glass_bg(ui.ctx(), settings.blur_radius) {
@@ -717,12 +767,7 @@ pub fn paint_sidebar_ambient_bg(ui: &egui::Ui, p: &ThemePalette, rect: Rect) {
     }
 }
 
-fn paint_empty_background(
-    ui: &egui::Ui,
-    p: &ThemePalette,
-    bg_rect: Rect,
-    menu_rect: Rect,
-) {
+fn paint_empty_background(ui: &egui::Ui, p: &ThemePalette, bg_rect: Rect, menu_rect: Rect) {
     let settings = get_frame_bg_art(ui.ctx());
     if !settings.enabled || !bg_rect.is_positive() {
         return;
@@ -866,7 +911,9 @@ pub fn render_empty_state(
                     ui.painter().rect_stroke(
                         b_rect,
                         CornerRadius::same(7),
-                        Stroke::new(1.0_f32, with_alpha(p.border_subtle, 0.9)), egui::StrokeKind::Inside);
+                        Stroke::new(1.0_f32, with_alpha(p.border_subtle, 0.9)),
+                        egui::StrokeKind::Inside,
+                    );
                     let kg = ui.painter().layout_no_wrap(
                         "K".to_string(),
                         font_semibold(14.0),
@@ -893,8 +940,7 @@ pub fn render_empty_state(
 
                 // Quick actions
                 for (idx, (icon, label, hotkey, action)) in quick_items.into_iter().enumerate() {
-                    let (rect, resp) =
-                        ui.allocate_exact_size(vec2(card_w, 32.0), Sense::click());
+                    let (rect, resp) = ui.allocate_exact_size(vec2(card_w, 32.0), Sense::click());
                     let hov = anim_bool_eased(
                         ui.ctx(),
                         ui.make_persistent_id(("empty_act", idx)),
@@ -927,14 +973,11 @@ pub fn render_empty_state(
                         fg,
                     );
                     if let Some(hk) = hotkey {
-                        let hk_col = lerp_color(
-                            with_alpha(p.text_muted, 0.75),
-                            p.text_secondary,
-                            hov,
-                        );
-                        let hg = ui
-                            .painter()
-                            .layout_no_wrap(hk.to_string(), font_mono(11.0), hk_col);
+                        let hk_col =
+                            lerp_color(with_alpha(p.text_muted, 0.75), p.text_secondary, hov);
+                        let hg =
+                            ui.painter()
+                                .layout_no_wrap(hk.to_string(), font_mono(11.0), hk_col);
                         ui.painter().galley(
                             pos2(
                                 rect.right() - 10.0 - hg.size().x,
@@ -1014,11 +1057,9 @@ pub fn render_empty_state(
 
                         let title_max_w = (card_w - 42.0 - hint_w).max(60.0);
                         let fg = lerp_color(p.text_secondary, p.text_primary, hov);
-                        let tg = ui.painter().layout_no_wrap(
-                            item.title.clone(),
-                            font_body(12.5),
-                            fg,
-                        );
+                        let tg =
+                            ui.painter()
+                                .layout_no_wrap(item.title.clone(), font_body(12.5), fg);
                         let clip = ui.painter().clip_rect().intersect(Rect::from_min_max(
                             pos2(rect.left() + 34.0, rect.top()),
                             pos2(rect.left() + 34.0 + title_max_w, rect.bottom()),
@@ -1082,7 +1123,10 @@ mod tests {
         assert!(img.size[0] >= 800 && img.size[1] >= 450);
         let has_transparent = img.pixels.iter().any(|c| c.a() == 0);
         let has_visible = img.pixels.iter().any(|c| c.a() > 40);
-        assert!(has_transparent, "mask should keep dark background transparent");
+        assert!(
+            has_transparent,
+            "mask should keep dark background transparent"
+        );
         assert!(has_visible, "mask should contain visible engraving strokes");
     }
 

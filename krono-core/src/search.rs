@@ -539,7 +539,9 @@ mod tests {
         // Cyrillic mixed-case: exact -> prefix -> segment boundary -> substring
         let cyr = suggest_tags("КИНО", &tags, 10);
         assert_eq!(
-            cyr.iter().map(|t| (t.tag.as_str(), t.match_tier)).collect::<Vec<_>>(),
+            cyr.iter()
+                .map(|t| (t.tag.as_str(), t.match_tier))
+                .collect::<Vec<_>>(),
             vec![
                 ("Кино", 0),
                 ("кинотека", 1),
@@ -552,7 +554,14 @@ mod tests {
         let fuzzy = suggest_tags("wrev", &tags, 5);
         assert_eq!(fuzzy[0].tag, "weekly-review");
         assert_eq!(fuzzy[0].match_tier, 3);
-        let fuzzy_wr = suggest_tags("wr", &[("weekly-review".to_string(), 14), ("review-weekly".to_string(), 20)], 5);
+        let fuzzy_wr = suggest_tags(
+            "wr",
+            &[
+                ("weekly-review".to_string(), 14),
+                ("review-weekly".to_string(), 20),
+            ],
+            5,
+        );
         assert_eq!(fuzzy_wr.len(), 1);
         assert_eq!(fuzzy_wr[0].tag, "weekly-review");
     }
@@ -576,7 +585,10 @@ mod tests {
 
     #[test]
     fn search_filters_match_paths_tags_and_status_aliases() {
-        assert!(matches_path_filters("Work/Дорожная карта.md", &["work".into(), "карта".into()]));
+        assert!(matches_path_filters(
+            "Work/Дорожная карта.md",
+            &["work".into(), "карта".into()]
+        ));
         assert!(!matches_path_filters("daily/2026.md", &["work".into()]));
 
         let tags = vec!["Кино".to_string(), "weekly-review".to_string()];
@@ -584,8 +596,14 @@ mod tests {
         assert!(!matches_tag_filters(&tags, &["weekly".into()], true));
         assert!(matches_tag_filters(&tags, &["weekly".into()], false));
 
-        assert!(matches_status_filters(Some("in_progress"), &["в работе".into()]));
-        assert!(matches_status_filters(Some("doing"), &["in_progress".into()]));
+        assert!(matches_status_filters(
+            Some("in_progress"),
+            &["в работе".into()]
+        ));
+        assert!(matches_status_filters(
+            Some("doing"),
+            &["in_progress".into()]
+        ));
         assert!(!matches_status_filters(None, &["todo".into()]));
         assert!(matches_status_filters(None, &[]));
     }

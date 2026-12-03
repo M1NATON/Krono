@@ -238,9 +238,8 @@ pub fn extract_headings(body: &str) -> Vec<Heading> {
 
 /// Strips Markdown formatting via pulldown-cmark to produce a clean card/search excerpt.
 pub fn plain_excerpt(body: &str, max_chars: usize) -> String {
-    let options = Options::ENABLE_STRIKETHROUGH
-        | Options::ENABLE_TASKLISTS
-        | Options::ENABLE_TABLES;
+    let options =
+        Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS | Options::ENABLE_TABLES;
     let parser = Parser::new_ext(body, options);
 
     let mut plain = String::new();
@@ -273,7 +272,10 @@ pub fn plain_excerpt(body: &str, max_chars: usize) -> String {
     if count <= max_chars {
         collapsed
     } else {
-        let truncated: String = collapsed.chars().take(max_chars.saturating_sub(1)).collect();
+        let truncated: String = collapsed
+            .chars()
+            .take(max_chars.saturating_sub(1))
+            .collect();
         format!("{}…", truncated.trim_end())
     }
 }
@@ -303,11 +305,7 @@ fn strip_wikilink_markup(input: &str) -> String {
 
 /// Produces up to `max_lines` clean preview lines from Markdown/frontmatter text,
 /// stripping YAML frontmatter, `#` headings, fenced code blocks, and inline formatting.
-pub fn card_preview_excerpt(
-    raw: &str,
-    max_lines: usize,
-    max_chars_per_line: usize,
-) -> String {
+pub fn card_preview_excerpt(raw: &str, max_lines: usize, max_chars_per_line: usize) -> String {
     if max_lines == 0 || max_chars_per_line == 0 {
         return String::new();
     }
@@ -398,7 +396,9 @@ fn clean_preview_line(line: &str) -> String {
     while let Some(rest) = s.strip_prefix('>') {
         s = rest.trim_start();
     }
-    for prefix in ["- [ ] ", "- [x] ", "- [X] ", "* [ ] ", "* [x] ", "* [X] ", "- ", "* "] {
+    for prefix in [
+        "- [ ] ", "- [x] ", "- [X] ", "* [ ] ", "* [x] ", "* [X] ", "- ", "* ",
+    ] {
         if let Some(rest) = s.strip_prefix(prefix) {
             s = rest.trim_start();
             break;
@@ -447,11 +447,7 @@ pub fn count_words(body: &str) -> (usize, usize) {
 
 /// Rewrites `[[target]]` and `[[target|alias]]` wikilinks matching any `old_targets`
 /// (case-insensitively) to `new_target`, skipping fenced code blocks and inline code spans.
-pub fn rewrite_wikilinks(
-    body: &str,
-    old_targets: &[&str],
-    new_target: &str,
-) -> (String, usize) {
+pub fn rewrite_wikilinks(body: &str, old_targets: &[&str], new_target: &str) -> (String, usize) {
     let clean_new = new_target.trim();
     let normalized_olds: Vec<String> = old_targets
         .iter()
@@ -646,10 +642,7 @@ pub fn parse_inline_task_meta(raw: &str, today: crate::daily::SimpleDate) -> Par
             i += 1;
             continue;
         }
-        if let Some(date_raw) = token
-            .strip_prefix('@')
-            .or_else(|| token.strip_prefix('📅'))
-        {
+        if let Some(date_raw) = token.strip_prefix('@').or_else(|| token.strip_prefix('📅')) {
             let clean_d = date_raw.trim_end_matches([',', '.', ';', ':']);
             if let Some(parsed) = crate::daily::SimpleDate::parse_iso(clean_d) {
                 if due_date.is_none() {
@@ -659,18 +652,12 @@ pub fn parse_inline_task_meta(raw: &str, today: crate::daily::SimpleDate) -> Par
                 continue;
             }
         }
-        if matches!(
-            trimmed_punct,
-            "!high" | "!p1" | "!высокий" | "!срочно"
-        ) {
+        if matches!(trimmed_punct, "!high" | "!p1" | "!высокий" | "!срочно") {
             priority = Some(TaskPriority::High);
             i += 1;
             continue;
         }
-        if matches!(
-            trimmed_punct,
-            "!med" | "!medium" | "!p2" | "!средний"
-        ) {
+        if matches!(trimmed_punct, "!med" | "!medium" | "!p2" | "!средний") {
             priority = Some(TaskPriority::Medium);
             i += 1;
             continue;
@@ -703,14 +690,7 @@ pub fn parse_inline_task_meta(raw: &str, today: crate::daily::SimpleDate) -> Par
 }
 
 pub(crate) fn match_task_line_prefix(trimmed_start: &str) -> Option<(&'static str, &str)> {
-    for prefix in [
-        "- [ ] ",
-        "- [x] ",
-        "- [X] ",
-        "* [ ] ",
-        "* [x] ",
-        "* [X] ",
-    ] {
+    for prefix in ["- [ ] ", "- [x] ", "- [X] ", "* [ ] ", "* [x] ", "* [X] "] {
         if let Some(rest) = trimmed_start.strip_prefix(prefix) {
             return Some((prefix, rest));
         }
@@ -850,7 +830,9 @@ mod tests {
         let boards = extract_embedded_boards(body);
         assert_eq!(boards, vec!["projects/tasks.board.json".to_string()]);
         let links = extract_wikilinks(body);
-        assert!(links.iter().any(|l| l.target == "projects/tasks.board.json"));
+        assert!(links
+            .iter()
+            .any(|l| l.target == "projects/tasks.board.json"));
     }
 
     #[test]

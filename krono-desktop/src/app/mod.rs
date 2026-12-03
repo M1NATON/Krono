@@ -23,9 +23,7 @@ use crate::shot_runner::ShotRunner;
 use crate::storage::{
     cover_cache::CoverCache,
     index::{BacklinkHit, CollectionMeta, RawLinkEdge, SearchHit, VaultIndex, VaultTaskRow},
-    vault::{
-        ensure_starter_vault, list_vault_folders, migrate_diary_hierarchy, AssetAuditEntry,
-    },
+    vault::{ensure_starter_vault, list_vault_folders, migrate_diary_hierarchy, AssetAuditEntry},
     watcher::VaultWatcher,
 };
 use crate::sync::{
@@ -46,11 +44,11 @@ use crate::ui::{
     inspector::OutgoingLinkInfo,
     motion::ease_in_out_cubic,
     scratchpad::ScratchpadState,
-    theme::{apply_palette, setup_fonts, ThemePalette},
     tasks_view::TasksViewState,
+    theme::{apply_palette, setup_fonts, ThemePalette},
     vault_map_view::VaultMapState,
-    EditorMode, LayoutClass, NavTarget, PagesKindFilter, PagesSortOrder, SettingsTab,
-    BoardSort, TableColumnWidths, TableSort, VaultCounts, ViewMode,
+    BoardSort, EditorMode, LayoutClass, NavTarget, PagesKindFilter, PagesSortOrder, SettingsTab,
+    TableColumnWidths, TableSort, VaultCounts, ViewMode,
 };
 use chrono::Datelike;
 use eframe::egui;
@@ -172,7 +170,8 @@ pub struct KronoApp {
     pub(crate) image_cache: ImageTextureCache,
     pub(crate) cover_cache: CoverCache,
     pub(crate) spellchecker: crate::spellcheck::SpellChecker,
-    pub(crate) embedded_notes_cache: HashMap<String, (i64, crate::ui::markdown_preview::EmbeddedNoteData)>,
+    pub(crate) embedded_notes_cache:
+        HashMap<String, (i64, crate::ui::markdown_preview::EmbeddedNoteData)>,
     pub(crate) lightbox_image: Option<String>,
     pub(crate) embedded_boards: HashMap<String, CollectionDoc>,
     pending_image_pick: Option<(ImagePickTarget, mpsc::Receiver<Option<PathBuf>>)>,
@@ -379,10 +378,8 @@ impl KronoApp {
 
         if config.auto_sync_on_start && config.is_github_configured(has_saved_github_token) {
             if let Ok(Some(token)) = load_github_token() {
-                let base = crate::sync::github::reconcile_sync_checkpoint(
-                    &config.vault_dir,
-                    &mut index,
-                );
+                let base =
+                    crate::sync::github::reconcile_sync_checkpoint(&config.vault_dir, &mut index);
                 sync_worker.start_sync(
                     crate::sync::worker::SyncRequest {
                         vault_dir: config.vault_dir.clone(),
@@ -416,7 +413,12 @@ impl KronoApp {
             .table
             .status_filter
             .as_deref()
-            .and_then(|raw| NoteStatus::ALL.iter().copied().find(|st| st.as_yaml_str() == raw));
+            .and_then(|raw| {
+                NoteStatus::ALL
+                    .iter()
+                    .copied()
+                    .find(|st| st.as_yaml_str() == raw)
+            });
 
         let mut app = Self {
             config,
@@ -663,7 +665,10 @@ impl KronoApp {
             self.tag_counts = self.index.tag_counts().unwrap_or_default();
         }
         if dirty.contains(DirtyCaches::SYNC) {
-            self.pending_sync_changes = if self.config.is_github_configured(self.has_saved_github_token) {
+            self.pending_sync_changes = if self
+                .config
+                .is_github_configured(self.has_saved_github_token)
+            {
                 self.index.count_unsynced_changes()
             } else {
                 0
@@ -671,8 +676,7 @@ impl KronoApp {
         }
         if dirty == DirtyCaches::ALL
             || (self.palette_open
-                && (dirty.contains(DirtyCaches::NOTES)
-                    || dirty.contains(DirtyCaches::COLLECTIONS)))
+                && (dirty.contains(DirtyCaches::NOTES) || dirty.contains(DirtyCaches::COLLECTIONS)))
         {
             self.refresh_palette_hits();
         }
@@ -695,7 +699,6 @@ impl KronoApp {
         }
         counts
     }
-
 
     pub(crate) fn set_target_palette(&mut self, ctx: &egui::Context, snap: bool) {
         let next = ThemePalette::for_preset(self.config.theme, self.config.accent);
@@ -728,7 +731,6 @@ impl KronoApp {
         self.save_split_pane();
     }
 
-
     fn refresh_palette_hits(&mut self) {
         if crate::ui::command_palette::parse_palette_mode(&self.palette_query)
             != crate::ui::command_palette::PaletteMode::All
@@ -738,7 +740,6 @@ impl KronoApp {
         }
         self.palette_hits = self.index.search(&self.palette_query).unwrap_or_default();
     }
-
 }
 
 impl eframe::App for KronoApp {
@@ -905,13 +906,13 @@ impl eframe::App for KronoApp {
             && !self.active_canvas.dirty
             && !self.split.right.as_ref().is_some_and(|r| r.is_dirty())
             && !self.sync_worker.is_busy()
-            && self.config.is_github_configured(self.has_saved_github_token)
+            && self
+                .config
+                .is_github_configured(self.has_saved_github_token)
         {
             let interval_secs = u64::from(self.config.auto_sync_interval_mins) * 60;
             let due = match self.last_sync_ts {
-                Some(ts) => {
-                    (chrono::Utc::now().timestamp() - ts).max(0) as u64 >= interval_secs
-                }
+                Some(ts) => (chrono::Utc::now().timestamp() - ts).max(0) as u64 >= interval_secs,
                 None => self.last_auto_sync_check.elapsed().as_secs() >= interval_secs,
             };
             if due {
@@ -926,7 +927,9 @@ impl eframe::App for KronoApp {
             && !self.active_canvas.dirty
             && !self.sync_worker.is_busy()
             && self.pending_sync_changes > 0
-            && self.config.is_github_configured(self.has_saved_github_token)
+            && self
+                .config
+                .is_github_configured(self.has_saved_github_token)
         {
             if let Some(saved_at) = self.last_local_save_at {
                 if saved_at.elapsed() >= Duration::from_secs(15) {
@@ -953,7 +956,6 @@ impl eframe::App for KronoApp {
             self.sync_angle = 0.0;
         }
 
-
         self.render_workspace_frame(ui);
 
         self.fps_last_cpu_ms = frame_start.elapsed().as_secs_f32() * 1000.0;
@@ -970,7 +972,10 @@ impl eframe::App for KronoApp {
                 .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-10.0, -8.0))
                 .show(ctx, |ui| {
                     egui::Frame::NONE
-                        .fill(crate::ui::motion::with_alpha(self.palette.bg_elevated, 0.86))
+                        .fill(crate::ui::motion::with_alpha(
+                            self.palette.bg_elevated,
+                            0.86,
+                        ))
                         .stroke(egui::Stroke::new(1.0, self.palette.border_subtle))
                         .corner_radius(egui::CornerRadius::same(6))
                         .inner_margin(egui::Margin::symmetric(8, 3))

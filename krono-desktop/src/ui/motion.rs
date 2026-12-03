@@ -51,12 +51,7 @@ pub fn with_alpha(c: Color32, factor: f32) -> Color32 {
     Color32::from_rgba_unmultiplied(r, g, b, na)
 }
 
-pub fn anim_bool_eased(
-    ctx: &egui::Context,
-    id: egui::Id,
-    target: bool,
-    duration_secs: f32,
-) -> f32 {
+pub fn anim_bool_eased(ctx: &egui::Context, id: egui::Id, target: bool, duration_secs: f32) -> f32 {
     let raw = ctx.animate_bool_with_time(id, target, duration_secs);
     if raw > 0.001 && raw < 0.999 {
         ctx.request_repaint();
@@ -79,11 +74,7 @@ pub fn anim_value_smooth(
 }
 
 /// Time-based entrance progress in `0.0..=1.0`, returning `1.0` once settled (0% CPU at idle).
-pub fn anim_since(
-    ctx: &egui::Context,
-    started_at: Option<Instant>,
-    duration_secs: f32,
-) -> f32 {
+pub fn anim_since(ctx: &egui::Context, started_at: Option<Instant>, duration_secs: f32) -> f32 {
     let Some(at) = started_at else {
         return 1.0;
     };

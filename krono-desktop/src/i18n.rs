@@ -2332,7 +2332,12 @@ pub fn format_daily_title(lang: Lang, date: krono_core::daily::SimpleDate) -> St
             };
             format!("{} {genitive} {}", date.day, date.year)
         }
-        Lang::En => format!("{} {}, {}", month_name(Lang::En, date.month), date.day, date.year),
+        Lang::En => format!(
+            "{} {}, {}",
+            month_name(Lang::En, date.month),
+            date.day,
+            date.year
+        ),
     }
 }
 

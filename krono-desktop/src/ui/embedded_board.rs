@@ -6,7 +6,7 @@ use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::motion::{anim_bool_eased, with_alpha};
 use crate::ui::theme::{font_body, font_medium, font_mono, font_semibold, ThemePalette};
 use eframe::egui::{
-    self, pos2, vec2, Align, Color32, CursorIcon, Margin, Rect, CornerRadius, Sense, Stroke, Ui,
+    self, pos2, vec2, Align, Color32, CornerRadius, CursorIcon, Margin, Rect, Sense, Stroke, Ui,
 };
 use krono_core::collection::{CollectionDoc, ColumnDef, ColumnType, RecordItem};
 use std::collections::HashMap;
@@ -51,7 +51,9 @@ fn find_group_column(doc: &CollectionDoc) -> Option<&ColumnDef> {
             return Some(col);
         }
     }
-    doc.columns.iter().find(|c| c.col_type == ColumnType::Select)
+    doc.columns
+        .iter()
+        .find(|c| c.col_type == ColumnType::Select)
 }
 
 pub fn render_embedded_board_widget(
@@ -477,7 +479,10 @@ fn mini_pill_btn(
         .painter()
         .layout_no_wrap(label.to_string(), font_mono(10.5), fg);
     ui.painter().galley(
-        pos2(rect.center().x - g.size().x * 0.5, rect.center().y - g.size().y * 0.5),
+        pos2(
+            rect.center().x - g.size().x * 0.5,
+            rect.center().y - g.size().y * 0.5,
+        ),
         g,
         fg,
     );

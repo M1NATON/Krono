@@ -2,9 +2,8 @@ use super::KronoApp;
 use crate::i18n::strings;
 use crate::storage::vault::{read_collection, read_note, save_collection, save_note};
 use crate::ui::{
-    collection_view::CollectionEditorState,
-    components::ToastKind,
-    EditorMode, NavTarget, UiAction, ViewMode,
+    collection_view::CollectionEditorState, components::ToastKind, EditorMode, NavTarget, UiAction,
+    ViewMode,
 };
 use eframe::egui;
 use krono_core::{
@@ -245,7 +244,8 @@ impl KronoApp {
                 };
                 if c.dirty {
                     c.external_conflict = true;
-                } else if let Ok((doc, modified, _, _)) = read_collection(&self.config.vault_dir, path)
+                } else if let Ok((doc, modified, _, _)) =
+                    read_collection(&self.config.vault_dir, path)
                 {
                     c.doc = doc;
                     c.modified = modified;
@@ -322,7 +322,11 @@ impl KronoApp {
         }
     }
 
-    pub(super) fn handle_right_pane_actions(&mut self, ctx: &egui::Context, actions: Vec<UiAction>) {
+    pub(super) fn handle_right_pane_actions(
+        &mut self,
+        ctx: &egui::Context,
+        actions: Vec<UiAction>,
+    ) {
         let mut forward = Vec::new();
         for act in actions {
             match act {
@@ -360,7 +364,8 @@ impl KronoApp {
                         let ts = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
                         let copy_rel = conflict_path(&path, &ts);
                         let res = if is_encrypted_note(&path) {
-                            if let Some(pw) = self.vault_crypto.master_password().map(str::to_string)
+                            if let Some(pw) =
+                                self.vault_crypto.master_password().map(str::to_string)
                             {
                                 self.save_encrypted_note_doc(&copy_rel, &doc, &pw)
                                     .map(|(m, s)| (m, s, true))
@@ -458,16 +463,14 @@ impl KronoApp {
                         c.active_view = v;
                     }
                 }
-                UiAction::OpenNote(path) => {
-                    match VaultFileKind::from_path(&path) {
-                        Some(VaultFileKind::Board | VaultFileKind::Table) => {
-                            self.open_in_split(NavTarget::Collection(path));
-                        }
-                        _ => {
-                            self.open_in_split(NavTarget::Note(path));
-                        }
+                UiAction::OpenNote(path) => match VaultFileKind::from_path(&path) {
+                    Some(VaultFileKind::Board | VaultFileKind::Table) => {
+                        self.open_in_split(NavTarget::Collection(path));
                     }
-                }
+                    _ => {
+                        self.open_in_split(NavTarget::Note(path));
+                    }
+                },
                 UiAction::OpenCollection(path) => {
                     self.open_in_split(NavTarget::Collection(path));
                 }

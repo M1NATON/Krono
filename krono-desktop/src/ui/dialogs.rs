@@ -2,14 +2,15 @@ use crate::i18n::{strings, Lang};
 use crate::storage::vault::CustomTemplateInfo;
 use crate::ui::components::{
     focus_on_modal_open, hairline_h, icon_button, primary_button, reset_focus_gate,
-    secondary_button,
-    styled_text_input,
+    secondary_button, styled_text_input,
 };
 use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::motion::{anim_bool_eased, lerp_color, with_alpha};
 use crate::ui::theme::{font_body, font_medium, font_semibold, ThemePalette};
 use crate::ui::{CreateItemKind, UiAction};
-use eframe::egui::{self, pos2, vec2, Align2, Color32, CursorIcon, Margin, Rect, CornerRadius, Sense, Stroke};
+use eframe::egui::{
+    self, pos2, vec2, Align2, Color32, CornerRadius, CursorIcon, Margin, Rect, Sense, Stroke,
+};
 
 #[derive(Clone, Debug)]
 pub struct CreateModalState {
@@ -270,7 +271,9 @@ pub fn render_create_item_modal(
                 .stroke(Stroke::new(1.0_f32, with_alpha(p.border_subtle, anim_t)))
                 .corner_radius(CornerRadius::same(13))
                 .shadow(shadow)
-                .inner_margin(Margin::same((modal_margin as f32).round().clamp(-128.0, 127.0) as i8))
+                .inner_margin(Margin::same(
+                    (modal_margin as f32).round().clamp(-128.0, 127.0) as i8,
+                ))
                 .show(ui, |ui| {
                     ui.set_width(modal_w);
                     ui.set_max_height(max_modal_h);
@@ -306,13 +309,17 @@ pub fn render_create_item_modal(
                             ];
                             let cols = if modal_w < 380.0 { 2 } else { 4 };
                             let gap = 7.0;
-                            let cell_w = ((modal_w - gap * (cols as f32 - 1.0)) / cols as f32).max(70.0);
+                            let cell_w =
+                                ((modal_w - gap * (cols as f32 - 1.0)) / cols as f32).max(70.0);
                             for row in kinds.chunks(cols) {
                                 ui.horizontal(|ui| {
                                     ui.spacing_mut().item_spacing.x = gap;
                                     for &(k, ic, lbl) in row {
                                         let sel = state.kind == k;
-                                        let (kr, kresp) = ui.allocate_exact_size(vec2(cell_w, 34.0), Sense::click());
+                                        let (kr, kresp) = ui.allocate_exact_size(
+                                            vec2(cell_w, 34.0),
+                                            Sense::click(),
+                                        );
                                         let khov = anim_bool_eased(
                                             ui.ctx(),
                                             ui.make_persistent_id(("cm_kind", lbl)),
@@ -325,27 +332,46 @@ pub fn render_create_item_modal(
                                             lerp_color(p.bg_input, p.bg_hover, khov)
                                         };
                                         let brd = if sel { p.accent } else { p.border_subtle };
-                                        let fg = if sel { p.text_primary } else { p.text_secondary };
-                                        let ic_col = if sel { p.accent_text } else { p.text_secondary };
+                                        let fg = if sel {
+                                            p.text_primary
+                                        } else {
+                                            p.text_secondary
+                                        };
+                                        let ic_col =
+                                            if sel { p.accent_text } else { p.text_secondary };
                                         ui.painter().rect_filled(kr, CornerRadius::same(8), bg);
                                         ui.painter().rect_stroke(
                                             kr,
                                             CornerRadius::same(8),
-                                            Stroke::new(if sel { 1.4_f32 } else { 1.0_f32 }, brd), egui::StrokeKind::Inside);
+                                            Stroke::new(if sel { 1.4_f32 } else { 1.0_f32 }, brd),
+                                            egui::StrokeKind::Inside,
+                                        );
                                         draw_icon(
                                             ui.painter(),
-                                            Rect::from_center_size(pos2(kr.left() + 17.0, kr.center().y), vec2(14.0, 14.0)),
+                                            Rect::from_center_size(
+                                                pos2(kr.left() + 17.0, kr.center().y),
+                                                vec2(14.0, 14.0),
+                                            ),
                                             ic,
                                             ic_col,
                                         );
-                                        let lg = ui.painter().layout_no_wrap(lbl.to_string(), font_medium(12.5), fg);
+                                        let lg = ui.painter().layout_no_wrap(
+                                            lbl.to_string(),
+                                            font_medium(12.5),
+                                            fg,
+                                        );
                                         let lbl_clip = kr.shrink2(vec2(4.0, 0.0));
                                         ui.painter().with_clip_rect(lbl_clip).galley(
-                                            pos2(kr.left() + 29.0, kr.center().y - lg.size().y * 0.5),
+                                            pos2(
+                                                kr.left() + 29.0,
+                                                kr.center().y - lg.size().y * 0.5,
+                                            ),
                                             lg,
                                             fg,
                                         );
-                                        if kresp.on_hover_cursor(CursorIcon::PointingHand).clicked() && state.kind != k {
+                                        if kresp.on_hover_cursor(CursorIcon::PointingHand).clicked()
+                                            && state.kind != k
+                                        {
                                             state.kind = k;
                                             state.preset_id = default_preset_id(k).to_string();
                                         }
@@ -392,7 +418,14 @@ pub fn render_create_item_modal(
                             ui.add_space(5.0);
                             ui.horizontal_wrapped(|ui| {
                                 ui.spacing_mut().item_spacing = vec2(5.0, 5.0);
-                                if folder_pick_chip(ui, p, s.create_folder_root, state.folder.trim().is_empty()).clicked() {
+                                if folder_pick_chip(
+                                    ui,
+                                    p,
+                                    s.create_folder_root,
+                                    state.folder.trim().is_empty(),
+                                )
+                                .clicked()
+                                {
                                     state.folder.clear();
                                 }
                                 for fld in existing_folders.iter().take(6) {
@@ -414,19 +447,35 @@ pub fn render_create_item_modal(
                             // 4. 2x2 Curated Preset Cards
                             let presets = presets_for_kind(state.kind);
                             let pcols = if modal_w < 300.0 { 1 } else { 2 };
-                            let pcard_w = ((modal_w - gap * (pcols as f32 - 1.0)) / pcols as f32).max(110.0);
+                            let pcard_w =
+                                ((modal_w - gap * (pcols as f32 - 1.0)) / pcols as f32).max(110.0);
                             let pcard_h = if pcard_w < 195.0 { 66.0 } else { 58.0 };
                             for row in presets.chunks(pcols) {
                                 ui.horizontal(|ui| {
                                     ui.spacing_mut().item_spacing.x = gap;
                                     for pr in row {
                                         let sel = state.preset_id == pr.id;
-                                        let title = if lang == Lang::Ru { pr.title_ru } else { pr.title_en };
-                                        let desc = if lang == Lang::Ru { pr.desc_ru } else { pr.desc_en };
-                                        let (rect, resp) = ui.allocate_exact_size(vec2(pcard_w, pcard_h), Sense::click());
+                                        let title = if lang == Lang::Ru {
+                                            pr.title_ru
+                                        } else {
+                                            pr.title_en
+                                        };
+                                        let desc = if lang == Lang::Ru {
+                                            pr.desc_ru
+                                        } else {
+                                            pr.desc_en
+                                        };
+                                        let (rect, resp) = ui.allocate_exact_size(
+                                            vec2(pcard_w, pcard_h),
+                                            Sense::click(),
+                                        );
                                         let hov = anim_bool_eased(
                                             ui.ctx(),
-                                            ui.make_persistent_id(("cm_pr", state.kind as u8, pr.id)),
+                                            ui.make_persistent_id((
+                                                "cm_pr",
+                                                state.kind as u8,
+                                                pr.id,
+                                            )),
                                             resp.hovered(),
                                             0.10,
                                         );
@@ -439,7 +488,12 @@ pub fn render_create_item_modal(
                                         ui.painter().rect_stroke(
                                             rect,
                                             CornerRadius::same(8),
-                                            Stroke::new(if sel { 1.4_f32 } else { 1.0_f32 }, if sel { p.accent } else { p.border_hairline }), egui::StrokeKind::Inside);
+                                            Stroke::new(
+                                                if sel { 1.4_f32 } else { 1.0_f32 },
+                                                if sel { p.accent } else { p.border_hairline },
+                                            ),
+                                            egui::StrokeKind::Inside,
+                                        );
                                         let title_col = p.text_primary;
                                         let desc_col = if sel {
                                             lerp_color(p.text_primary, p.text_secondary, 0.30)
@@ -448,7 +502,10 @@ pub fn render_create_item_modal(
                                         };
                                         draw_icon(
                                             ui.painter(),
-                                            Rect::from_center_size(pos2(rect.left() + 17.0, rect.top() + 18.0), vec2(14.0, 14.0)),
+                                            Rect::from_center_size(
+                                                pos2(rect.left() + 17.0, rect.top() + 18.0),
+                                                vec2(14.0, 14.0),
+                                            ),
                                             pr.icon,
                                             if sel { p.accent_text } else { p.text_secondary },
                                         );
@@ -458,16 +515,25 @@ pub fn render_create_item_modal(
                                             title_col,
                                             (pcard_w - 36.0).max(60.0),
                                         );
-                                        ui.painter().galley(pos2(rect.left() + 29.0, rect.top() + 10.0), tg, title_col);
+                                        ui.painter().galley(
+                                            pos2(rect.left() + 29.0, rect.top() + 10.0),
+                                            tg,
+                                            title_col,
+                                        );
                                         let dg = ui.painter().layout(
                                             desc.to_string(),
                                             font_body(if pcard_w < 195.0 { 10.2 } else { 10.8 }),
                                             desc_col,
                                             (pcard_w - 18.0).max(60.0),
                                         );
-                                        ui.painter().galley(pos2(rect.left() + 10.0, rect.top() + 30.0), dg, desc_col);
+                                        ui.painter().galley(
+                                            pos2(rect.left() + 10.0, rect.top() + 30.0),
+                                            dg,
+                                            desc_col,
+                                        );
 
-                                        if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                                        if resp.on_hover_cursor(CursorIcon::PointingHand).clicked()
+                                        {
                                             state.preset_id = pr.id.to_string();
                                         }
                                     }
@@ -489,16 +555,31 @@ pub fn render_create_item_modal(
                                         for tpl in row {
                                             let cid = format!("custom:{}", tpl.id);
                                             let sel = state.preset_id == cid;
-                                            let (rect, resp) = ui.allocate_exact_size(vec2(pcard_w, 46.0), Sense::click());
+                                            let (rect, resp) = ui.allocate_exact_size(
+                                                vec2(pcard_w, 46.0),
+                                                Sense::click(),
+                                            );
                                             let bg = if sel { p.accent_soft } else { p.bg_input };
-                                            ui.painter().rect_filled(rect, CornerRadius::same(8), bg);
+                                            ui.painter().rect_filled(
+                                                rect,
+                                                CornerRadius::same(8),
+                                                bg,
+                                            );
                                             ui.painter().rect_stroke(
                                                 rect,
                                                 CornerRadius::same(8),
-                                                Stroke::new(if sel { 1.4_f32 } else { 1.0_f32 }, if sel { p.accent } else { p.border_hairline }), egui::StrokeKind::Inside);
+                                                Stroke::new(
+                                                    if sel { 1.4_f32 } else { 1.0_f32 },
+                                                    if sel { p.accent } else { p.border_hairline },
+                                                ),
+                                                egui::StrokeKind::Inside,
+                                            );
                                             draw_icon(
                                                 ui.painter(),
-                                                Rect::from_center_size(pos2(rect.left() + 17.0, rect.center().y), vec2(14.0, 14.0)),
+                                                Rect::from_center_size(
+                                                    pos2(rect.left() + 17.0, rect.center().y),
+                                                    vec2(14.0, 14.0),
+                                                ),
                                                 Icon::Document,
                                                 if sel { p.accent_text } else { p.text_secondary },
                                             );
@@ -508,8 +589,18 @@ pub fn render_create_item_modal(
                                                 p.text_primary,
                                                 (pcard_w - 36.0).max(60.0),
                                             );
-                                            ui.painter().galley(pos2(rect.left() + 29.0, rect.center().y - tg.size().y * 0.5), tg, p.text_primary);
-                                            if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                                            ui.painter().galley(
+                                                pos2(
+                                                    rect.left() + 29.0,
+                                                    rect.center().y - tg.size().y * 0.5,
+                                                ),
+                                                tg,
+                                                p.text_primary,
+                                            );
+                                            if resp
+                                                .on_hover_cursor(CursorIcon::PointingHand)
+                                                .clicked()
+                                            {
                                                 state.preset_id = cid;
                                             }
                                         }
@@ -533,7 +624,13 @@ pub fn render_create_item_modal(
                             let default_title = presets
                                 .iter()
                                 .find(|pr| pr.id == state.preset_id)
-                                .map(|pr| if lang == Lang::Ru { pr.title_ru } else { pr.title_en })
+                                .map(|pr| {
+                                    if lang == Lang::Ru {
+                                        pr.title_ru
+                                    } else {
+                                        pr.title_en
+                                    }
+                                })
                                 .unwrap_or("New");
                             let raw_title = state.title.trim();
                             let title = if raw_title.is_empty() {
@@ -559,9 +656,20 @@ pub fn render_create_item_modal(
     created
 }
 
-fn folder_pick_chip(ui: &mut egui::Ui, p: &ThemePalette, label: &str, active: bool) -> egui::Response {
-    let fg = if active { p.accent_text } else { p.text_secondary };
-    let g = ui.painter().layout_no_wrap(label.to_string(), font_medium(11.0), fg);
+fn folder_pick_chip(
+    ui: &mut egui::Ui,
+    p: &ThemePalette,
+    label: &str,
+    active: bool,
+) -> egui::Response {
+    let fg = if active {
+        p.accent_text
+    } else {
+        p.text_secondary
+    };
+    let g = ui
+        .painter()
+        .layout_no_wrap(label.to_string(), font_medium(11.0), fg);
     let (rect, resp) = ui.allocate_exact_size(vec2(g.size().x + 14.0, 21.0), Sense::click());
     ui.painter().rect_filled(
         rect,
@@ -575,11 +683,18 @@ fn folder_pick_chip(ui: &mut egui::Ui, p: &ThemePalette, label: &str, active: bo
         },
     );
     if active {
-        ui.painter()
-            .rect_stroke(rect, CornerRadius::same(5), Stroke::new(1.0_f32, p.accent), egui::StrokeKind::Inside);
+        ui.painter().rect_stroke(
+            rect,
+            CornerRadius::same(5),
+            Stroke::new(1.0_f32, p.accent),
+            egui::StrokeKind::Inside,
+        );
     }
     ui.painter().galley(
-        pos2(rect.center().x - g.size().x * 0.5, rect.center().y - g.size().y * 0.5),
+        pos2(
+            rect.center().x - g.size().x * 0.5,
+            rect.center().y - g.size().y * 0.5,
+        ),
         g,
         fg,
     );
@@ -865,18 +980,10 @@ pub fn render_first_run_screen(
                                                         p.text_muted
                                                     }),
                                             )
-                                            .fill(if active {
-                                                p.accent_soft
-                                            } else {
-                                                p.bg_card
-                                            })
+                                            .fill(if active { p.accent_soft } else { p.bg_card })
                                             .stroke(Stroke::new(
                                                 1.0_f32,
-                                                if active {
-                                                    p.accent
-                                                } else {
-                                                    p.border_hairline
-                                                },
+                                                if active { p.accent } else { p.border_hairline },
                                             ))
                                             .corner_radius(CornerRadius::same(6));
                                             if ui
@@ -1012,10 +1119,8 @@ pub fn render_first_run_screen(
                                 .inner_margin(Margin::symmetric(12, 9))
                                 .show(ui, |ui| {
                                     ui.horizontal_top(|ui| {
-                                        let (ir, _) = ui.allocate_exact_size(
-                                            vec2(14.0, 16.0),
-                                            Sense::hover(),
-                                        );
+                                        let (ir, _) = ui
+                                            .allocate_exact_size(vec2(14.0, 16.0), Sense::hover());
                                         draw_icon(ui.painter(), ir, Icon::GitHub, p.accent_text);
                                         ui.add_space(4.0);
                                         ui.add(
@@ -1128,14 +1233,8 @@ pub fn render_create_subfolder_modal(
             );
             ui.add_space(10.0);
 
-            let resp = styled_text_input(
-                ui,
-                p,
-                draft,
-                s.subfolder_modal_hint,
-                false,
-                f32::INFINITY,
-            );
+            let resp =
+                styled_text_input(ui, p, draft, s.subfolder_modal_hint, false, f32::INFINITY);
             focus_on_modal_open(ctx, egui::Id::unique("krono_subf_focus_gate"), resp.id);
             let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
             ui.add_space(14.0);

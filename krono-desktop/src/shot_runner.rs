@@ -316,18 +316,54 @@ impl KronoApp {
         ];
 
         self.all_links = vec![
-            RawLinkEdge { source_path: "welcome.md".into(), target_raw: "Architecture".into() },
-            RawLinkEdge { source_path: "welcome.md".into(), target_raw: "Дорожная карта".into() },
-            RawLinkEdge { source_path: "architecture.md".into(), target_raw: "SQLite FTS5".into() },
-            RawLinkEdge { source_path: "architecture.md".into(), target_raw: "Git Data API".into() },
-            RawLinkEdge { source_path: "projects/roadmap.md".into(), target_raw: "Architecture".into() },
-            RawLinkEdge { source_path: "tech/sqlite-fts5.md".into(), target_raw: "Дорожная карта".into() },
-            RawLinkEdge { source_path: "tech/git-sync.md".into(), target_raw: "Architecture".into() },
-            RawLinkEdge { source_path: "daily/2026-11-19.md".into(), target_raw: "Добро пожаловать в Krono".into() },
-            RawLinkEdge { source_path: "daily/2026-11-19.md".into(), target_raw: "Сценарий выпуска #12".into() },
-            RawLinkEdge { source_path: "youtube/video_script.canvas".into(), target_raw: "architecture.md".into() },
-            RawLinkEdge { source_path: "youtube/video_script.canvas".into(), target_raw: "Дорожная карта".into() },
-            RawLinkEdge { source_path: "youtube/plan.board.json".into(), target_raw: "Architecture".into() },
+            RawLinkEdge {
+                source_path: "welcome.md".into(),
+                target_raw: "Architecture".into(),
+            },
+            RawLinkEdge {
+                source_path: "welcome.md".into(),
+                target_raw: "Дорожная карта".into(),
+            },
+            RawLinkEdge {
+                source_path: "architecture.md".into(),
+                target_raw: "SQLite FTS5".into(),
+            },
+            RawLinkEdge {
+                source_path: "architecture.md".into(),
+                target_raw: "Git Data API".into(),
+            },
+            RawLinkEdge {
+                source_path: "projects/roadmap.md".into(),
+                target_raw: "Architecture".into(),
+            },
+            RawLinkEdge {
+                source_path: "tech/sqlite-fts5.md".into(),
+                target_raw: "Дорожная карта".into(),
+            },
+            RawLinkEdge {
+                source_path: "tech/git-sync.md".into(),
+                target_raw: "Architecture".into(),
+            },
+            RawLinkEdge {
+                source_path: "daily/2026-11-19.md".into(),
+                target_raw: "Добро пожаловать в Krono".into(),
+            },
+            RawLinkEdge {
+                source_path: "daily/2026-11-19.md".into(),
+                target_raw: "Сценарий выпуска #12".into(),
+            },
+            RawLinkEdge {
+                source_path: "youtube/video_script.canvas".into(),
+                target_raw: "architecture.md".into(),
+            },
+            RawLinkEdge {
+                source_path: "youtube/video_script.canvas".into(),
+                target_raw: "Дорожная карта".into(),
+            },
+            RawLinkEdge {
+                source_path: "youtube/plan.board.json".into(),
+                target_raw: "Architecture".into(),
+            },
         ];
 
         self.expanded_folders.insert("youtube".into());
@@ -462,13 +498,34 @@ impl KronoApp {
         ];
 
         self.all_links = vec![
-            RawLinkEdge { source_path: "daily/2026/11/2026-11-19.md".into(), target_raw: "Ноябрь 2026".into() },
-            RawLinkEdge { source_path: "daily/2026/11/2026-11-20.md".into(), target_raw: "Ноябрь 2026".into() },
-            RawLinkEdge { source_path: "daily/2026/11/2026-11.md".into(), target_raw: "Дневник 2026".into() },
-            RawLinkEdge { source_path: "daily/2026/11/2026-11-20.md".into(), target_raw: "Сценарий выпуска #12".into() },
-            RawLinkEdge { source_path: "welcome.md".into(), target_raw: "Architecture".into() },
-            RawLinkEdge { source_path: "architecture.md".into(), target_raw: "Дорожная карта".into() },
-            RawLinkEdge { source_path: "youtube/video_script.canvas".into(), target_raw: "architecture.md".into() },
+            RawLinkEdge {
+                source_path: "daily/2026/11/2026-11-19.md".into(),
+                target_raw: "Ноябрь 2026".into(),
+            },
+            RawLinkEdge {
+                source_path: "daily/2026/11/2026-11-20.md".into(),
+                target_raw: "Ноябрь 2026".into(),
+            },
+            RawLinkEdge {
+                source_path: "daily/2026/11/2026-11.md".into(),
+                target_raw: "Дневник 2026".into(),
+            },
+            RawLinkEdge {
+                source_path: "daily/2026/11/2026-11-20.md".into(),
+                target_raw: "Сценарий выпуска #12".into(),
+            },
+            RawLinkEdge {
+                source_path: "welcome.md".into(),
+                target_raw: "Architecture".into(),
+            },
+            RawLinkEdge {
+                source_path: "architecture.md".into(),
+                target_raw: "Дорожная карта".into(),
+            },
+            RawLinkEdge {
+                source_path: "youtube/video_script.canvas".into(),
+                target_raw: "architecture.md".into(),
+            },
         ];
 
         self.daily_dates.clear();
@@ -681,7 +738,9 @@ impl KronoApp {
 
         self.recent_tabs = vec![
             NavTarget::Note("daily/2026/11/2026-11-20.md".into()),
-            NavTarget::Collection("daily/boards/2026/11/20-noyabrya-2026-zadachi.board.json".into()),
+            NavTarget::Collection(
+                "daily/boards/2026/11/20-noyabrya-2026-zadachi.board.json".into(),
+            ),
             NavTarget::Canvas("youtube/features.canvas".into()),
             NavTarget::Note("architecture.md".into()),
         ];
@@ -710,19 +769,33 @@ impl KronoApp {
             .find(|c| c.col_type == ColumnType::Date)
             .map(|c| c.id.clone());
         if opt_ids.len() >= 3 {
-            let r1 = col_doc.add_record("Фикс просроченных задач", Some((&stage_col, &opt_ids[0])), 100);
-            let r2 = col_doc.add_record("Смарт-фильтры + Saved Views", Some((&stage_col, &opt_ids[1])), 110);
-            let r3 = col_doc.add_record("Marquee выделение и Smart Guides", Some((&stage_col, &opt_ids[2])), 120);
+            let r1 = col_doc.add_record(
+                "Фикс просроченных задач",
+                Some((&stage_col, &opt_ids[0])),
+                100,
+            );
+            let r2 = col_doc.add_record(
+                "Смарт-фильтры + Saved Views",
+                Some((&stage_col, &opt_ids[1])),
+                110,
+            );
+            let r3 = col_doc.add_record(
+                "Marquee выделение и Smart Guides",
+                Some((&stage_col, &opt_ids[2])),
+                120,
+            );
             if let Some(rec1) = col_doc.records.iter_mut().find(|r| r.id == r1) {
                 rec1.tags = vec!["ui".into(), "urgent".into()];
                 if let Some(ref dc) = date_col {
-                    rec1.values.insert(dc.clone(), FieldValue::Text(today.format_iso()));
+                    rec1.values
+                        .insert(dc.clone(), FieldValue::Text(today.format_iso()));
                 }
             }
             if let Some(rec2) = col_doc.records.iter_mut().find(|r| r.id == r2) {
                 rec2.tags = vec!["feature".into()];
                 if let Some(ref dc) = date_col {
-                    rec2.values.insert(dc.clone(), FieldValue::Text(today.next_day().format_iso()));
+                    rec2.values
+                        .insert(dc.clone(), FieldValue::Text(today.next_day().format_iso()));
                 }
             }
             if let Some(rec3) = col_doc.records.iter_mut().find(|r| r.id == r3) {
@@ -777,8 +850,11 @@ impl KronoApp {
         self.vault_map.selected_path = Some("architecture.md".into());
 
         // Demo Attachment Audit textures + entries
-        self.image_cache
-            .insert_demo_texture(ctx, "assets/orphan_old_mockup.png", demo_preview_color_image());
+        self.image_cache.insert_demo_texture(
+            ctx,
+            "assets/orphan_old_mockup.png",
+            demo_preview_color_image(),
+        );
         self.asset_audit = vec![
             AssetAuditEntry {
                 rel_path: "assets/orphan_old_mockup.png".into(),
@@ -943,17 +1019,50 @@ impl KronoApp {
         ];
 
         self.all_links = vec![
-            RawLinkEdge { source_path: "architecture.md".into(), target_raw: "Local AI MCP Server".into() },
-            RawLinkEdge { source_path: "architecture.md".into(), target_raw: "Encrypted Vault Notes".into() },
-            RawLinkEdge { source_path: "architecture.md".into(), target_raw: "GitHub 3-Way Merge".into() },
-            RawLinkEdge { source_path: "release-checklist.md".into(), target_raw: "Krono Core Architecture".into() },
-            RawLinkEdge { source_path: "release-checklist.md".into(), target_raw: "Release v0.3 Sprint".into() },
-            RawLinkEdge { source_path: "projects/mcp-server.md".into(), target_raw: "Encrypted Vault Notes".into() },
-            RawLinkEdge { source_path: "projects/system.canvas".into(), target_raw: "Krono Core Architecture".into() },
-            RawLinkEdge { source_path: "projects/system.canvas".into(), target_raw: "Local AI MCP Server".into() },
-            RawLinkEdge { source_path: "daily/2026/11/2026-11-22.md".into(), target_raw: "November 2026".into() },
-            RawLinkEdge { source_path: "daily/2026/11/2026-11-22.md".into(), target_raw: "Release v0.3 Checklist".into() },
-            RawLinkEdge { source_path: "daily/2026/11/2026-11.md".into(), target_raw: "2026 Overview".into() },
+            RawLinkEdge {
+                source_path: "architecture.md".into(),
+                target_raw: "Local AI MCP Server".into(),
+            },
+            RawLinkEdge {
+                source_path: "architecture.md".into(),
+                target_raw: "Encrypted Vault Notes".into(),
+            },
+            RawLinkEdge {
+                source_path: "architecture.md".into(),
+                target_raw: "GitHub 3-Way Merge".into(),
+            },
+            RawLinkEdge {
+                source_path: "release-checklist.md".into(),
+                target_raw: "Krono Core Architecture".into(),
+            },
+            RawLinkEdge {
+                source_path: "release-checklist.md".into(),
+                target_raw: "Release v0.3 Sprint".into(),
+            },
+            RawLinkEdge {
+                source_path: "projects/mcp-server.md".into(),
+                target_raw: "Encrypted Vault Notes".into(),
+            },
+            RawLinkEdge {
+                source_path: "projects/system.canvas".into(),
+                target_raw: "Krono Core Architecture".into(),
+            },
+            RawLinkEdge {
+                source_path: "projects/system.canvas".into(),
+                target_raw: "Local AI MCP Server".into(),
+            },
+            RawLinkEdge {
+                source_path: "daily/2026/11/2026-11-22.md".into(),
+                target_raw: "November 2026".into(),
+            },
+            RawLinkEdge {
+                source_path: "daily/2026/11/2026-11-22.md".into(),
+                target_raw: "Release v0.3 Checklist".into(),
+            },
+            RawLinkEdge {
+                source_path: "daily/2026/11/2026-11.md".into(),
+                target_raw: "2026 Overview".into(),
+            },
         ];
 
         self.vault_folders = vec!["projects".into(), "daily".into()];
@@ -1038,9 +1147,27 @@ impl KronoApp {
             n.width = 260.0;
             n.height = 180.0;
         }
-        cdoc.add_edge(&n1, Some(CanvasSide::Right), &n2, Some(CanvasSide::Left), Some("domain API"));
-        cdoc.add_edge(&n1, Some(CanvasSide::Bottom), &n3, Some(CanvasSide::Left), Some("McpPolicy"));
-        cdoc.add_edge(&n2, Some(CanvasSide::Right), &n4, Some(CanvasSide::Left), Some("render"));
+        cdoc.add_edge(
+            &n1,
+            Some(CanvasSide::Right),
+            &n2,
+            Some(CanvasSide::Left),
+            Some("domain API"),
+        );
+        cdoc.add_edge(
+            &n1,
+            Some(CanvasSide::Bottom),
+            &n3,
+            Some(CanvasSide::Left),
+            Some("McpPolicy"),
+        );
+        cdoc.add_edge(
+            &n2,
+            Some(CanvasSide::Right),
+            &n4,
+            Some(CanvasSide::Left),
+            Some("render"),
+        );
 
         self.active_canvas = CanvasEditorState {
             path: Some("projects/system.canvas".into()),
@@ -1053,7 +1180,10 @@ impl KronoApp {
         // English Kanban Board
         let today = today_local();
         let mut col_doc = CollectionDoc::new_board_preset("Release v0.3 Sprint", "kanban", false);
-        let stage_col = col_doc.effective_group_column_id().unwrap_or("stage").to_string();
+        let stage_col = col_doc
+            .effective_group_column_id()
+            .unwrap_or("stage")
+            .to_string();
         let opt_ids: Vec<String> = col_doc
             .columns
             .iter()
@@ -1066,20 +1196,38 @@ impl KronoApp {
             .find(|c| c.col_type == ColumnType::Date)
             .map(|c| c.id.clone());
         if opt_ids.len() >= 3 {
-            let r1 = col_doc.add_record("Polish krono.bond landing", Some((&stage_col, &opt_ids[0])), 100);
-            let r2 = col_doc.add_record("Canvas 2.0 Markdown cards", Some((&stage_col, &opt_ids[1])), 110);
-            let r3 = col_doc.add_record("Encrypted .md.enc notes", Some((&stage_col, &opt_ids[2])), 120);
-            let r4 = col_doc.add_record("krono-mcp stdio server", Some((&stage_col, &opt_ids[2])), 130);
+            let r1 = col_doc.add_record(
+                "Polish krono.bond landing",
+                Some((&stage_col, &opt_ids[0])),
+                100,
+            );
+            let r2 = col_doc.add_record(
+                "Canvas 2.0 Markdown cards",
+                Some((&stage_col, &opt_ids[1])),
+                110,
+            );
+            let r3 = col_doc.add_record(
+                "Encrypted .md.enc notes",
+                Some((&stage_col, &opt_ids[2])),
+                120,
+            );
+            let r4 = col_doc.add_record(
+                "krono-mcp stdio server",
+                Some((&stage_col, &opt_ids[2])),
+                130,
+            );
             if let Some(rec) = col_doc.records.iter_mut().find(|r| r.id == r1) {
                 rec.tags = vec!["web".into()];
                 if let Some(ref dc) = date_col {
-                    rec.values.insert(dc.clone(), FieldValue::Text(today.next_day().format_iso()));
+                    rec.values
+                        .insert(dc.clone(), FieldValue::Text(today.next_day().format_iso()));
                 }
             }
             if let Some(rec) = col_doc.records.iter_mut().find(|r| r.id == r2) {
                 rec.tags = vec!["canvas".into(), "ui".into()];
                 if let Some(ref dc) = date_col {
-                    rec.values.insert(dc.clone(), FieldValue::Text(today.format_iso()));
+                    rec.values
+                        .insert(dc.clone(), FieldValue::Text(today.format_iso()));
                 }
             }
             if let Some(rec) = col_doc.records.iter_mut().find(|r| r.id == r3) {
@@ -1116,7 +1264,8 @@ impl KronoApp {
         };
 
         self.graph_state = GraphState::default();
-        self.graph_state.rebuild(&self.notes, &self.collections, &self.all_links);
+        self.graph_state
+            .rebuild(&self.notes, &self.collections, &self.all_links);
         self.graph_state.selected_path = Some("architecture.md".into());
         self.graph_state.filters_open = Some(false);
         self.graph_state.needs_fit = true;
@@ -1212,8 +1361,16 @@ impl KronoApp {
 
         if frames == 0 {
             let today = today_local();
-            self.calendar_year = if mode == ShotMode::Stage5 { today.year } else { 2026 };
-            self.calendar_month = if mode == ShotMode::Stage5 { today.month } else { 11 };
+            self.calendar_year = if mode == ShotMode::Stage5 {
+                today.year
+            } else {
+                2026
+            };
+            self.calendar_month = if mode == ShotMode::Stage5 {
+                today.month
+            } else {
+                11
+            };
             self.palette_open = false;
             self.responsive.drawer_sidebar_open = false;
             self.responsive.drawer_inspector_open = false;
@@ -1375,153 +1532,154 @@ impl KronoApp {
                 ShotMode::Polish => {
                     self.seed_polish_demo();
                     match step {
-                    0 => {
-                        ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
-                            1280.0, 800.0,
-                        )));
-                        self.config.select_theme(ThemePreset::Graphite);
-                        self.config.accent = AccentPreset::SteelBlue;
-                        self.set_target_palette(ctx, true);
-                        self.pages_filter_open = true;
-                        self.pages_filter = PagesKindFilter::All;
-                        self.pages_sort = PagesSortOrder::ModifiedDesc;
-                        self.view_mode = ViewMode::Editor;
-                        self.editor_mode = EditorMode::Edit;
+                        0 => {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
+                                1280.0, 800.0,
+                            )));
+                            self.config.select_theme(ThemePreset::Graphite);
+                            self.config.accent = AccentPreset::SteelBlue;
+                            self.set_target_palette(ctx, true);
+                            self.pages_filter_open = true;
+                            self.pages_filter = PagesKindFilter::All;
+                            self.pages_sort = PagesSortOrder::ModifiedDesc;
+                            self.view_mode = ViewMode::Editor;
+                            self.editor_mode = EditorMode::Edit;
+                        }
+                        1 => {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
+                                1280.0, 800.0,
+                            )));
+                            self.config.select_theme(ThemePreset::Graphite);
+                            self.config.accent = AccentPreset::SteelBlue;
+                            self.set_target_palette(ctx, true);
+                            self.view_mode = ViewMode::Editor;
+                            self.create_modal.open_with(CreateItemKind::Note);
+                            self.create_modal.folder = "projects".into();
+                            self.create_modal.title = "Спринт 12".into();
+                        }
+                        2 => {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
+                                1280.0, 800.0,
+                            )));
+                            self.config.select_theme(ThemePreset::Graphite);
+                            self.config.accent = AccentPreset::SteelBlue;
+                            self.set_target_palette(ctx, true);
+                            self.view_mode = ViewMode::Canvas;
+                            self.active_canvas.show_minimap = true;
+                            let sel_id = self
+                                .active_canvas
+                                .doc
+                                .nodes
+                                .iter()
+                                .rev()
+                                .find(|n| n.kind == CanvasNodeKind::Text)
+                                .map(|n| n.id.clone());
+                            self.active_canvas.selected_node_id = sel_id;
+                        }
+                        3 => {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
+                                1280.0, 800.0,
+                            )));
+                            self.config.select_theme(ThemePreset::Graphite);
+                            self.config.accent = AccentPreset::SteelBlue;
+                            self.set_target_palette(ctx, true);
+                            self.view_mode = ViewMode::Settings;
+                            self.settings_tab = SettingsTab::GitHub;
+                        }
+                        4 => {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
+                                1280.0, 800.0,
+                            )));
+                            self.config.select_theme(ThemePreset::Graphite);
+                            self.config.accent = AccentPreset::SteelBlue;
+                            self.set_target_palette(ctx, true);
+                            self.graph_state.filters_open = Some(false);
+                            self.graph_state.selected_path =
+                                Some("daily/2026/11/2026-11.md".into());
+                            self.view_mode = ViewMode::Graph;
+                        }
+                        5 => {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
+                                390.0, 800.0,
+                            )));
+                            self.config.select_theme(ThemePreset::Graphite);
+                            self.config.accent = AccentPreset::SteelBlue;
+                            self.set_target_palette(ctx, true);
+                            self.view_mode = ViewMode::Editor;
+                            self.responsive.mobile_showing_list = true;
+                            self.create_modal.open_with(CreateItemKind::Canvas);
+                        }
+                        _ => {}
                     }
-                    1 => {
-                        ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
-                            1280.0, 800.0,
-                        )));
-                        self.config.select_theme(ThemePreset::Graphite);
-                        self.config.accent = AccentPreset::SteelBlue;
-                        self.set_target_palette(ctx, true);
-                        self.view_mode = ViewMode::Editor;
-                        self.create_modal.open_with(CreateItemKind::Note);
-                        self.create_modal.folder = "projects".into();
-                        self.create_modal.title = "Спринт 12".into();
-                    }
-                    2 => {
-                        ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
-                            1280.0, 800.0,
-                        )));
-                        self.config.select_theme(ThemePreset::Graphite);
-                        self.config.accent = AccentPreset::SteelBlue;
-                        self.set_target_palette(ctx, true);
-                        self.view_mode = ViewMode::Canvas;
-                        self.active_canvas.show_minimap = true;
-                        let sel_id = self
-                            .active_canvas
-                            .doc
-                            .nodes
-                            .iter()
-                            .rev()
-                            .find(|n| n.kind == CanvasNodeKind::Text)
-                            .map(|n| n.id.clone());
-                        self.active_canvas.selected_node_id = sel_id;
-                    }
-                    3 => {
-                        ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
-                            1280.0, 800.0,
-                        )));
-                        self.config.select_theme(ThemePreset::Graphite);
-                        self.config.accent = AccentPreset::SteelBlue;
-                        self.set_target_palette(ctx, true);
-                        self.view_mode = ViewMode::Settings;
-                        self.settings_tab = SettingsTab::GitHub;
-                    }
-                    4 => {
-                        ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
-                            1280.0, 800.0,
-                        )));
-                        self.config.select_theme(ThemePreset::Graphite);
-                        self.config.accent = AccentPreset::SteelBlue;
-                        self.set_target_palette(ctx, true);
-                        self.graph_state.filters_open = Some(false);
-                        self.graph_state.selected_path = Some("daily/2026/11/2026-11.md".into());
-                        self.view_mode = ViewMode::Graph;
-                    }
-                    5 => {
-                        ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
-                            390.0, 800.0,
-                        )));
-                        self.config.select_theme(ThemePreset::Graphite);
-                        self.config.accent = AccentPreset::SteelBlue;
-                        self.set_target_palette(ctx, true);
-                        self.view_mode = ViewMode::Editor;
-                        self.responsive.mobile_showing_list = true;
-                        self.create_modal.open_with(CreateItemKind::Canvas);
-                    }
-                    _ => {}
-                }
                 }
                 ShotMode::Stage5 => {
                     self.seed_stage5_demo();
 
-                match step {
-                    0 => {
-                        ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
-                            1280.0, 800.0,
-                        )));
-                        self.config.select_theme(ThemePreset::Graphite);
-                        self.config.accent = AccentPreset::SteelBlue;
-                        self.set_target_palette(ctx, true);
-                        self.graph_state.filters_open = Some(true);
-                        self.graph_state.selected_path = Some("architecture.md".into());
-                        self.view_mode = ViewMode::Graph;
+                    match step {
+                        0 => {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
+                                1280.0, 800.0,
+                            )));
+                            self.config.select_theme(ThemePreset::Graphite);
+                            self.config.accent = AccentPreset::SteelBlue;
+                            self.set_target_palette(ctx, true);
+                            self.graph_state.filters_open = Some(true);
+                            self.graph_state.selected_path = Some("architecture.md".into());
+                            self.view_mode = ViewMode::Graph;
+                        }
+                        1 => {
+                            self.config.select_theme(ThemePreset::Graphite);
+                            self.config.accent = AccentPreset::SteelBlue;
+                            self.set_target_palette(ctx, true);
+                            self.open_note("architecture.md");
+                            self.seed_stage5_demo();
+                            self.config.inspector_open = true;
+                            self.local_graph_depth = 2;
+                            self.refresh_document_derivations();
+                            self.view_mode = ViewMode::Editor;
+                            self.editor_mode = crate::ui::EditorMode::Read;
+                        }
+                        2 => {
+                            self.config.select_theme(ThemePreset::Graphite);
+                            self.config.accent = AccentPreset::SteelBlue;
+                            self.set_target_palette(ctx, true);
+                            self.active_canvas.selected_node_id = Some("n_2".into());
+                            self.view_mode = ViewMode::Canvas;
+                        }
+                        3 => {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
+                                1280.0, 800.0,
+                            )));
+                            self.config.select_theme(ThemePreset::Paper);
+                            self.config.accent = AccentPreset::SteelBlue;
+                            self.set_target_palette(ctx, true);
+                            self.active_canvas.selected_node_id = None;
+                            self.view_mode = ViewMode::Canvas;
+                        }
+                        4 => {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
+                                390.0, 800.0,
+                            )));
+                            self.config.select_theme(ThemePreset::Graphite);
+                            self.config.accent = AccentPreset::SteelBlue;
+                            self.set_target_palette(ctx, true);
+                            self.graph_state.filters_open = Some(false);
+                            self.graph_state.selected_path = Some("architecture.md".into());
+                            self.view_mode = ViewMode::Graph;
+                        }
+                        5 => {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
+                                390.0, 800.0,
+                            )));
+                            self.config.select_theme(ThemePreset::Paper);
+                            self.config.accent = AccentPreset::SteelBlue;
+                            self.set_target_palette(ctx, true);
+                            self.responsive.mobile_showing_list = false;
+                            self.active_canvas.selected_node_id = None;
+                            self.view_mode = ViewMode::Canvas;
+                        }
+                        _ => {}
                     }
-                    1 => {
-                        self.config.select_theme(ThemePreset::Graphite);
-                        self.config.accent = AccentPreset::SteelBlue;
-                        self.set_target_palette(ctx, true);
-                        self.open_note("architecture.md");
-                        self.seed_stage5_demo();
-                        self.config.inspector_open = true;
-                        self.local_graph_depth = 2;
-                        self.refresh_document_derivations();
-                        self.view_mode = ViewMode::Editor;
-                        self.editor_mode = crate::ui::EditorMode::Read;
-                    }
-                    2 => {
-                        self.config.select_theme(ThemePreset::Graphite);
-                        self.config.accent = AccentPreset::SteelBlue;
-                        self.set_target_palette(ctx, true);
-                        self.active_canvas.selected_node_id = Some("n_2".into());
-                        self.view_mode = ViewMode::Canvas;
-                    }
-                    3 => {
-                        ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
-                            1280.0, 800.0,
-                        )));
-                        self.config.select_theme(ThemePreset::Paper);
-                        self.config.accent = AccentPreset::SteelBlue;
-                        self.set_target_palette(ctx, true);
-                        self.active_canvas.selected_node_id = None;
-                        self.view_mode = ViewMode::Canvas;
-                    }
-                    4 => {
-                        ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
-                            390.0, 800.0,
-                        )));
-                        self.config.select_theme(ThemePreset::Graphite);
-                        self.config.accent = AccentPreset::SteelBlue;
-                        self.set_target_palette(ctx, true);
-                        self.graph_state.filters_open = Some(false);
-                        self.graph_state.selected_path = Some("architecture.md".into());
-                        self.view_mode = ViewMode::Graph;
-                    }
-                    5 => {
-                        ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
-                            390.0, 800.0,
-                        )));
-                        self.config.select_theme(ThemePreset::Paper);
-                        self.config.accent = AccentPreset::SteelBlue;
-                        self.set_target_palette(ctx, true);
-                        self.responsive.mobile_showing_list = false;
-                        self.active_canvas.selected_node_id = None;
-                        self.view_mode = ViewMode::Canvas;
-                    }
-                    _ => {}
-                }
                 }
             }
         } else if frames == 4 {

@@ -175,7 +175,10 @@ where
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ExportBlock {
-    Heading { level: u8, text: String },
+    Heading {
+        level: u8,
+        text: String,
+    },
     Paragraph(String),
     ListItem {
         ordered: bool,
@@ -184,12 +187,18 @@ pub enum ExportBlock {
         text: String,
     },
     Quote(String),
-    CodeBlock { lang: String, code: String },
+    CodeBlock {
+        lang: String,
+        code: String,
+    },
     Table {
         headers: Vec<String>,
         rows: Vec<Vec<String>>,
     },
-    Image { path: String, alt: String },
+    Image {
+        path: String,
+        alt: String,
+    },
     Rule,
 }
 
@@ -239,7 +248,10 @@ pub fn parse_markdown_to_export_blocks(body_md: &str) -> Vec<ExportBlock> {
                 if let Some(lvl) = heading_lvl.take() {
                     let t = text_buf.trim().to_string();
                     if !t.is_empty() {
-                        blocks.push(ExportBlock::Heading { level: lvl, text: t });
+                        blocks.push(ExportBlock::Heading {
+                            level: lvl,
+                            text: t,
+                        });
                     }
                 }
                 text_buf.clear();

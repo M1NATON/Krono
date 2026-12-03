@@ -141,7 +141,13 @@ impl UpdateWorker {
         self.installing
     }
 
-    pub fn start_check(&mut self, include_prerelease: bool, silent: bool, lang: Lang, ctx: egui::Context) {
+    pub fn start_check(
+        &mut self,
+        include_prerelease: bool,
+        silent: bool,
+        lang: Lang,
+        ctx: egui::Context,
+    ) {
         if self.checking || self.installing {
             return;
         }
@@ -226,8 +232,9 @@ pub fn pick_platform_asset<'a>(assets: &'a [GhAsset], os: &str, arch: &str) -> O
         "windows" => find_suffix("-windows-x86_64-setup.exe")
             .or_else(|| find_suffix("-windows-x86_64.exe"))
             .or_else(|| find_suffix("-windows-x86_64.zip")),
-        "linux" => find_suffix("-linux-x86_64.AppImage")
-            .or_else(|| find_suffix("-linux-x86_64.tar.gz")),
+        "linux" => {
+            find_suffix("-linux-x86_64.AppImage").or_else(|| find_suffix("-linux-x86_64.tar.gz"))
+        }
         "macos" => {
             if arch == "aarch64" {
                 find_suffix("-macos-arm64.dmg").or_else(|| find_suffix("-macos-x86_64.dmg"))
@@ -244,7 +251,8 @@ fn check_latest_release(
     include_prerelease: bool,
     lang: Lang,
 ) -> Result<Option<AvailableUpdate>, String> {
-    let cur_ver = SemVer::parse(CURRENT_APP_VERSION).ok_or_else(|| "invalid current version".to_string())?;
+    let cur_ver =
+        SemVer::parse(CURRENT_APP_VERSION).ok_or_else(|| "invalid current version".to_string())?;
     let url = format!("https://api.github.com/repos/{repo}/releases?per_page=10");
     let agent = ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(10))
@@ -261,7 +269,9 @@ fn check_latest_release(
             Lang::En => format!("Failed to check for updates: {e}"),
         })?;
 
-    let releases: Vec<GhRelease> = resp.into_json().map_err(|e| format!("parse releases JSON: {e}"))?;
+    let releases: Vec<GhRelease> = resp
+        .into_json()
+        .map_err(|e| format!("parse releases JSON: {e}"))?;
     let os = std::env::consts::OS;
     let arch = std::env::consts::ARCH;
 
@@ -476,12 +486,10 @@ fn apply_downloaded_package(
                 .arg("/SILENT")
                 .spawn()
                 .map_err(|e| format!("launch installer: {e}"))?;
-            return Ok(UpdateApplyOutcome::LaunchedInstallerExitApp(
-                match lang {
-                    Lang::Ru => "Запущен установщик обновления…".into(),
-                    Lang::En => "Launching update installer…".into(),
-                },
-            ));
+            return Ok(UpdateApplyOutcome::LaunchedInstallerExitApp(match lang {
+                Lang::Ru => "Запущен установщик обновления…".into(),
+                Lang::En => "Launching update installer…".into(),
+            }));
         }
     }
 
@@ -496,12 +504,10 @@ fn apply_downloaded_package(
                     let _ = fs::set_permissions(&tmp_replace, fs::Permissions::from_mode(0o755));
                     if fs::rename(&tmp_replace, &cur_appimage).is_ok() {
                         let _ = Command::new(&cur_appimage).spawn();
-                        return Ok(UpdateApplyOutcome::ReplacedAppImageExitApp(
-                            match lang {
-                                Lang::Ru => "AppImage обновлён, перезапуск…".into(),
-                                Lang::En => "AppImage updated, restarting…".into(),
-                            },
-                        ));
+                        return Ok(UpdateApplyOutcome::ReplacedAppImageExitApp(match lang {
+                            Lang::Ru => "AppImage обновлён, перезапуск…".into(),
+                            Lang::En => "AppImage updated, restarting…".into(),
+                        }));
                     }
                 }
             }
@@ -516,7 +522,9 @@ fn apply_downloaded_package(
                 .spawn()
                 .map_err(|e| format!("open dmg: {e}"))?;
             return Ok(UpdateApplyOutcome::OpenedPackage(match lang {
-                Lang::Ru => "Образ .dmg открыт в Finder — перетащите Krono.app в Applications".into(),
+                Lang::Ru => {
+                    "Образ .dmg открыт в Finder — перетащите Krono.app в Applications".into()
+                }
                 Lang::En => "Opened .dmg in Finder — drag Krono.app into Applications".into(),
             }));
         }
@@ -535,18 +543,20 @@ fn apply_downloaded_package(
 /// without adding extra external crate dependencies.
 pub fn sha256_hex(data: &[u8]) -> String {
     const K: [u32; 64] = [
-        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
-        0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
-        0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-        0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
-        0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
-        0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-        0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
+        0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
+        0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f,
+        0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
+        0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc,
+        0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
+        0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116,
+        0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
+        0xc67178f2,
     ];
     let mut h: [u32; 8] = [
-        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
-        0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
+        0x5be0cd19,
     ];
 
     let bit_len = (data.len() as u64).wrapping_mul(8);
@@ -688,19 +698,27 @@ mod tests {
         ];
 
         assert_eq!(
-            pick_platform_asset(&assets, "windows", "x86_64").unwrap().name,
+            pick_platform_asset(&assets, "windows", "x86_64")
+                .unwrap()
+                .name,
             "krono-v0.2.0-beta.1-windows-x86_64-setup.exe"
         );
         assert_eq!(
-            pick_platform_asset(&assets, "linux", "x86_64").unwrap().name,
+            pick_platform_asset(&assets, "linux", "x86_64")
+                .unwrap()
+                .name,
             "krono-v0.2.0-beta.1-linux-x86_64.AppImage"
         );
         assert_eq!(
-            pick_platform_asset(&assets, "macos", "aarch64").unwrap().name,
+            pick_platform_asset(&assets, "macos", "aarch64")
+                .unwrap()
+                .name,
             "krono-v0.2.0-beta.1-macos-arm64.dmg"
         );
         assert_eq!(
-            pick_platform_asset(&assets, "macos", "x86_64").unwrap().name,
+            pick_platform_asset(&assets, "macos", "x86_64")
+                .unwrap()
+                .name,
             "krono-v0.2.0-beta.1-macos-x86_64.dmg"
         );
     }
@@ -721,9 +739,8 @@ mod tests {
     fn rejects_update_when_downloaded_size_differs() {
         let data = b"abc";
         let sha = sha256_hex(data);
-        let err =
-            verify_downloaded_asset(data, (data.len() + 10) as u64, Some(&sha), Lang::En)
-                .unwrap_err();
+        let err = verify_downloaded_asset(data, (data.len() + 10) as u64, Some(&sha), Lang::En)
+            .unwrap_err();
         assert!(err.contains("size mismatch"));
     }
 
@@ -731,9 +748,8 @@ mod tests {
     fn rejects_update_when_sha256_mismatches() {
         let data = b"abc";
         let wrong_sha = "0".repeat(64);
-        let err =
-            verify_downloaded_asset(data, data.len() as u64, Some(&wrong_sha), Lang::En)
-                .unwrap_err();
+        let err = verify_downloaded_asset(data, data.len() as u64, Some(&wrong_sha), Lang::En)
+            .unwrap_err();
         assert!(err.contains("mismatch"));
     }
 

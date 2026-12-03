@@ -112,7 +112,8 @@ impl SpellChecker {
         let ok = match classify_script(word) {
             WordScript::Latin => self.en_dict.as_ref().is_none_or(|d| d.check(word)),
             WordScript::Cyrillic => self.ru_dict.as_ref().is_none_or(|d| {
-                d.check(word) || (word.contains('ё') && d.check(&word.replace('ё', "е")))
+                d.check(word)
+                    || (word.contains('ё') && d.check(&word.replace('ё', "е")))
                     || (word.contains('Ё') && d.check(&word.replace('Ё', "Е")))
             }),
             WordScript::MixedOrOther => true,

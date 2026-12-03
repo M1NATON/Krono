@@ -157,14 +157,13 @@ impl KronoApp {
         let path_owned = path.to_string();
         let sha_owned = sha.to_string();
         std::thread::spawn(move || {
-            let res = fetch_file_at_ref(&repo, &token, &path_owned, &sha_owned, lang).and_then(
-                |bytes| {
+            let res =
+                fetch_file_at_ref(&repo, &token, &path_owned, &sha_owned, lang).and_then(|bytes| {
                     String::from_utf8(bytes).map_err(|_| match lang {
                         Lang::Ru => "Файл в этой ревизии не является UTF-8 текстом.".into(),
                         Lang::En => "File at this revision is not valid UTF-8 text.".into(),
                     })
-                },
-            );
+                });
             let _ = tx.send((path_owned, sha_owned, res));
         });
     }

@@ -23,8 +23,8 @@ fn derive_key(password: &str, salt: &[u8]) -> Result<Zeroizing<[u8; 32]>, String
     if password.is_empty() {
         return Err("Master password must not be empty".to_string());
     }
-    let params = Params::new(19_456, 2, 1, Some(32))
-        .map_err(|e| format!("Argon2 params error: {e}"))?;
+    let params =
+        Params::new(19_456, 2, 1, Some(32)).map_err(|e| format!("Argon2 params error: {e}"))?;
     let argon2 = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);
     let mut key = Zeroizing::new([0u8; 32]);
     argon2
@@ -90,8 +90,8 @@ pub fn decrypt_note_bytes(
     if password.is_empty() {
         return Err("Master password must not be empty".to_string());
     }
-    let env: EncryptedEnvelope =
-        serde_json::from_slice(envelope_bytes).map_err(|e| format!("Invalid encrypted note format: {e}"))?;
+    let env: EncryptedEnvelope = serde_json::from_slice(envelope_bytes)
+        .map_err(|e| format!("Invalid encrypted note format: {e}"))?;
     if env.version != ENVELOPE_VERSION || env.kdf != KDF_ID {
         return Err(format!(
             "Unsupported encrypted envelope version {} / kdf {}",
@@ -124,10 +124,7 @@ pub fn encrypt_note_str(plaintext: &str, password: &str) -> Result<String, Strin
     String::from_utf8(bytes).map_err(|e| format!("UTF-8 error: {e}"))
 }
 
-pub fn decrypt_note_str(
-    envelope_str: &str,
-    password: &str,
-) -> Result<Zeroizing<String>, String> {
+pub fn decrypt_note_str(envelope_str: &str, password: &str) -> Result<Zeroizing<String>, String> {
     let plain = decrypt_note_bytes(envelope_str.as_bytes(), password)?;
     let s = String::from_utf8(plain.to_vec())
         .map_err(|_| "Decrypted content is not valid UTF-8".to_string())?;
@@ -151,7 +148,19 @@ fn is_sensitive_key(label: &str) -> bool {
     let l = label.trim().to_lowercase();
     if matches!(
         l.as_str(),
-        "сервис" | "service" | "сайт" | "site" | "url" | "логин" | "login" | "user" | "username" | "email" | "почта" | "заметка" | "note"
+        "сервис"
+            | "service"
+            | "сайт"
+            | "site"
+            | "url"
+            | "логин"
+            | "login"
+            | "user"
+            | "username"
+            | "email"
+            | "почта"
+            | "заметка"
+            | "note"
     ) {
         return false;
     }
@@ -236,7 +245,8 @@ mod tests {
 
     #[test]
     fn parses_secret_block_entries() {
-        let body = "# Банк\nСервис: Tinkoff\nЛогин: user@mail.ru\nПароль: S3cr3t!\nAPI-ключ: tok_abc123";
+        let body =
+            "# Банк\nСервис: Tinkoff\nЛогин: user@mail.ru\nПароль: S3cr3t!\nAPI-ключ: tok_abc123";
         let parsed = parse_secret_block(body);
         assert_eq!(parsed.title.as_deref(), Some("Банк"));
         assert_eq!(parsed.entries.len(), 4);

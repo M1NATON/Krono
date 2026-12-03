@@ -53,7 +53,10 @@ impl McpPolicy {
     pub fn is_rel_dir_allowed(&self, raw_dir: &str) -> Result<String, String> {
         let norm = normalize_rel_dir(raw_dir)?;
         if self.is_fail_closed() {
-            return Err("access denied: server is fail-closed (pass --allow-dir or --allow-all)".to_string());
+            return Err(
+                "access denied: server is fail-closed (pass --allow-dir or --allow-all)"
+                    .to_string(),
+            );
         }
         if self.allow_all {
             return Ok(norm);
@@ -143,9 +146,9 @@ pub fn validate_mcp_note_path(raw: &str) -> Result<String, String> {
     let (normalized, kind) = crate::path::validate_vault_path(raw)?;
     match kind {
         VaultFileKind::Markdown => Ok(normalized),
-        VaultFileKind::EncryptedMarkdown => {
-            Err(format!("encrypted notes (.md.enc) are forbidden via MCP: {raw}"))
-        }
+        VaultFileKind::EncryptedMarkdown => Err(format!(
+            "encrypted notes (.md.enc) are forbidden via MCP: {raw}"
+        )),
         _ => Err(format!("only .md notes are accessible via MCP: {raw}")),
     }
 }
@@ -162,11 +165,7 @@ const DEFAULT_READ_MAX_LINES: usize = 400;
 const HARD_READ_MAX_LINES: usize = 2000;
 
 /// Slices Markdown text by line and byte limits on UTF-8 boundaries.
-pub fn slice_markdown_for_read(
-    raw: &str,
-    max_lines: Option<usize>,
-    max_bytes: usize,
-) -> ReadSlice {
+pub fn slice_markdown_for_read(raw: &str, max_lines: Option<usize>, max_bytes: usize) -> ReadSlice {
     let normalized = raw.replace("\r\n", "\n").replace('\r', "\n");
     if normalized.is_empty() {
         return ReadSlice {
@@ -409,7 +408,12 @@ mod tests {
         assert!(!closed.is_rel_path_allowed("notes/a.md"));
         assert!(closed.check_read_path("notes/a.md").is_err());
 
-        let policy = McpPolicy::new(&["notes/".to_string(), "work\\sub".to_string()], false, false).unwrap();
+        let policy = McpPolicy::new(
+            &["notes/".to_string(), "work\\sub".to_string()],
+            false,
+            false,
+        )
+        .unwrap();
         assert_eq!(policy.allowed_dirs(), &["notes", "work/sub"]);
         assert!(policy.is_rel_path_allowed("notes/a.md"));
         assert!(policy.is_rel_path_allowed("work/sub/plan.md"));

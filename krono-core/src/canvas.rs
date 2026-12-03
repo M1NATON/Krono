@@ -175,7 +175,11 @@ impl CanvasDoc {
             nodes: Vec::new(),
             edges: Vec::new(),
         };
-        let grp_label = if is_ru { "01. Начало" } else { "01. Start" };
+        let grp_label = if is_ru {
+            "01. Начало"
+        } else {
+            "01. Start"
+        };
         let card_text = if is_ru {
             "### Главная идея\nОпишите ключевой тезис и протяните стрелку к следующей карточке."
         } else {
@@ -215,31 +219,71 @@ impl CanvasDoc {
                 let left = doc.add_text_node(
                     -320.0,
                     -100.0,
-                    if is_ru { "### Контекст\n- Факты\n- Ограничения" } else { "### Context\n- Facts\n- Constraints" },
+                    if is_ru {
+                        "### Контекст\n- Факты\n- Ограничения"
+                    } else {
+                        "### Context\n- Facts\n- Constraints"
+                    },
                     Some("5"),
                 );
                 let top = doc.add_text_node(
                     0.0,
                     -200.0,
-                    if is_ru { "### Гипотезы\n- Вариант А\n- Вариант Б" } else { "### Ideas\n- Option A\n- Option B" },
+                    if is_ru {
+                        "### Гипотезы\n- Вариант А\n- Вариант Б"
+                    } else {
+                        "### Ideas\n- Option A\n- Option B"
+                    },
                     Some("3"),
                 );
                 let right = doc.add_text_node(
                     320.0,
                     -100.0,
-                    if is_ru { "### Действия\n- [ ] Первый шаг\n- [ ] Проверить" } else { "### Next Steps\n- [ ] First step\n- [ ] Validate" },
+                    if is_ru {
+                        "### Действия\n- [ ] Первый шаг\n- [ ] Проверить"
+                    } else {
+                        "### Next Steps\n- [ ] First step\n- [ ] Validate"
+                    },
                     Some("4"),
                 );
                 let bottom = doc.add_text_node(
                     0.0,
                     200.0,
-                    if is_ru { "### Риски\nЧто может помешать?" } else { "### Risks\nWhat could go wrong?" },
+                    if is_ru {
+                        "### Риски\nЧто может помешать?"
+                    } else {
+                        "### Risks\nWhat could go wrong?"
+                    },
                     Some("1"),
                 );
-                doc.add_edge(&center, Some(CanvasSide::Left), &left, Some(CanvasSide::Right), None);
-                doc.add_edge(&center, Some(CanvasSide::Top), &top, Some(CanvasSide::Bottom), None);
-                doc.add_edge(&center, Some(CanvasSide::Right), &right, Some(CanvasSide::Left), None);
-                doc.add_edge(&center, Some(CanvasSide::Bottom), &bottom, Some(CanvasSide::Top), None);
+                doc.add_edge(
+                    &center,
+                    Some(CanvasSide::Left),
+                    &left,
+                    Some(CanvasSide::Right),
+                    None,
+                );
+                doc.add_edge(
+                    &center,
+                    Some(CanvasSide::Top),
+                    &top,
+                    Some(CanvasSide::Bottom),
+                    None,
+                );
+                doc.add_edge(
+                    &center,
+                    Some(CanvasSide::Right),
+                    &right,
+                    Some(CanvasSide::Left),
+                    None,
+                );
+                doc.add_edge(
+                    &center,
+                    Some(CanvasSide::Bottom),
+                    &bottom,
+                    Some(CanvasSide::Top),
+                    None,
+                );
                 doc
             }
             "architecture" => {
@@ -249,29 +293,78 @@ impl CanvasDoc {
                     nodes: Vec::new(),
                     edges: Vec::new(),
                 };
-                doc.add_group_node(-340.0, -60.0, 290.0, 220.0, if is_ru { "Клиент" } else { "Client" }, Some("5"));
-                doc.add_group_node(-10.0, -60.0, 290.0, 220.0, if is_ru { "Логика" } else { "Core Logic" }, Some("6"));
-                doc.add_group_node(320.0, -60.0, 290.0, 220.0, if is_ru { "Данные" } else { "Storage" }, Some("4"));
+                doc.add_group_node(
+                    -340.0,
+                    -60.0,
+                    290.0,
+                    220.0,
+                    if is_ru { "Клиент" } else { "Client" },
+                    Some("5"),
+                );
+                doc.add_group_node(
+                    -10.0,
+                    -60.0,
+                    290.0,
+                    220.0,
+                    if is_ru { "Логика" } else { "Core Logic" },
+                    Some("6"),
+                );
+                doc.add_group_node(
+                    320.0,
+                    -60.0,
+                    290.0,
+                    220.0,
+                    if is_ru { "Данные" } else { "Storage" },
+                    Some("4"),
+                );
                 let n1 = doc.add_text_node(
                     -320.0,
                     0.0,
-                    if is_ru { "### UI / Ввод\nСобытия пользователя" } else { "### UI Layer\nUser interactions" },
+                    if is_ru {
+                        "### UI / Ввод\nСобытия пользователя"
+                    } else {
+                        "### UI Layer\nUser interactions"
+                    },
                     Some("5"),
                 );
                 let n2 = doc.add_text_node(
                     10.0,
                     0.0,
-                    if is_ru { "### Сервис\nОбработка и правила" } else { "### Service\nBusiness rules" },
+                    if is_ru {
+                        "### Сервис\nОбработка и правила"
+                    } else {
+                        "### Service\nBusiness rules"
+                    },
                     Some("6"),
                 );
                 let n3 = doc.add_text_node(
                     340.0,
                     0.0,
-                    if is_ru { "### База / API\nХранение и синк" } else { "### Store / API\nPersistence & sync" },
+                    if is_ru {
+                        "### База / API\nХранение и синк"
+                    } else {
+                        "### Store / API\nPersistence & sync"
+                    },
                     Some("4"),
                 );
-                doc.add_edge(&n1, Some(CanvasSide::Right), &n2, Some(CanvasSide::Left), Some(if is_ru { "запрос" } else { "request" }));
-                doc.add_edge(&n2, Some(CanvasSide::Right), &n3, Some(CanvasSide::Left), Some(if is_ru { "чтение/запись" } else { "r/w" }));
+                doc.add_edge(
+                    &n1,
+                    Some(CanvasSide::Right),
+                    &n2,
+                    Some(CanvasSide::Left),
+                    Some(if is_ru { "запрос" } else { "request" }),
+                );
+                doc.add_edge(
+                    &n2,
+                    Some(CanvasSide::Right),
+                    &n3,
+                    Some(CanvasSide::Left),
+                    Some(if is_ru {
+                        "чтение/запись"
+                    } else {
+                        "r/w"
+                    }),
+                );
                 doc
             }
             _ => {
@@ -282,29 +375,82 @@ impl CanvasDoc {
                     nodes: Vec::new(),
                     edges: Vec::new(),
                 };
-                doc.add_group_node(-340.0, -40.0, 280.0, 220.0, if is_ru { "01. Вступление" } else { "01. Hook" }, Some("6"));
-                doc.add_group_node(-20.0, -40.0, 280.0, 220.0, if is_ru { "02. Основная часть" } else { "02. Body" }, Some("5"));
-                doc.add_group_node(300.0, -40.0, 280.0, 220.0, if is_ru { "03. Финал" } else { "03. Outro" }, Some("4"));
+                doc.add_group_node(
+                    -340.0,
+                    -40.0,
+                    280.0,
+                    220.0,
+                    if is_ru {
+                        "01. Вступление"
+                    } else {
+                        "01. Hook"
+                    },
+                    Some("6"),
+                );
+                doc.add_group_node(
+                    -20.0,
+                    -40.0,
+                    280.0,
+                    220.0,
+                    if is_ru {
+                        "02. Основная часть"
+                    } else {
+                        "02. Body"
+                    },
+                    Some("5"),
+                );
+                doc.add_group_node(
+                    300.0,
+                    -40.0,
+                    280.0,
+                    220.0,
+                    if is_ru { "03. Финал" } else { "03. Outro" },
+                    Some("4"),
+                );
                 let c1 = doc.add_text_node(
                     -320.0,
                     15.0,
-                    if is_ru { "### Хук (0:00–0:20)\nЗацепите внимание зрителя." } else { "### Opening Hook\nGrab attention in 15s." },
+                    if is_ru {
+                        "### Хук (0:00–0:20)\nЗацепите внимание зрителя."
+                    } else {
+                        "### Opening Hook\nGrab attention in 15s."
+                    },
                     Some("5"),
                 );
                 let c2 = doc.add_text_node(
                     0.0,
                     15.0,
-                    if is_ru { "### Ключевые тезисы\n1. Проблема\n2. Демонстрация" } else { "### Main Points\n1. Problem\n2. Walkthrough" },
+                    if is_ru {
+                        "### Ключевые тезисы\n1. Проблема\n2. Демонстрация"
+                    } else {
+                        "### Main Points\n1. Problem\n2. Walkthrough"
+                    },
                     Some("3"),
                 );
                 let c3 = doc.add_text_node(
                     320.0,
                     15.0,
-                    if is_ru { "### Итог и CTA\nГлавный вывод ролика." } else { "### Takeaways & CTA\nWrap up clearly." },
+                    if is_ru {
+                        "### Итог и CTA\nГлавный вывод ролика."
+                    } else {
+                        "### Takeaways & CTA\nWrap up clearly."
+                    },
                     Some("4"),
                 );
-                doc.add_edge(&c1, Some(CanvasSide::Right), &c2, Some(CanvasSide::Left), None);
-                doc.add_edge(&c2, Some(CanvasSide::Right), &c3, Some(CanvasSide::Left), None);
+                doc.add_edge(
+                    &c1,
+                    Some(CanvasSide::Right),
+                    &c2,
+                    Some(CanvasSide::Left),
+                    None,
+                );
+                doc.add_edge(
+                    &c2,
+                    Some(CanvasSide::Right),
+                    &c3,
+                    Some(CanvasSide::Left),
+                    None,
+                );
                 doc
             }
         }
@@ -324,8 +470,8 @@ impl CanvasDoc {
     }
 
     pub fn serialize_pretty(&self) -> Result<String, String> {
-        let mut json =
-            serde_json::to_string_pretty(self).map_err(|e| format!("serialize canvas json: {e}"))?;
+        let mut json = serde_json::to_string_pretty(self)
+            .map_err(|e| format!("serialize canvas json: {e}"))?;
         json = json.replace("\r\n", "\n");
         if !json.ends_with('\n') {
             json.push('\n');
@@ -345,13 +491,7 @@ impl CanvasDoc {
         }
     }
 
-    pub fn add_text_node(
-        &mut self,
-        x: f32,
-        y: f32,
-        text: &str,
-        color: Option<&str>,
-    ) -> String {
+    pub fn add_text_node(&mut self, x: f32, y: f32, text: &str, color: Option<&str>) -> String {
         let id = Self::next_id("n", self.nodes.iter().map(|n| n.id.clone()));
         self.nodes.push(CanvasNode {
             id: id.clone(),
@@ -452,7 +592,10 @@ impl CanvasDoc {
             to_side,
             to_end: Some(CanvasEnd::Arrow),
             color: None,
-            label: label.map(str::trim).filter(|s| !s.is_empty()).map(str::to_string),
+            label: label
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string),
         });
         Some(id)
     }
@@ -531,7 +674,9 @@ impl CanvasDoc {
                 if let Some(file) = node.file.as_mut() {
                     let cur = file.trim();
                     let matches = cur.eq_ignore_ascii_case(old_path)
-                        || old_targets.iter().any(|t| !t.trim().is_empty() && cur.eq_ignore_ascii_case(t.trim()));
+                        || old_targets
+                            .iter()
+                            .any(|t| !t.trim().is_empty() && cur.eq_ignore_ascii_case(t.trim()));
                     if matches && !new_path.trim().is_empty() && cur != new_path.trim() {
                         *file = new_path.trim().to_string();
                         total += 1;
@@ -604,7 +749,13 @@ impl CanvasDoc {
                 .and_then(|g| group_rank.get(g.id.as_str()).copied())
                 .unwrap_or(usize::MAX);
             let y_band = (n.y / 140.0).floor() as i32;
-            (gr, y_band, n.x.round() as i32, n.y.round() as i32, n.id.clone())
+            (
+                gr,
+                y_band,
+                n.x.round() as i32,
+                n.y.round() as i32,
+                n.id.clone(),
+            )
         };
 
         let mut indegree: HashMap<&str, usize> =
@@ -651,7 +802,12 @@ impl CanvasDoc {
 
         let mut incoming_label: HashMap<&str, &str> = HashMap::new();
         for edge in &self.edges {
-            if let Some(lbl) = edge.label.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            if let Some(lbl) = edge
+                .label
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
                 incoming_label.entry(edge.to_node.as_str()).or_insert(lbl);
             }
         }
@@ -707,7 +863,8 @@ impl CanvasDoc {
                     }
                 }
                 CanvasNodeKind::Link => {
-                    if let Some(url) = node.url.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                    if let Some(url) = node.url.as_deref().map(str::trim).filter(|s| !s.is_empty())
+                    {
                         out.push_str(&format!("- {url}\n\n"));
                     }
                 }
@@ -742,7 +899,14 @@ pub fn suggest_note_title_from_card(text: &str, fallback: &str) -> String {
         .find(|l| !l.is_empty())
         .unwrap_or("");
     let mut cleaned = first.trim_start_matches('#').trim();
-    for (open, close) in [("**", "**"), ("__", "__"), ("[[", "]]"), ("*", "*"), ("_", "_"), ("`", "`")] {
+    for (open, close) in [
+        ("**", "**"),
+        ("__", "__"),
+        ("[[", "]]"),
+        ("*", "*"),
+        ("_", "_"),
+        ("`", "`"),
+    ] {
         if cleaned.starts_with(open)
             && cleaned.ends_with(close)
             && cleaned.len() > open.len() + close.len()
@@ -750,7 +914,12 @@ pub fn suggest_note_title_from_card(text: &str, fallback: &str) -> String {
             cleaned = cleaned[open.len()..cleaned.len() - close.len()].trim();
         }
     }
-    let out: String = cleaned.chars().take(80).collect::<String>().trim().to_string();
+    let out: String = cleaned
+        .chars()
+        .take(80)
+        .collect::<String>()
+        .trim()
+        .to_string();
     if out.is_empty() {
         fallback.to_string()
     } else {
@@ -759,11 +928,7 @@ pub fn suggest_note_title_from_card(text: &str, fallback: &str) -> String {
 }
 
 /// Converts a `CanvasNodeKind::Text` node in place into a `CanvasNodeKind::File` node.
-pub fn convert_text_node_to_file(
-    doc: &mut CanvasDoc,
-    node_id: &str,
-    file_rel_path: &str,
-) -> bool {
+pub fn convert_text_node_to_file(doc: &mut CanvasDoc, node_id: &str, file_rel_path: &str) -> bool {
     let Some(node) = doc.nodes.iter_mut().find(|n| n.id == node_id) else {
         return false;
     };
@@ -810,7 +975,12 @@ mod tests {
     fn extracts_and_rewrites_file_and_wikilinks() {
         let mut doc = CanvasDoc::new_storyboard("Demo", false);
         let n_file = doc.add_file_node(100.0, 200.0, "old-arch.md", Some("2"));
-        let n_txt = doc.add_text_node(400.0, 200.0, "See [[Old Arch]] and ```[[Old Arch]]```", None);
+        let n_txt = doc.add_text_node(
+            400.0,
+            200.0,
+            "See [[Old Arch]] and ```[[Old Arch]]```",
+            None,
+        );
         assert_ne!(n_file, n_txt);
 
         let links = doc.extract_note_links();
@@ -846,11 +1016,20 @@ mod tests {
         doc.add_group_node(500.0, 0.0, 400.0, 300.0, "02. Финал", Some("4"));
         let c1 = doc.add_text_node(40.0, 60.0, "Захват внимания зрителя.", None);
         let c2 = doc.add_file_node(540.0, 60.0, "architecture.md", None);
-        doc.add_edge(&c1, Some(CanvasSide::Right), &c2, Some(CanvasSide::Left), Some("Переход"));
+        doc.add_edge(
+            &c1,
+            Some(CanvasSide::Right),
+            &c2,
+            Some(CanvasSide::Left),
+            Some("Переход"),
+        );
 
         let md = doc.export_to_markdown(|path| {
             if path == "architecture.md" {
-                Some(("Architecture".into(), "# Core\nOpenGL + SQLite FTS5.".into()))
+                Some((
+                    "Architecture".into(),
+                    "# Core\nOpenGL + SQLite FTS5.".into(),
+                ))
             } else {
                 None
             }
@@ -901,7 +1080,11 @@ mod tests {
         let mut doc = CanvasDoc::new_preset("Test", "blank", false);
         let tid = doc.add_text_node(40.0, 60.0, "# Заголовок\nТело", None);
         let fid = doc.add_file_node(100.0, 100.0, "other.md", None);
-        assert!(convert_text_node_to_file(&mut doc, &tid, "Test/Заголовок.md"));
+        assert!(convert_text_node_to_file(
+            &mut doc,
+            &tid,
+            "Test/Заголовок.md"
+        ));
         assert!(!convert_text_node_to_file(&mut doc, &fid, "x.md"));
 
         let converted = doc.nodes.iter().find(|n| n.id == tid).unwrap();

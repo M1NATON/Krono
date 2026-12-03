@@ -7,8 +7,8 @@ use crate::ui::theme::{font_body, font_medium, font_mono, font_semibold, ThemePa
 use crate::ui::viewport_2d::{draw_dot_grid, render_zoom_hud, Viewport2D};
 use crate::ui::{LayoutClass, PagesKindFilter, UiAction, ViewMode};
 use eframe::egui::{
-    self, pos2, vec2, Color32, CursorIcon, Margin, Pos2, Rect, CornerRadius, Sense, Shape, Stroke, Ui,
-    Vec2,
+    self, pos2, vec2, Color32, CornerRadius, CursorIcon, Margin, Pos2, Rect, Sense, Shape, Stroke,
+    Ui, Vec2,
 };
 use krono_core::{
     note::NoteMeta,
@@ -144,7 +144,10 @@ fn kind_matches_filter(kind: VaultFileKind, filter: PagesKindFilter) -> bool {
     match filter {
         PagesKindFilter::All => true,
         PagesKindFilter::Notes => {
-            matches!(kind, VaultFileKind::Markdown | VaultFileKind::EncryptedMarkdown)
+            matches!(
+                kind,
+                VaultFileKind::Markdown | VaultFileKind::EncryptedMarkdown
+            )
         }
         PagesKindFilter::Boards => kind == VaultFileKind::Board,
         PagesKindFilter::Tables => kind == VaultFileKind::Table,
@@ -330,7 +333,8 @@ pub fn render_vault_map_view(
             .unwrap_or(0);
         let base_x = (best_col as f32) * (COL_W + COL_GAP);
         let base_y = col_heights[best_col];
-        let body_h = (items.len() as f32) * (ITEM_H + ITEM_GAP) - ITEM_GAP.min(ITEM_GAP * items.len().min(1) as f32);
+        let body_h = (items.len() as f32) * (ITEM_H + ITEM_GAP)
+            - ITEM_GAP.min(ITEM_GAP * items.len().min(1) as f32);
         let group_h = HEADER_H + GROUP_PAD + body_h.max(40.0) + GROUP_PAD;
         col_heights[best_col] = base_y + group_h + ROW_GAP;
 
@@ -438,17 +442,28 @@ pub fn render_vault_map_view(
             continue;
         }
         let rad = (10.0 * zoom).clamp(4.0, 14.0);
-        painter.rect_filled(srect, CornerRadius::same((rad).round().clamp(0.0, 255.0) as u8), with_alpha(p.bg_sidebar, 0.90));
+        painter.rect_filled(
+            srect,
+            CornerRadius::same((rad).round().clamp(0.0, 255.0) as u8),
+            with_alpha(p.bg_sidebar, 0.90),
+        );
         painter.rect_stroke(
             srect,
             CornerRadius::same((rad).round().clamp(0.0, 255.0) as u8),
-            Stroke::new(1.0_f32, p.border_hairline), egui::StrokeKind::Inside);
+            Stroke::new(1.0_f32, p.border_hairline),
+            egui::StrokeKind::Inside,
+        );
 
-        let hrect = state.viewport.world_rect_to_screen(canvas_rect, grp.header_wrect);
+        let hrect = state
+            .viewport
+            .world_rect_to_screen(canvas_rect, grp.header_wrect);
         if zoom >= 0.42 {
             let f_ic_r = Rect::from_center_size(
                 pos2(hrect.left() + 14.0 * zoom, hrect.center().y),
-                vec2((13.0 * zoom).clamp(8.0, 15.0), (13.0 * zoom).clamp(8.0, 15.0)),
+                vec2(
+                    (13.0 * zoom).clamp(8.0, 15.0),
+                    (13.0 * zoom).clamp(8.0, 15.0),
+                ),
             );
             draw_icon(&painter, f_ic_r, Icon::Folder, p.accent);
 
@@ -485,7 +500,10 @@ pub fn render_vault_map_view(
             title_job.wrap.break_anywhere = true;
             let galley = painter.layout_job(title_job);
             painter.galley(
-                pos2(f_ic_r.right() + 6.0 * zoom, hrect.center().y - galley.size().y * 0.5),
+                pos2(
+                    f_ic_r.right() + 6.0 * zoom,
+                    hrect.center().y - galley.size().y * 0.5,
+                ),
                 galley,
                 p.text_primary,
             );
@@ -493,7 +511,10 @@ pub fn render_vault_map_view(
     }
 
     // 4. Paint links (bezier curves) between visible items
-    let focus_path = state.hovered_path.as_deref().or(state.selected_path.as_deref());
+    let focus_path = state
+        .hovered_path
+        .as_deref()
+        .or(state.selected_path.as_deref());
     let mut drawn_edges: HashSet<(String, String)> = HashSet::new();
     if state.show_links {
         for raw in all_links {
@@ -511,7 +532,9 @@ pub fn render_vault_map_view(
             if !drawn_edges.insert(key) {
                 continue;
             }
-            let (Some(&w_a), Some(&w_b)) = (card_centers.get(&raw.source_path), card_centers.get(&dst)) else {
+            let (Some(&w_a), Some(&w_b)) =
+                (card_centers.get(&raw.source_path), card_centers.get(&dst))
+            else {
                 continue;
             };
             let sa = state.viewport.world_to_screen(canvas_rect, w_a);
@@ -527,12 +550,14 @@ pub fn render_vault_map_view(
             let dx = (sb.x - sa.x).abs().max(44.0) * 0.50;
             let c1 = pos2(sa.x + if sb.x >= sa.x { dx } else { -dx }, sa.y);
             let c2 = pos2(sb.x - if sb.x >= sa.x { dx } else { -dx }, sb.y);
-            painter.add(Shape::CubicBezier(egui::epaint::CubicBezierShape::from_points_stroke(
-                [sa, c1, c2, sb],
-                false,
-                Color32::TRANSPARENT,
-                Stroke::new(width, col),
-            )));
+            painter.add(Shape::CubicBezier(
+                egui::epaint::CubicBezierShape::from_points_stroke(
+                    [sa, c1, c2, sb],
+                    false,
+                    Color32::TRANSPARENT,
+                    Stroke::new(width, col),
+                ),
+            ));
         }
     }
 
@@ -560,21 +585,35 @@ pub fn render_vault_map_view(
             } else {
                 p.border_hairline
             };
-            painter.rect_filled(srect, CornerRadius::same((rad).round().clamp(0.0, 255.0) as u8), fill);
+            painter.rect_filled(
+                srect,
+                CornerRadius::same((rad).round().clamp(0.0, 255.0) as u8),
+                fill,
+            );
             painter.rect_stroke(
                 srect,
                 CornerRadius::same((rad).round().clamp(0.0, 255.0) as u8),
-                Stroke::new(if is_sel { 1.6_f32 } else { 1.0_f32 }, border), egui::StrokeKind::Inside);
+                Stroke::new(if is_sel { 1.6_f32 } else { 1.0_f32 }, border),
+                egui::StrokeKind::Inside,
+            );
 
             if zoom >= 0.42 {
                 let card_painter = painter.with_clip_rect(canvas_rect.intersect(srect.shrink(3.0)));
                 let pad = (8.0 * zoom).clamp(4.0, 10.0);
                 let ic_sz = (12.0 * zoom).clamp(8.0, 14.0);
                 let ic_rect = Rect::from_center_size(
-                    pos2(srect.left() + pad + ic_sz * 0.5, srect.top() + pad + ic_sz * 0.5 + 1.0),
+                    pos2(
+                        srect.left() + pad + ic_sz * 0.5,
+                        srect.top() + pad + ic_sz * 0.5 + 1.0,
+                    ),
                     vec2(ic_sz, ic_sz),
                 );
-                draw_icon(&card_painter, ic_rect, kind_icon(card.item.kind), card.item.accent);
+                draw_icon(
+                    &card_painter,
+                    ic_rect,
+                    kind_icon(card.item.kind),
+                    card.item.accent,
+                );
 
                 let t_fs = (12.0 * zoom).clamp(8.5, 13.5);
                 let t_w = (srect.width() - pad * 2.0 - ic_sz - 6.0).max(20.0);
@@ -615,11 +654,7 @@ pub fn render_vault_map_view(
     }
 
     if placed_groups.is_empty() {
-        let g = painter.layout_no_wrap(
-            s.overview_empty.to_string(),
-            font_body(14.0),
-            p.text_muted,
-        );
+        let g = painter.layout_no_wrap(s.overview_empty.to_string(), font_body(14.0), p.text_muted);
         painter.galley(
             pos2(
                 canvas_rect.center().x - g.size().x * 0.5,
@@ -649,7 +684,9 @@ pub fn render_vault_map_view(
             }
             if !hit_something {
                 for grp in placed_groups.iter().rev() {
-                    let hrect = state.viewport.world_rect_to_screen(canvas_rect, grp.header_wrect);
+                    let hrect = state
+                        .viewport
+                        .world_rect_to_screen(canvas_rect, grp.header_wrect);
                     if hrect.contains(mp) {
                         if let Some(wp) = pointer_world {
                             let off = state
@@ -724,11 +761,16 @@ pub fn render_vault_map_view(
                     (PagesKindFilter::Canvases, s.filter_canvases),
                 ] {
                     let active = state.kind_filter == kf;
-                    let fg = if active { p.accent_text } else { p.text_secondary };
+                    let fg = if active {
+                        p.accent_text
+                    } else {
+                        p.text_secondary
+                    };
                     let g = ui
                         .painter()
                         .layout_no_wrap(lbl.to_string(), font_medium(11.5), fg);
-                    let (pr, presp) = ui.allocate_exact_size(vec2(g.size().x + 14.0, 24.0), Sense::click());
+                    let (pr, presp) =
+                        ui.allocate_exact_size(vec2(g.size().x + 14.0, 24.0), Sense::click());
                     ui.painter().rect_filled(
                         pr,
                         CornerRadius::same(6),
@@ -749,7 +791,8 @@ pub fn render_vault_map_view(
                         state.kind_filter = kf;
                     }
                 }
-                if icon_button(ui, p, Icon::Link, s.overview_show_links, state.show_links).clicked() {
+                if icon_button(ui, p, Icon::Link, s.overview_show_links, state.show_links).clicked()
+                {
                     state.show_links = !state.show_links;
                 }
                 if icon_button(ui, p, Icon::RotateCcw, s.overview_reset_layout, false).clicked() {

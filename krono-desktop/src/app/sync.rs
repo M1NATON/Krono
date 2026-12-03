@@ -66,7 +66,10 @@ impl KronoApp {
     pub(super) fn trigger_sync(&mut self, ctx: &egui::Context) {
         self.flush_unsaved_documents();
         self.last_local_save_at = None;
-        if !self.config.is_github_configured(self.has_saved_github_token) {
+        if !self
+            .config
+            .is_github_configured(self.has_saved_github_token)
+        {
             if self.view_mode != ViewMode::Settings {
                 self.previous_view_mode = self.view_mode;
             }
@@ -91,10 +94,8 @@ impl KronoApp {
                 return;
             }
         };
-        let base_hashes = crate::sync::github::reconcile_sync_checkpoint(
-            &self.config.vault_dir,
-            &mut self.index,
-        );
+        let base_hashes =
+            crate::sync::github::reconcile_sync_checkpoint(&self.config.vault_dir, &mut self.index);
         self.sync_worker.start_sync(
             crate::sync::worker::SyncRequest {
                 vault_dir: self.config.vault_dir.clone(),
@@ -108,25 +109,18 @@ impl KronoApp {
         );
     }
 
-
     pub(super) fn poll_background_events(&mut self, ctx: &egui::Context) {
         if let Some((target, rx)) = self.pending_image_pick.take() {
             match rx.try_recv() {
                 Ok(Some(src_path)) => {
                     let existing = self.existing_paths_set();
                     let _write_guard = self.watcher.scoped_write();
-                    match import_image_file_to_assets(&self.config.vault_dir, &src_path, &existing) {
+                    match import_image_file_to_assets(&self.config.vault_dir, &src_path, &existing)
+                    {
                         Ok((rel_path, bytes, modified, size)) => {
                             let dims = image_dimensions_from_bytes(&bytes);
                             self.handle_imported_image(
-                                ctx,
-                                target,
-                                rel_path,
-                                &bytes,
-                                modified,
-                                size,
-                                dims,
-                                0,
+                                ctx, target, rel_path, &bytes, modified, size, dims, 0,
                             );
                         }
                         Err(e) => self.push_toast(e, ToastKind::Error),
@@ -207,7 +201,11 @@ impl KronoApp {
                         Lang::Ru => format!(
                             "Подключено к {} ({}, ветка: {})",
                             info.full_name,
-                            if info.private { "приватный" } else { "публичный" },
+                            if info.private {
+                                "приватный"
+                            } else {
+                                "публичный"
+                            },
                             info.default_branch
                         ),
                         Lang::En => format!(
@@ -438,11 +436,8 @@ mod tests {
 
     fn temp_vault_dir() -> std::path::PathBuf {
         let id = SYNC_TEST_ID.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "krono_sync_enc_test_{}_{}",
-            std::process::id(),
-            id
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("krono_sync_enc_test_{}_{}", std::process::id(), id));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir

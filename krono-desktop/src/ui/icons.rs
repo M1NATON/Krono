@@ -1,7 +1,5 @@
 use crate::ui::theme::font_lucide;
-use eframe::egui::{
-    self, pos2, vec2, Align2, Color32, Painter, Pos2, Rect, CornerRadius, Stroke,
-};
+use eframe::egui::{self, pos2, vec2, Align2, Color32, CornerRadius, Painter, Pos2, Rect, Stroke};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Icon {
@@ -193,10 +191,19 @@ pub fn draw_icon(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
                 pos2(c.x - side * 0.28, c.y - side * 0.05),
                 pos2(c.x + side * 0.28, c.y + side * 0.34),
             );
-            painter.rect_stroke(body, CornerRadius::same((side * 0.08).round().clamp(0.0, 255.0) as u8), Stroke::new(sw, color), egui::StrokeKind::Inside);
+            painter.rect_stroke(
+                body,
+                CornerRadius::same((side * 0.08).round().clamp(0.0, 255.0) as u8),
+                Stroke::new(sw, color),
+                egui::StrokeKind::Inside,
+            );
             let r = side * 0.16;
             let shackle_cy = c.y - side * 0.12;
-            let shift_x = if icon == Icon::Unlock { -side * 0.08 } else { 0.0 };
+            let shift_x = if icon == Icon::Unlock {
+                -side * 0.08
+            } else {
+                0.0
+            };
             let mut arc = Vec::with_capacity(9);
             for i in 0..=8 {
                 let a = std::f32::consts::PI * (1.0 - (i as f32 / 8.0));
@@ -204,7 +211,10 @@ pub fn draw_icon(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
             }
             painter.add(egui::Shape::line(arc, Stroke::new(sw, color)));
             painter.line_segment(
-                [pos2(c.x + shift_x - r, shackle_cy), pos2(c.x + shift_x - r, body.top())],
+                [
+                    pos2(c.x + shift_x - r, shackle_cy),
+                    pos2(c.x + shift_x - r, body.top()),
+                ],
                 Stroke::new(sw, color),
             );
             if icon == Icon::Lock {
@@ -217,7 +227,11 @@ pub fn draw_icon(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
         }
         Icon::Undo | Icon::Redo => {
             // Sharp U-turn arrow: points left for Undo (dir = -1.0), right for Redo (dir = 1.0)
-            let dir = if icon == Icon::Undo { -1.0_f32 } else { 1.0_f32 };
+            let dir = if icon == Icon::Undo {
+                -1.0_f32
+            } else {
+                1.0_f32
+            };
             let r = side * 0.22;
             let top_y = c.y - r * 0.65;
             let bot_y = c.y + r * 1.15;
@@ -253,16 +267,30 @@ pub fn draw_icon(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
             let y1 = c.y - side * 0.24;
             let y2 = c.y;
             let y3 = c.y + side * 0.24;
-            painter.line_segment([pos2(x1, y1), pos2(c.x + side * 0.30, y1)], Stroke::new(sw, color));
-            painter.line_segment([pos2(x1, y2), pos2(c.x + side * 0.12, y2)], Stroke::new(sw, color));
-            painter.line_segment([pos2(x1, y3), pos2(c.x - side * 0.06, y3)], Stroke::new(sw, color));
+            painter.line_segment(
+                [pos2(x1, y1), pos2(c.x + side * 0.30, y1)],
+                Stroke::new(sw, color),
+            );
+            painter.line_segment(
+                [pos2(x1, y2), pos2(c.x + side * 0.12, y2)],
+                Stroke::new(sw, color),
+            );
+            painter.line_segment(
+                [pos2(x1, y3), pos2(c.x - side * 0.06, y3)],
+                Stroke::new(sw, color),
+            );
             return;
         }
         Icon::Map => {
             let w = side * 0.78;
             let h = side * 0.62;
             let box_r = Rect::from_center_size(c, vec2(w, h));
-            painter.rect_stroke(box_r, CornerRadius::same(2), Stroke::new(sw * 0.9, color), egui::StrokeKind::Inside);
+            painter.rect_stroke(
+                box_r,
+                CornerRadius::same(2),
+                Stroke::new(sw * 0.9, color),
+                egui::StrokeKind::Inside,
+            );
             let mini_r = Rect::from_min_size(
                 pos2(box_r.right() - w * 0.42, box_r.bottom() - h * 0.48),
                 vec2(w * 0.32, h * 0.34),
@@ -274,7 +302,12 @@ pub fn draw_icon(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
             let w = side * 0.78;
             let h = side * 0.64;
             let frame_r = Rect::from_center_size(c, vec2(w, h));
-            painter.rect_stroke(frame_r, CornerRadius::same(2), Stroke::new(sw * 0.9, color), egui::StrokeKind::Inside);
+            painter.rect_stroke(
+                frame_r,
+                CornerRadius::same(2),
+                Stroke::new(sw * 0.9, color),
+                egui::StrokeKind::Inside,
+            );
             painter.circle_filled(
                 pos2(frame_r.left() + w * 0.27, frame_r.top() + h * 0.31),
                 (side * 0.08).max(1.3),
@@ -301,13 +334,25 @@ pub fn draw_icon(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
             let top_l = pos2(c.x - dx, c.y - dy);
             let top_r = pos2(c.x + dx, c.y - dy);
             painter.line_segment([top_l, top_r], Stroke::new(sw * 0.9, color));
-            painter.line_segment([top_r, pos2(top_r.x - wing, top_r.y - wing)], Stroke::new(sw * 0.9, color));
-            painter.line_segment([top_r, pos2(top_r.x - wing, top_r.y + wing)], Stroke::new(sw * 0.9, color));
+            painter.line_segment(
+                [top_r, pos2(top_r.x - wing, top_r.y - wing)],
+                Stroke::new(sw * 0.9, color),
+            );
+            painter.line_segment(
+                [top_r, pos2(top_r.x - wing, top_r.y + wing)],
+                Stroke::new(sw * 0.9, color),
+            );
             let bot_l = pos2(c.x - dx, c.y + dy);
             let bot_r = pos2(c.x + dx, c.y + dy);
             painter.line_segment([bot_l, bot_r], Stroke::new(sw * 0.9, color));
-            painter.line_segment([bot_l, pos2(bot_l.x + wing, bot_l.y - wing)], Stroke::new(sw * 0.9, color));
-            painter.line_segment([bot_l, pos2(bot_l.x + wing, bot_l.y + wing)], Stroke::new(sw * 0.9, color));
+            painter.line_segment(
+                [bot_l, pos2(bot_l.x + wing, bot_l.y - wing)],
+                Stroke::new(sw * 0.9, color),
+            );
+            painter.line_segment(
+                [bot_l, pos2(bot_l.x + wing, bot_l.y + wing)],
+                Stroke::new(sw * 0.9, color),
+            );
             return;
         }
         Icon::LayoutGrid => {
@@ -322,7 +367,9 @@ pub fn draw_icon(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
                 painter.rect_stroke(
                     Rect::from_min_size(pos2(rx, ry), vec2(cell, cell)),
                     CornerRadius::same(((side * 0.08).max(1.5)).round().clamp(0.0, 255.0) as u8),
-                    stroke, egui::StrokeKind::Inside);
+                    stroke,
+                    egui::StrokeKind::Inside,
+                );
             }
             return;
         }
@@ -349,7 +396,12 @@ pub fn draw_icon(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
     let badge = Rect::from_center_size(rect.center(), vec2(side, side));
     let r = (side * 0.24).clamp(3.0, 7.0);
     let sw = (side * 0.085).clamp(1.3, 2.2);
-    painter.rect_stroke(badge, CornerRadius::same((r).round().clamp(0.0, 255.0) as u8), Stroke::new(sw, color), egui::StrokeKind::Inside);
+    painter.rect_stroke(
+        badge,
+        CornerRadius::same((r).round().clamp(0.0, 255.0) as u8),
+        Stroke::new(sw, color),
+        egui::StrokeKind::Inside,
+    );
 
     let x_left = badge.left() + side * 0.34;
     let x_right = badge.left() + side * 0.68;
@@ -388,8 +440,14 @@ pub fn paint_star(
     for i in 0..5 {
         let a_out = -FRAC_PI_2 + (i as f32) * (TAU / 5.0);
         let a_in = a_out + TAU / 10.0;
-        let po = pos2(center.x + radius * a_out.cos(), center.y + radius * a_out.sin());
-        let pi = pos2(center.x + inner_r * a_in.cos(), center.y + inner_r * a_in.sin());
+        let po = pos2(
+            center.x + radius * a_out.cos(),
+            center.y + radius * a_out.sin(),
+        );
+        let pi = pos2(
+            center.x + inner_r * a_in.cos(),
+            center.y + inner_r * a_in.sin(),
+        );
         outer[i] = po;
         inner[i] = pi;
         ring.push(po);

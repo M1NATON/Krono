@@ -151,10 +151,7 @@ pub fn spawn_search_multi(
         .name("krono-tmdb-search".into())
         .spawn(move || {
             let res = search_multi_sync(&token, &query, lang, tmdb_lang);
-            let _ = tx.send(TmdbEvent::Search {
-                query,
-                result: res,
-            });
+            let _ = tx.send(TmdbEvent::Search { query, result: res });
             ctx.request_repaint();
         });
 }
@@ -212,10 +209,7 @@ pub fn spawn_search_books(
         .name("krono-openlib-search".into())
         .spawn(move || {
             let res = search_books_sync(&query, lang);
-            let _ = tx.send(TmdbEvent::BookSearch {
-                query,
-                result: res,
-            });
+            let _ = tx.send(TmdbEvent::BookSearch { query, result: res });
             ctx.request_repaint();
         });
 }
@@ -240,7 +234,11 @@ fn tmdb_get_json<T: serde::de::DeserializeOwned>(
             "TMDB API key is not configured".into()
         });
     }
-    let sep = if path_and_query.contains('?') { '&' } else { '?' };
+    let sep = if path_and_query.contains('?') {
+        '&'
+    } else {
+        '?'
+    };
     let url = if is_v4_bearer_token(trimmed) {
         format!("{TMDB_API_BASE}{path_and_query}")
     } else {
@@ -326,7 +324,10 @@ impl RawSearchResult {
             .or(self.name)
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())?;
-        let date_str = self.release_date.or(self.first_air_date).unwrap_or_default();
+        let date_str = self
+            .release_date
+            .or(self.first_air_date)
+            .unwrap_or_default();
         let year = date_str
             .split('-')
             .next()
@@ -504,16 +505,76 @@ pub struct TmdbGenre {
 }
 
 pub const TMDB_GENRES: &[TmdbGenre] = &[
-    TmdbGenre { id: 1, movie_id: 878, tv_id: 10765, label_ru: "Фантастика", label_en: "Sci-Fi" },
-    TmdbGenre { id: 2, movie_id: 53, tv_id: 9648, label_ru: "Триллер", label_en: "Thriller" },
-    TmdbGenre { id: 3, movie_id: 18, tv_id: 18, label_ru: "Драма", label_en: "Drama" },
-    TmdbGenre { id: 4, movie_id: 35, tv_id: 35, label_ru: "Комедия", label_en: "Comedy" },
-    TmdbGenre { id: 5, movie_id: 28, tv_id: 10759, label_ru: "Боевик", label_en: "Action" },
-    TmdbGenre { id: 6, movie_id: 80, tv_id: 80, label_ru: "Криминал", label_en: "Crime" },
-    TmdbGenre { id: 7, movie_id: 16, tv_id: 16, label_ru: "Анимация / Аниме", label_en: "Animation / Anime" },
-    TmdbGenre { id: 8, movie_id: 14, tv_id: 10765, label_ru: "Фэнтези", label_en: "Fantasy" },
-    TmdbGenre { id: 9, movie_id: 9648, tv_id: 9648, label_ru: "Детектив", label_en: "Mystery" },
-    TmdbGenre { id: 10, movie_id: 99, tv_id: 99, label_ru: "Документальное", label_en: "Documentary" },
+    TmdbGenre {
+        id: 1,
+        movie_id: 878,
+        tv_id: 10765,
+        label_ru: "Фантастика",
+        label_en: "Sci-Fi",
+    },
+    TmdbGenre {
+        id: 2,
+        movie_id: 53,
+        tv_id: 9648,
+        label_ru: "Триллер",
+        label_en: "Thriller",
+    },
+    TmdbGenre {
+        id: 3,
+        movie_id: 18,
+        tv_id: 18,
+        label_ru: "Драма",
+        label_en: "Drama",
+    },
+    TmdbGenre {
+        id: 4,
+        movie_id: 35,
+        tv_id: 35,
+        label_ru: "Комедия",
+        label_en: "Comedy",
+    },
+    TmdbGenre {
+        id: 5,
+        movie_id: 28,
+        tv_id: 10759,
+        label_ru: "Боевик",
+        label_en: "Action",
+    },
+    TmdbGenre {
+        id: 6,
+        movie_id: 80,
+        tv_id: 80,
+        label_ru: "Криминал",
+        label_en: "Crime",
+    },
+    TmdbGenre {
+        id: 7,
+        movie_id: 16,
+        tv_id: 16,
+        label_ru: "Анимация / Аниме",
+        label_en: "Animation / Anime",
+    },
+    TmdbGenre {
+        id: 8,
+        movie_id: 14,
+        tv_id: 10765,
+        label_ru: "Фэнтези",
+        label_en: "Fantasy",
+    },
+    TmdbGenre {
+        id: 9,
+        movie_id: 9648,
+        tv_id: 9648,
+        label_ru: "Детектив",
+        label_en: "Mystery",
+    },
+    TmdbGenre {
+        id: 10,
+        movie_id: 99,
+        tv_id: 99,
+        label_ru: "Документальное",
+        label_en: "Documentary",
+    },
 ];
 
 pub fn resolve_tmdb_genre_ids(kind: TmdbMediaKind, selected_keys: &[u32]) -> Vec<u32> {
@@ -688,7 +749,11 @@ fn search_books_sync(query: &str, lang: Lang) -> Result<Vec<BookSearchItem>, Str
         .set("Accept", "application/json")
         .set(
             "User-Agent",
-            concat!("Krono/", env!("KRONO_APP_VERSION"), " (Desktop Knowledge App)"),
+            concat!(
+                "Krono/",
+                env!("KRONO_APP_VERSION"),
+                " (Desktop Knowledge App)"
+            ),
         )
         .call()
         .map_err(|err| match err {

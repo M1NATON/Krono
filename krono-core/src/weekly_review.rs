@@ -143,7 +143,10 @@ pub fn generate_weekly_review(
     if !window.is_empty() {
         let links: Vec<String> = window.iter().map(|e| format!("[[{}]]", e.title)).collect();
         if is_ru {
-            out.push_str(&format!("**Дневники за период:** {}\n\n", links.join(" · ")));
+            out.push_str(&format!(
+                "**Дневники за период:** {}\n\n",
+                links.join(" · ")
+            ));
         } else {
             out.push_str(&format!("**Daily notes:** {}\n\n", links.join(" · ")));
         }

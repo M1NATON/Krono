@@ -68,8 +68,10 @@ fn main() -> eframe::Result<()> {
             .with_title("Krono"),
         ..Default::default()
     };
-    options.glow_options.vsync =
-        matches!(initial_cfg.frame_rate_mode, config::FrameRateMode::AutoVsync);
+    options.glow_options.vsync = matches!(
+        initial_cfg.frame_rate_mode,
+        config::FrameRateMode::AutoVsync
+    );
 
     let res = eframe::run_native(
         "Krono",

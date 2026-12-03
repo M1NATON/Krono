@@ -334,10 +334,11 @@ impl AppConfig {
 
     pub fn localized_study_language(&self) -> String {
         let cur = self.effective_study_language();
-        if let Some((_, ru, en)) = STUDY_LANGUAGE_PRESETS
-            .iter()
-            .find(|(id, ru, en)| id.eq_ignore_ascii_case(cur) || ru.eq_ignore_ascii_case(cur) || en.eq_ignore_ascii_case(cur))
-        {
+        if let Some((_, ru, en)) = STUDY_LANGUAGE_PRESETS.iter().find(|(id, ru, en)| {
+            id.eq_ignore_ascii_case(cur)
+                || ru.eq_ignore_ascii_case(cur)
+                || en.eq_ignore_ascii_case(cur)
+        }) {
             return match self.language {
                 Lang::Ru => (*ru).to_string(),
                 Lang::En => (*en).to_string(),
@@ -714,9 +715,10 @@ mod tests {
 
     #[test]
     fn never_serializes_github_token_in_plaintext() {
-        let mut cfg: AppConfig =
-            serde_json::from_str(r#"{"github_repo":"alice/krono","github_token":"ghp_legacy_secret"}"#)
-                .unwrap();
+        let mut cfg: AppConfig = serde_json::from_str(
+            r#"{"github_repo":"alice/krono","github_token":"ghp_legacy_secret"}"#,
+        )
+        .unwrap();
         assert_eq!(cfg.legacy_github_token, "ghp_legacy_secret");
         let serialized = serde_json::to_string(&cfg).unwrap();
         assert!(!serialized.contains("ghp_legacy_secret"));
@@ -781,8 +783,7 @@ mod tests {
 
     #[test]
     fn write_file_atomic_creates_replaces_and_cleans_temp() {
-        let dir = std::env::temp_dir()
-            .join(format!("krono_atomic_write_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("krono_atomic_write_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
 
@@ -875,8 +876,8 @@ impl VaultUiState {
 
     pub fn save(&self, vault_dir: &Path) -> Result<(), String> {
         let path = Self::state_path(vault_dir);
-        let json = serde_json::to_string_pretty(self)
-            .map_err(|e| format!("serialize ui_state: {e}"))?;
+        let json =
+            serde_json::to_string_pretty(self).map_err(|e| format!("serialize ui_state: {e}"))?;
         write_file_atomic(&path, json.as_bytes())
     }
 }

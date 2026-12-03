@@ -1,24 +1,17 @@
 use crate::i18n::{strings, Lang};
-use crate::ui::components::{
-    hairline_h, icon_button, normalize_tag_input, styled_text_input,
-};
+use crate::ui::components::{hairline_h, icon_button, normalize_tag_input, styled_text_input};
 use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::motion::{anim_bool_eased, ease_in_out_cubic, lerp_color, with_alpha};
 use crate::ui::theme::{font_medium, ThemePalette};
 use crate::ui::UiAction;
 use eframe::egui::{
-    self, pos2, vec2, CursorIcon, PopupCloseBehavior, Rect,
-    CornerRadius, Sense, Stroke, Ui,
+    self, pos2, vec2, CornerRadius, CursorIcon, PopupCloseBehavior, Rect, Sense, Stroke, Ui,
 };
 use krono_core::{
-    collection::{
-        strip_link_target,
-        CollectionDoc, ColorToken, ColumnDef, ColumnType,
-    },
+    collection::{strip_link_target, CollectionDoc, ColorToken, ColumnDef, ColumnType},
     note::NoteMeta,
 };
 use std::hash::Hash;
-
 
 pub(crate) fn render_select_pill_picker(
     ui: &mut Ui,
@@ -29,12 +22,16 @@ pub(crate) fn render_select_pill_picker(
     current_opt_id: &str,
 ) -> Option<String> {
     let opt = col.options.iter().find(|o| o.id == current_opt_id);
-    let (pill_bg, dot_col, text_col) = opt
-        .map(|o| p.token_colors(o.color))
-        .unwrap_or((p.bg_input, p.text_muted, p.text_muted));
+    let (pill_bg, dot_col, text_col) =
+        opt.map(|o| p.token_colors(o.color))
+            .unwrap_or((p.bg_input, p.text_muted, p.text_muted));
     let label = opt
         .map(|o| o.label.as_str())
-        .unwrap_or(if lang == Lang::Ru { "Выбрать…" } else { "Select…" });
+        .unwrap_or(if lang == Lang::Ru {
+            "Выбрать…"
+        } else {
+            "Select…"
+        });
 
     let g = ui
         .painter()
@@ -73,10 +70,16 @@ pub(crate) fn render_select_pill_picker(
             for o in &col.options {
                 let (obg, odot, otxt) = p.token_colors(o.color);
                 let is_sel = o.id == current_opt_id;
-                let (r, b) = ui.allocate_exact_size(vec2(ui.available_width().max(136.0), 26.0), Sense::click());
+                let (r, b) = ui.allocate_exact_size(
+                    vec2(ui.available_width().max(136.0), 26.0),
+                    Sense::click(),
+                );
                 if b.hovered() || is_sel {
-                    ui.painter()
-                        .rect_filled(r, CornerRadius::same(5), if is_sel { obg } else { p.bg_hover });
+                    ui.painter().rect_filled(
+                        r,
+                        CornerRadius::same(5),
+                        if is_sel { obg } else { p.bg_hover },
+                    );
                 }
                 ui.painter()
                     .circle_filled(pos2(r.left() + 11.0, r.center().y), 3.2, odot);
@@ -113,8 +116,12 @@ pub(crate) fn render_custom_checkbox(
     let bg = lerp_color(p.bg_input, p.accent, t);
     let stroke = lerp_color(p.border_strong, p.accent, t);
     ui.painter().rect_filled(rect, CornerRadius::same(4), bg);
-    ui.painter()
-        .rect_stroke(rect, CornerRadius::same(4), Stroke::new(1.1_f32, stroke), egui::StrokeKind::Inside);
+    ui.painter().rect_stroke(
+        rect,
+        CornerRadius::same(4),
+        Stroke::new(1.1_f32, stroke),
+        egui::StrokeKind::Inside,
+    );
     if t > 0.25 {
         draw_icon(
             ui.painter(),
@@ -144,8 +151,11 @@ pub(crate) fn render_color_token_picker(
             let sel = *current == tok;
             let (rect, resp) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::click());
             if sel {
-                ui.painter()
-                    .circle_stroke(rect.center(), 8.5, Stroke::new(1.6_f32, p.text_primary));
+                ui.painter().circle_stroke(
+                    rect.center(),
+                    8.5,
+                    Stroke::new(1.6_f32, p.text_primary),
+                );
             }
             ui.painter().circle_filled(rect.center(), 6.0, dot);
             if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() && !sel {
@@ -178,10 +188,16 @@ pub(crate) fn render_note_link_picker(
     let mut trigger_rect_resp: Option<egui::Response> = None;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
-        let label = if has_val { target } else { s.col_record_pick_note };
+        let label = if has_val {
+            target
+        } else {
+            s.col_record_pick_note
+        };
         let fg = if has_val { p.accent_text } else { p.text_muted };
         let bg = if has_val { p.accent_soft } else { p.bg_input };
-        let g = ui.painter().layout_no_wrap(label.to_string(), font_medium(11.5), fg);
+        let g = ui
+            .painter()
+            .layout_no_wrap(label.to_string(), font_medium(11.5), fg);
         let pill_w = (g.size().x + 26.0).min((max_w - if has_val { 24.0 } else { 0.0 }).max(64.0));
         let (r, resp) = ui.allocate_exact_size(vec2(pill_w, 23.0), Sense::click());
         ui.painter().rect_filled(r, CornerRadius::same(6), bg);
@@ -199,9 +215,7 @@ pub(crate) fn render_note_link_picker(
         let resp = resp.on_hover_cursor(CursorIcon::PointingHand);
         trigger_rect_resp = Some(resp);
 
-        if has_val
-            && icon_button(ui, p, Icon::OutLink, s.col_record_open_note, false).clicked()
-        {
+        if has_val && icon_button(ui, p, Icon::OutLink, s.col_record_open_note, false).clicked() {
             actions.push(UiAction::OpenOrCreateWikilink(target.to_string()));
         }
     });

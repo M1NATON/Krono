@@ -148,7 +148,10 @@ pub fn parse_daily_note_path(rel_path: &str) -> Option<SimpleDate> {
 /// Returns true for Year (`daily/YYYY/YYYY.md`) and Month (`daily/YYYY/MM/YYYY-MM.md`) Diary hub notes.
 pub fn is_daily_hub_path(rel_path: &str) -> bool {
     let norm = rel_path.trim().replace('\\', "/");
-    let Some(rest) = norm.strip_prefix("daily/").and_then(|s| s.strip_suffix(".md")) else {
+    let Some(rest) = norm
+        .strip_prefix("daily/")
+        .and_then(|s| s.strip_suffix(".md"))
+    else {
         return false;
     };
     let parts: Vec<&str> = rest.split('/').collect();
@@ -260,11 +263,20 @@ mod tests {
         assert_eq!(days_in_month(2024, 2), 29);
         assert_eq!(days_in_month(2026, 2), 28);
 
-        assert_eq!(SimpleDate::from_ymd(2026, 11, 19).unwrap().weekday_mon0(), 3); // Thu
+        assert_eq!(
+            SimpleDate::from_ymd(2026, 11, 19).unwrap().weekday_mon0(),
+            3
+        ); // Thu
         assert_eq!(SimpleDate::from_ymd(2024, 2, 29).unwrap().weekday_mon0(), 3); // Thu
         assert_eq!(SimpleDate::from_ymd(2000, 1, 1).unwrap().weekday_mon0(), 5); // Sat
-        assert_eq!(SimpleDate::from_ymd(2026, 12, 31).unwrap().next_day(), SimpleDate::from_ymd(2027, 1, 1).unwrap());
-        assert_eq!(SimpleDate::from_ymd(2026, 1, 1).unwrap().prev_day(), SimpleDate::from_ymd(2025, 12, 31).unwrap());
+        assert_eq!(
+            SimpleDate::from_ymd(2026, 12, 31).unwrap().next_day(),
+            SimpleDate::from_ymd(2027, 1, 1).unwrap()
+        );
+        assert_eq!(
+            SimpleDate::from_ymd(2026, 1, 1).unwrap().prev_day(),
+            SimpleDate::from_ymd(2025, 12, 31).unwrap()
+        );
     }
 
     #[test]
@@ -283,10 +295,7 @@ mod tests {
         let rel = daily_note_rel_path(d);
         assert_eq!(rel, "daily/2026/11/2026-11-19.md");
         assert_eq!(parse_daily_note_path(&rel), Some(d));
-        assert_eq!(
-            parse_daily_note_path(&daily_legacy_rel_path(d)),
-            Some(d)
-        );
+        assert_eq!(parse_daily_note_path(&daily_legacy_rel_path(d)), Some(d));
         let yh = daily_year_hub_rel_path(2026);
         let mh = daily_month_hub_rel_path(2026, 11);
         assert_eq!(yh, "daily/2026/2026.md");
@@ -323,7 +332,10 @@ mod tests {
         assert_eq!(d.add_days(-30), SimpleDate::from_ymd(2026, 11, 30).unwrap());
 
         let jan31 = SimpleDate::from_ymd(2026, 1, 31).unwrap();
-        assert_eq!(jan31.add_months(1), SimpleDate::from_ymd(2026, 2, 28).unwrap());
+        assert_eq!(
+            jan31.add_months(1),
+            SimpleDate::from_ymd(2026, 2, 28).unwrap()
+        );
         let leap_jan31 = SimpleDate::from_ymd(2024, 1, 31).unwrap();
         assert_eq!(
             leap_jan31.add_months(1),

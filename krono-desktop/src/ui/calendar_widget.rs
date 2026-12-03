@@ -4,7 +4,7 @@ use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::motion::{anim_bool_eased, lerp_color, with_alpha};
 use crate::ui::theme::{font_body, font_medium, font_mono, ThemePalette};
 use crate::ui::UiAction;
-use eframe::egui::{self, pos2, vec2, CursorIcon, Margin, Rect, CornerRadius, Sense, Stroke, Ui};
+use eframe::egui::{self, pos2, vec2, CornerRadius, CursorIcon, Margin, Rect, Sense, Stroke, Ui};
 use krono_core::daily::{
     compute_daily_streak, count_entries_in_month, month_grid, next_month, parse_daily_note_path,
     prev_month, SimpleDate,
@@ -73,9 +73,16 @@ pub fn render_diary_calendar(
 
         draw_icon(
             ui.painter(),
-            Rect::from_center_size(pos2(hrect.left() + 22.0, hrect.center().y), vec2(13.0, 13.0)),
+            Rect::from_center_size(
+                pos2(hrect.left() + 22.0, hrect.center().y),
+                vec2(13.0, 13.0),
+            ),
             Icon::CalendarDays,
-            if selected_daily.is_some() { p.accent_text } else { p.text_secondary },
+            if selected_daily.is_some() {
+                p.accent_text
+            } else {
+                p.text_secondary
+            },
         );
 
         let title_col = lerp_color(p.text_secondary, p.text_primary, hov);
@@ -154,7 +161,9 @@ pub fn render_diary_calendar(
         ui.data_mut(|d| d.insert_temp(cal_h_id, fr.response.rect.height() + 4.0));
     } else {
         let default_h = if compact_touch { 252.0 } else { 216.0 };
-        let full_h = ui.data(|d| d.get_temp::<f32>(cal_h_id)).unwrap_or(default_h);
+        let full_h = ui
+            .data(|d| d.get_temp::<f32>(cal_h_id))
+            .unwrap_or(default_h);
         let visible_h = (full_h * open_t).round().max(0.0);
         if visible_h > 0.5 {
             let w = ui.available_width().max(100.0);
@@ -257,11 +266,14 @@ fn render_calendar_frame(
                 ui.spacing_mut().item_spacing.x = 0.0;
                 for wd in weekdays {
                     let (wr, _) = ui.allocate_exact_size(vec2(cell_w, 16.0), Sense::hover());
-                    let wg = ui
-                        .painter()
-                        .layout_no_wrap(wd.to_string(), font_body(10.0), p.text_muted);
+                    let wg =
+                        ui.painter()
+                            .layout_no_wrap(wd.to_string(), font_body(10.0), p.text_muted);
                     ui.painter().galley(
-                        pos2(wr.center().x - wg.size().x * 0.5, wr.center().y - wg.size().y * 0.5),
+                        pos2(
+                            wr.center().x - wg.size().x * 0.5,
+                            wr.center().y - wg.size().y * 0.5,
+                        ),
                         wg,
                         p.text_muted,
                     );
@@ -291,12 +303,17 @@ fn render_calendar_frame(
                         );
                         let pill_rect = rect.shrink2(vec2(2.0, 1.5));
                         if is_selected {
-                            ui.painter()
-                                .rect_filled(pill_rect, CornerRadius::same(5), p.accent_soft);
+                            ui.painter().rect_filled(
+                                pill_rect,
+                                CornerRadius::same(5),
+                                p.accent_soft,
+                            );
                             ui.painter().rect_stroke(
                                 pill_rect,
                                 CornerRadius::same(5),
-                                Stroke::new(1.0_f32, p.accent), egui::StrokeKind::Inside);
+                                Stroke::new(1.0_f32, p.accent),
+                                egui::StrokeKind::Inside,
+                            );
                         } else if hov > 0.01 {
                             ui.painter().rect_filled(
                                 pill_rect,
@@ -308,7 +325,9 @@ fn render_calendar_frame(
                             ui.painter().rect_stroke(
                                 pill_rect,
                                 CornerRadius::same(5),
-                                Stroke::new(1.0_f32, p.accent), egui::StrokeKind::Inside);
+                                Stroke::new(1.0_f32, p.accent),
+                                egui::StrokeKind::Inside,
+                            );
                         }
 
                         let num_col = if is_selected {
@@ -332,8 +351,11 @@ fn render_calendar_frame(
                         } else {
                             rect.center().y - ng.size().y * 0.5
                         };
-                        ui.painter()
-                            .galley(pos2(rect.center().x - ng.size().x * 0.5, num_y), ng, num_col);
+                        ui.painter().galley(
+                            pos2(rect.center().x - ng.size().x * 0.5, num_y),
+                            ng,
+                            num_col,
+                        );
 
                         if has_entry {
                             ui.painter().circle_filled(

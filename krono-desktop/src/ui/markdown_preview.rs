@@ -10,7 +10,7 @@ use crate::ui::theme::{
     font_serif_semibold, ThemePalette,
 };
 use eframe::egui::{
-    self, pos2, vec2, Color32, CursorIcon, Margin, PopupCloseBehavior, Rect, CornerRadius, Sense,
+    self, pos2, vec2, Color32, CornerRadius, CursorIcon, Margin, PopupCloseBehavior, Rect, Sense,
     Stroke, TextFormat, Ui,
 };
 use egui::text::LayoutJob;
@@ -136,9 +136,11 @@ impl std::fmt::Debug for Span {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Text { text, .. } => f.debug_tuple("Text").field(text).finish(),
-            Self::WikiLink { target, display } => {
-                f.debug_tuple("WikiLink").field(target).field(display).finish()
-            }
+            Self::WikiLink { target, display } => f
+                .debug_tuple("WikiLink")
+                .field(target)
+                .field(display)
+                .finish(),
             Self::LineBreak => write!(f, "LineBreak"),
         }
     }
@@ -228,11 +230,8 @@ pub fn render_markdown_preview(
         &mut visited,
         0,
     );
-    let did_scroll = PREVIEW_FIND_CTX.with(|cell| {
-        cell.borrow_mut()
-            .take()
-            .is_some_and(|st| st.scrolled)
-    });
+    let did_scroll =
+        PREVIEW_FIND_CTX.with(|cell| cell.borrow_mut().take().is_some_and(|st| st.scrolled));
     if has_find && did_scroll {
         if let Some(rp) = root_note_path {
             crate::ui::editor_view::clear_in_note_find_scroll_for_path(ui.ctx(), rp);
@@ -363,7 +362,8 @@ fn render_markdown_preview_inner(
         .enumerate()
         .filter_map(|(idx, k)| k.as_ref().filter(|s| folded_keys.contains(*s)).map(|_| idx))
         .collect();
-    let (hidden_blocks, hidden_counts) = compute_folded_block_mask(&heading_levels, &folded_indices);
+    let (hidden_blocks, hidden_counts) =
+        compute_folded_block_mask(&heading_levels, &folded_indices);
 
     for (b_idx, block) in blocks.iter().enumerate() {
         if hidden_blocks[b_idx] {
@@ -392,8 +392,10 @@ fn render_markdown_preview_inner(
                     let mut toggle_fold = false;
                     ui.horizontal_top(|ui| {
                         ui.spacing_mut().item_spacing.x = 4.0;
-                        let (ir, iresp) =
-                            ui.allocate_exact_size(vec2(16.0, (size * 1.22).max(18.0)), Sense::click());
+                        let (ir, iresp) = ui.allocate_exact_size(
+                            vec2(16.0, (size * 1.22).max(18.0)),
+                            Sense::click(),
+                        );
                         draw_icon(
                             ui.painter(),
                             Rect::from_center_size(ir.center(), vec2(11.0, 11.0)),
@@ -544,7 +546,8 @@ fn render_markdown_preview_inner(
                     pos2(resp.rect.left(), resp.rect.top() + 3.0),
                     pos2(resp.rect.left() + 3.0, resp.rect.bottom() - 3.0),
                 );
-                ui.painter().rect_filled(bar, CornerRadius::same(2), p.accent);
+                ui.painter()
+                    .rect_filled(bar, CornerRadius::same(2), p.accent);
                 ui.add_space(8.0);
             }
             Block::ListItem {
@@ -560,8 +563,7 @@ fn render_markdown_preview_inner(
                     if let Some((task_idx, checked)) = *task {
                         let (chk_rect, chk_resp) =
                             ui.allocate_exact_size(vec2(17.0, 21.0), Sense::click());
-                        let box_rect =
-                            Rect::from_center_size(chk_rect.center(), vec2(15.0, 15.0));
+                        let box_rect = Rect::from_center_size(chk_rect.center(), vec2(15.0, 15.0));
                         let chk_t = anim_bool_eased(
                             ui.ctx(),
                             ui.make_persistent_id(("md_task_chk", task_idx)),
@@ -579,12 +581,13 @@ fn render_markdown_preview_inner(
                         ui.painter()
                             .rect_filled(box_rect, CornerRadius::same(4), fill_col);
                         if chk_t < 0.99 {
-                            let border_base =
-                                lerp_color(p.border_strong, p.accent, hov_t * 0.85);
+                            let border_base = lerp_color(p.border_strong, p.accent, hov_t * 0.85);
                             ui.painter().rect_stroke(
                                 box_rect,
                                 CornerRadius::same(4),
-                                Stroke::new(1.2_f32, with_alpha(border_base, 1.0 - chk_t)), egui::StrokeKind::Inside);
+                                Stroke::new(1.2_f32, with_alpha(border_base, 1.0 - chk_t)),
+                                egui::StrokeKind::Inside,
+                            );
                         }
                         if chk_t > 0.05 {
                             let pop = ease_out_back(chk_t).max(0.1);
@@ -603,7 +606,11 @@ fn render_markdown_preview_inner(
                         }
                         let raw_task = spans_plain_text(spans);
                         let parsed_meta = parse_inline_task_meta(&raw_task, today);
-                        let text_col = if checked { p.text_muted } else { p.text_primary };
+                        let text_col = if checked {
+                            p.text_muted
+                        } else {
+                            p.text_primary
+                        };
                         let mut adjusted_spans = strip_task_meta_tokens_from_spans(spans, today);
                         if checked {
                             for sp in &mut adjusted_spans {
@@ -644,7 +651,13 @@ fn render_markdown_preview_inner(
                                         } else {
                                             (p.accent_soft, p.accent_text)
                                         };
-                                        render_task_badge(ui, Some(Icon::CalendarDays), due, bg, fg);
+                                        render_task_badge(
+                                            ui,
+                                            Some(Icon::CalendarDays),
+                                            due,
+                                            bg,
+                                            fg,
+                                        );
                                     }
                                     if let Some(prio) = parsed_meta.priority {
                                         let (lbl, bg, fg) = match prio {
@@ -720,13 +733,12 @@ fn render_markdown_preview_inner(
                                                     )
                                                     .clicked()
                                                     {
-                                                        action = Some(
-                                                            PreviewAction::SendTaskToBoard {
+                                                        action =
+                                                            Some(PreviewAction::SendTaskToBoard {
                                                                 task_idx,
                                                                 board_path: bpath.clone(),
                                                                 move_task: true,
-                                                            },
-                                                        );
+                                                            });
                                                         ui.close();
                                                     }
                                                     if task_pop_btn(
@@ -737,13 +749,12 @@ fn render_markdown_preview_inner(
                                                     )
                                                     .clicked()
                                                     {
-                                                        action = Some(
-                                                            PreviewAction::SendTaskToBoard {
+                                                        action =
+                                                            Some(PreviewAction::SendTaskToBoard {
                                                                 task_idx,
                                                                 board_path: bpath.clone(),
                                                                 move_task: false,
-                                                            },
-                                                        );
+                                                            });
                                                         ui.close();
                                                     }
                                                 },
@@ -758,8 +769,7 @@ fn render_markdown_preview_inner(
                             Some(n) => format!("{n}."),
                             None => "•".to_string(),
                         };
-                        let (m_rect, _) =
-                            ui.allocate_exact_size(vec2(16.0, 21.0), Sense::hover());
+                        let (m_rect, _) = ui.allocate_exact_size(vec2(16.0, 21.0), Sense::hover());
                         let g = ui.painter().layout_no_wrap(
                             marker,
                             font_semibold((body_sz - 0.5).max(13.0)),
@@ -791,7 +801,10 @@ fn render_markdown_preview_inner(
                 });
                 ui.add_space(4.0);
             }
-            Block::Code { lang: code_lang, code } => {
+            Block::Code {
+                lang: code_lang,
+                code,
+            } => {
                 if code_lang.trim().eq_ignore_ascii_case("secret") {
                     let block = krono_core::crypto::parse_secret_block(code);
                     let s = strings(lang);
@@ -803,7 +816,8 @@ fn render_markdown_preview_inner(
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.horizontal(|ui| {
-                                let (ir, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
+                                let (ir, _) =
+                                    ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
                                 draw_icon(ui.painter(), ir, Icon::Lock, p.accent_text);
                                 let hdr = block.title.as_deref().unwrap_or(s.secret_card_title);
                                 ui.label(
@@ -814,8 +828,11 @@ fn render_markdown_preview_inner(
                             });
                             ui.add_space(6.0);
                             for (e_idx, entry) in block.entries.iter().enumerate() {
-                                let reveal_id = ui.make_persistent_id(("secret_reveal", depth, b_idx, e_idx));
-                                let revealed = ui.ctx().data(|d| d.get_temp::<bool>(reveal_id).unwrap_or(false));
+                                let reveal_id =
+                                    ui.make_persistent_id(("secret_reveal", depth, b_idx, e_idx));
+                                let revealed = ui
+                                    .ctx()
+                                    .data(|d| d.get_temp::<bool>(reveal_id).unwrap_or(false));
                                 ui.horizontal(|ui| {
                                     ui.label(
                                         egui::RichText::new(format!("{}:", entry.label))
@@ -832,28 +849,42 @@ fn render_markdown_preview_inner(
                                             .font(font_mono(12.0))
                                             .color(p.text_primary),
                                     );
-                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                        if crate::ui::components::icon_button(
-                                            ui,
-                                            p,
-                                            Icon::Copy,
-                                            s.copy_btn,
-                                            false,
-                                        )
-                                        .clicked()
-                                        {
-                                            action = Some(PreviewAction::CopySecret(entry.value.clone()));
-                                        }
-                                        if entry.sensitive {
-                                            let eye_icon = if revealed { Icon::EyeOff } else { Icon::Eye };
-                                            let eye_tip = if revealed { s.secret_hide } else { s.secret_show };
-                                            if crate::ui::components::icon_button(ui, p, eye_icon, eye_tip, revealed)
-                                                .clicked()
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            if crate::ui::components::icon_button(
+                                                ui,
+                                                p,
+                                                Icon::Copy,
+                                                s.copy_btn,
+                                                false,
+                                            )
+                                            .clicked()
                                             {
-                                                ui.ctx().data_mut(|d| d.insert_temp(reveal_id, !revealed));
+                                                action = Some(PreviewAction::CopySecret(
+                                                    entry.value.clone(),
+                                                ));
                                             }
-                                        }
-                                    });
+                                            if entry.sensitive {
+                                                let eye_icon =
+                                                    if revealed { Icon::EyeOff } else { Icon::Eye };
+                                                let eye_tip = if revealed {
+                                                    s.secret_hide
+                                                } else {
+                                                    s.secret_show
+                                                };
+                                                if crate::ui::components::icon_button(
+                                                    ui, p, eye_icon, eye_tip, revealed,
+                                                )
+                                                .clicked()
+                                                {
+                                                    ui.ctx().data_mut(|d| {
+                                                        d.insert_temp(reveal_id, !revealed)
+                                                    });
+                                                }
+                                            }
+                                        },
+                                    );
                                 });
                             }
                         });
@@ -993,7 +1024,9 @@ fn render_markdown_preview_inner(
                     ui.painter().rect_stroke(
                         rect,
                         CornerRadius::same(8),
-                        Stroke::new(1.0_f32, p.border_hairline), egui::StrokeKind::Inside);
+                        Stroke::new(1.0_f32, p.border_hairline),
+                        egui::StrokeKind::Inside,
+                    );
                     let is_ru = matches!(lang, Lang::Ru);
                     resp.context_menu(|ui| {
                         if ui
@@ -1015,7 +1048,8 @@ fn render_markdown_preview_inner(
                             })
                             .clicked()
                         {
-                            let _ = crate::ui::image_cache::copy_image_to_clipboard(vault_dir, path);
+                            let _ =
+                                crate::ui::image_cache::copy_image_to_clipboard(vault_dir, path);
                             ui.close();
                         }
                     });
@@ -1039,7 +1073,8 @@ fn render_markdown_preview_inner(
                         .inner_margin(Margin::symmetric(10, 8))
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
-                                let (ir, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
+                                let (ir, _) =
+                                    ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
                                 draw_icon(ui.painter(), ir, Icon::Image, p.text_muted);
                                 ui.label(
                                     egui::RichText::new(format!("{}: {path}", s.image_not_found))
@@ -1076,12 +1111,16 @@ fn render_markdown_preview_inner(
                         .inner_margin(Margin::symmetric(10, 8))
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
-                                let (ir, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
+                                let (ir, _) =
+                                    ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
                                 draw_icon(ui.painter(), ir, Icon::Board, p.text_muted);
                                 ui.label(
-                                    egui::RichText::new(format!("{}: {target}", s.embedded_board_missing))
-                                        .font(font_mono(11.5))
-                                        .color(p.text_muted),
+                                    egui::RichText::new(format!(
+                                        "{}: {target}",
+                                        s.embedded_board_missing
+                                    ))
+                                    .font(font_mono(11.5))
+                                    .color(p.text_muted),
                                 );
                             });
                         });
@@ -1101,7 +1140,8 @@ fn render_markdown_preview_inner(
                                 .inner_margin(Margin::symmetric(10, 7))
                                 .show(ui, |ui| {
                                     ui.horizontal(|ui| {
-                                        let (ir, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
+                                        let (ir, _) = ui
+                                            .allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
                                         draw_icon(ui.painter(), ir, Icon::Alert, p.warning);
                                         ui.label(
                                             egui::RichText::new(format!(
@@ -1149,7 +1189,8 @@ fn render_markdown_preview_inner(
                                 })
                                 .show(ui, |ui| {
                                     ui.horizontal(|ui| {
-                                        let (ir, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
+                                        let (ir, _) = ui
+                                            .allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
                                         draw_icon(ui.painter(), ir, Icon::Document, p.accent_text);
                                         let title_resp = ui
                                             .add(
@@ -1192,13 +1233,17 @@ fn render_markdown_preview_inner(
                                     }
                                 });
                             let accent_bar = Rect::from_min_max(
-                                pos2(frame_resp.response.rect.left(), frame_resp.response.rect.top() + 4.0),
+                                pos2(
+                                    frame_resp.response.rect.left(),
+                                    frame_resp.response.rect.top() + 4.0,
+                                ),
                                 pos2(
                                     frame_resp.response.rect.left() + 3.0,
                                     frame_resp.response.rect.bottom() - 4.0,
                                 ),
                             );
-                            ui.painter().rect_filled(accent_bar, CornerRadius::same(2), p.accent);
+                            ui.painter()
+                                .rect_filled(accent_bar, CornerRadius::same(2), p.accent);
                             visited.remove(&key);
                         }
                     }
@@ -1210,7 +1255,8 @@ fn render_markdown_preview_inner(
                         .inner_margin(Margin::symmetric(10, 8))
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
-                                let (ir, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
+                                let (ir, _) =
+                                    ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
                                 draw_icon(ui.painter(), ir, Icon::Document, p.text_muted);
                                 let lbl = ui
                                     .add(
@@ -1422,7 +1468,10 @@ fn render_md_table(
                                     egui::Layout::top_down(cell_align(c)),
                                     |ui| {
                                         egui::Frame::NONE
-                                            .inner_margin(Margin::symmetric((pad_x).round().clamp(-128.0, 127.0) as i8, (pad_y).round().clamp(-128.0, 127.0) as i8))
+                                            .inner_margin(Margin::symmetric(
+                                                (pad_x).round().clamp(-128.0, 127.0) as i8,
+                                                (pad_y).round().clamp(-128.0, 127.0) as i8,
+                                            ))
                                             .show(ui, |ui| {
                                                 let inner_w = (col_w - pad_x * 2.0).max(20.0);
                                                 ui.set_width(inner_w);
@@ -1489,7 +1538,10 @@ fn render_md_table(
                                     egui::Layout::top_down(cell_align(c)),
                                     |ui| {
                                         egui::Frame::NONE
-                                            .inner_margin(Margin::symmetric((pad_x).round().clamp(-128.0, 127.0) as i8, (pad_y).round().clamp(-128.0, 127.0) as i8))
+                                            .inner_margin(Margin::symmetric(
+                                                (pad_x).round().clamp(-128.0, 127.0) as i8,
+                                                (pad_y).round().clamp(-128.0, 127.0) as i8,
+                                            ))
                                             .show(ui, |ui| {
                                                 let inner_w = (col_w - pad_x * 2.0).max(20.0);
                                                 ui.set_width(inner_w);
@@ -1623,7 +1675,11 @@ fn render_spans(
             match sp {
                 Span::WikiLink { target, display } => {
                     let exists = resolved_titles.contains(&target.to_lowercase());
-                    let fg = if exists { p.accent_text } else { p.text_secondary };
+                    let fg = if exists {
+                        p.accent_text
+                    } else {
+                        p.text_secondary
+                    };
                     let bg = if exists { p.accent_soft } else { p.bg_hover };
                     let mut job = LayoutJob::single_section(
                         display.clone(),
@@ -1640,14 +1696,18 @@ fn render_spans(
                         overflow_character: Some('…'),
                     };
                     let g = ui.fonts_mut(|f| f.layout_job(job));
-                    let (rect, resp) =
-                        ui.allocate_exact_size(vec2(g.size().x + 8.0, font_size * 1.38), Sense::click());
+                    let (rect, resp) = ui.allocate_exact_size(
+                        vec2(g.size().x + 8.0, font_size * 1.38),
+                        Sense::click(),
+                    );
                     ui.painter().rect_filled(rect, CornerRadius::same(4), bg);
                     if !exists {
                         ui.painter().rect_stroke(
                             rect,
                             CornerRadius::same(4),
-                            Stroke::new(1.0_f32, p.border_hairline), egui::StrokeKind::Inside);
+                            Stroke::new(1.0_f32, p.border_hairline),
+                            egui::StrokeKind::Inside,
+                        );
                     }
                     ui.painter().galley(
                         pos2(rect.left() + 4.0, rect.center().y - g.size().y * 0.5),
@@ -1665,7 +1725,14 @@ fn render_spans(
                 Span::LineBreak => {
                     ui.end_row();
                 }
-                Span::Text { text, bold, italic, strike, code, url } => {
+                Span::Text {
+                    text,
+                    bold,
+                    italic,
+                    strike,
+                    code,
+                    url,
+                } => {
                     for chunk in split_into_selectable_phrases(text, 44) {
                         let piece = Span::Text {
                             text: chunk,
@@ -1821,16 +1888,14 @@ fn build_spans_job(
                     line_height: lh,
                     ..Default::default()
                 };
-                let find_query = PREVIEW_FIND_CTX.with(|cell| {
-                    cell.borrow().as_ref().map(|st| st.query.clone())
-                });
+                let find_query =
+                    PREVIEW_FIND_CTX.with(|cell| cell.borrow().as_ref().map(|st| st.query.clone()));
                 if let Some(q) = find_query {
                     let ranges = crate::ui::editor_view::find_note_matches_char_ranges(text, &q);
                     if ranges.is_empty() {
                         job.append(text, 0.0, fmt);
                     } else {
-                        let char_bytes: Vec<usize> =
-                            text.char_indices().map(|(b, _)| b).collect();
+                        let char_bytes: Vec<usize> = text.char_indices().map(|(b, _)| b).collect();
                         let mut prev_b = 0usize;
                         for (cs, ce) in ranges {
                             let bs = char_bytes.get(cs).copied().unwrap_or(text.len());
@@ -2035,7 +2100,10 @@ fn parse_blocks_cached(body: &str) -> std::sync::Arc<Vec<Block>> {
     let key_len = body.len();
     CACHE.with(|cell| {
         let mut list = cell.borrow_mut();
-        if let Some(pos) = list.iter().position(|(h, l, _)| *h == key_h && *l == key_len) {
+        if let Some(pos) = list
+            .iter()
+            .position(|(h, l, _)| *h == key_h && *l == key_len)
+        {
             let entry = list.remove(pos);
             let blocks = entry.2.clone();
             list.push(entry);
@@ -2078,7 +2146,11 @@ fn highlight_code_cached(
     CODE_CACHE.with(|cell| {
         let mut list = cell.borrow_mut();
         if let Some(pos) = list.iter().position(|(ch, l, sb, d, p_h, _)| {
-            *ch == code_hash && *l == code.len() && *sb == sz_bits && *d == p.is_dark && *p_h == pal_hash
+            *ch == code_hash
+                && *l == code.len()
+                && *sb == sz_bits
+                && *d == p.is_dark
+                && *p_h == pal_hash
         }) {
             let entry = list.remove(pos);
             let job = entry.5.clone();
@@ -2089,14 +2161,20 @@ fn highlight_code_cached(
         if list.len() >= 32 {
             list.remove(0);
         }
-        list.push((code_hash, code.len(), sz_bits, p.is_dark, pal_hash, job.clone()));
+        list.push((
+            code_hash,
+            code.len(),
+            sz_bits,
+            p.is_dark,
+            pal_hash,
+            job.clone(),
+        ));
         job
     })
 }
 
 fn parse_blocks(body: &str) -> Vec<Block> {
-    let opts =
-        Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
+    let opts = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
     let parser = Parser::new_ext(body, opts);
 
     let mut blocks = Vec::new();
@@ -2429,22 +2507,21 @@ fn try_parse_embed_line(raw: &str) -> Option<Block> {
 
 fn match_task_prefix(trimmed: &str) -> Option<(String, &str)> {
     let bytes = trimmed.as_bytes();
-    let (marker_end, rest_after_marker) = if matches!(bytes.first(), Some(b'-' | b'*' | b'+'))
-        && bytes.get(1) == Some(&b' ')
-    {
-        (2usize, &trimmed[2..])
-    } else {
-        let digits_len = bytes.iter().take_while(|b| b.is_ascii_digit()).count();
-        if digits_len > 0
-            && matches!(bytes.get(digits_len), Some(b'.' | b')'))
-            && bytes.get(digits_len + 1) == Some(&b' ')
-        {
-            let end = digits_len + 2;
-            (end, &trimmed[end..])
+    let (marker_end, rest_after_marker) =
+        if matches!(bytes.first(), Some(b'-' | b'*' | b'+')) && bytes.get(1) == Some(&b' ') {
+            (2usize, &trimmed[2..])
         } else {
-            return None;
-        }
-    };
+            let digits_len = bytes.iter().take_while(|b| b.is_ascii_digit()).count();
+            if digits_len > 0
+                && matches!(bytes.get(digits_len), Some(b'.' | b')'))
+                && bytes.get(digits_len + 1) == Some(&b' ')
+            {
+                let end = digits_len + 2;
+                (end, &trimmed[end..])
+            } else {
+                return None;
+            }
+        };
     let marker = &trimmed[..marker_end];
     if let Some(rest) = rest_after_marker.strip_prefix("[ ] ") {
         Some((format!("{marker}[x] "), rest))
@@ -2595,7 +2672,11 @@ fn render_task_badge(ui: &mut Ui, icon: Option<Icon>, label: &str, bg: Color32, 
 }
 
 fn task_pop_btn(ui: &mut Ui, p: &ThemePalette, label: &str, accent: bool) -> egui::Response {
-    let fg = if accent { p.accent_text } else { p.text_secondary };
+    let fg = if accent {
+        p.accent_text
+    } else {
+        p.text_secondary
+    };
     let g = ui
         .painter()
         .layout_no_wrap(label.to_string(), font_medium(11.5), fg);
@@ -2682,7 +2763,10 @@ mod tests {
             .iter()
             .filter(|s| matches!(s, Span::LineBreak))
             .count();
-        assert_eq!(br_count, 2, "expected <br> and <br /> to become Span::LineBreak");
+        assert_eq!(
+            br_count, 2,
+            "expected <br> and <br /> to become Span::LineBreak"
+        );
     }
 
     #[test]
@@ -2719,7 +2803,11 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(items.len(), 4, "all 4 list items must be preserved: {items:?}");
+        assert_eq!(
+            items.len(),
+            4,
+            "all 4 list items must be preserved: {items:?}"
+        );
         assert_eq!(items[0].0, Some((0, false)));
         assert_eq!(items[0].1, 0);
         assert!(items[0].2.contains("Авторазметка"));
@@ -2745,9 +2833,20 @@ mod tests {
     #[test]
     fn push_text_with_wikilinks_handles_empty_and_inline_embed() {
         let mut out = Vec::new();
-        push_text_with_wikilinks(&mut out, "see ![[]] and ![[Note|Alias]]", false, false, false, &None);
-        assert!(out.iter().any(|s| matches!(s, Span::Text { text, .. } if text.contains("[[]]"))));
+        push_text_with_wikilinks(
+            &mut out,
+            "see ![[]] and ![[Note|Alias]]",
+            false,
+            false,
+            false,
+            &None,
+        );
+        assert!(out
+            .iter()
+            .any(|s| matches!(s, Span::Text { text, .. } if text.contains("[[]]"))));
         assert!(out.iter().any(|s| matches!(s, Span::WikiLink { target, display } if target == "Note" && display == "Alias")));
-        assert!(!out.iter().any(|s| matches!(s, Span::Text { text, .. } if text.ends_with('!'))));
+        assert!(!out
+            .iter()
+            .any(|s| matches!(s, Span::Text { text, .. } if text.ends_with('!'))));
     }
 }

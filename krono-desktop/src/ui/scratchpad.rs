@@ -1,11 +1,9 @@
 use crate::i18n::{strings, Lang};
-use crate::ui::components::{
-    hairline_h, icon_button, keycap_badge, secondary_button,
-};
+use crate::ui::components::{hairline_h, icon_button, keycap_badge, secondary_button};
 use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::theme::{font_body, font_medium, font_semibold, ThemePalette};
 use eframe::egui::{
-    self, pos2, vec2, Margin, CornerRadius, Sense, Stroke, ViewportBuilder, ViewportClass,
+    self, pos2, vec2, CornerRadius, Margin, Sense, Stroke, ViewportBuilder, ViewportClass,
     ViewportCommand, ViewportId,
 };
 
@@ -170,8 +168,7 @@ fn render_scratchpad_contents(
     ui.horizontal(|ui| {
         let header_h = 26.0;
         let drag_w = (ui.available_width() - 180.0).max(100.0);
-        let (drag_rect, drag_resp) =
-            ui.allocate_exact_size(vec2(drag_w, header_h), Sense::drag());
+        let (drag_rect, drag_resp) = ui.allocate_exact_size(vec2(drag_w, header_h), Sense::drag());
 
         let mut header_ui = ui.new_child(
             egui::UiBuilder::new()
@@ -275,7 +272,11 @@ fn render_scratchpad_contents(
                 egui::Button::new(
                     egui::RichText::new(s.scratchpad_to_daily)
                         .font(font_medium(12.5))
-                        .color(if has_text { p.accent_on_fill } else { p.text_muted }),
+                        .color(if has_text {
+                            p.accent_on_fill
+                        } else {
+                            p.text_muted
+                        }),
                 )
                 .fill(if has_text { p.accent } else { p.bg_input })
                 .corner_radius(CornerRadius::same(7))
@@ -308,16 +309,18 @@ mod tests {
 
     #[test]
     fn initial_pos_centers_horizontally_in_upper_third() {
-        let pos = compute_scratchpad_initial_pos(Some(vec2(1920.0, 1080.0)), SCRATCHPAD_DEFAULT_SIZE)
-            .expect("monitor size provided");
+        let pos =
+            compute_scratchpad_initial_pos(Some(vec2(1920.0, 1080.0)), SCRATCHPAD_DEFAULT_SIZE)
+                .expect("monitor size provided");
         assert!((pos.x - 700.0).abs() < 0.01);
         assert!((pos.y - 246.0).abs() < 0.01);
     }
 
     #[test]
     fn initial_pos_clamps_on_small_monitor_and_handles_none() {
-        let small = compute_scratchpad_initial_pos(Some(vec2(400.0, 240.0)), SCRATCHPAD_DEFAULT_SIZE)
-            .expect("monitor size provided");
+        let small =
+            compute_scratchpad_initial_pos(Some(vec2(400.0, 240.0)), SCRATCHPAD_DEFAULT_SIZE)
+                .expect("monitor size provided");
         assert_eq!(small, pos2(16.0, 32.0));
         assert!(compute_scratchpad_initial_pos(None, SCRATCHPAD_DEFAULT_SIZE).is_none());
     }

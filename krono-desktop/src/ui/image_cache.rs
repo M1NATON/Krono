@@ -4,8 +4,8 @@ use crate::ui::components::icon_button;
 use crate::ui::icons::Icon;
 use crate::ui::theme::{font_medium, font_mono, ThemePalette};
 use eframe::egui::{
-    self, pos2, vec2, Align2, Color32, CursorIcon, Rect, CornerRadius, Sense, Stroke, TextureHandle,
-    TextureId, TextureOptions, Vec2,
+    self, pos2, vec2, Align2, Color32, CornerRadius, CursorIcon, Rect, Sense, Stroke,
+    TextureHandle, TextureId, TextureOptions, Vec2,
 };
 use image::{codecs::png::PngEncoder, ImageEncoder};
 use krono_core::path::VaultFileKind;
@@ -261,10 +261,12 @@ impl ImageTextureCache {
             .or_else(|| self.entries.get(&(norm_rel.clone(), ImageProfile::Full)))
         {
             if cached.demo_pinned {
-                return cached
-                    .texture
-                    .as_ref()
-                    .map(|t| (t.id(), vec2(cached.size_px[0] as f32, cached.size_px[1] as f32)));
+                return cached.texture.as_ref().map(|t| {
+                    (
+                        t.id(),
+                        vec2(cached.size_px[0] as f32, cached.size_px[1] as f32),
+                    )
+                });
             }
         }
 
@@ -327,7 +329,9 @@ pub fn encode_rgba_to_png(width: usize, height: usize, rgba: &[u8]) -> Result<Ve
 
 pub fn copy_image_to_clipboard(vault_dir: &Path, rel_path: &str) -> Result<(), String> {
     let full_path = full_vault_path(vault_dir, rel_path)?;
-    let img = image::open(&full_path).map_err(|e| e.to_string())?.to_rgba8();
+    let img = image::open(&full_path)
+        .map_err(|e| e.to_string())?
+        .to_rgba8();
     let (w, h) = img.dimensions();
     let mut cb = arboard::Clipboard::new().map_err(|e| e.to_string())?;
     cb.set_image(arboard::ImageData {
@@ -364,8 +368,11 @@ pub fn render_image_lightbox(
         .fixed_pos(screen.min)
         .show(ctx, |ui| {
             let resp = ui.allocate_response(screen.size(), Sense::click());
-            ui.painter()
-                .rect_filled(screen, CornerRadius::ZERO, Color32::from_rgba_unmultiplied(8, 8, 10, 214));
+            ui.painter().rect_filled(
+                screen,
+                CornerRadius::ZERO,
+                Color32::from_rgba_unmultiplied(8, 8, 10, 214),
+            );
             if resp.clicked() {
                 *open_path = None;
             }
@@ -422,7 +429,9 @@ pub fn render_image_lightbox(
                         ui.painter().rect_stroke(
                             img_rect,
                             CornerRadius::same(6),
-                            Stroke::new(1.0_f32, p.border_hairline), egui::StrokeKind::Inside);
+                            Stroke::new(1.0_f32, p.border_hairline),
+                            egui::StrokeKind::Inside,
+                        );
                         let is_ru = matches!(lang, Lang::Ru);
                         img_resp.context_menu(|ui| {
                             if ui
@@ -436,10 +445,7 @@ pub fn render_image_lightbox(
                                 let _ = copy_image_to_clipboard(vault_dir, &rel_path);
                                 ui.close();
                             }
-                            if ui
-                                .button(if is_ru { "Закрыть" } else { "Close" })
-                                .clicked()
-                            {
+                            if ui.button(if is_ru { "Закрыть" } else { "Close" }).clicked() {
                                 *open_path = None;
                                 ui.close();
                             }
@@ -542,8 +548,14 @@ mod tests {
 
         cache.evict_lru_to_budget(1000);
         assert!(cache.total_vram_bytes <= 1000);
-        assert!(cache.entries.contains_key(&("pinned.png".into(), ImageProfile::Full)));
-        assert!(!cache.entries.contains_key(&("old.png".into(), ImageProfile::Thumb)));
-        assert!(cache.entries.contains_key(&("fresh.png".into(), ImageProfile::Thumb)));
+        assert!(cache
+            .entries
+            .contains_key(&("pinned.png".into(), ImageProfile::Full)));
+        assert!(!cache
+            .entries
+            .contains_key(&("old.png".into(), ImageProfile::Thumb)));
+        assert!(cache
+            .entries
+            .contains_key(&("fresh.png".into(), ImageProfile::Thumb)));
     }
 }

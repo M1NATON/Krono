@@ -1,26 +1,18 @@
 use crate::i18n::{strings, Lang};
 use crate::storage::cover_cache::CoverCache;
 use crate::ui::collection_board::render_custom_board;
-use crate::ui::collection_gallery::{
-    render_custom_gallery, render_tmdb_modals, TmdbUiState,
-};
+use crate::ui::collection_gallery::{render_custom_gallery, render_tmdb_modals, TmdbUiState};
 use crate::ui::components::secondary_button;
 use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::theme::{font_medium, ThemePalette};
 use crate::ui::{LayoutClass, UiAction};
-use eframe::egui::{
-    self, vec2, Margin,
-    CornerRadius, Sense, Stroke, Ui,
-};
+use eframe::egui::{self, vec2, CornerRadius, Margin, Sense, Stroke, Ui};
 use krono_core::{
-    collection::{
-        CollectionDoc, CollectionViewKind, ColorToken, ColumnType, DateFilterPreset,
-    },
+    collection::{CollectionDoc, CollectionViewKind, ColorToken, ColumnType, DateFilterPreset},
     daily::SimpleDate,
     note::NoteMeta,
 };
 use std::time::Instant;
-
 
 mod header;
 mod record_modal;
@@ -32,9 +24,7 @@ use header::render_collection_header;
 use record_modal::render_record_detail_modal;
 use schema_modals::{render_add_field_modal, render_column_schema_modal};
 use table::render_custom_table;
-pub(crate) use widgets::{
-    collect_available_tags, render_color_token_picker,
-};
+pub(crate) use widgets::{collect_available_tags, render_color_token_picker};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CollectionSortDir {
@@ -263,7 +253,16 @@ pub fn render_collection_view(
 
     match state.active_view {
         CollectionViewKind::Board => {
-            render_custom_board(ui, p, lang, layout, today, state, &available_tags, &mut actions);
+            render_custom_board(
+                ui,
+                p,
+                lang,
+                layout,
+                today,
+                state,
+                &available_tags,
+                &mut actions,
+            );
         }
         CollectionViewKind::Table => {
             render_custom_table(ui, p, lang, layout, today, state, all_notes, &mut actions);
@@ -296,7 +295,15 @@ pub fn render_collection_view(
     );
     render_column_schema_modal(ctx, p, lang, state, &mut actions);
     render_add_field_modal(ctx, p, lang, state, &mut actions);
-    render_tmdb_modals(ctx, p, lang, state, cover_cache, has_tmdb_token, &mut actions);
+    render_tmdb_modals(
+        ctx,
+        p,
+        lang,
+        state,
+        cover_cache,
+        has_tmdb_token,
+        &mut actions,
+    );
 
     let _ = s;
     actions

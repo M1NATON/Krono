@@ -5,8 +5,8 @@ use crate::ui::motion::{
 };
 use crate::ui::theme::{font_body, font_medium, font_mono, ThemePalette};
 use eframe::egui::{
-    self, pos2, vec2, Align, Align2, Color32, CursorIcon, Layout, Margin, Painter,
-    PopupCloseBehavior, Pos2, Rect, Response, CornerRadius, Sense, Stroke, Ui,
+    self, pos2, vec2, Align, Align2, Color32, CornerRadius, CursorIcon, Layout, Margin, Painter,
+    PopupCloseBehavior, Pos2, Rect, Response, Sense, Stroke, Ui,
 };
 use krono_core::note::NoteStatus;
 use std::{hash::Hash, time::Instant};
@@ -89,12 +89,7 @@ pub fn render_toasts(ctx: &egui::Context, p: &ThemePalette, toasts: &mut Vec<Toa
                             ui.horizontal(|ui| {
                                 let (icon_rect, _) =
                                     ui.allocate_exact_size(vec2(15.0, 15.0), Sense::hover());
-                                draw_icon(
-                                    ui.painter(),
-                                    icon_rect,
-                                    icon,
-                                    with_alpha(accent, alpha),
-                                );
+                                draw_icon(ui.painter(), icon_rect, icon, with_alpha(accent, alpha));
                                 ui.add_space(2.0);
                                 ui.label(
                                     egui::RichText::new(&toast.message)
@@ -102,7 +97,8 @@ pub fn render_toasts(ctx: &egui::Context, p: &ThemePalette, toasts: &mut Vec<Toa
                                         .color(with_alpha(p.text_primary, alpha)),
                                 );
                             });
-                        });
+                        },
+                    );
                 }
             });
         });
@@ -193,10 +189,15 @@ pub fn icon_button(
     let bg = lerp_color(base_bg, target_bg, hover_t);
 
     if bg.a() > 0 {
-        ui.painter().rect_filled(vis_rect, CornerRadius::same(6), bg);
+        ui.painter()
+            .rect_filled(vis_rect, CornerRadius::same(6), bg);
     }
 
-    let fg_rest = if active { p.text_primary } else { p.text_secondary };
+    let fg_rest = if active {
+        p.text_primary
+    } else {
+        p.text_secondary
+    };
     let fg = lerp_color(fg_rest, p.text_primary, hover_t);
 
     let icon_rect = Rect::from_center_size(vis_rect.center(), vec2(15.0, 15.0));
@@ -217,9 +218,9 @@ pub fn primary_button(
     label: &str,
     full_width: bool,
 ) -> Response {
-    let galley = ui
-        .painter()
-        .layout_no_wrap(label.to_string(), font_medium(13.0), p.accent_on_fill);
+    let galley =
+        ui.painter()
+            .layout_no_wrap(label.to_string(), font_medium(13.0), p.accent_on_fill);
     let icon_w = if icon.is_some() { 18.0 } else { 0.0 };
     let content_w = galley.size().x + icon_w;
     let desired_w = if full_width {
@@ -237,7 +238,8 @@ pub fn primary_button(
     );
     let vis_rect = rect.shrink(press_t * 0.8);
     let bg = lerp_color(p.accent, p.accent_hover, hover_t);
-    ui.painter().rect_filled(vis_rect, CornerRadius::same(6), bg);
+    ui.painter()
+        .rect_filled(vis_rect, CornerRadius::same(6), bg);
 
     let start_x = vis_rect.center().x - content_w * 0.5;
     if let Some(ic) = icon {
@@ -245,7 +247,10 @@ pub fn primary_button(
         draw_icon(ui.painter(), ir, ic, p.accent_on_fill);
     }
     ui.painter().galley(
-        pos2(start_x + icon_w, vis_rect.center().y - galley.size().y * 0.5),
+        pos2(
+            start_x + icon_w,
+            vis_rect.center().y - galley.size().y * 0.5,
+        ),
         galley,
         p.accent_on_fill,
     );
@@ -275,9 +280,14 @@ pub fn secondary_button(
 
     let bg = lerp_color(p.bg_elevated, p.bg_hover, hover_t);
     let border = lerp_color(p.border_subtle, p.border_strong, hover_t);
-    ui.painter().rect_filled(vis_rect, CornerRadius::same(6), bg);
     ui.painter()
-        .rect_stroke(vis_rect, CornerRadius::same(6), Stroke::new(1.0_f32, border), egui::StrokeKind::Inside);
+        .rect_filled(vis_rect, CornerRadius::same(6), bg);
+    ui.painter().rect_stroke(
+        vis_rect,
+        CornerRadius::same(6),
+        Stroke::new(1.0_f32, border),
+        egui::StrokeKind::Inside,
+    );
 
     let mut x = vis_rect.left() + 10.0;
     if let Some(ic) = icon {
@@ -332,10 +342,7 @@ pub fn ghost_sync_button(
     let ir = Rect::from_center_size(pos2(rect.left() + 14.0, rect.center().y), vec2(14.0, 14.0));
     draw_sync_icon(ui.painter(), ir, fg, angle);
     ui.painter().galley(
-        pos2(
-            rect.left() + 26.0,
-            rect.center().y - galley.size().y * 0.5,
-        ),
+        pos2(rect.left() + 26.0, rect.center().y - galley.size().y * 0.5),
         galley,
         fg,
     );
@@ -410,8 +417,16 @@ pub fn segmented_control<T: Copy + PartialEq>(
     let mut total_inner_w = 0.0_f32;
     for (idx, &(value, icon, label)) in items.iter().enumerate() {
         let active = *current == value;
-        let fg = if active { p.text_primary } else { p.text_secondary };
-        let font = if active { font_medium(12.5) } else { font_body(12.5) };
+        let fg = if active {
+            p.text_primary
+        } else {
+            p.text_secondary
+        };
+        let font = if active {
+            font_medium(12.5)
+        } else {
+            font_body(12.5)
+        };
         let galley = ui.painter().layout_no_wrap(label.to_string(), font, fg);
         let icon_only = label.is_empty() && icon.is_some();
         let w = if icon_only {
@@ -435,124 +450,116 @@ pub fn segmented_control<T: Copy + PartialEq>(
     }
 
     let outer_size = vec2(total_inner_w + 8.0, 30.0);
-    ui.allocate_ui_with_layout(
-        outer_size,
-        Layout::left_to_right(Align::Center),
-        |ui| {
-            egui::Frame::NONE
-                .fill(p.bg_input)
-                .stroke(Stroke::new(1.0_f32, p.border_hairline))
-                .corner_radius(CornerRadius::same(8))
-                .inner_margin(Margin::same(3))
-                .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.x = 2.0;
+    ui.allocate_ui_with_layout(outer_size, Layout::left_to_right(Align::Center), |ui| {
+        egui::Frame::NONE
+            .fill(p.bg_input)
+            .stroke(Stroke::new(1.0_f32, p.border_hairline))
+            .corner_radius(CornerRadius::same(8))
+            .inner_margin(Margin::same(3))
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
 
-                    struct SegSlot<T> {
-                        value: T,
-                        icon: Option<Icon>,
-                        rect: Rect,
-                        resp: Response,
-                        galley: std::sync::Arc<egui::Galley>,
-                        icon_only: bool,
-                        active: bool,
+                struct SegSlot<T> {
+                    value: T,
+                    icon: Option<Icon>,
+                    rect: Rect,
+                    resp: Response,
+                    galley: std::sync::Arc<egui::Galley>,
+                    icon_only: bool,
+                    active: bool,
+                }
+
+                let mut slots = Vec::with_capacity(measured.len());
+                let mut active_rect: Option<Rect> = None;
+
+                for m in measured {
+                    let (rect, resp) = ui.allocate_exact_size(vec2(m.width, 24.0), Sense::click());
+                    if m.active {
+                        active_rect = Some(rect);
                     }
+                    slots.push(SegSlot {
+                        value: m.value,
+                        icon: m.icon,
+                        rect,
+                        resp,
+                        galley: m.galley,
+                        icon_only: m.icon_only,
+                        active: m.active,
+                    });
+                }
 
-                    let mut slots = Vec::with_capacity(measured.len());
-                    let mut active_rect: Option<Rect> = None;
+                if let Some(target_r) = active_rect {
+                    let ax =
+                        anim_value_smooth(ui.ctx(), group_id.with("pill_x"), target_r.left(), 0.15);
+                    let aw = anim_value_smooth(
+                        ui.ctx(),
+                        group_id.with("pill_w"),
+                        target_r.width(),
+                        0.15,
+                    );
+                    let pill_r = Rect::from_min_size(
+                        pos2(ax, target_r.top()),
+                        vec2(aw.max(12.0), target_r.height()),
+                    );
+                    ui.painter().add(egui::Shape::Rect(
+                        p.shadow_elevated.as_shape(pill_r, CornerRadius::same(6)),
+                    ));
+                    ui.painter()
+                        .rect_filled(pill_r, CornerRadius::same(6), p.bg_elevated);
+                }
 
-                    for m in measured {
-                        let (rect, resp) =
-                            ui.allocate_exact_size(vec2(m.width, 24.0), Sense::click());
-                        if m.active {
-                            active_rect = Some(rect);
+                for slot in slots {
+                    let hover_t = anim_bool_eased(
+                        ui.ctx(),
+                        slot.resp.id.with("hov"),
+                        slot.resp.hovered(),
+                        0.10,
+                    );
+                    if !slot.active && hover_t > 0.01 {
+                        ui.painter().rect_filled(
+                            slot.rect,
+                            CornerRadius::same(5),
+                            with_alpha(p.bg_hover, hover_t),
+                        );
+                    }
+                    let fg = if slot.active {
+                        p.text_primary
+                    } else {
+                        lerp_color(p.text_secondary, p.text_primary, hover_t)
+                    };
+                    if slot.icon_only {
+                        if let Some(ic) = slot.icon {
+                            let ir = Rect::from_center_size(slot.rect.center(), vec2(13.5, 13.5));
+                            draw_icon(ui.painter(), ir, ic, fg);
                         }
-                        slots.push(SegSlot {
-                            value: m.value,
-                            icon: m.icon,
-                            rect,
-                            resp,
-                            galley: m.galley,
-                            icon_only: m.icon_only,
-                            active: m.active,
-                        });
-                    }
-
-                    if let Some(target_r) = active_rect {
-                        let ax = anim_value_smooth(
-                            ui.ctx(),
-                            group_id.with("pill_x"),
-                            target_r.left(),
-                            0.15,
-                        );
-                        let aw = anim_value_smooth(
-                            ui.ctx(),
-                            group_id.with("pill_w"),
-                            target_r.width(),
-                            0.15,
-                        );
-                        let pill_r = Rect::from_min_size(
-                            pos2(ax, target_r.top()),
-                            vec2(aw.max(12.0), target_r.height()),
-                        );
-                        ui.painter()
-                            .add(egui::Shape::Rect(p.shadow_elevated.as_shape(pill_r, CornerRadius::same(6))));
-                        ui.painter()
-                            .rect_filled(pill_r, CornerRadius::same(6), p.bg_elevated);
-                    }
-
-                    for slot in slots {
-                        let hover_t = anim_bool_eased(
-                            ui.ctx(),
-                            slot.resp.id.with("hov"),
-                            slot.resp.hovered(),
-                            0.10,
-                        );
-                        if !slot.active && hover_t > 0.01 {
-                            ui.painter().rect_filled(
-                                slot.rect,
-                                CornerRadius::same(5),
-                                with_alpha(p.bg_hover, hover_t),
+                    } else {
+                        let mut x = slot.rect.left() + 8.0;
+                        if let Some(ic) = slot.icon {
+                            let ir = Rect::from_center_size(
+                                pos2(x + 6.0, slot.rect.center().y),
+                                vec2(12.5, 12.5),
                             );
+                            draw_icon(ui.painter(), ir, ic, fg);
+                            x += 16.0;
                         }
-                        let fg = if slot.active {
-                            p.text_primary
-                        } else {
-                            lerp_color(p.text_secondary, p.text_primary, hover_t)
-                        };
-                        if slot.icon_only {
-                            if let Some(ic) = slot.icon {
-                                let ir = Rect::from_center_size(slot.rect.center(), vec2(13.5, 13.5));
-                                draw_icon(ui.painter(), ir, ic, fg);
-                            }
-                        } else {
-                            let mut x = slot.rect.left() + 8.0;
-                            if let Some(ic) = slot.icon {
-                                let ir = Rect::from_center_size(
-                                    pos2(x + 6.0, slot.rect.center().y),
-                                    vec2(12.5, 12.5),
-                                );
-                                draw_icon(ui.painter(), ir, ic, fg);
-                                x += 16.0;
-                            }
-                            ui.painter().galley(
-                                pos2(x, slot.rect.center().y - slot.galley.size().y * 0.5),
-                                slot.galley,
-                                fg,
-                            );
-                        }
-                        if slot
-                            .resp
-                            .on_hover_cursor(CursorIcon::PointingHand)
-                            .clicked()
-                            && !slot.active
-                        {
-                            *current = slot.value;
-                            changed = true;
-                        }
+                        ui.painter().galley(
+                            pos2(x, slot.rect.center().y - slot.galley.size().y * 0.5),
+                            slot.galley,
+                            fg,
+                        );
                     }
-                });
-        },
-    );
+                    if slot
+                        .resp
+                        .on_hover_cursor(CursorIcon::PointingHand)
+                        .clicked()
+                        && !slot.active
+                    {
+                        *current = slot.value;
+                        changed = true;
+                    }
+                }
+            });
+    });
     changed
 }
 
@@ -576,11 +583,8 @@ pub fn sidebar_row(
         ui.painter()
             .rect_filled(rect, CornerRadius::same(6), p.bg_selected);
     } else if hover_t > 0.01 {
-        ui.painter().rect_filled(
-            rect,
-            CornerRadius::same(6),
-            with_alpha(p.bg_hover, hover_t),
-        );
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(6), with_alpha(p.bg_hover, hover_t));
     }
 
     let icon_color = if selected {
@@ -628,11 +632,9 @@ pub fn sidebar_row(
     );
 
     if let Some(count) = count_opt {
-        let count_galley = ui.painter().layout_no_wrap(
-            count.to_string(),
-            font_medium(11.0),
-            p.text_muted,
-        );
+        let count_galley =
+            ui.painter()
+                .layout_no_wrap(count.to_string(), font_medium(11.0), p.text_muted);
         ui.painter().galley(
             pos2(
                 rect.right() - 10.0 - count_galley.size().x,
@@ -663,12 +665,15 @@ pub fn status_pill_picker(
     let (rect, resp) = ui.allocate_exact_size(vec2(w, 24.0), Sense::click());
     let hover_t = anim_bool_eased(ui.ctx(), resp.id.with("hov"), resp.hovered(), 0.10);
 
-    ui.painter().rect_filled(rect, CornerRadius::same(12), pill_bg);
+    ui.painter()
+        .rect_filled(rect, CornerRadius::same(12), pill_bg);
     if hover_t > 0.01 {
         ui.painter().rect_stroke(
             rect,
             CornerRadius::same(12),
-            Stroke::new(1.0_f32, with_alpha(p.border_subtle, hover_t)), egui::StrokeKind::Inside);
+            Stroke::new(1.0_f32, with_alpha(p.border_subtle, hover_t)),
+            egui::StrokeKind::Inside,
+        );
     }
     ui.painter()
         .circle_filled(pos2(rect.left() + 11.0, rect.center().y), 3.2, dot_col);
@@ -697,8 +702,7 @@ pub fn status_pill_picker(
                 let og = ui
                     .painter()
                     .layout_no_wrap(olbl.to_string(), font_medium(12.5), otext);
-                let (orect, oresp) =
-                    ui.allocate_exact_size(vec2(146.0, 26.0), Sense::click());
+                let (orect, oresp) = ui.allocate_exact_size(vec2(146.0, 26.0), Sense::click());
                 if oresp.hovered() || opt == current {
                     ui.painter().rect_filled(
                         orect,
@@ -711,7 +715,11 @@ pub fn status_pill_picker(
                 ui.painter().galley(
                     pos2(orect.left() + 20.0, orect.center().y - og.size().y * 0.5),
                     og,
-                    if opt == current { otext } else { p.text_primary },
+                    if opt == current {
+                        otext
+                    } else {
+                        p.text_primary
+                    },
                 );
                 if opt == current {
                     let chk = Rect::from_center_size(
@@ -752,15 +760,20 @@ pub fn optional_status_pill_picker(
     let (rect, resp) = ui.allocate_exact_size(vec2(w, 24.0), Sense::click());
     let hover_t = anim_bool_eased(ui.ctx(), resp.id.with("hov"), resp.hovered(), 0.10);
 
-    ui.painter().rect_filled(rect, CornerRadius::same(12), pill_bg);
+    ui.painter()
+        .rect_filled(rect, CornerRadius::same(12), pill_bg);
     if current.is_none() || hover_t > 0.01 {
         let stroke_col = if current.is_none() {
             lerp_color(p.border_hairline, p.border_subtle, hover_t)
         } else {
             with_alpha(p.border_subtle, hover_t)
         };
-        ui.painter()
-            .rect_stroke(rect, CornerRadius::same(12), Stroke::new(1.0_f32, stroke_col), egui::StrokeKind::Inside);
+        ui.painter().rect_stroke(
+            rect,
+            CornerRadius::same(12),
+            Stroke::new(1.0_f32, stroke_col),
+            egui::StrokeKind::Inside,
+        );
     }
     let text_x = if let Some(dot) = dot_col {
         ui.painter()
@@ -794,8 +807,7 @@ pub fn optional_status_pill_picker(
                 let og = ui
                     .painter()
                     .layout_no_wrap(olbl.to_string(), font_medium(12.5), otext);
-                let (orect, oresp) =
-                    ui.allocate_exact_size(vec2(150.0, 26.0), Sense::click());
+                let (orect, oresp) = ui.allocate_exact_size(vec2(150.0, 26.0), Sense::click());
                 let active = current == Some(opt);
                 if oresp.hovered() || active {
                     ui.painter().rect_filled(
@@ -831,8 +843,7 @@ pub fn optional_status_pill_picker(
                     font_medium(12.0),
                     p.text_muted,
                 );
-                let (orect, oresp) =
-                    ui.allocate_exact_size(vec2(150.0, 24.0), Sense::click());
+                let (orect, oresp) = ui.allocate_exact_size(vec2(150.0, 24.0), Sense::click());
                 if oresp.hovered() {
                     ui.painter()
                         .rect_filled(orect, CornerRadius::same(5), p.bg_hover);
@@ -854,12 +865,7 @@ pub fn optional_status_pill_picker(
     chosen
 }
 
-pub fn tag_chip(
-    ui: &mut Ui,
-    p: &ThemePalette,
-    tag: &str,
-    removable: bool,
-) -> (Response, bool) {
+pub fn tag_chip(ui: &mut Ui, p: &ThemePalette, tag: &str, removable: bool) -> (Response, bool) {
     let (bg, fg) = p.tag_colors(tag);
     let text = format!("#{tag}");
     let galley = ui.painter().layout_no_wrap(text, font_medium(11.5), fg);
@@ -873,7 +879,9 @@ pub fn tag_chip(
         ui.painter().rect_stroke(
             rect,
             CornerRadius::same(5),
-            Stroke::new(1.0_f32, with_alpha(p.border_subtle, hover_t)), egui::StrokeKind::Inside);
+            Stroke::new(1.0_f32, with_alpha(p.border_subtle, hover_t)),
+            egui::StrokeKind::Inside,
+        );
     }
     ui.painter().galley(
         pos2(rect.left() + 7.0, rect.center().y - galley.size().y * 0.5),
@@ -892,7 +900,10 @@ pub fn tag_chip(
             Icon::Close,
             if close_resp.hovered() { p.danger } else { fg },
         );
-        if close_resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+        if close_resp
+            .on_hover_cursor(CursorIcon::PointingHand)
+            .clicked()
+        {
             removed = true;
         }
     }
@@ -909,7 +920,9 @@ pub fn toggle_switch(
 ) -> bool {
     let (rect, resp) = ui.allocate_exact_size(vec2(38.0, 21.0), Sense::click());
     let id = ui.make_persistent_id(id_salt);
-    let raw = ui.ctx().animate_bool_with_time(id.with("sw"), *checked, 0.16);
+    let raw = ui
+        .ctx()
+        .animate_bool_with_time(id.with("sw"), *checked, 0.16);
     if raw > 0.001 && raw < 0.999 {
         ui.ctx().request_repaint();
     }
@@ -924,14 +937,21 @@ pub fn toggle_switch(
         ui.painter().rect_stroke(
             rect,
             CornerRadius::same(10),
-            Stroke::new(1.0_f32, with_alpha(p.border_subtle, 1.0 - t)), egui::StrokeKind::Inside);
+            Stroke::new(1.0_f32, with_alpha(p.border_subtle, 1.0 - t)),
+            egui::StrokeKind::Inside,
+        );
     }
 
     let thumb_x = crate::ui::motion::lerp_f32(rect.left() + 10.5, rect.right() - 10.5, t);
-    let thumb_rest = if p.is_dark { p.text_primary } else { Color32::WHITE };
+    let thumb_rest = if p.is_dark {
+        p.text_primary
+    } else {
+        Color32::WHITE
+    };
     let thumb_col = lerp_color(thumb_rest, p.accent_on_fill, t);
     let stretch = (4.0 * raw * (1.0 - raw)).clamp(0.0, 1.0) * 3.5;
-    let thumb_r = Rect::from_center_size(pos2(thumb_x, rect.center().y), vec2(15.0 + stretch, 15.0));
+    let thumb_r =
+        Rect::from_center_size(pos2(thumb_x, rect.center().y), vec2(15.0 + stretch, 15.0));
     ui.painter()
         .rect_filled(thumb_r, CornerRadius::same(8), thumb_col);
 
@@ -994,10 +1014,11 @@ pub fn styled_text_input(
                 egui::TextEdit::singleline(text)
                     .frame(egui::Frame::NONE)
                     .password(password)
-                    .hint_text(
-                        egui::RichText::new(hint)
-                            .color(lerp_color(p.text_muted, p.text_secondary, 0.30)),
-                    )
+                    .hint_text(egui::RichText::new(hint).color(lerp_color(
+                        p.text_muted,
+                        p.text_secondary,
+                        0.30,
+                    )))
                     .font(font_body(13.0))
                     .text_color(p.text_primary)
                     .margin(Margin::ZERO)
@@ -1034,12 +1055,16 @@ pub fn styled_text_input(
     ui.painter().rect_stroke(
         outer_rect,
         CornerRadius::same(7),
-        Stroke::new(stroke_w, stroke_col), egui::StrokeKind::Inside);
+        Stroke::new(stroke_w, stroke_col),
+        egui::StrokeKind::Inside,
+    );
     if focus_t > 0.02 {
         ui.painter().rect_stroke(
             outer_rect.expand(1.5),
             CornerRadius::same(8),
-            Stroke::new(2.0_f32, with_alpha(p.accent, 0.18 * focus_t)), egui::StrokeKind::Inside);
+            Stroke::new(2.0_f32, with_alpha(p.accent, 0.18 * focus_t)),
+            egui::StrokeKind::Inside,
+        );
     }
     resp
 }
@@ -1069,7 +1094,8 @@ pub fn context_menu_row(
         p.text_secondary
     };
 
-    let icon_r = Rect::from_center_size(pos2(rect.left() + 14.0, rect.center().y), vec2(13.5, 13.5));
+    let icon_r =
+        Rect::from_center_size(pos2(rect.left() + 14.0, rect.center().y), vec2(13.5, 13.5));
     draw_icon(ui.painter(), icon_r, icon, fg);
 
     let galley = ui
@@ -1094,7 +1120,9 @@ pub fn keycap_badge(ui: &mut Ui, p: &ThemePalette, text: &str) {
     ui.painter().rect_stroke(
         rect,
         CornerRadius::same(4),
-        Stroke::new(1.0_f32, p.border_subtle), egui::StrokeKind::Inside);
+        Stroke::new(1.0_f32, p.border_subtle),
+        egui::StrokeKind::Inside,
+    );
     ui.painter().galley(
         pos2(
             rect.center().x - g.size().x * 0.5,
@@ -1289,7 +1317,9 @@ pub fn tag_autocomplete_input(
     ui.painter().rect_stroke(
         outer_rect,
         CornerRadius::same(7),
-        Stroke::new(1.0 + 0.25 * focus_t, stroke_col), egui::StrokeKind::Inside);
+        Stroke::new(1.0 + 0.25 * focus_t, stroke_col),
+        egui::StrokeKind::Inside,
+    );
 
     if key_esc {
         ui.data_mut(|d| {
@@ -1329,11 +1359,7 @@ pub fn tag_autocomplete_input(
             chosen = Some(created.clone());
         } else {
             let norm = normalize_tag_input(draft);
-            if !norm.is_empty()
-                && !already_added
-                    .iter()
-                    .any(|t| normalize_tag_input(t) == norm)
-            {
+            if !norm.is_empty() && !already_added.iter().any(|t| normalize_tag_input(t) == norm) {
                 chosen = Some(norm);
             }
         }
@@ -1426,11 +1452,9 @@ pub fn tag_autocomplete_input(
                                 );
                             }
                             let lbl = format!("{} \"{}\"", s.create_tag_prefix, new_tag);
-                            let g = ui.painter().layout_no_wrap(
-                                lbl,
-                                font_medium(12.0),
-                                p.accent_text,
-                            );
+                            let g =
+                                ui.painter()
+                                    .layout_no_wrap(lbl, font_medium(12.0), p.accent_text);
                             ui.painter().galley(
                                 pos2(r.left() + 8.0, r.center().y - g.size().y * 0.5),
                                 g,

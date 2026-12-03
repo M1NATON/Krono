@@ -216,7 +216,10 @@ impl KronoApp {
                         self.clear_scratchpad_draft();
                         self.scratchpad.open = false;
                         ctx.request_repaint();
-                        self.push_toast(s.scratchpad_sent_daily_toast.to_string(), ToastKind::Success);
+                        self.push_toast(
+                            s.scratchpad_sent_daily_toast.to_string(),
+                            ToastKind::Success,
+                        );
                     }
                     Err(err) => {
                         self.push_toast(err, ToastKind::Error);
@@ -233,8 +236,7 @@ impl KronoApp {
                     Lang::En => "Quick Note",
                 };
                 let (title, body) = split_scratchpad_note(&raw, fallback);
-                let existing: HashSet<String> =
-                    self.notes.iter().map(|n| n.path.clone()).collect();
+                let existing: HashSet<String> = self.notes.iter().map(|n| n.path.clone()).collect();
                 let _write_guard = self.watcher.scoped_write();
                 match create_note_with_tags(
                     &self.config.vault_dir,
@@ -252,7 +254,10 @@ impl KronoApp {
                         self.clear_scratchpad_draft();
                         self.scratchpad.open = false;
                         ctx.request_repaint();
-                        self.push_toast(s.scratchpad_saved_note_toast.to_string(), ToastKind::Success);
+                        self.push_toast(
+                            s.scratchpad_saved_note_toast.to_string(),
+                            ToastKind::Success,
+                        );
                     }
                     Err(err) => {
                         self.push_toast(err, ToastKind::Error);
@@ -302,11 +307,16 @@ impl KronoApp {
         let _write_guard = self.watcher.scoped_write();
         match save_note(&self.config.vault_dir, &result.rel_path, &doc) {
             Ok((modified, size)) => {
-                let _ = self.index.upsert_note(&result.rel_path, &doc, modified, size);
+                let _ = self
+                    .index
+                    .upsert_note(&result.rel_path, &doc, modified, size);
                 self.reload_index_caches();
                 self.open_note(&result.rel_path);
                 self.view_mode = ViewMode::Editor;
-                self.push_toast(s.weekly_review_created_toast.to_string(), ToastKind::Success);
+                self.push_toast(
+                    s.weekly_review_created_toast.to_string(),
+                    ToastKind::Success,
+                );
             }
             Err(err) => {
                 self.push_toast(err, ToastKind::Error);

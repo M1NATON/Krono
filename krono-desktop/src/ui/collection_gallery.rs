@@ -11,14 +11,13 @@ use crate::ui::motion::{lerp_color, with_alpha};
 use crate::ui::theme::{font_body, font_medium, font_mono, font_semibold, ThemePalette};
 use crate::ui::{SettingsTab, UiAction};
 use eframe::egui::{
-    self, pos2, vec2, Align, Align2, Color32, CursorIcon, Layout, Margin, Pos2, Rect, CornerRadius,
+    self, pos2, vec2, Align, Align2, Color32, CornerRadius, CursorIcon, Layout, Margin, Pos2, Rect,
     Sense, Stroke, Ui,
 };
 use krono_core::{
     collection::{
         compare_records, record_matches_min_number, record_matches_smart_filter, strip_link_target,
-        CollectionDoc, ColorToken, ColumnType, FieldValue, RecordItem, SelectOption,
-        SortDirection,
+        CollectionDoc, ColorToken, ColumnType, FieldValue, RecordItem, SelectOption, SortDirection,
     },
     daily::SimpleDate,
 };
@@ -305,7 +304,8 @@ pub fn render_custom_gallery(
 
     let avail_w = ui.available_width().max(180.0);
     let cols = (((avail_w + gap) / (186.0 + gap)).floor() as usize).max(1);
-    let card_w = ((avail_w - gap * (cols.saturating_sub(1) as f32)) / cols as f32).clamp(140.0, 240.0);
+    let card_w =
+        ((avail_w - gap * (cols.saturating_sub(1) as f32)) / cols as f32).clamp(140.0, 240.0);
     let poster_h = (card_w * 1.5).round();
 
     let mut kb_moved = false;
@@ -565,8 +565,11 @@ fn render_tmdb_search_modal(
         .fixed_pos(screen.min)
         .show(ctx, |ui| {
             let r = ui.allocate_rect(screen, Sense::click());
-            ui.painter()
-                .rect_filled(screen, CornerRadius::ZERO, Color32::from_rgba_unmultiplied(0, 0, 0, max_alpha));
+            ui.painter().rect_filled(
+                screen,
+                CornerRadius::ZERO,
+                Color32::from_rgba_unmultiplied(0, 0, 0, max_alpha),
+            );
             if r.clicked() {
                 close = true;
             }
@@ -1087,8 +1090,11 @@ fn render_tmdb_recs_modal(
         .fixed_pos(screen.min)
         .show(ctx, |ui| {
             let r = ui.allocate_rect(screen, Sense::click());
-            ui.painter()
-                .rect_filled(screen, CornerRadius::ZERO, Color32::from_rgba_unmultiplied(0, 0, 0, max_alpha));
+            ui.painter().rect_filled(
+                screen,
+                CornerRadius::ZERO,
+                Color32::from_rgba_unmultiplied(0, 0, 0, max_alpha),
+            );
             if r.clicked() {
                 close = true;
             }
@@ -1118,8 +1124,14 @@ fn render_tmdb_recs_modal(
                                 .color(p.text_primary),
                         );
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if crate::ui::components::icon_button(ui, p, Icon::Close, s.tooltip_close, false)
-                                .clicked()
+                            if crate::ui::components::icon_button(
+                                ui,
+                                p,
+                                Icon::Close,
+                                s.tooltip_close,
+                                false,
+                            )
+                            .clicked()
                             {
                                 close = true;
                             }
@@ -1140,9 +1152,21 @@ fn render_tmdb_recs_modal(
                         "tmdb_recs_mode_seg",
                         &mut mode,
                         &[
-                            (TmdbRecsMode::Favorites8Plus, Some(Icon::Star), s.tmdb_recs_mode_favs),
-                            (TmdbRecsMode::SimilarTo, Some(Icon::Sparkles), s.tmdb_recs_mode_similar),
-                            (TmdbRecsMode::ByGenres, Some(Icon::Filter), s.tmdb_recs_mode_genres),
+                            (
+                                TmdbRecsMode::Favorites8Plus,
+                                Some(Icon::Star),
+                                s.tmdb_recs_mode_favs,
+                            ),
+                            (
+                                TmdbRecsMode::SimilarTo,
+                                Some(Icon::Sparkles),
+                                s.tmdb_recs_mode_similar,
+                            ),
+                            (
+                                TmdbRecsMode::ByGenres,
+                                Some(Icon::Filter),
+                                s.tmdb_recs_mode_genres,
+                            ),
                         ],
                     ) {
                         state.tmdb_ui.recs_mode = mode;
@@ -1196,8 +1220,9 @@ fn render_tmdb_recs_modal(
                                     .selected_text(selected_label)
                                     .show_ui(ui, |ui| {
                                         for (rid, title, kind, tid) in &tmdb_records {
-                                            let is_sel = state.tmdb_ui.recs_similar_record_id.as_deref()
-                                                == Some(rid.as_str());
+                                            let is_sel =
+                                                state.tmdb_ui.recs_similar_record_id.as_deref()
+                                                    == Some(rid.as_str());
                                             if ui.selectable_label(is_sel, title).clicked() {
                                                 picked = Some((rid.clone(), *kind, tid.clone()));
                                             }
@@ -1205,7 +1230,8 @@ fn render_tmdb_recs_modal(
                                     });
                                 if let Some((rid, kind, tid)) = picked {
                                     state.tmdb_ui.recs_similar_record_id = Some(rid);
-                                    actions.push(UiAction::RequestTmdbSimilar { kind, tmdb_id: tid });
+                                    actions
+                                        .push(UiAction::RequestTmdbSimilar { kind, tmdb_id: tid });
                                 }
                             }
                             ui.add_space(8.0);
@@ -1244,10 +1270,18 @@ fn render_tmdb_recs_modal(
                                 ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
                                 for g in TMDB_GENRES {
                                     let active = state.tmdb_ui.recs_selected_genres.contains(&g.id);
-                                    let lbl = if lang == Lang::Ru { g.label_ru } else { g.label_en };
+                                    let lbl = if lang == Lang::Ru {
+                                        g.label_ru
+                                    } else {
+                                        g.label_en
+                                    };
                                     let fill = if active { p.accent_soft } else { p.bg_sidebar };
                                     let stroke = if active { p.accent } else { p.border_hairline };
-                                    let fg = if active { p.accent_text } else { p.text_secondary };
+                                    let fg = if active {
+                                        p.accent_text
+                                    } else {
+                                        p.text_secondary
+                                    };
                                     let btn = egui::Button::new(
                                         egui::RichText::new(lbl).font(font_medium(11.5)).color(fg),
                                     )
@@ -1256,7 +1290,10 @@ fn render_tmdb_recs_modal(
                                     .corner_radius(CornerRadius::same(6));
                                     if ui.add(btn).clicked() {
                                         if active {
-                                            state.tmdb_ui.recs_selected_genres.retain(|x| *x != g.id);
+                                            state
+                                                .tmdb_ui
+                                                .recs_selected_genres
+                                                .retain(|x| *x != g.id);
                                         } else {
                                             state.tmdb_ui.recs_selected_genres.push(g.id);
                                         }
@@ -1306,7 +1343,12 @@ fn render_tmdb_recs_modal(
                         .show(ui, |ui| {
                             for item in results {
                                 let is_dup = state.tmdb_ui.pending_add_keys.contains(&item.tmdb_id)
-                                    || is_media_duplicate(&state.doc, &item.tmdb_id, &item.title, item.year);
+                                    || is_media_duplicate(
+                                        &state.doc,
+                                        &item.tmdb_id,
+                                        &item.title,
+                                        item.year,
+                                    );
                                 if let Some(status_opt) = render_tmdb_result_row(
                                     ctx,
                                     ui,
@@ -1386,7 +1428,11 @@ fn render_spotlight_search_input(
                     ui.painter(),
                     ir,
                     Icon::Search,
-                    if had_focus { p.accent_text } else { p.text_muted },
+                    if had_focus {
+                        p.accent_text
+                    } else {
+                        p.text_muted
+                    },
                 );
                 let clear_space = if has_q { 24.0 } else { 0.0 };
                 let ed_w = (ui.available_width() - clear_space).max(80.0);
@@ -1407,13 +1453,18 @@ fn render_spotlight_search_input(
                 if has_q {
                     let (cr, cresp) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::click());
                     if cresp.hovered() {
-                        ui.painter().rect_filled(cr, CornerRadius::same(4), p.bg_hover);
+                        ui.painter()
+                            .rect_filled(cr, CornerRadius::same(4), p.bg_hover);
                     }
                     draw_icon(
                         ui.painter(),
                         Rect::from_center_size(cr.center(), vec2(11.0, 11.0)),
                         Icon::Close,
-                        if cresp.hovered() { p.text_primary } else { p.text_muted },
+                        if cresp.hovered() {
+                            p.text_primary
+                        } else {
+                            p.text_muted
+                        },
                     );
                     if cresp
                         .on_hover_cursor(CursorIcon::PointingHand)
@@ -1444,9 +1495,16 @@ fn render_tmdb_result_row(
     let s = strings(lang);
     let mut picked_status: Option<&'static str> = None;
     let row_rect = ui.available_rect_before_wrap();
-    let row_hovered = ui.rect_contains_pointer(Rect::from_min_size(row_rect.min, vec2(ui.available_width(), 84.0)));
+    let row_hovered = ui.rect_contains_pointer(Rect::from_min_size(
+        row_rect.min,
+        vec2(ui.available_width(), 84.0),
+    ));
     egui::Frame::NONE
-        .fill(if row_hovered { with_alpha(p.bg_hover, 0.55) } else { Color32::TRANSPARENT })
+        .fill(if row_hovered {
+            with_alpha(p.bg_hover, 0.55)
+        } else {
+            Color32::TRANSPARENT
+        })
         .corner_radius(CornerRadius::same(8))
         .inner_margin(Margin::symmetric(8, 8))
         .show(ui, |ui| {
@@ -1477,7 +1535,9 @@ fn render_tmdb_result_row(
                         ui.painter().rect_stroke(
                             thumb_rect,
                             CornerRadius::ZERO,
-                            Stroke::new(1.0_f32, p.border_hairline), egui::StrokeKind::Inside);
+                            Stroke::new(1.0_f32, p.border_hairline),
+                            egui::StrokeKind::Inside,
+                        );
                         let ir = Rect::from_center_size(thumb_rect.center(), vec2(18.0, 18.0));
                         draw_icon(ui.painter(), ir, Icon::Image, p.text_muted);
                     }
@@ -1534,7 +1594,10 @@ fn render_tmdb_result_row(
                                     .show(ui, |ui| {
                                         ui.horizontal(|ui| {
                                             ui.spacing_mut().item_spacing.x = 3.0;
-                                            let (sr, _) = ui.allocate_exact_size(vec2(10.0, 12.0), Sense::hover());
+                                            let (sr, _) = ui.allocate_exact_size(
+                                                vec2(10.0, 12.0),
+                                                Sense::hover(),
+                                            );
                                             paint_star(ui.painter(), sr.center(), 4.5, gold, None);
                                             ui.label(
                                                 egui::RichText::new(format!("{v:.1}"))
@@ -1610,9 +1673,16 @@ fn render_book_result_row(
 ) -> Option<&'static str> {
     let mut picked_status: Option<&'static str> = None;
     let row_rect = ui.available_rect_before_wrap();
-    let row_hovered = ui.rect_contains_pointer(Rect::from_min_size(row_rect.min, vec2(ui.available_width(), 84.0)));
+    let row_hovered = ui.rect_contains_pointer(Rect::from_min_size(
+        row_rect.min,
+        vec2(ui.available_width(), 84.0),
+    ));
     egui::Frame::NONE
-        .fill(if row_hovered { with_alpha(p.bg_hover, 0.55) } else { Color32::TRANSPARENT })
+        .fill(if row_hovered {
+            with_alpha(p.bg_hover, 0.55)
+        } else {
+            Color32::TRANSPARENT
+        })
         .corner_radius(CornerRadius::same(8))
         .inner_margin(Margin::symmetric(8, 8))
         .show(ui, |ui| {
@@ -1643,7 +1713,9 @@ fn render_book_result_row(
                         ui.painter().rect_stroke(
                             thumb_rect,
                             CornerRadius::ZERO,
-                            Stroke::new(1.0_f32, p.border_hairline), egui::StrokeKind::Inside);
+                            Stroke::new(1.0_f32, p.border_hairline),
+                            egui::StrokeKind::Inside,
+                        );
                         let ir = Rect::from_center_size(thumb_rect.center(), vec2(18.0, 18.0));
                         draw_icon(ui.painter(), ir, Icon::Document, p.text_muted);
                     }
@@ -1750,8 +1822,12 @@ fn render_in_library_badge(ui: &mut Ui, p: &ThemePalette, label: &str) {
     let size = vec2(galley.size().x + 30.0, 26.0);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     ui.painter().rect_filled(rect, CornerRadius::same(6), bg);
-    ui.painter()
-        .rect_stroke(rect, CornerRadius::same(6), Stroke::new(1.0_f32, border), egui::StrokeKind::Inside);
+    ui.painter().rect_stroke(
+        rect,
+        CornerRadius::same(6),
+        Stroke::new(1.0_f32, border),
+        egui::StrokeKind::Inside,
+    );
     draw_icon(
         ui.painter(),
         Rect::from_center_size(pos2(rect.left() + 13.0, rect.center().y), vec2(11.5, 11.5)),
@@ -1772,8 +1848,16 @@ fn render_spotlight_action_btn(
     label: &str,
     accent: bool,
 ) -> egui::Response {
-    let fg_idle = if accent { p.accent_text } else { p.text_secondary };
-    let fg_hov = if accent { p.accent_on_fill } else { p.text_primary };
+    let fg_idle = if accent {
+        p.accent_text
+    } else {
+        p.text_secondary
+    };
+    let fg_hov = if accent {
+        p.accent_on_fill
+    } else {
+        p.text_primary
+    };
     let galley = ui
         .painter()
         .layout_no_wrap(label.to_string(), font_medium(11.5), fg_idle);
@@ -1790,7 +1874,11 @@ fn render_spotlight_action_btn(
     let bg = if !ui.is_enabled() {
         p.bg_card
     } else if accent {
-        if hov { p.accent } else { p.accent_soft }
+        if hov {
+            p.accent
+        } else {
+            p.accent_soft
+        }
     } else if hov {
         p.bg_hover
     } else {
@@ -1804,8 +1892,12 @@ fn render_spotlight_action_btn(
         p.border_subtle
     };
     ui.painter().rect_filled(rect, CornerRadius::same(6), bg);
-    ui.painter()
-        .rect_stroke(rect, CornerRadius::same(6), Stroke::new(1.0_f32, stroke_col), egui::StrokeKind::Inside);
+    ui.painter().rect_stroke(
+        rect,
+        CornerRadius::same(6),
+        Stroke::new(1.0_f32, stroke_col),
+        egui::StrokeKind::Inside,
+    );
     draw_icon(
         ui.painter(),
         Rect::from_center_size(pos2(rect.left() + 13.0, rect.center().y), vec2(11.5, 11.5)),
@@ -1816,7 +1908,10 @@ fn render_spotlight_action_btn(
         .painter()
         .layout_no_wrap(label.to_string(), font_medium(11.5), fg);
     ui.painter().galley(
-        pos2(rect.left() + 22.0, rect.center().y - text_galley.size().y * 0.5),
+        pos2(
+            rect.left() + 22.0,
+            rect.center().y - text_galley.size().y * 0.5,
+        ),
         text_galley,
         fg,
     );
@@ -1871,7 +1966,16 @@ fn render_gallery_card(
             if poster_resp.clicked() {
                 clicked_card = true;
             }
-            attach_card_context_menu(&poster_resp, p, lang, rec, meta, ctx_cfg, actions, ctx_action);
+            attach_card_context_menu(
+                &poster_resp,
+                p,
+                lang,
+                rec,
+                meta,
+                ctx_cfg,
+                actions,
+                ctx_action,
+            );
             poster_hovered = poster_resp.hovered();
             if poster_hovered {
                 ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
@@ -1891,7 +1995,14 @@ fn render_gallery_card(
                     ui.painter().image(tex_id, poster_rect, uv, Color32::WHITE);
                 }
                 _ => {
-                    paint_poster_placeholder(ui.painter(), poster_rect, rounding, p, rec, &meta.year);
+                    paint_poster_placeholder(
+                        ui.painter(),
+                        poster_rect,
+                        rounding,
+                        p,
+                        rec,
+                        &meta.year,
+                    );
                 }
             }
 
@@ -1963,9 +2074,7 @@ fn render_gallery_card(
                                 .inner_margin(Margin::symmetric(6, 2))
                                 .show(ui, |ui| {
                                     ui.label(
-                                        egui::RichText::new(lbl)
-                                            .font(font_medium(10.5))
-                                            .color(fg),
+                                        egui::RichText::new(lbl).font(font_medium(10.5)).color(fg),
                                     );
                                 });
                         }
@@ -2009,12 +2118,16 @@ fn render_gallery_card(
         ui.painter().rect_stroke(
             resp.response.rect,
             CornerRadius::ZERO,
-            Stroke::new(2.0_f32, p.accent), egui::StrokeKind::Inside);
+            Stroke::new(2.0_f32, p.accent),
+            egui::StrokeKind::Inside,
+        );
     } else if resp.response.hovered() || poster_hovered {
         ui.painter().rect_stroke(
             resp.response.rect,
             CornerRadius::ZERO,
-            Stroke::new(1.5_f32, p.accent), egui::StrokeKind::Inside);
+            Stroke::new(1.5_f32, p.accent),
+            egui::StrokeKind::Inside,
+        );
     }
     clicked_card
 }
@@ -2033,7 +2146,10 @@ fn paint_poster_placeholder(
         Color32::from_rgb(228, 232, 240)
     };
     painter.rect_filled(rect, rounding, base);
-    let icon_rect = Rect::from_center_size(pos2(rect.center().x, rect.center().y - 16.0), vec2(26.0, 26.0));
+    let icon_rect = Rect::from_center_size(
+        pos2(rect.center().x, rect.center().y - 16.0),
+        vec2(26.0, 26.0),
+    );
     draw_icon(painter, icon_rect, Icon::Image, p.text_muted);
 
     let title = truncate_chars(rec.title.trim(), 24);
@@ -2080,7 +2196,9 @@ fn paint_dark_pill_badge(
     painter.rect_stroke(
         rect,
         CornerRadius::same(6),
-        Stroke::new(0.75_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 38)), egui::StrokeKind::Inside);
+        Stroke::new(0.75_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 38)),
+        egui::StrokeKind::Inside,
+    );
     painter.galley(rect.min + pad, galley, fg);
 }
 
@@ -2089,7 +2207,10 @@ fn paint_rating_pill_badge(painter: &egui::Painter, top_right: Pos2, score_text:
     let galley = painter.layout_no_wrap(score_text.to_string(), font_semibold(11.5), fg);
     let pad = vec2(7.0, 3.5);
     let star_w = 13.0_f32;
-    let size = vec2(star_w + galley.size().x + pad.x * 2.0, galley.size().y + pad.y * 2.0);
+    let size = vec2(
+        star_w + galley.size().x + pad.x * 2.0,
+        galley.size().y + pad.y * 2.0,
+    );
     let rect = Rect::from_min_size(pos2(top_right.x - size.x, top_right.y), size);
     painter.rect_filled(
         rect,
@@ -2099,7 +2220,9 @@ fn paint_rating_pill_badge(painter: &egui::Painter, top_right: Pos2, score_text:
     painter.rect_stroke(
         rect,
         CornerRadius::same(6),
-        Stroke::new(0.75_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 38)), egui::StrokeKind::Inside);
+        Stroke::new(0.75_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 38)),
+        egui::StrokeKind::Inside,
+    );
     paint_star(
         painter,
         pos2(rect.left() + pad.x + 4.5, rect.center().y),
@@ -2107,7 +2230,11 @@ fn paint_rating_pill_badge(painter: &egui::Painter, top_right: Pos2, score_text:
         fg,
         None,
     );
-    painter.galley(pos2(rect.left() + pad.x + star_w, rect.top() + pad.y), galley, fg);
+    painter.galley(
+        pos2(rect.left() + pad.x + star_w, rect.top() + pad.y),
+        galley,
+        fg,
+    );
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2229,7 +2356,11 @@ pub(crate) fn render_gallery_sort_picker(
                 .find(|c| c.id == cs.column_key)
                 .map(|c| c.name.as_str())
                 .unwrap_or(cs.column_key.as_str());
-            let arrow = if cs.dir == CollectionSortDir::Desc { "↓" } else { "↑" };
+            let arrow = if cs.dir == CollectionSortDir::Desc {
+                "↓"
+            } else {
+                "↑"
+            };
             format!("{name} {arrow}")
         }
     };
@@ -2394,7 +2525,10 @@ pub(crate) fn pick_random_watchlist_record(
 ) -> Option<String> {
     let genres_col = find_col_id(&state.doc, &["genres", "genre", "жанр"]);
     let q_lower = state.filter_query.trim().to_lowercase();
-    let min_num_f = state.min_number_filter.as_ref().map(|(c, v)| (c.as_str(), *v));
+    let min_num_f = state
+        .min_number_filter
+        .as_ref()
+        .map(|(c, v)| (c.as_str(), *v));
     let genre_f = state.genre_filter.as_deref();
     let cat_f = state.media_category_filter.as_deref();
     let status_col = state.doc.effective_group_column_id().unwrap_or("status");
@@ -2490,13 +2624,21 @@ pub(crate) fn render_poster_box(
                 .unwrap_or([2, 3]);
             let uv = aspect_fill_uv(tex_size, rect.size());
             ui.painter().image(tex_id, rect, uv, Color32::WHITE);
-            ui.painter()
-                .rect_stroke(rect, round, Stroke::new(1.0_f32, p.border_subtle), egui::StrokeKind::Inside);
+            ui.painter().rect_stroke(
+                rect,
+                round,
+                Stroke::new(1.0_f32, p.border_subtle),
+                egui::StrokeKind::Inside,
+            );
         }
         _ => {
             ui.painter().rect_filled(rect, round, p.bg_sidebar);
-            ui.painter()
-                .rect_stroke(rect, round, Stroke::new(1.0_f32, p.border_hairline), egui::StrokeKind::Inside);
+            ui.painter().rect_stroke(
+                rect,
+                round,
+                Stroke::new(1.0_f32, p.border_hairline),
+                egui::StrokeKind::Inside,
+            );
             let ir = Rect::from_center_size(rect.center(), vec2(24.0, 24.0));
             draw_icon(ui.painter(), ir, Icon::Image, p.text_muted);
         }
@@ -2575,17 +2717,35 @@ mod tests {
         let m1 = doc.add_record("Dune", None, 1);
         let b1 = doc.add_record("Dune Book", None, 2);
         let g1 = doc.add_record("Elden Ring", None, 3);
-        doc.records[0].values.insert("media_type".into(), FieldValue::Text("movie".into()));
-        doc.records[1].values.insert("media_type".into(), FieldValue::Text("book".into()));
-        doc.records[2].values.insert("media_type".into(), FieldValue::Text("game".into()));
+        doc.records[0]
+            .values
+            .insert("media_type".into(), FieldValue::Text("movie".into()));
+        doc.records[1]
+            .values
+            .insert("media_type".into(), FieldValue::Text("book".into()));
+        doc.records[2]
+            .values
+            .insert("media_type".into(), FieldValue::Text("game".into()));
         let _ = (m1, b1, g1);
 
         assert!(record_matches_media_category(&doc.records[0], None));
-        assert!(record_matches_media_category(&doc.records[0], Some("movie")));
-        assert!(!record_matches_media_category(&doc.records[0], Some("book")));
+        assert!(record_matches_media_category(
+            &doc.records[0],
+            Some("movie")
+        ));
+        assert!(!record_matches_media_category(
+            &doc.records[0],
+            Some("book")
+        ));
         assert!(record_matches_media_category(&doc.records[1], Some("book")));
-        assert!(record_matches_media_category(&doc.records[2], Some("other")));
-        assert!(!record_matches_media_category(&doc.records[0], Some("other")));
+        assert!(record_matches_media_category(
+            &doc.records[2],
+            Some("other")
+        ));
+        assert!(!record_matches_media_category(
+            &doc.records[0],
+            Some("other")
+        ));
     }
 
     #[test]
@@ -2593,7 +2753,8 @@ mod tests {
         let mut doc = CollectionDoc::default();
         let id = doc.add_record("Inception", None, 1);
         if let Some(rec) = doc.records.iter_mut().find(|r| r.id == id) {
-            rec.values.insert("tmdb_id".into(), FieldValue::Text("27205".into()));
+            rec.values
+                .insert("tmdb_id".into(), FieldValue::Text("27205".into()));
             rec.values.insert("year".into(), FieldValue::Number(2010.0));
         }
         assert!(is_media_duplicate(&doc, "27205", "Начало", Some(2010)));

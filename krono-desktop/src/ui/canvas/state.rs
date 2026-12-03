@@ -1,13 +1,8 @@
-﻿use crate::ui::markdown_preview::EmbeddedNoteData;
+use crate::ui::markdown_preview::EmbeddedNoteData;
 use crate::ui::viewport_2d::Viewport2D;
-use eframe::egui::{
-    pos2, Pos2, Vec2,
-};
+use eframe::egui::{pos2, Pos2, Vec2};
 use krono_core::{
-    canvas::{
-        CanvasDoc, CanvasNode,
-        CanvasNodeKind, CanvasSide,
-    },
+    canvas::{CanvasDoc, CanvasNode, CanvasNodeKind, CanvasSide},
     collection::CollectionDoc,
     daily::SimpleDate,
 };
@@ -331,8 +326,16 @@ impl CanvasEditorState {
         idxs.sort_by(|&a, &b| {
             let na = &self.doc.nodes[a];
             let nb = &self.doc.nodes[b];
-            let (pa, sa) = if horizontal { (na.x, na.y) } else { (na.y, na.x) };
-            let (pb, sb) = if horizontal { (nb.x, nb.y) } else { (nb.y, nb.x) };
+            let (pa, sa) = if horizontal {
+                (na.x, na.y)
+            } else {
+                (na.y, na.x)
+            };
+            let (pb, sb) = if horizontal {
+                (nb.x, nb.y)
+            } else {
+                (nb.y, nb.x)
+            };
             pa.total_cmp(&pb)
                 .then_with(|| sa.total_cmp(&sb))
                 .then_with(|| na.id.cmp(&nb.id))

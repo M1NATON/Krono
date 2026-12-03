@@ -1,5 +1,7 @@
 use crate::daily::SimpleDate;
-use crate::markdown::{is_fence_toggle, match_task_line_prefix, parse_inline_task_meta, TaskPriority};
+use crate::markdown::{
+    is_fence_toggle, match_task_line_prefix, parse_inline_task_meta, TaskPriority,
+};
 use std::collections::HashSet;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,7 +79,11 @@ pub fn extract_completed_date(raw: &str) -> (String, Option<SimpleDate>) {
                 i += 1;
                 continue;
             }
-        } else if tok.len() > 5 && tok.get(..5).is_some_and(|p| p.eq_ignore_ascii_case("done:")) {
+        } else if tok.len() > 5
+            && tok
+                .get(..5)
+                .is_some_and(|p| p.eq_ignore_ascii_case("done:"))
+        {
             if let Some(d) = SimpleDate::parse_iso(&tok[5..]) {
                 if found.is_none() {
                     found = Some(d);
@@ -117,10 +123,7 @@ pub fn extract_tasks(body: &str, reference_date: SimpleDate) -> Vec<ParsedTask> 
             let raw_text = rest.trim_end_matches(['\r', '\n']).trim().to_string();
             let (without_done_date, completed_at) = extract_completed_date(&raw_text);
             let meta = parse_inline_task_meta(&without_done_date, reference_date);
-            let due_date = meta
-                .due_date
-                .as_deref()
-                .and_then(SimpleDate::parse_iso);
+            let due_date = meta.due_date.as_deref().and_then(SimpleDate::parse_iso);
             out.push(ParsedTask {
                 line_idx,
                 task_idx,
@@ -258,7 +261,9 @@ fn replace_or_append_due_date(raw_rest: &str, next_due: SimpleDate) -> String {
         ) || token
             .strip_prefix('@')
             .or_else(|| token.strip_prefix('📅'))
-            .is_some_and(|d| SimpleDate::parse_iso(d.trim_end_matches([',', '.', ';', ':'])).is_some());
+            .is_some_and(|d| {
+                SimpleDate::parse_iso(d.trim_end_matches([',', '.', ';', ':'])).is_some()
+            });
 
         if is_date_token {
             if !replaced {
@@ -348,7 +353,11 @@ pub fn append_carried_tasks(
         return (today_body.to_string(), 0);
     }
 
-    let eol = if today_body.contains("\r\n") { "\r\n" } else { "\n" };
+    let eol = if today_body.contains("\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    };
     let mut out = today_body.trim_end_matches(['\r', '\n']).to_string();
     if !out.is_empty() {
         out.push_str(eol);
@@ -498,6 +507,9 @@ mod tests {
     fn appends_wikilink_to_task_line() {
         let body = "- [ ] Design API !high\n- [ ] Next\n";
         let updated = append_wikilink_to_task(body, 0, "Design API").unwrap();
-        assert_eq!(updated, "- [ ] Design API !high [[Design API]]\n- [ ] Next\n");
+        assert_eq!(
+            updated,
+            "- [ ] Design API !high [[Design API]]\n- [ ] Next\n"
+        );
     }
 }

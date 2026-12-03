@@ -97,12 +97,7 @@ pub fn compute_target_index(
 }
 
 /// Returns dt-scaled scroll offset delta when cursor is inside the 48px edge band.
-pub fn edge_autoscroll_delta(
-    cursor: f32,
-    min_edge: f32,
-    max_edge: f32,
-    dt: f32,
-) -> Option<f32> {
+pub fn edge_autoscroll_delta(cursor: f32, min_edge: f32, max_edge: f32, dt: f32) -> Option<f32> {
     if max_edge - min_edge <= AUTOSCROLL_EDGE_PX * 2.0 {
         return None;
     }
@@ -294,8 +289,12 @@ impl BoardDndState {
         }
         let col = self.columns.get(col_id)?;
         let dt = ctx.input(|i| i.unstable_dt).clamp(0.001, 0.05);
-        let delta =
-            edge_autoscroll_delta(pointer_pos.y, col.scroll_rect.top(), col.scroll_rect.bottom(), dt)?;
+        let delta = edge_autoscroll_delta(
+            pointer_pos.y,
+            col.scroll_rect.top(),
+            col.scroll_rect.bottom(),
+            dt,
+        )?;
         ctx.request_repaint();
         Some((col.scroll_offset_y + delta).max(0.0))
     }
@@ -498,9 +497,7 @@ impl BoardDndState {
                 None
             }
             DndPhase::Settling {
-                elapsed,
-                duration,
-                ..
+                elapsed, duration, ..
             } => {
                 *elapsed += dt;
                 if *elapsed >= *duration {
@@ -530,12 +527,24 @@ mod tests {
         assert_eq!(compute_target_index(142.0, &cards, None, HYSTERESIS_PX), 1);
 
         // With prev_index = 1: moving slightly above 140 (to 135) stays at 1 until < 132 (140 - 8)
-        assert_eq!(compute_target_index(135.0, &cards, Some(1), HYSTERESIS_PX), 1);
-        assert_eq!(compute_target_index(131.0, &cards, Some(1), HYSTERESIS_PX), 0);
+        assert_eq!(
+            compute_target_index(135.0, &cards, Some(1), HYSTERESIS_PX),
+            1
+        );
+        assert_eq!(
+            compute_target_index(131.0, &cards, Some(1), HYSTERESIS_PX),
+            0
+        );
 
         // With prev_index = 0: moving slightly below 140 (to 145) stays at 0 until >= 148 (140 + 8)
-        assert_eq!(compute_target_index(145.0, &cards, Some(0), HYSTERESIS_PX), 0);
-        assert_eq!(compute_target_index(149.0, &cards, Some(0), HYSTERESIS_PX), 1);
+        assert_eq!(
+            compute_target_index(145.0, &cards, Some(0), HYSTERESIS_PX),
+            0
+        );
+        assert_eq!(
+            compute_target_index(149.0, &cards, Some(0), HYSTERESIS_PX),
+            1
+        );
     }
 
     #[test]
@@ -558,17 +567,44 @@ mod tests {
         dnd.try_begin_pending("card_1", "todo", 0, rect, pos2(50.0, 60.0));
 
         // Move < 6px -> stays Pending
-        let ev = dnd.advance_step(&ctx, false, 0.016, Some(pos2(53.0, 62.0)), true, false, false, false);
+        let ev = dnd.advance_step(
+            &ctx,
+            false,
+            0.016,
+            Some(pos2(53.0, 62.0)),
+            true,
+            false,
+            false,
+            false,
+        );
         assert!(ev.is_none());
         assert!(matches!(dnd.phase, DndPhase::Pending { .. }));
 
         // Move >= 6px -> transitions to Dragging
-        let ev = dnd.advance_step(&ctx, false, 0.016, Some(pos2(60.0, 65.0)), true, false, false, false);
+        let ev = dnd.advance_step(
+            &ctx,
+            false,
+            0.016,
+            Some(pos2(60.0, 65.0)),
+            true,
+            false,
+            false,
+            false,
+        );
         assert!(ev.is_none());
         assert!(dnd.is_dragging());
 
         // Escape cancels without returning a drop event and enters Settling
-        let ev = dnd.advance_step(&ctx, false, 0.016, Some(pos2(120.0, 90.0)), true, false, false, true);
+        let ev = dnd.advance_step(
+            &ctx,
+            false,
+            0.016,
+            Some(pos2(120.0, 90.0)),
+            true,
+            false,
+            false,
+            true,
+        );
         assert!(ev.is_none());
         assert!(matches!(dnd.phase, DndPhase::Settling { .. }));
     }

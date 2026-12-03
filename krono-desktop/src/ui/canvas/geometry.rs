@@ -82,7 +82,13 @@ pub(super) fn choose_best_sides(a: &CanvasNode, b: &CanvasNode) -> (CanvasSide, 
     }
 }
 
-pub(super) fn sample_cubic_bezier(p0: Pos2, c1: Pos2, c2: Pos2, p3: Pos2, steps: usize) -> Vec<Pos2> {
+pub(super) fn sample_cubic_bezier(
+    p0: Pos2,
+    c1: Pos2,
+    c2: Pos2,
+    p3: Pos2,
+    steps: usize,
+) -> Vec<Pos2> {
     let mut pts = Vec::with_capacity(steps + 1);
     for i in 0..=steps {
         let t = (i as f32) / (steps as f32);

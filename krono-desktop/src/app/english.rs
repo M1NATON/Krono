@@ -89,7 +89,12 @@ impl KronoApp {
             .trim()
             .to_string();
         if display.is_empty() {
-            if is_ru { "Английский" } else { "English" }.to_string()
+            if is_ru {
+                "Английский"
+            } else {
+                "English"
+            }
+            .to_string()
         } else {
             display
         }
@@ -100,7 +105,12 @@ impl KronoApp {
         let display = self.english_display_name();
         let slug = krono_core::path::slugify_title(&display);
         let base_dir = if slug.is_empty() {
-            if is_ru { "английский" } else { "english" }.to_string()
+            if is_ru {
+                "английский"
+            } else {
+                "english"
+            }
+            .to_string()
         } else {
             slug
         };
@@ -133,7 +143,10 @@ impl KronoApp {
         let mut all_col_paths: Vec<String> =
             self.collections.iter().map(|c| c.path.clone()).collect();
         for f in crate::storage::vault::list_collection_files(&self.config.vault_dir) {
-            if !all_col_paths.iter().any(|p| p.eq_ignore_ascii_case(&f.rel_path)) {
+            if !all_col_paths
+                .iter()
+                .any(|p| p.eq_ignore_ascii_case(&f.rel_path))
+            {
                 all_col_paths.push(f.rel_path);
             }
         }
@@ -161,7 +174,9 @@ impl KronoApp {
                 &existing,
             ) {
                 Ok((rel, fkind, doc, modified, size)) => {
-                    let _ = self.index.upsert_collection(&rel, fkind, &doc, modified, size);
+                    let _ = self
+                        .index
+                        .upsert_collection(&rel, fkind, &doc, modified, size);
                     self.reload_index_caches();
                     rel
                 }
@@ -381,10 +396,7 @@ impl KronoApp {
                     n.kind == CanvasNodeKind::File
                         && n.file.as_deref().is_some_and(is_english_lesson_path)
                 })
-                .max_by(|a, b| {
-                    a.x.partial_cmp(&b.x)
-                        .unwrap_or(std::cmp::Ordering::Equal)
-                })
+                .max_by(|a, b| a.x.partial_cmp(&b.x).unwrap_or(std::cmp::Ordering::Equal))
                 .map(|n| (n.id.clone(), n.x, n.y));
 
             let (new_x, new_y) = match &last_lesson {
@@ -430,7 +442,10 @@ impl KronoApp {
         let mut all_col_paths: Vec<String> =
             self.collections.iter().map(|c| c.path.clone()).collect();
         for f in crate::storage::vault::list_collection_files(&self.config.vault_dir) {
-            if !all_col_paths.iter().any(|p| p.eq_ignore_ascii_case(&f.rel_path)) {
+            if !all_col_paths
+                .iter()
+                .any(|p| p.eq_ignore_ascii_case(&f.rel_path))
+            {
                 all_col_paths.push(f.rel_path);
             }
         }

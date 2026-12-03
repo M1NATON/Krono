@@ -21,7 +21,9 @@ fn print_usage() {
     eprintln!("Options:");
     eprintln!("  --vault <path>        Path to the Krono vault directory (required)");
     eprintln!("  --allow-dir <dir>     Allow access to a relative subfolder (repeatable)");
-    eprintln!("  --allow-all           Allow access to the entire vault (except .md.enc/.krono/.git)");
+    eprintln!(
+        "  --allow-all           Allow access to the entire vault (except .md.enc/.krono/.git)"
+    );
     eprintln!("  --allow-write         Enable the `append` write tool (disabled by default)");
     eprintln!("  -h, --help            Print this help message");
 }

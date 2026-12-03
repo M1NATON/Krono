@@ -1,7 +1,9 @@
 use crate::i18n::{strings, Lang};
 use crate::storage::index::SearchHit;
 use crate::storage::vault::read_note;
-use crate::ui::components::{focus_once, hairline_h, keycap_badge, reset_focus_gate, section_heading};
+use crate::ui::components::{
+    focus_once, hairline_h, keycap_badge, reset_focus_gate, section_heading,
+};
 use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::markdown_preview::EmbeddedNoteData;
 use crate::ui::motion::{anim_bool_eased, anim_value_smooth, with_alpha};
@@ -71,7 +73,10 @@ pub enum PaletteMode<'a> {
 
 pub fn parse_palette_mode(raw: &str) -> PaletteMode<'_> {
     let trimmed = raw.trim_start();
-    if let Some(rest) = trimmed.strip_prefix('>').or_else(|| trimmed.strip_prefix(':')) {
+    if let Some(rest) = trimmed
+        .strip_prefix('>')
+        .or_else(|| trimmed.strip_prefix(':'))
+    {
         PaletteMode::Commands(rest.trim())
     } else if let Some(rest) = trimmed.strip_prefix('@') {
         PaletteMode::Headings(rest.trim())
@@ -436,10 +441,12 @@ pub fn render_command_palette(
         ctx.data_mut(|d| d.insert_temp(sel_mem_id, *selected_idx));
         nav_moved = true;
     }
-    let ctrl_enter = !tag_popup_active
-        && ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Enter));
+    let ctrl_enter =
+        !tag_popup_active && ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Enter));
     let shift_enter = !tag_popup_active
-        && ctx.input(|i| i.modifiers.shift && !i.modifiers.command && i.key_pressed(egui::Key::Enter));
+        && ctx.input(|i| {
+            i.modifiers.shift && !i.modifiers.command && i.key_pressed(egui::Key::Enter)
+        });
     let enter_trigger = !tag_popup_active
         && !ctrl_enter
         && !shift_enter
@@ -1465,10 +1472,19 @@ mod tests {
 
     #[test]
     fn parse_palette_mode_recognizes_commands_headings_quick_task_and_default() {
-        assert_eq!(parse_palette_mode("> split"), PaletteMode::Commands("split"));
-        assert_eq!(parse_palette_mode(" :theme"), PaletteMode::Commands("theme"));
+        assert_eq!(
+            parse_palette_mode("> split"),
+            PaletteMode::Commands("split")
+        );
+        assert_eq!(
+            parse_palette_mode(" :theme"),
+            PaletteMode::Commands("theme")
+        );
         assert_eq!(parse_palette_mode("@Итоги"), PaletteMode::Headings("Итоги"));
-        assert_eq!(parse_palette_mode("+ Купить молоко"), PaletteMode::QuickTask("Купить молоко"));
+        assert_eq!(
+            parse_palette_mode("+ Купить молоко"),
+            PaletteMode::QuickTask("Купить молоко")
+        );
         assert_eq!(parse_palette_mode("+"), PaletteMode::QuickTask(""));
         assert_eq!(parse_palette_mode("#rust tag:work"), PaletteMode::All);
     }

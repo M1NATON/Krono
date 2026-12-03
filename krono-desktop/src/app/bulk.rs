@@ -35,7 +35,8 @@ impl KronoApp {
         if let Some(t) = initial_tag {
             self.tag_rename.old_tag = t;
         }
-        if !self.tag_rename.old_tag.trim().is_empty() && !self.tag_rename.new_tag.trim().is_empty() {
+        if !self.tag_rename.old_tag.trim().is_empty() && !self.tag_rename.new_tag.trim().is_empty()
+        {
             self.scan_tag_rename();
         } else {
             self.tag_rename.previews.clear();
@@ -316,7 +317,10 @@ impl KronoApp {
         self.tag_rename.open = false;
         let s = strings(self.config.language);
         self.push_toast(
-            format!("{} #{old_norm} → #{new_norm} ({updated_files})", s.toast_tag_renamed),
+            format!(
+                "{} #{old_norm} → #{new_norm} ({updated_files})",
+                s.toast_tag_renamed
+            ),
             ToastKind::Success,
         );
     }

@@ -130,7 +130,10 @@ impl VaultSandbox {
         }
 
         // For new files, verify the nearest existing ancestor stays inside canonical_vault.
-        let mut ancestor = target.parent().unwrap_or(&self.canonical_vault).to_path_buf();
+        let mut ancestor = target
+            .parent()
+            .unwrap_or(&self.canonical_vault)
+            .to_path_buf();
         while !ancestor.exists() {
             let Some(parent) = ancestor.parent() else {
                 break;
@@ -151,7 +154,10 @@ impl VaultSandbox {
         Ok((rel, target))
     }
 
-    fn collect_allowed_file_stamps(&self, folder: Option<&str>) -> Result<Vec<DiskNoteStamp>, String> {
+    fn collect_allowed_file_stamps(
+        &self,
+        folder: Option<&str>,
+    ) -> Result<Vec<DiskNoteStamp>, String> {
         if self.policy.is_fail_closed() {
             return Ok(Vec::new());
         }
@@ -331,7 +337,11 @@ impl VaultSandbox {
         }))
     }
 
-    fn match_disk_file(&self, rel_path: &str, parsed: &ParsedSearchQuery) -> Option<SearchResultItem> {
+    fn match_disk_file(
+        &self,
+        rel_path: &str,
+        parsed: &ParsedSearchQuery,
+    ) -> Option<SearchResultItem> {
         let (rel, canonical) = self.resolve_existing_read_path(rel_path).ok()?;
         if !matches_path_filters(&rel, &parsed.paths) {
             return None;
@@ -346,10 +356,7 @@ impl VaultSandbox {
         if !matches_tag_filters(tags, &parsed.tags, true) {
             return None;
         }
-        let status_str = doc
-            .frontmatter
-            .status
-            .map(|s| s.as_yaml_str().to_string());
+        let status_str = doc.frontmatter.status.map(|s| s.as_yaml_str().to_string());
         if !matches_status_filters(status_str.as_deref(), &parsed.statuses) {
             return None;
         }
@@ -646,11 +653,8 @@ mod tests {
 
     fn temp_vault() -> PathBuf {
         let id = TEST_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "krono_mcp_test_{}_{}",
-            std::process::id(),
-            id
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("krono_mcp_test_{}_{}", std::process::id(), id));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("notes")).unwrap();
         fs::create_dir_all(dir.join("notes-secret")).unwrap();
@@ -718,22 +722,45 @@ mod tests {
         .unwrap();
         conn.execute(
             "INSERT INTO notes VALUES (?1, ?2, ?3, ?4, ?5, 100, 0)",
-            rusqlite::params!["notes/plan.md", "План", "todo", "[\"work\",\"mcp\"]", "Локальный MCP"],
+            rusqlite::params![
+                "notes/plan.md",
+                "План",
+                "todo",
+                "[\"work\",\"mcp\"]",
+                "Локальный MCP"
+            ],
         )
         .unwrap();
         conn.execute(
             "INSERT INTO notes_fts VALUES (?1, ?2, ?3, ?4)",
-            rusqlite::params!["notes/plan.md", "План", "work mcp", "Локальный MCP сервер на stdio"],
+            rusqlite::params![
+                "notes/plan.md",
+                "План",
+                "work mcp",
+                "Локальный MCP сервер на stdio"
+            ],
         )
         .unwrap();
         conn.execute(
             "INSERT INTO notes VALUES (?1, ?2, ?3, ?4, ?5, 100, 1)",
-            rusqlite::params!["notes/secret.md.enc", "Secret", "todo", "[\"mcp\"]", "hidden"],
+            rusqlite::params![
+                "notes/secret.md.enc",
+                "Secret",
+                "todo",
+                "[\"mcp\"]",
+                "hidden"
+            ],
         )
         .unwrap();
         conn.execute(
             "INSERT INTO notes VALUES (?1, ?2, ?3, ?4, ?5, 100, 0)",
-            rusqlite::params!["notes-secret/private.md", "Private", "todo", "[\"mcp\"]", "outside"],
+            rusqlite::params![
+                "notes-secret/private.md",
+                "Private",
+                "todo",
+                "[\"mcp\"]",
+                "outside"
+            ],
         )
         .unwrap();
         drop(conn);

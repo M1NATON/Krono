@@ -192,7 +192,11 @@ fn current_disk_blob_sha(vault_dir: &Path, rel_path: &str) -> Option<String> {
     let full = crate::storage::vault::full_vault_path(vault_dir, rel_path).ok()?;
     let raw = fs::read(&full).ok()?;
     let is_bin = VaultFileKind::from_path(rel_path).is_some_and(VaultFileKind::is_binary);
-    let bytes = if is_bin { raw } else { normalize_lf_bytes(&raw) };
+    let bytes = if is_bin {
+        raw
+    } else {
+        normalize_lf_bytes(&raw)
+    };
     Some(git_blob_sha1(&bytes))
 }
 
@@ -271,7 +275,10 @@ pub(crate) fn apply_headers(req: ureq::Request, token: &str) -> ureq::Request {
     req.set("Authorization", &auth)
         .set("Accept", "application/vnd.github+json")
         .set("X-GitHub-Api-Version", "2022-11-28")
-        .set("User-Agent", concat!("Krono-Desktop/", env!("KRONO_APP_VERSION")))
+        .set(
+            "User-Agent",
+            concat!("Krono-Desktop/", env!("KRONO_APP_VERSION")),
+        )
 }
 
 pub(crate) fn format_ureq_err(err: ureq::Error, lang: Lang) -> String {
@@ -357,7 +364,9 @@ pub(crate) fn compute_case_collision_redirects(
 ) -> HashMap<String, String> {
     let mut seen_lower: HashMap<String, String> = HashMap::new();
     for p in surviving_local_paths {
-        seen_lower.entry(p.to_lowercase()).or_insert_with(|| p.clone());
+        seen_lower
+            .entry(p.to_lowercase())
+            .or_insert_with(|| p.clone());
     }
 
     let mut redirects = HashMap::new();
@@ -440,7 +449,9 @@ pub fn sync_with_github(
                 let (boot_path, boot_bytes) = if let Some((p, b)) = local_bytes.iter().next() {
                     (p.clone(), b.clone())
                 } else {
-                    let starter = b"---\ntitle: Welcome\nstatus: Todo\ntags: krono\n---\n\n# Krono Vault\n".to_vec();
+                    let starter =
+                        b"---\ntitle: Welcome\nstatus: Todo\ntags: krono\n---\n\n# Krono Vault\n"
+                            .to_vec();
                     let _ = write_note_bytes_atomic(vault_dir, "welcome.md", &starter);
                     local_hashes.insert("welcome.md".into(), git_blob_sha1(&starter));
                     local_bytes.insert("welcome.md".into(), starter.clone());
@@ -554,7 +565,8 @@ pub fn sync_with_github(
                     let raw = downloaded
                         .get(&remote_sha)
                         .ok_or_else(|| format!("missing downloaded blob {remote_sha}"))?;
-                    let is_bin = VaultFileKind::from_path(&path).is_some_and(VaultFileKind::is_binary);
+                    let is_bin =
+                        VaultFileKind::from_path(&path).is_some_and(VaultFileKind::is_binary);
                     let bytes = if is_bin {
                         raw.clone()
                     } else {
@@ -599,7 +611,8 @@ pub fn sync_with_github(
                     let raw = downloaded
                         .get(&remote_sha)
                         .ok_or_else(|| format!("missing downloaded blob {remote_sha}"))?;
-                    let is_bin = VaultFileKind::from_path(&path).is_some_and(VaultFileKind::is_binary);
+                    let is_bin =
+                        VaultFileKind::from_path(&path).is_some_and(VaultFileKind::is_binary);
                     let remote_bytes = if is_bin {
                         raw.clone()
                     } else {
@@ -636,8 +649,7 @@ pub fn sync_with_github(
         let mut did_remote_commit = false;
 
         if !push_queue.is_empty() || !delete_remote_queue.is_empty() {
-            let created_blobs =
-                upload_blobs_parallel(&agent, &api_base, &push_queue, token, lang)?;
+            let created_blobs = upload_blobs_parallel(&agent, &api_base, &push_queue, token, lang)?;
             pushed = created_blobs.len();
 
             let mut tree_entries: Vec<GhTreeUpdateEntry<'_>> = Vec::new();
@@ -668,9 +680,7 @@ pub fn sync_with_github(
                 .into_json()
                 .map_err(|e| e.to_string())?;
 
-            let commit_msg = format!(
-                "Krono sync (+{pushed} updated, -{deleted_remote} removed)"
-            );
+            let commit_msg = format!("Krono sync (+{pushed} updated, -{deleted_remote} removed)");
             let new_commit_url = format!("{api_base}/git/commits");
             let new_commit: GhShaResp = apply_headers(agent.post(&new_commit_url), token)
                 .send_json(GhCreateCommitReq {
@@ -683,11 +693,10 @@ pub fn sync_with_github(
                 .map_err(|e| e.to_string())?;
 
             let update_ref_url = format!("{api_base}/git/refs/heads/{encoded_branch}");
-            match apply_headers(agent.patch(&update_ref_url), token)
-                .send_json(GhUpdateRefReq {
-                    sha: &new_commit.sha,
-                    force: false,
-                }) {
+            match apply_headers(agent.patch(&update_ref_url), token).send_json(GhUpdateRefReq {
+                sha: &new_commit.sha,
+                force: false,
+            }) {
                 Ok(_) => {
                     final_head = new_commit.sha;
                     did_remote_commit = true;
@@ -927,7 +936,8 @@ mod tests {
         .unwrap_err();
         assert!(!err.is_empty());
 
-        let recovered = load_sync_checkpoint(&dir).expect("checkpoint must exist after partial step 7");
+        let recovered =
+            load_sync_checkpoint(&dir).expect("checkpoint must exist after partial step 7");
         assert_eq!(recovered.get("pushed.md"), Some(&pushed_sha));
         assert_eq!(recovered.get("ok_pulled.md"), Some(&pulled_sha));
 
@@ -941,7 +951,10 @@ mod tests {
 
         let next_plan = plan_sync(&recovered, &local, &remote);
         assert_eq!(next_plan.unchanged.get("pushed.md"), Some(&pushed_sha));
-        assert!(next_plan.ops.iter().all(|op| !matches!(op, SyncOp::Conflict { .. })));
+        assert!(next_plan
+            .ops
+            .iter()
+            .all(|op| !matches!(op, SyncOp::Conflict { .. })));
         assert!(next_plan.ops.iter().any(|op| matches!(
             op,
             SyncOp::Pull { path, remote_sha } if path == "remaining.md" && remote_sha == &missing_remote_sha
@@ -954,8 +967,7 @@ mod tests {
 
     #[test]
     fn user_edits_during_sync_preserve_local_and_save_conflict_copy() {
-        let dir =
-            std::env::temp_dir().join(format!("krono_sync_race_test_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("krono_sync_race_test_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
 

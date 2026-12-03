@@ -1,21 +1,17 @@
 use crate::i18n::{strings, Lang};
 use crate::ui::collection_gallery::record_matches_media_category;
-use crate::ui::components::{
-    hairline_h, icon_button,
-    secondary_button,
-};
+use crate::ui::components::{hairline_h, icon_button, secondary_button};
 use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::motion::{anim_bool_eased, with_alpha};
 use crate::ui::theme::{font_body, font_medium, font_mono, ThemePalette};
 use crate::ui::{LayoutClass, UiAction};
 use eframe::egui::{
-    self, pos2, vec2, Align, CursorIcon, Layout, Margin, Rect,
-    CornerRadius, Sense, Stroke, Ui,
+    self, pos2, vec2, Align, CornerRadius, CursorIcon, Layout, Margin, Rect, Sense, Stroke, Ui,
 };
 use krono_core::{
     collection::{
-        record_matches_min_number, record_matches_smart_filter, ColumnDef, ColumnType,
-        FieldValue, RecordItem,
+        record_matches_min_number, record_matches_smart_filter, ColumnDef, ColumnType, FieldValue,
+        RecordItem,
     },
     daily::SimpleDate,
     note::NoteMeta,
@@ -104,7 +100,10 @@ pub(super) fn render_custom_table(
     let avail_h = (ui.available_height() - 12.0).max(200.0);
     let base_title_w = state.title_col_width.clamp(120.0, 560.0);
     let ops_w = 64.0_f32;
-    let cols_sum: f32 = cols_snapshot.iter().map(|c| c.width.clamp(90.0, 560.0)).sum();
+    let cols_sum: f32 = cols_snapshot
+        .iter()
+        .map(|c| c.width.clamp(90.0, 560.0))
+        .sum();
     let base_total_w = base_title_w + ops_w + cols_sum;
     let extra_w = (ui.available_width() - base_total_w - 8.0).max(0.0);
     let title_w = base_title_w + extra_w;
@@ -168,12 +167,8 @@ pub(super) fn render_custom_table(
                             if cfg_hit {
                                 state.editing_column_id = Some(col.id.clone());
                             }
-                            let (cdx, cstop) = render_col_resize_handle(
-                                ui,
-                                p,
-                                ("ctbl_resz", &col.id),
-                                34.0,
-                            );
+                            let (cdx, cstop) =
+                                render_col_resize_handle(ui, p, ("ctbl_resz", &col.id), 34.0);
                             if cdx.abs() > 0.0 {
                                 col_width_delta = Some((ci, cdx));
                             }
@@ -258,16 +253,12 @@ pub(super) fn render_custom_table(
 
                                     ui.allocate_ui_with_layout(
                                         vec2(ops_w, 36.0),
-                                        Layout::centered_and_justified(egui::Direction::LeftToRight),
+                                        Layout::centered_and_justified(
+                                            egui::Direction::LeftToRight,
+                                        ),
                                         |ui| {
-                                            if icon_button(
-                                                ui,
-                                                p,
-                                                Icon::Trash,
-                                                s.delete_btn,
-                                                false,
-                                            )
-                                            .clicked()
+                                            if icon_button(ui, p, Icon::Trash, s.delete_btn, false)
+                                                .clicked()
                                             {
                                                 delete_rec_id = Some(rec.id.clone());
                                             }
@@ -357,7 +348,11 @@ fn render_col_resize_handle(
     if active {
         resp.clone().on_hover_cursor(CursorIcon::ResizeHorizontal);
     }
-    let dx = if resp.dragged() { resp.drag_delta().x } else { 0.0 };
+    let dx = if resp.dragged() {
+        resp.drag_delta().x
+    } else {
+        0.0
+    };
     (dx, resp.drag_stopped())
 }
 
@@ -413,7 +408,8 @@ fn render_table_header_cell(
     );
 
     if show_cfg {
-        let cfg_r = Rect::from_center_size(pos2(rect.right() - 14.0, rect.center().y), vec2(20.0, 20.0));
+        let cfg_r =
+            Rect::from_center_size(pos2(rect.right() - 14.0, rect.center().y), vec2(20.0, 20.0));
         let cfg_resp = ui.interact(cfg_r, resp.id.with("cfg"), Sense::click());
         draw_icon(
             ui.painter(),
@@ -510,7 +506,9 @@ fn render_mobile_custom_table(
                 } else {
                     format!("Item {}", state.doc.records.len() + 1)
                 };
-                state.doc.add_record(&title, None, chrono::Utc::now().timestamp());
+                state
+                    .doc
+                    .add_record(&title, None, chrono::Utc::now().timestamp());
                 dirty = true;
             }
         });
@@ -541,7 +539,11 @@ pub(super) fn render_inline_field_cell(
     let mut changed = false;
     match col.col_type {
         ColumnType::Text | ColumnType::Date => {
-            let mut val = rec.values.get(&col.id).map(FieldValue::as_text).unwrap_or_default();
+            let mut val = rec
+                .values
+                .get(&col.id)
+                .map(FieldValue::as_text)
+                .unwrap_or_default();
             let hint = if col.col_type == ColumnType::Date {
                 "YYYY-MM-DD"
             } else {
@@ -630,14 +632,24 @@ pub(super) fn render_inline_field_cell(
             }
         }
         ColumnType::Select => {
-            let cur = rec.values.get(&col.id).map(FieldValue::as_text).unwrap_or_default();
-            if let Some(next_id) = render_select_pill_picker(ui, p, lang, cell_id.with("sel"), col, &cur) {
+            let cur = rec
+                .values
+                .get(&col.id)
+                .map(FieldValue::as_text)
+                .unwrap_or_default();
+            if let Some(next_id) =
+                render_select_pill_picker(ui, p, lang, cell_id.with("sel"), col, &cur)
+            {
                 rec.values.insert(col.id.clone(), FieldValue::Text(next_id));
                 changed = true;
             }
         }
         ColumnType::NoteLink => {
-            let cur = rec.values.get(&col.id).map(FieldValue::as_text).unwrap_or_default();
+            let cur = rec
+                .values
+                .get(&col.id)
+                .map(FieldValue::as_text)
+                .unwrap_or_default();
             if let Some(next_val) = render_note_link_picker(
                 ui,
                 p,

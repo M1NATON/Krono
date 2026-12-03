@@ -9,13 +9,10 @@ use crate::sync::{
     tmdb::{
         spawn_discover_by_genres, spawn_fetch_details, spawn_fetch_recommendations,
         spawn_search_books, spawn_search_multi, BookSearchItem, DiscoverGenresReq, TmdbEvent,
-        TmdbMediaDetails,
-        TmdbMediaKind, TmdbSearchItem,
+        TmdbMediaDetails, TmdbMediaKind, TmdbSearchItem,
     },
 };
-use crate::ui::{
-    components::ToastKind, embedded_board::EmbeddedBoardAction, NavTarget, ViewMode,
-};
+use crate::ui::{components::ToastKind, embedded_board::EmbeddedBoardAction, NavTarget, ViewMode};
 use krono_core::{
     collection::{CollectionDoc, CollectionViewKind, ColumnDef, ColumnType, FieldValue},
     daily::parse_daily_note_path,
@@ -28,7 +25,12 @@ use krono_core::{
 use std::time::Instant;
 
 impl KronoApp {
-    pub(super) fn handle_send_task_to_board(&mut self, task_idx: usize, board_path: &str, move_task: bool) {
+    pub(super) fn handle_send_task_to_board(
+        &mut self,
+        task_idx: usize,
+        board_path: &str,
+        move_task: bool,
+    ) {
         let Some(note_path) = self.selected_path.clone() else {
             return;
         };
@@ -63,9 +65,7 @@ impl KronoApp {
                 .and_then(|c| c.options.first())
                 .map(|o| o.id.clone())
         });
-        let stage_arg = stage_col
-            .as_deref()
-            .zip(first_opt.as_deref());
+        let stage_arg = stage_col.as_deref().zip(first_opt.as_deref());
         let rec_id = doc.add_record(&title, stage_arg, chrono::Utc::now().timestamp());
 
         let date_col = doc
@@ -144,9 +144,11 @@ impl KronoApp {
         }
 
         let s = strings(self.config.language);
-        self.push_toast(format!("{}: {}", s.task_sent_toast, board_title), ToastKind::Success);
+        self.push_toast(
+            format!("{}: {}", s.task_sent_toast, board_title),
+            ToastKind::Success,
+        );
     }
-
 
     pub(crate) fn open_collection(&mut self, rel_path: &str) {
         if let Some(prev_path) = self.active_collection.path.clone() {
@@ -206,7 +208,11 @@ impl KronoApp {
         }
         let kind = VaultFileKind::from_path(&rel_path).unwrap_or(VaultFileKind::Board);
         let _write_guard = self.watcher.scoped_write();
-        match save_collection(&self.config.vault_dir, &rel_path, &self.active_collection.doc) {
+        match save_collection(
+            &self.config.vault_dir,
+            &rel_path,
+            &self.active_collection.doc,
+        ) {
             Ok((modified, size)) => {
                 self.active_collection.modified = modified;
                 self.active_collection.dirty = false;
@@ -228,14 +234,20 @@ impl KronoApp {
         }
     }
 
-    pub(super) fn create_and_open_collection(&mut self, title: &str, view_kind: CollectionViewKind) {
+    pub(super) fn create_and_open_collection(
+        &mut self,
+        title: &str,
+        view_kind: CollectionViewKind,
+    ) {
         self.flush_unsaved_documents();
         let existing = self.existing_paths_set();
         let _write_guard = self.watcher.scoped_write();
         let is_ru = self.config.language == Lang::Ru;
         match create_collection(&self.config.vault_dir, title, view_kind, is_ru, &existing) {
             Ok((rel_path, kind, doc, modified, size)) => {
-                let _ = self.index.upsert_collection(&rel_path, kind, &doc, modified, size);
+                let _ = self
+                    .index
+                    .upsert_collection(&rel_path, kind, &doc, modified, size);
                 self.reload_index_caches();
                 self.active_collection.path = Some(rel_path.clone());
                 self.active_collection.active_view = doc.default_view;
@@ -263,7 +275,11 @@ impl KronoApp {
         let copy_rel = conflict_path(&sel, &ts);
         let kind = VaultFileKind::from_path(&copy_rel).unwrap_or(VaultFileKind::Board);
         let _write_guard = self.watcher.scoped_write();
-        match save_collection(&self.config.vault_dir, &copy_rel, &self.active_collection.doc) {
+        match save_collection(
+            &self.config.vault_dir,
+            &copy_rel,
+            &self.active_collection.doc,
+        ) {
             Ok((modified, size)) => {
                 let _ = self.index.upsert_collection(
                     &copy_rel,
@@ -281,7 +297,6 @@ impl KronoApp {
         }
     }
 
-
     pub(super) fn refresh_embedded_boards(&mut self) {
         self.embedded_boards.clear();
         let targets = extract_embedded_boards(&self.current_doc.body);
@@ -294,8 +309,11 @@ impl KronoApp {
                     c.kind == VaultFileKind::Board
                         && (c.path.to_lowercase() == norm_t
                             || c.path.to_lowercase().ends_with(&format!("/{norm_t}"))
-                            || vault_file_stem(&c.path).eq_ignore_ascii_case(vault_file_stem(&norm_t))
-                            || c.title.trim().eq_ignore_ascii_case(vault_file_stem(&norm_t)))
+                            || vault_file_stem(&c.path)
+                                .eq_ignore_ascii_case(vault_file_stem(&norm_t))
+                            || c.title
+                                .trim()
+                                .eq_ignore_ascii_case(vault_file_stem(&norm_t)))
                 })
                 .map(|c| c.path.clone())
                 .unwrap_or_else(|| target.trim().replace('\\', "/"));
@@ -309,7 +327,6 @@ impl KronoApp {
             }
         }
     }
-
 
     pub(super) fn create_linked_board_for_current_note(&mut self) {
         let Some(note_path) = self.selected_path.clone() else {
@@ -359,7 +376,11 @@ impl KronoApp {
                 {
                     if doc.records.is_empty() {
                         doc.add_record(
-                            if is_ru { "Первая задача" } else { "First task" },
+                            if is_ru {
+                                "Первая задача"
+                            } else {
+                                "First task"
+                            },
                             None,
                             chrono::Utc::now().timestamp(),
                         );
@@ -369,7 +390,8 @@ impl KronoApp {
                             .values
                             .insert(nl_col_id, FieldValue::Text(note_path.clone()));
                     }
-                    if let Ok((m2, s2)) = save_collection(&self.config.vault_dir, &board_path, &doc) {
+                    if let Ok((m2, s2)) = save_collection(&self.config.vault_dir, &board_path, &doc)
+                    {
                         modified = m2;
                         size = s2;
                     }
@@ -387,7 +409,9 @@ impl KronoApp {
                 if !self.current_doc.body.trim_end().is_empty() {
                     self.current_doc.body.push('\n');
                 }
-                self.current_doc.body.push_str(&format!("{heading}\n{embed}\n"));
+                self.current_doc
+                    .body
+                    .push_str(&format!("{heading}\n{embed}\n"));
                 self.save_current_note();
                 self.reload_index_caches();
                 self.refresh_document_derivations();
@@ -486,9 +510,13 @@ impl KronoApp {
                         if let Ok((modified, size)) =
                             save_collection(&self.config.vault_dir, &board_path, &doc)
                         {
-                            let _ = self
-                                .index
-                                .upsert_collection(&board_path, kind, &doc, modified, size);
+                            let _ = self.index.upsert_collection(
+                                &board_path,
+                                kind,
+                                &doc,
+                                modified,
+                                size,
+                            );
                             self.sync_saved_embedded_board_into_editors(
                                 &board_path,
                                 &doc,
@@ -516,9 +544,13 @@ impl KronoApp {
                             if let Ok((modified, size)) =
                                 save_collection(&self.config.vault_dir, &board_path, &doc)
                             {
-                                let _ = self
-                                    .index
-                                    .upsert_collection(&board_path, kind, &doc, modified, size);
+                                let _ = self.index.upsert_collection(
+                                    &board_path,
+                                    kind,
+                                    &doc,
+                                    modified,
+                                    size,
+                                );
                                 self.sync_saved_embedded_board_into_editors(
                                     &board_path,
                                     &doc,
@@ -545,9 +577,13 @@ impl KronoApp {
                                 if let Ok((modified, size)) =
                                     save_collection(&self.config.vault_dir, &board_path, &doc)
                                 {
-                                    let _ = self
-                                        .index
-                                        .upsert_collection(&board_path, kind, &doc, modified, size);
+                                    let _ = self.index.upsert_collection(
+                                        &board_path,
+                                        kind,
+                                        &doc,
+                                        modified,
+                                        size,
+                                    );
                                     self.sync_saved_embedded_board_into_editors(
                                         &board_path,
                                         &doc,
@@ -573,9 +609,13 @@ impl KronoApp {
                         if let Ok((modified, size)) =
                             save_collection(&self.config.vault_dir, &board_path, &doc)
                         {
-                            let _ = self
-                                .index
-                                .upsert_collection(&board_path, kind, &doc, modified, size);
+                            let _ = self.index.upsert_collection(
+                                &board_path,
+                                kind,
+                                &doc,
+                                modified,
+                                size,
+                            );
                             self.sync_saved_embedded_board_into_editors(
                                 &board_path,
                                 &doc,
@@ -651,7 +691,9 @@ impl KronoApp {
         ) {
             Ok((new_rel_path, new_doc, modified, size)) => {
                 self.last_local_save_at = Some(Instant::now());
-                let _ = self.index.upsert_note(&new_rel_path, &new_doc, modified, size);
+                let _ = self
+                    .index
+                    .upsert_note(&new_rel_path, &new_doc, modified, size);
 
                 // Ensure collection has a NoteLink column and populate it for this record
                 let note_link_col_id = if let Some(col) = self
@@ -817,7 +859,9 @@ impl KronoApp {
         ) {
             Ok((new_rel_path, new_doc, modified, size)) => {
                 self.last_local_save_at = Some(Instant::now());
-                let _ = self.index.upsert_note(&new_rel_path, &new_doc, modified, size);
+                let _ = self
+                    .index
+                    .upsert_note(&new_rel_path, &new_doc, modified, size);
 
                 let note_link_col_id = if let Some(col) = self
                     .active_collection
@@ -846,10 +890,8 @@ impl KronoApp {
                     .iter_mut()
                     .find(|r| r.id == record_id)
                 {
-                    rec.values.insert(
-                        note_link_col_id,
-                        FieldValue::Text(new_rel_path.clone()),
-                    );
+                    rec.values
+                        .insert(note_link_col_id, FieldValue::Text(new_rel_path.clone()));
                 }
                 self.active_collection.dirty = true;
                 self.active_collection.editing_record_id = None;
@@ -872,7 +914,11 @@ impl KronoApp {
             match ev {
                 TmdbEvent::Search { query, result } => {
                     if query != self.active_collection.tmdb_ui.last_dispatched_query
-                        && !self.active_collection.tmdb_ui.last_dispatched_query.is_empty()
+                        && !self
+                            .active_collection
+                            .tmdb_ui
+                            .last_dispatched_query
+                            .is_empty()
                     {
                         continue;
                     }
@@ -1013,14 +1059,18 @@ impl KronoApp {
             })
             .collect();
         seeds.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
-        let seed_pairs: Vec<(TmdbMediaKind, String)> =
-            seeds.into_iter().take(5).map(|(_, k, id)| (k, id)).collect();
+        let seed_pairs: Vec<(TmdbMediaKind, String)> = seeds
+            .into_iter()
+            .take(5)
+            .map(|(_, k, id)| (k, id))
+            .collect();
 
         if seed_pairs.is_empty() {
             let s = strings(self.config.language);
             self.active_collection.tmdb_ui.recs_busy = false;
             self.active_collection.tmdb_ui.recs_results.clear();
-            self.active_collection.tmdb_ui.recs_error = Some(s.tmdb_recs_need_high_rating.to_string());
+            self.active_collection.tmdb_ui.recs_error =
+                Some(s.tmdb_recs_need_high_rating.to_string());
             return;
         }
 
@@ -1039,7 +1089,12 @@ impl KronoApp {
     pub(super) fn start_book_search(&mut self, ctx: &eframe::egui::Context, query: String) {
         self.active_collection.tmdb_ui.book_search_busy = true;
         self.active_collection.tmdb_ui.book_search_error = None;
-        spawn_search_books(ctx.clone(), self.tmdb_tx.clone(), query, self.config.language);
+        spawn_search_books(
+            ctx.clone(),
+            self.tmdb_tx.clone(),
+            query,
+            self.config.language,
+        );
     }
 
     pub(super) fn insert_book_media_record(&mut self, item: BookSearchItem, status_opt: &str) {
@@ -1080,7 +1135,8 @@ impl KronoApp {
             rec.values
                 .insert("tmdb_id".into(), FieldValue::Text(item.external_id));
             if let Some(url) = item.cover_url {
-                rec.values.insert("poster_path".into(), FieldValue::Text(url));
+                rec.values
+                    .insert("poster_path".into(), FieldValue::Text(url));
             }
         }
         self.active_collection.dirty = true;
@@ -1144,7 +1200,8 @@ impl KronoApp {
                 FieldValue::Text(item.kind.as_select_opt().into()),
             );
             if let Some(year) = item.year {
-                rec.values.insert("year".into(), FieldValue::Number(year as f64));
+                rec.values
+                    .insert("year".into(), FieldValue::Number(year as f64));
             }
             if !details.genres.is_empty() {
                 let is_ru = self.config.language == Lang::Ru;
@@ -1160,10 +1217,8 @@ impl KronoApp {
                     }
                 }
                 if !norm_genres.is_empty() {
-                    rec.values.insert(
-                        "genres".into(),
-                        FieldValue::Text(norm_genres.join(", ")),
-                    );
+                    rec.values
+                        .insert("genres".into(), FieldValue::Text(norm_genres.join(", ")));
                 }
             }
             if !details.director.trim().is_empty() {
@@ -1175,7 +1230,8 @@ impl KronoApp {
             rec.values
                 .insert("tmdb_id".into(), FieldValue::Text(item.tmdb_id));
             if let Some(pp) = item.poster_path {
-                rec.values.insert("poster_path".into(), FieldValue::Text(pp));
+                rec.values
+                    .insert("poster_path".into(), FieldValue::Text(pp));
             }
             if !item.overview.trim().is_empty() {
                 rec.description = item.overview;
@@ -1184,7 +1240,10 @@ impl KronoApp {
         self.active_collection.dirty = true;
         self.save_current_collection();
         let s = strings(self.config.language);
-        self.push_toast(format!("{}: {}", s.tmdb_added_toast, item.title), ToastKind::Success);
+        self.push_toast(
+            format!("{}: {}", s.tmdb_added_toast, item.title),
+            ToastKind::Success,
+        );
     }
 
     pub(super) fn start_tmdb_similar(
@@ -1263,7 +1322,11 @@ impl KronoApp {
                 let found = self.collections.iter().find_map(|c| {
                     let t = c.title.to_lowercase();
                     let p = c.path.to_lowercase();
-                    if t.contains("кинотек") || t.contains("media library") || p.contains("media") || p.contains("кинотек") {
+                    if t.contains("кинотек")
+                        || t.contains("media library")
+                        || p.contains("media")
+                        || p.contains("кинотек")
+                    {
                         return Some(c.path.clone());
                     }
                     None

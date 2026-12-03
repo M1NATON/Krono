@@ -4,7 +4,7 @@ use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::motion::{anim_bool_eased, with_alpha};
 use crate::ui::theme::{font_medium, font_mono, ThemePalette};
 use eframe::egui::{
-    self, pos2, vec2, Color32, CursorIcon, Margin, Pos2, Rect, CornerRadius, Sense, Stroke,
+    self, pos2, vec2, Color32, CornerRadius, CursorIcon, Margin, Pos2, Rect, Sense, Stroke,
 };
 use krono_core::note::NoteMeta;
 
@@ -346,7 +346,11 @@ pub fn filter_slash_commands(
 ) -> Vec<SlashCommand> {
     let mut all = builtin_slash_commands(lang, trigger_ch);
     for (idx, snip) in custom_snippets.iter().enumerate() {
-        let trig = snip.trigger.trim().trim_start_matches('/').trim_start_matches('\\');
+        let trig = snip
+            .trigger
+            .trim()
+            .trim_start_matches('/')
+            .trim_start_matches('\\');
         if trig.is_empty() || snip.content.is_empty() {
             continue;
         }
@@ -567,7 +571,8 @@ pub fn handle_auto_pair(
 
     let prev_ch = new_body[..ch_byte].chars().next_back();
     let next_ch = new_body[next_byte..].chars().next();
-    let at_word_end = next_ch.is_none_or(|c| c.is_whitespace() || matches!(c, ')' | ']' | '.' | ',' | ':' | ';'));
+    let at_word_end =
+        next_ch.is_none_or(|c| c.is_whitespace() || matches!(c, ')' | ']' | '.' | ',' | ':' | ';'));
 
     match typed {
         '[' => {
@@ -651,7 +656,10 @@ pub fn render_assist_popup(
     let visible_rows = count.min(7);
     let est_h = (visible_rows as f32) * 34.0 + 30.0;
 
-    let mut pos_x = anchor_pos.x.clamp(screen.left() + 12.0, (screen.right() - popup_w - 12.0).max(screen.left() + 12.0));
+    let mut pos_x = anchor_pos.x.clamp(
+        screen.left() + 12.0,
+        (screen.right() - popup_w - 12.0).max(screen.left() + 12.0),
+    );
     let below_y = anchor_pos.y + 4.0;
     let mut pos_y = if below_y + est_h <= screen.bottom() - 16.0 {
         below_y
@@ -668,10 +676,18 @@ pub fn render_assist_popup(
 
     let header_title = match trigger {
         AssistTrigger::Slash { .. } => {
-            if lang == Lang::Ru { "Вставить блок" } else { "Insert block" }
+            if lang == Lang::Ru {
+                "Вставить блок"
+            } else {
+                "Insert block"
+            }
         }
         AssistTrigger::WikiLink { .. } => {
-            if lang == Lang::Ru { "Связать с заметкой" } else { "Link to note" }
+            if lang == Lang::Ru {
+                "Связать с заметкой"
+            } else {
+                "Link to note"
+            }
         }
     };
 
@@ -735,7 +751,8 @@ pub fn render_assist_popup(
                                             font_mono(10.5),
                                             p.text_muted,
                                         );
-                                        let label_max_w = (inner_w - hint_g.size().x - 42.0).max(80.0);
+                                        let label_max_w =
+                                            (inner_w - hint_g.size().x - 42.0).max(80.0);
                                         let mut job = egui::text::LayoutJob::single_section(
                                             cmd.label.clone(),
                                             egui::TextFormat {
@@ -752,12 +769,18 @@ pub fn render_assist_popup(
                                         };
                                         let lg = ui.fonts_mut(|f| f.layout_job(job));
                                         ui.painter().galley(
-                                            pos2(rect.left() + 31.0, rect.center().y - lg.size().y * 0.5),
+                                            pos2(
+                                                rect.left() + 31.0,
+                                                rect.center().y - lg.size().y * 0.5,
+                                            ),
                                             lg,
                                             p.text_primary,
                                         );
                                         ui.painter().galley(
-                                            pos2(rect.right() - 8.0 - hint_g.size().x, rect.center().y - hint_g.size().y * 0.5),
+                                            pos2(
+                                                rect.right() - 8.0 - hint_g.size().x,
+                                                rect.center().y - hint_g.size().y * 0.5,
+                                            ),
                                             hint_g,
                                             p.text_muted,
                                         );
@@ -768,7 +791,8 @@ pub fn render_assist_popup(
                                         if resp.on_hover_cursor(CursorIcon::PointingHand).clicked()
                                             || (accept_now && is_sel)
                                         {
-                                            result = Some(AssistPopupAction::AcceptSlash(cmd.clone()));
+                                            result =
+                                                Some(AssistPopupAction::AcceptSlash(cmd.clone()));
                                         }
                                     }
                                 }
@@ -790,7 +814,11 @@ pub fn render_assist_popup(
                                                 vec2(14.0, 14.0),
                                             ),
                                             Icon::Document,
-                                            if is_sel { p.accent_text } else { p.text_secondary },
+                                            if is_sel {
+                                                p.accent_text
+                                            } else {
+                                                p.text_secondary
+                                            },
                                         );
                                         let mut pjob = egui::text::LayoutJob::single_section(
                                             note.path.clone(),
@@ -825,7 +853,10 @@ pub fn render_assist_popup(
                                         };
                                         let tg = ui.fonts_mut(|f| f.layout_job(job));
                                         ui.painter().galley(
-                                            pos2(rect.left() + 31.0, rect.center().y - tg.size().y * 0.5),
+                                            pos2(
+                                                rect.left() + 31.0,
+                                                rect.center().y - tg.size().y * 0.5,
+                                            ),
                                             tg,
                                             p.text_primary,
                                         );
@@ -867,7 +898,12 @@ fn paint_popup_row_bg(
     selected: bool,
     idx: usize,
 ) {
-    let hov = anim_bool_eased(ctx, ui.make_persistent_id(("assist_row", idx)), resp.hovered(), 0.08);
+    let hov = anim_bool_eased(
+        ctx,
+        ui.make_persistent_id(("assist_row", idx)),
+        resp.hovered(),
+        0.08,
+    );
     let bg = if selected {
         p.bg_selected
     } else if hov > 0.01 {
@@ -916,7 +952,10 @@ mod tests {
             })
         );
         // Already closed [[Done]] after cursor shouldn't trigger
-        assert_eq!(detect_assist_trigger("[[Done]] hi", 11, '/', true, true), None);
+        assert_eq!(
+            detect_assist_trigger("[[Done]] hi", 11, '/', true, true),
+            None
+        );
     }
 
     #[test]

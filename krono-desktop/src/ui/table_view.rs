@@ -11,7 +11,7 @@ use crate::ui::{
     ViewMode,
 };
 use eframe::egui::{
-    self, pos2, vec2, Align, CursorIcon, Layout, Margin, Rect, CornerRadius, Sense, Stroke, Ui,
+    self, pos2, vec2, Align, CornerRadius, CursorIcon, Layout, Margin, Rect, Sense, Stroke, Ui,
 };
 use krono_core::{
     collection::CollectionViewKind,
@@ -114,7 +114,16 @@ pub fn render_table_view(
     if card_mode {
         render_mobile_cards(ui, p, lang, s, &filtered, &mut actions);
     } else {
-        render_desktop_table(ui, p, lang, s, &filtered, sort_mode, col_widths, &mut actions);
+        render_desktop_table(
+            ui,
+            p,
+            lang,
+            s,
+            &filtered,
+            sort_mode,
+            col_widths,
+            &mut actions,
+        );
     }
 
     actions
@@ -165,9 +174,7 @@ fn filter_and_sort_notes<'a>(
         TableSort::ModifiedDesc => filtered.sort_by_key(|a| std::cmp::Reverse(a.modified)),
         TableSort::ModifiedAsc => filtered.sort_by_key(|a| a.modified),
         TableSort::TitleAsc => filtered.sort_by_key(|a| a.title.to_lowercase()),
-        TableSort::TitleDesc => {
-            filtered.sort_by_key(|a| std::cmp::Reverse(a.title.to_lowercase()))
-        }
+        TableSort::TitleDesc => filtered.sort_by_key(|a| std::cmp::Reverse(a.title.to_lowercase())),
         TableSort::StatusAsc => filtered.sort_by(|a, b| {
             a.status
                 .map_or(3, NoteStatus::sort_rank)
@@ -254,7 +261,11 @@ fn render_status_chips(
     ];
     for &(opt, lbl) in status_opts {
         let active = *status_filter == opt;
-        let fg_rest = if active { p.text_primary } else { p.text_secondary };
+        let fg_rest = if active {
+            p.text_primary
+        } else {
+            p.text_secondary
+        };
         let g = ui
             .painter()
             .layout_no_wrap(lbl.to_string(), font_medium(12.0), fg_rest);
@@ -270,7 +281,9 @@ fn render_status_chips(
             Stroke::new(
                 1.0_f32,
                 lerp_color(p.border_hairline, p.border_strong, sel_t.max(hov * 0.6)),
-            ), egui::StrokeKind::Inside);
+            ),
+            egui::StrokeKind::Inside,
+        );
         ui.painter().galley(
             pos2(
                 rect.center().x - g.size().x * 0.5,
@@ -299,7 +312,11 @@ fn render_sort_pills(ui: &mut Ui, p: &ThemePalette, s: &Strings, sort_mode: &mut
             .color(p.text_muted),
     );
     for (asc_mode, desc_mode, lbl) in [
-        (TableSort::ModifiedAsc, TableSort::ModifiedDesc, s.sort_modified),
+        (
+            TableSort::ModifiedAsc,
+            TableSort::ModifiedDesc,
+            s.sort_modified,
+        ),
         (TableSort::TitleAsc, TableSort::TitleDesc, s.sort_title),
         (TableSort::StatusAsc, TableSort::StatusDesc, s.sort_status),
     ] {
@@ -411,9 +428,9 @@ fn render_desktop_toolbar(
                 ] {
                     let active = *sort_mode == mode;
                     let fg_rest = if active { p.text_primary } else { p.text_muted };
-                    let g = ui
-                        .painter()
-                        .layout_no_wrap(lbl.to_string(), font_medium(12.0), fg_rest);
+                    let g =
+                        ui.painter()
+                            .layout_no_wrap(lbl.to_string(), font_medium(12.0), fg_rest);
                     let (rect, resp) =
                         ui.allocate_exact_size(vec2(g.size().x + 14.0, 24.0), Sense::click());
                     let hov = anim_bool_eased(ui.ctx(), resp.id.with("hov"), resp.hovered(), 0.10);
@@ -421,8 +438,11 @@ fn render_desktop_toolbar(
                     let fill_t = sel_t.max(hov * 0.65);
                     if fill_t > 0.01 {
                         let bg = lerp_color(p.bg_hover, p.bg_selected, sel_t);
-                        ui.painter()
-                            .rect_filled(rect, CornerRadius::same(5), with_alpha(bg, fill_t));
+                        ui.painter().rect_filled(
+                            rect,
+                            CornerRadius::same(5),
+                            with_alpha(bg, fill_t),
+                        );
                     }
                     ui.painter().galley(
                         pos2(
@@ -592,7 +612,8 @@ fn render_desktop_table(
                 0.0
             };
             let col_mod = col_widths.modified.clamp(84.0, 240.0);
-            let base_sum = base_name + col_status + base_tags + base_path + col_mod + col_del + 16.0;
+            let base_sum =
+                base_name + col_status + base_tags + base_path + col_mod + col_del + 16.0;
             let extra = (avail_w - base_sum).max(0.0);
             let (col_name, col_tags, col_path) = if show_path {
                 (
@@ -643,8 +664,9 @@ fn render_desktop_table(
                                 TableSort::StatusAsc
                             };
                         }
-                        col_widths.status = (col_widths.status + resize_handle(ui, p, "ntbl_status"))
-                            .clamp(100.0, 320.0);
+                        col_widths.status = (col_widths.status
+                            + resize_handle(ui, p, "ntbl_status"))
+                        .clamp(100.0, 320.0);
 
                         let tg_ind = match *sort_mode {
                             TableSort::TagsAsc => Some("↑"),
@@ -679,8 +701,9 @@ fn render_desktop_table(
                                 TableSort::ModifiedDesc
                             };
                         }
-                        col_widths.modified = (col_widths.modified + resize_handle(ui, p, "ntbl_mod"))
-                            .clamp(84.0, 240.0);
+                        col_widths.modified = (col_widths.modified
+                            + resize_handle(ui, p, "ntbl_mod"))
+                        .clamp(84.0, 240.0);
 
                         let _ = ui.allocate_exact_size(vec2(col_del, 18.0), Sense::hover());
                     });
@@ -806,14 +829,8 @@ fn render_desktop_table(
                                     });
 
                                     in_cell(ui, col_del, 26.0, |ui| {
-                                        if icon_button(
-                                            ui,
-                                            p,
-                                            Icon::Trash,
-                                            s.delete_btn,
-                                            false,
-                                        )
-                                        .clicked()
+                                        if icon_button(ui, p, Icon::Trash, s.delete_btn, false)
+                                            .clicked()
                                         {
                                             actions
                                                 .push(UiAction::RequestDelete(note.path.clone()));
@@ -860,7 +877,10 @@ fn col_header(
         },
     );
     ui.painter().galley(
-        pos2(cell_rect.left() + 2.0, cell_rect.center().y - g.size().y * 0.5),
+        pos2(
+            cell_rect.left() + 2.0,
+            cell_rect.center().y - g.size().y * 0.5,
+        ),
         g,
         p.text_muted,
     );
@@ -876,7 +896,10 @@ fn resize_handle(ui: &mut Ui, p: &ThemePalette, id_key: &str) -> f32 {
             pos2(rect.center().x, rect.top() + 2.0),
             pos2(rect.center().x, rect.bottom() - 2.0),
         ],
-        Stroke::new(if active { 2.0_f32 } else { 1.0_f32 }, if active { p.accent } else { p.border_hairline }),
+        Stroke::new(
+            if active { 2.0_f32 } else { 1.0_f32 },
+            if active { p.accent } else { p.border_hairline },
+        ),
     );
     if active {
         resp.clone().on_hover_cursor(CursorIcon::ResizeHorizontal);

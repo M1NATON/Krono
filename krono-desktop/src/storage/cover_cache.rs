@@ -87,11 +87,8 @@ impl CoverCache {
             self.pending.remove(&res.key);
             match res.image {
                 Ok(img) => {
-                    let tex = ctx.load_texture(
-                        format!("cover:{}", res.key),
-                        img,
-                        TextureOptions::LINEAR,
-                    );
+                    let tex =
+                        ctx.load_texture(format!("cover:{}", res.key), img, TextureOptions::LINEAR);
                     self.textures.insert(res.key, tex);
                 }
                 Err(_) => {
@@ -132,10 +129,7 @@ impl CoverCache {
     }
 }
 
-fn worker_loop(
-    rx: Arc<Mutex<mpsc::Receiver<CoverJob>>>,
-    tx: mpsc::Sender<CoverResult>,
-) {
+fn worker_loop(rx: Arc<Mutex<mpsc::Receiver<CoverJob>>>, tx: mpsc::Sender<CoverResult>) {
     let agent = ureq::AgentBuilder::new()
         .timeout(Duration::from_secs(8))
         .build();
@@ -261,7 +255,9 @@ mod tests {
         );
         assert_eq!(
             resolve_poster_source("https://example.com/poster.png"),
-            Some(ResolvedSource::Http("https://example.com/poster.png".into()))
+            Some(ResolvedSource::Http(
+                "https://example.com/poster.png".into()
+            ))
         );
         assert_eq!(
             resolve_poster_source("assets/cover.jpg"),

@@ -1,4 +1,5 @@
 use crate::i18n::{status_label, strings, Lang, Strings};
+use crate::ui::board_dnd::{BoardDndState, ColumnGeometry};
 use crate::ui::components::{
     focus_once, icon_button, normalize_tag_input, primary_button, reset_focus_gate,
     secondary_button, status_pill_picker, styled_text_input, tag_autocomplete_input, tag_chip,
@@ -8,12 +9,11 @@ use crate::ui::motion::{anim_bool_eased, anim_value_smooth, lerp_color, with_alp
 use crate::ui::theme::{
     font_body, font_medium, font_mono, font_semibold, font_serif_bold, ThemePalette,
 };
-use crate::ui::board_dnd::{BoardDndState, ColumnGeometry};
 use crate::ui::{
     note_matches_tag_filters, BoardSort, LayoutClass, TagFilterMode, UiAction, ViewMode,
 };
 use eframe::egui::{
-    self, pos2, vec2, Align, Color32, CursorIcon, Layout, Margin, Order, Rect, CornerRadius, Sense,
+    self, pos2, vec2, Align, Color32, CornerRadius, CursorIcon, Layout, Margin, Order, Rect, Sense,
     Stroke, Ui,
 };
 use krono_core::{
@@ -71,11 +71,41 @@ pub fn render_board_view(
                 }
 
                 let sort_lbl = match *board_sort {
-                    BoardSort::Manual => if lang == Lang::Ru { "Порядок: Ручной" } else { "Order: Manual" },
-                    BoardSort::ModifiedDesc => if lang == Lang::Ru { "Дата ↓" } else { "Date ↓" },
-                    BoardSort::ModifiedAsc => if lang == Lang::Ru { "Дата ↑" } else { "Date ↑" },
-                    BoardSort::TitleAsc => if lang == Lang::Ru { "Название ↑" } else { "Title ↑" },
-                    BoardSort::TitleDesc => if lang == Lang::Ru { "Название ↓" } else { "Title ↓" },
+                    BoardSort::Manual => {
+                        if lang == Lang::Ru {
+                            "Порядок: Ручной"
+                        } else {
+                            "Order: Manual"
+                        }
+                    }
+                    BoardSort::ModifiedDesc => {
+                        if lang == Lang::Ru {
+                            "Дата ↓"
+                        } else {
+                            "Date ↓"
+                        }
+                    }
+                    BoardSort::ModifiedAsc => {
+                        if lang == Lang::Ru {
+                            "Дата ↑"
+                        } else {
+                            "Date ↑"
+                        }
+                    }
+                    BoardSort::TitleAsc => {
+                        if lang == Lang::Ru {
+                            "Название ↑"
+                        } else {
+                            "Title ↑"
+                        }
+                    }
+                    BoardSort::TitleDesc => {
+                        if lang == Lang::Ru {
+                            "Название ↓"
+                        } else {
+                            "Title ↓"
+                        }
+                    }
                 };
                 if secondary_button(ui, p, Some(Icon::Filter), sort_lbl).clicked() {
                     *board_sort = match *board_sort {
@@ -126,9 +156,7 @@ pub fn render_board_view(
             BoardSort::ModifiedDesc => list.sort_by_key(|a| std::cmp::Reverse(a.modified)),
             BoardSort::ModifiedAsc => list.sort_by_key(|a| a.modified),
             BoardSort::TitleAsc => list.sort_by_key(|a| a.title.to_lowercase()),
-            BoardSort::TitleDesc => {
-                list.sort_by_key(|a| std::cmp::Reverse(a.title.to_lowercase()))
-            }
+            BoardSort::TitleDesc => list.sort_by_key(|a| std::cmp::Reverse(a.title.to_lowercase())),
         }
     }
 
@@ -162,7 +190,10 @@ pub fn render_board_view(
     }
 
     let qa_top_id = egui::Id::unique("board_qa_at_top_st");
-    let mut qa_at_top = ui.ctx().data(|d| d.get_temp::<bool>(qa_top_id)).unwrap_or(false);
+    let mut qa_at_top = ui
+        .ctx()
+        .data(|d| d.get_temp::<bool>(qa_top_id))
+        .unwrap_or(false);
     if quick_add_status.is_none() {
         qa_at_top = false;
     }
@@ -184,8 +215,8 @@ pub fn render_board_view(
             let is_top_open = *quick_add_status == Some(status) && qa_at_top;
 
             let prev_col_rect = dnd.columns.get(&col_id).map(|c| c.drop_rect);
-            let col_ptr_inside = prev_col_rect
-                .is_some_and(|r| ptr_pos.is_some_and(|pt| r.contains(pt)));
+            let col_ptr_inside =
+                prev_col_rect.is_some_and(|r| ptr_pos.is_some_and(|pt| r.contains(pt)));
             let col_hov_t = anim_bool_eased(
                 col_ui.ctx(),
                 col_ui.make_persistent_id(("kboard_col_hov", status.sort_rank())),
@@ -243,7 +274,8 @@ pub fn render_board_view(
                             is_top_open,
                             hdr_alpha,
                         )
-                        .clicked() {
+                        .clicked()
+                        {
                             if is_top_open {
                                 *quick_add_status = None;
                                 qa_at_top = false;
@@ -287,10 +319,7 @@ pub fn render_board_view(
                     );
                     cui.add_space(8.0);
                 } else {
-                    reset_focus_gate(
-                        cui.ctx(),
-                        egui::Id::unique(("board_qa_foc", status, "top")),
-                    );
+                    reset_focus_gate(cui.ctx(), egui::Id::unique(("board_qa_foc", status, "top")));
                 }
 
                 let mut v_sa = egui::ScrollArea::vertical()
@@ -315,201 +344,193 @@ pub fn render_board_view(
                 let dnd_dragging = dnd.is_dragging();
 
                 let v_out = v_sa.show(cui, |ui| {
-                        ui.set_width(inner_w);
-                        let scroll_origin_y = ui.cursor().top();
-                        let others: Vec<(usize, &NoteMeta)> = items
-                            .iter()
-                            .copied()
-                            .enumerate()
-                            .filter(|(_, it)| dragged_id.as_deref() != Some(it.path.as_str()))
-                            .collect();
+                    ui.set_width(inner_w);
+                    let scroll_origin_y = ui.cursor().top();
+                    let others: Vec<(usize, &NoteMeta)> = items
+                        .iter()
+                        .copied()
+                        .enumerate()
+                        .filter(|(_, it)| dragged_id.as_deref() != Some(it.path.as_str()))
+                        .collect();
 
-                        let mut base_y = scroll_origin_y;
-                        for (_, it) in &others {
-                            let h = dnd.card_heights.get(&it.path).copied().unwrap_or(76.0);
-                            col_base_cards.push((it.path.clone(), base_y, h));
-                            base_y += h + 8.0;
+                    let mut base_y = scroll_origin_y;
+                    for (_, it) in &others {
+                        let h = dnd.card_heights.get(&it.path).copied().unwrap_or(76.0);
+                        col_base_cards.push((it.path.clone(), base_y, h));
+                        base_y += h + 8.0;
+                    }
+
+                    let others_len = others.len();
+                    for slot_idx in 0..=others_len {
+                        let gap_t = dnd.slot_gap_factor(&col_id, slot_idx);
+                        if gap_t > 0.01 {
+                            let (ph, _) = ui.allocate_exact_size(
+                                vec2(inner_w, (drag_h * gap_t).max(4.0)),
+                                Sense::hover(),
+                            );
+                            if dnd.is_active_target_slot(&col_id, slot_idx) {
+                                ui.painter().rect_filled(
+                                    ph,
+                                    CornerRadius::same(10),
+                                    with_alpha(p.accent, gap_t * 0.08),
+                                );
+                                let bar_y = ph.center().y;
+                                ui.painter().line_segment(
+                                    [
+                                        pos2(ph.left() + 12.0, bar_y),
+                                        pos2(ph.right() - 12.0, bar_y),
+                                    ],
+                                    Stroke::new(2.0_f32, with_alpha(p.accent, gap_t * 0.92)),
+                                );
+                                ui.painter().circle_filled(
+                                    pos2(ph.left() + 12.0, bar_y),
+                                    3.5 * gap_t,
+                                    with_alpha(p.accent, gap_t),
+                                );
+                                ui.painter().circle_filled(
+                                    pos2(ph.right() - 12.0, bar_y),
+                                    3.5 * gap_t,
+                                    with_alpha(p.accent, gap_t),
+                                );
+                            } else {
+                                ui.painter().rect_filled(
+                                    ph,
+                                    CornerRadius::same(10),
+                                    with_alpha(p.bg_elevated, gap_t * 0.24),
+                                );
+                                draw_dashed_board_rect(
+                                    ui.painter(),
+                                    ph,
+                                    10.0,
+                                    Stroke::new(
+                                        1.25_f32,
+                                        with_alpha(p.border_strong, gap_t * 0.52),
+                                    ),
+                                    6.0,
+                                    4.0,
+                                );
+                            }
+                            ui.add_space(10.0 * gap_t);
                         }
 
-                        let others_len = others.len();
-                        for slot_idx in 0..=others_len {
-                            let gap_t = dnd.slot_gap_factor(&col_id, slot_idx);
-                            if gap_t > 0.01 {
-                                let (ph, _) = ui.allocate_exact_size(
-                                    vec2(inner_w, (drag_h * gap_t).max(4.0)),
-                                    Sense::hover(),
-                                );
-                                if dnd.is_active_target_slot(&col_id, slot_idx) {
-                                    ui.painter().rect_filled(
-                                        ph,
-                                        CornerRadius::same(10),
-                                        with_alpha(p.accent, gap_t * 0.08),
-                                    );
-                                    let bar_y = ph.center().y;
-                                    ui.painter().line_segment(
-                                        [
-                                            pos2(ph.left() + 12.0, bar_y),
-                                            pos2(ph.right() - 12.0, bar_y),
-                                        ],
-                                        Stroke::new(2.0_f32, with_alpha(p.accent, gap_t * 0.92)),
-                                    );
-                                    ui.painter().circle_filled(
-                                        pos2(ph.left() + 12.0, bar_y),
-                                        3.5 * gap_t,
-                                        with_alpha(p.accent, gap_t),
-                                    );
-                                    ui.painter().circle_filled(
-                                        pos2(ph.right() - 12.0, bar_y),
-                                        3.5 * gap_t,
-                                        with_alpha(p.accent, gap_t),
-                                    );
-                                } else {
-                                    ui.painter().rect_filled(
-                                        ph,
-                                        CornerRadius::same(10),
-                                        with_alpha(p.bg_elevated, gap_t * 0.24),
-                                    );
-                                    draw_dashed_board_rect(
-                                        ui.painter(),
-                                        ph,
-                                        10.0,
-                                        Stroke::new(1.25_f32, with_alpha(p.border_strong, gap_t * 0.52)),
-                                        6.0,
-                                        4.0,
-                                    );
-                                }
-                                ui.add_space(10.0 * gap_t);
+                        if let Some(&(orig_idx, item)) = others.get(slot_idx) {
+                            let drag_id = ui.make_persistent_id(("kanban_card", &item.path));
+                            if hidden_id.as_deref() == Some(item.path.as_str()) {
+                                let h = dnd.card_heights.get(&item.path).copied().unwrap_or(drag_h);
+                                let (r, _) =
+                                    ui.allocate_exact_size(vec2(inner_w, h), Sense::hover());
+                                dnd.resolve_settling_rect(&item.path, r);
+                                ui.add_space(8.0);
+                                continue;
                             }
 
-                            if let Some(&(orig_idx, item)) = others.get(slot_idx) {
-                                let drag_id = ui.make_persistent_id(("kanban_card", &item.path));
-                                if hidden_id.as_deref() == Some(item.path.as_str()) {
-                                    let h = dnd.card_heights.get(&item.path).copied().unwrap_or(drag_h);
-                                    let (r, _) = ui.allocate_exact_size(vec2(inner_w, h), Sense::hover());
-                                    dnd.resolve_settling_rect(&item.path, r);
-                                    ui.add_space(8.0);
-                                    continue;
-                                }
+                            let card_top = ui.next_widget_position();
+                            let est_h = dnd.card_heights.get(&item.path).copied().unwrap_or(76.0);
+                            let est_rect =
+                                egui::Rect::from_min_size(card_top, vec2(inner_w, est_h));
+                            let is_hov = !dnd_active && ui.rect_contains_pointer(est_rect);
+                            let hov_t =
+                                anim_bool_eased(ui.ctx(), drag_id.with("hov"), is_hov, 0.11);
 
-                                let card_top = ui.next_widget_position();
-                                let est_h = dnd.card_heights.get(&item.path).copied().unwrap_or(76.0);
-                                let est_rect =
-                                    egui::Rect::from_min_size(card_top, vec2(inner_w, est_h));
-                                let is_hov = !dnd_active && ui.rect_contains_pointer(est_rect);
-                                let hov_t = anim_bool_eased(
-                                    ui.ctx(),
-                                    drag_id.with("hov"),
-                                    is_hov,
-                                    0.11,
-                                );
-
-                                let reorder_caps = if !is_sorted
-                                    && !dnd_active
-                                    && others_len > 1
-                                    && hov_t > 0.18
-                                {
-                                    Some((
-                                        slot_idx > 0,
-                                        slot_idx + 1 < others_len,
-                                        hov_t,
-                                    ))
+                            let reorder_caps =
+                                if !is_sorted && !dnd_active && others_len > 1 && hov_t > 0.18 {
+                                    Some((slot_idx > 0, slot_idx + 1 < others_len, hov_t))
                                 } else {
                                     None
                                 };
-                                let mut reord_hit = None;
-                                let inner_resp = paint_card_contents(
-                                    ui,
-                                    p,
-                                    item,
-                                    inner_w,
-                                    hov_t,
-                                    false,
-                                    reorder_caps,
-                                    &mut reord_hit,
-                                );
-                                dnd.card_heights
-                                    .insert(item.path.clone(), inner_resp.rect.height());
-
-                                if let Some(delta) = reord_hit {
-                                    actions.push(UiAction::ShiftNoteInBoard {
-                                        path: item.path.clone(),
-                                        delta,
-                                    });
-                                } else if !dnd_dragging {
-                                    let card_resp = ui.interact(
-                                        inner_resp.rect,
-                                        drag_id,
-                                        Sense::click_and_drag(),
-                                    );
-                                    if card_resp.hovered() {
-                                        card_resp.clone().on_hover_cursor(CursorIcon::Grab);
-                                    }
-                                    if card_resp.is_pointer_button_down_on()
-                                        && ui.input(|i| i.pointer.primary_pressed())
-                                    {
-                                        if let Some(press_pos) = ptr_pos {
-                                            dnd.try_begin_pending(
-                                                &item.path,
-                                                &col_id,
-                                                orig_idx,
-                                                inner_resp.rect,
-                                                press_pos,
-                                            );
-                                        }
-                                    }
-                                    if card_resp.clicked() {
-                                        actions.push(UiAction::OpenNote(item.path.clone()));
-                                        actions.push(UiAction::SetViewMode(ViewMode::Editor));
-                                    }
-                                }
-                                ui.add_space(8.0);
-                            }
-                        }
-
-                        if others_len == 0 && dnd_dragging && !dnd.is_target_col(&col_id) {
-                            let (hint_rect, _) =
-                                ui.allocate_exact_size(vec2(inner_w, 56.0), Sense::hover());
-                            ui.painter().rect_stroke(
-                                hint_rect,
-                                CornerRadius::same(8),
-                                Stroke::new(1.0_f32, with_alpha(p.accent, 0.65)), egui::StrokeKind::Inside);
-                            let g = ui.painter().layout_no_wrap(
-                                s.drop_here_hint.to_string(),
-                                font_body(12.0),
-                                p.accent_text,
-                            );
-                            ui.painter().galley(
-                                pos2(
-                                    hint_rect.center().x - g.size().x * 0.5,
-                                    hint_rect.center().y - g.size().y * 0.5,
-                                ),
-                                g,
-                                p.accent_text,
-                            );
-                            ui.add_space(6.0);
-                        }
-
-                        if !is_top_open {
-                            ui.add_space(2.0);
-                            render_quick_add_control(
+                            let mut reord_hit = None;
+                            let inner_resp = paint_card_contents(
                                 ui,
                                 p,
-                                lang,
-                                s,
-                                status,
+                                item,
                                 inner_w,
-                                "inline",
-                                quick_add_status,
-                                &mut qa_at_top,
-                                quick_add_title,
-                                quick_add_tags,
-                                quick_add_tag_input,
-                                available_tags,
-                                &mut actions,
+                                hov_t,
+                                false,
+                                reorder_caps,
+                                &mut reord_hit,
                             );
+                            dnd.card_heights
+                                .insert(item.path.clone(), inner_resp.rect.height());
+
+                            if let Some(delta) = reord_hit {
+                                actions.push(UiAction::ShiftNoteInBoard {
+                                    path: item.path.clone(),
+                                    delta,
+                                });
+                            } else if !dnd_dragging {
+                                let card_resp =
+                                    ui.interact(inner_resp.rect, drag_id, Sense::click_and_drag());
+                                if card_resp.hovered() {
+                                    card_resp.clone().on_hover_cursor(CursorIcon::Grab);
+                                }
+                                if card_resp.is_pointer_button_down_on()
+                                    && ui.input(|i| i.pointer.primary_pressed())
+                                {
+                                    if let Some(press_pos) = ptr_pos {
+                                        dnd.try_begin_pending(
+                                            &item.path,
+                                            &col_id,
+                                            orig_idx,
+                                            inner_resp.rect,
+                                            press_pos,
+                                        );
+                                    }
+                                }
+                                if card_resp.clicked() {
+                                    actions.push(UiAction::OpenNote(item.path.clone()));
+                                    actions.push(UiAction::SetViewMode(ViewMode::Editor));
+                                }
+                            }
+                            ui.add_space(8.0);
                         }
-                        ui.add_space(10.0);
-                    });
+                    }
+
+                    if others_len == 0 && dnd_dragging && !dnd.is_target_col(&col_id) {
+                        let (hint_rect, _) =
+                            ui.allocate_exact_size(vec2(inner_w, 56.0), Sense::hover());
+                        ui.painter().rect_stroke(
+                            hint_rect,
+                            CornerRadius::same(8),
+                            Stroke::new(1.0_f32, with_alpha(p.accent, 0.65)),
+                            egui::StrokeKind::Inside,
+                        );
+                        let g = ui.painter().layout_no_wrap(
+                            s.drop_here_hint.to_string(),
+                            font_body(12.0),
+                            p.accent_text,
+                        );
+                        ui.painter().galley(
+                            pos2(
+                                hint_rect.center().x - g.size().x * 0.5,
+                                hint_rect.center().y - g.size().y * 0.5,
+                            ),
+                            g,
+                            p.accent_text,
+                        );
+                        ui.add_space(6.0);
+                    }
+
+                    if !is_top_open {
+                        ui.add_space(2.0);
+                        render_quick_add_control(
+                            ui,
+                            p,
+                            lang,
+                            s,
+                            status,
+                            inner_w,
+                            "inline",
+                            quick_add_status,
+                            &mut qa_at_top,
+                            quick_add_title,
+                            quick_add_tags,
+                            quick_add_tag_input,
+                            available_tags,
+                            &mut actions,
+                        );
+                    }
+                    ui.add_space(10.0);
+                });
                 col_scroll_rect = v_out.inner_rect;
                 col_scroll_offset_y = v_out.state.clamped_offset().y;
             }
@@ -542,8 +563,7 @@ pub fn render_board_view(
                 0.12,
             );
             if drop_t > 0.01 {
-                col_frame.frame.stroke =
-                    Stroke::new(1.25_f32, with_alpha(dot_col, 0.55 * drop_t));
+                col_frame.frame.stroke = Stroke::new(1.25_f32, with_alpha(dot_col, 0.55 * drop_t));
                 col_frame.frame.fill = with_alpha(dot_col, 0.07 * drop_t);
             }
             col_frame.paint(col_ui);
@@ -597,10 +617,7 @@ fn render_mobile_tabbed_board(
 ) {
     let avail_w = ui.available_width().max(260.0);
     let statuses = NoteStatus::ALL;
-    let active_idx = statuses
-        .iter()
-        .position(|st| st == mobile_tab)
-        .unwrap_or(0);
+    let active_idx = statuses.iter().position(|st| st == mobile_tab).unwrap_or(0);
     let anim_idx = anim_value_smooth(
         ui.ctx(),
         ui.make_persistent_id("board_mobile_tab_glide"),
@@ -615,12 +632,17 @@ fn render_mobile_tabbed_board(
     ui.painter().rect_stroke(
         bar_rect,
         CornerRadius::same(8),
-        Stroke::new(1.0_f32, p.border_hairline), egui::StrokeKind::Inside);
+        Stroke::new(1.0_f32, p.border_hairline),
+        egui::StrokeKind::Inside,
+    );
 
     let pad = 3.0;
     let seg_w = ((bar_rect.width() - pad * 2.0) / 3.0).max(40.0);
     let pill_rect = egui::Rect::from_min_size(
-        pos2(bar_rect.left() + pad + anim_idx * seg_w, bar_rect.top() + pad),
+        pos2(
+            bar_rect.left() + pad + anim_idx * seg_w,
+            bar_rect.top() + pad,
+        ),
         vec2(seg_w, bar_rect.height() - pad * 2.0),
     );
     ui.painter()
@@ -628,11 +650,16 @@ fn render_mobile_tabbed_board(
     ui.painter().rect_stroke(
         pill_rect,
         CornerRadius::same(6),
-        Stroke::new(1.0_f32, p.border_subtle), egui::StrokeKind::Inside);
+        Stroke::new(1.0_f32, p.border_subtle),
+        egui::StrokeKind::Inside,
+    );
 
     for (idx, status) in statuses.into_iter().enumerate() {
         let tab_rect = egui::Rect::from_min_size(
-            pos2(bar_rect.left() + pad + idx as f32 * seg_w, bar_rect.top() + pad),
+            pos2(
+                bar_rect.left() + pad + idx as f32 * seg_w,
+                bar_rect.top() + pad,
+            ),
             vec2(seg_w, bar_rect.height() - pad * 2.0),
         );
         let resp = ui
@@ -656,11 +683,9 @@ fn render_mobile_tabbed_board(
             .painter()
             .layout_no_wrap(label_text.clone(), font_medium(11.5), text_col);
         if g.size().x + 18.0 > tab_rect.width() {
-            g = ui.painter().layout_no_wrap(
-                format!("{count}"),
-                font_medium(11.5),
-                text_col,
-            );
+            g = ui
+                .painter()
+                .layout_no_wrap(format!("{count}"), font_medium(11.5), text_col);
         }
         let total_w = 7.0 + 5.0 + g.size().x;
         let start_x = tab_rect.center().x - total_w * 0.5;
@@ -846,16 +871,31 @@ fn render_mobile_board_card(
 
 fn mobile_shift_btn(ui: &mut Ui, p: &ThemePalette, glyph: &str) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(22.0, 20.0), Sense::click());
-    let bg = if resp.hovered() { p.bg_hover } else { p.bg_elevated };
+    let bg = if resp.hovered() {
+        p.bg_hover
+    } else {
+        p.bg_elevated
+    };
     ui.painter().rect_filled(rect, CornerRadius::same(5), bg);
     ui.painter().rect_stroke(
         rect,
         CornerRadius::same(5),
-        Stroke::new(1.0_f32, p.border_hairline), egui::StrokeKind::Inside);
-    let fg = if resp.hovered() { p.text_primary } else { p.text_secondary };
-    let g = ui.painter().layout_no_wrap(glyph.to_string(), font_mono(11.0), fg);
+        Stroke::new(1.0_f32, p.border_hairline),
+        egui::StrokeKind::Inside,
+    );
+    let fg = if resp.hovered() {
+        p.text_primary
+    } else {
+        p.text_secondary
+    };
+    let g = ui
+        .painter()
+        .layout_no_wrap(glyph.to_string(), font_mono(11.0), fg);
     ui.painter().galley(
-        pos2(rect.center().x - g.size().x * 0.5, rect.center().y - g.size().y * 0.5),
+        pos2(
+            rect.center().x - g.size().x * 0.5,
+            rect.center().y - g.size().y * 0.5,
+        ),
         g,
         fg,
     );
@@ -979,12 +1019,7 @@ fn render_quick_add_control(
     } else {
         reset_focus_gate(ui.ctx(), qa_gate_id);
         let (add_rect, add_resp) = ui.allocate_exact_size(vec2(inner_w, 32.0), Sense::click());
-        let hov = anim_bool_eased(
-            ui.ctx(),
-            add_resp.id.with("hov"),
-            add_resp.hovered(),
-            0.10,
-        );
+        let hov = anim_bool_eased(ui.ctx(), add_resp.id.with("hov"), add_resp.hovered(), 0.10);
         if hov > 0.01 {
             ui.painter().rect_filled(
                 add_rect,
@@ -994,12 +1029,17 @@ fn render_quick_add_control(
             ui.painter().rect_stroke(
                 add_rect,
                 CornerRadius::same(8),
-                Stroke::new(1.0_f32, with_alpha(p.border_subtle, hov)), egui::StrokeKind::Inside);
+                Stroke::new(1.0_f32, with_alpha(p.border_subtle, hov)),
+                egui::StrokeKind::Inside,
+            );
         }
         let fg = lerp_color(p.text_muted, p.text_primary, hov);
         draw_icon(
             ui.painter(),
-            Rect::from_center_size(pos2(add_rect.left() + 14.0, add_rect.center().y), vec2(12.0, 12.0)),
+            Rect::from_center_size(
+                pos2(add_rect.left() + 14.0, add_rect.center().y),
+                vec2(12.0, 12.0),
+            ),
             Icon::Plus,
             fg,
         );
@@ -1014,10 +1054,7 @@ fn render_quick_add_control(
             g,
             fg,
         );
-        if add_resp
-            .on_hover_cursor(CursorIcon::PointingHand)
-            .clicked()
-        {
+        if add_resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
             *quick_add_status = Some(status);
             *qa_at_top = false;
             quick_add_title.clear();
@@ -1056,9 +1093,16 @@ fn paint_card_contents(
     };
     let frame = egui::Frame::NONE
         .fill(fill)
-        .stroke(Stroke::new(if floating { 1.5_f32 } else { 1.0_f32 }, border))
+        .stroke(Stroke::new(
+            if floating { 1.5_f32 } else { 1.0_f32 },
+            border,
+        ))
         .corner_radius(CornerRadius::same(10))
-        .shadow(if floating { p.shadow_floating } else { rest_shadow })
+        .shadow(if floating {
+            p.shadow_floating
+        } else {
+            rest_shadow
+        })
         .inner_margin(Margin::symmetric(14, 12));
 
     let content_w = (card_w - 28.0).max(80.0);
@@ -1146,9 +1190,12 @@ fn paint_card_contents(
                     ui.painter().rect_stroke(
                         backdrop,
                         CornerRadius::same(6),
-                        Stroke::new(1.0_f32, with_alpha(p.border_subtle, 0.75 * alpha)), egui::StrokeKind::Inside);
+                        Stroke::new(1.0_f32, with_alpha(p.border_subtle, 0.75 * alpha)),
+                        egui::StrokeKind::Inside,
+                    );
 
-                    for &(enabled, delta, lbl) in &[(can_down, 1isize, "↓"), (can_up, -1isize, "↑")] {
+                    for &(enabled, delta, lbl) in &[(can_down, 1isize, "↓"), (can_up, -1isize, "↑")]
+                    {
                         if !enabled {
                             continue;
                         }
@@ -1160,16 +1207,22 @@ fn paint_card_contents(
                             Sense::click(),
                         );
                         if bresp.hovered() {
-                            ui.painter().rect_filled(br, CornerRadius::same(4), p.accent_soft);
+                            ui.painter()
+                                .rect_filled(br, CornerRadius::same(4), p.accent_soft);
                         }
                         let fg = if bresp.hovered() {
                             p.accent_text
                         } else {
                             with_alpha(p.text_secondary, alpha)
                         };
-                        let g = ui.painter().layout_no_wrap(lbl.to_string(), font_mono(11.0), fg);
+                        let g = ui
+                            .painter()
+                            .layout_no_wrap(lbl.to_string(), font_mono(11.0), fg);
                         ui.painter().galley(
-                            pos2(br.center().x - g.size().x * 0.5, br.center().y - g.size().y * 0.5),
+                            pos2(
+                                br.center().x - g.size().x * 0.5,
+                                br.center().y - g.size().y * 0.5,
+                            ),
                             g,
                             fg,
                         );
@@ -1183,11 +1236,21 @@ fn paint_card_contents(
         })
         .response;
     if p.is_dark {
-        let sheen_alpha = if floating { 28 } else { (14.0 + 12.0 * hover_t) as u8 };
+        let sheen_alpha = if floating {
+            28
+        } else {
+            (14.0 + 12.0 * hover_t) as u8
+        };
         let r = resp.rect;
         ui.painter().line_segment(
-            [pos2(r.left() + 10.0, r.top() + 1.0), pos2(r.right() - 10.0, r.top() + 1.0)],
-            Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 255, 255, sheen_alpha)),
+            [
+                pos2(r.left() + 10.0, r.top() + 1.0),
+                pos2(r.right() - 10.0, r.top() + 1.0),
+            ],
+            Stroke::new(
+                1.0_f32,
+                Color32::from_rgba_unmultiplied(255, 255, 255, sheen_alpha),
+            ),
         );
     }
     resp
@@ -1240,10 +1303,22 @@ fn draw_dashed_board_rect(
     let r = rect.shrink(0.5);
     let ins = (rounding * 0.45).min(6.0);
     let edges = [
-        (pos2(r.left() + ins, r.top()), pos2(r.right() - ins, r.top())),
-        (pos2(r.right(), r.top() + ins), pos2(r.right(), r.bottom() - ins)),
-        (pos2(r.right() - ins, r.bottom()), pos2(r.left() + ins, r.bottom())),
-        (pos2(r.left(), r.bottom() - ins), pos2(r.left(), r.top() + ins)),
+        (
+            pos2(r.left() + ins, r.top()),
+            pos2(r.right() - ins, r.top()),
+        ),
+        (
+            pos2(r.right(), r.top() + ins),
+            pos2(r.right(), r.bottom() - ins),
+        ),
+        (
+            pos2(r.right() - ins, r.bottom()),
+            pos2(r.left() + ins, r.bottom()),
+        ),
+        (
+            pos2(r.left(), r.bottom() - ins),
+            pos2(r.left(), r.top() + ins),
+        ),
     ];
     let step = dash_len + gap_len;
     for (a, b) in edges {

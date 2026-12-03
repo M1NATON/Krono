@@ -2,8 +2,8 @@ use crate::i18n::{strings, Lang};
 use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::theme::{font_body, font_medium, ThemePalette};
 use eframe::egui::{
-    self, pos2, vec2, Align, Color32, CursorIcon, Layout, Margin, Rect, ResizeDirection,
-    CornerRadius, Sense, Stroke,
+    self, pos2, vec2, Align, Color32, CornerRadius, CursorIcon, Layout, Margin, Rect,
+    ResizeDirection, Sense, Stroke,
 };
 
 pub fn render_custom_titlebar(
@@ -72,22 +72,15 @@ pub fn render_custom_titlebar(
     let bar_resp = egui::Panel::top("krono_custom_titlebar")
         .show_separator_line(false)
         .exact_size(32.0)
-        .frame(
-            egui::Frame::NONE
-                .fill(p.bg_sidebar)
-                .inner_margin(Margin {
-                    left: 10,
-                    right: 0,
-                    top: 0,
-                    bottom: 0,
-                }),
-        )
+        .frame(egui::Frame::NONE.fill(p.bg_sidebar).inner_margin(Margin {
+            left: 10,
+            right: 0,
+            top: 0,
+            bottom: 0,
+        }))
         .show(ui, |ui| {
             let full_r = ui.max_rect();
-            let outer_r = Rect::from_min_max(
-                pos2(full_r.left() - 10.0, full_r.top()),
-                full_r.max,
-            );
+            let outer_r = Rect::from_min_max(pos2(full_r.left() - 10.0, full_r.top()), full_r.max);
             crate::ui::empty_state::paint_chrome_glass_overlay(ui, p, outer_r, true);
             ui.horizontal_centered(|ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
@@ -124,11 +117,9 @@ pub fn render_custom_titlebar(
                     } else {
                         format!("  ·  {sub_clip}")
                     };
-                    let sub_g = ui.painter().layout_no_wrap(
-                        sub_text,
-                        font_body(11.5),
-                        p.text_muted,
-                    );
+                    let sub_g =
+                        ui.painter()
+                            .layout_no_wrap(sub_text, font_body(11.5), p.text_muted);
                     let sx = title_x + title_g.size().x;
                     if sx + sub_g.size().x + 8.0 < drag_rect.right() {
                         ui.painter().galley(
@@ -194,9 +185,14 @@ pub fn render_custom_titlebar(
                         p.text_secondary
                     };
                     if is_maximized {
-                        let front = Rect::from_center_size(pos2(mc.x - 1.2, mc.y + 1.2), vec2(7.5, 7.5));
-                        ui.painter()
-                            .rect_stroke(front, CornerRadius::ZERO, Stroke::new(1.2_f32, m_col), egui::StrokeKind::Inside);
+                        let front =
+                            Rect::from_center_size(pos2(mc.x - 1.2, mc.y + 1.2), vec2(7.5, 7.5));
+                        ui.painter().rect_stroke(
+                            front,
+                            CornerRadius::ZERO,
+                            Stroke::new(1.2_f32, m_col),
+                            egui::StrokeKind::Inside,
+                        );
                         ui.painter().line_segment(
                             [pos2(mc.x - 2.0, mc.y - 4.2), pos2(mc.x + 4.5, mc.y - 4.2)],
                             Stroke::new(1.2_f32, m_col),
@@ -207,8 +203,12 @@ pub fn render_custom_titlebar(
                         );
                     } else {
                         let box_r = Rect::from_center_size(mc, vec2(9.0, 9.0));
-                        ui.painter()
-                            .rect_stroke(box_r, CornerRadius::ZERO, Stroke::new(1.2_f32, m_col), egui::StrokeKind::Inside);
+                        ui.painter().rect_stroke(
+                            box_r,
+                            CornerRadius::ZERO,
+                            Stroke::new(1.2_f32, m_col),
+                            egui::StrokeKind::Inside,
+                        );
                     }
                     let max_tip = if is_maximized {
                         s.titlebar_restore

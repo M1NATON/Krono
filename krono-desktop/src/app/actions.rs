@@ -3,9 +3,8 @@ use crate::config::open_in_file_manager;
 use crate::i18n::{strings, Lang};
 use crate::sync::secrets::{delete_github_token, load_github_token, save_github_token};
 use crate::ui::{
-    components::ToastKind,
-    markdown_preview::hash_str,
-    CreateItemKind, NavTarget, SettingsTab, UiAction, ViewMode,
+    components::ToastKind, markdown_preview::hash_str, CreateItemKind, NavTarget, SettingsTab,
+    UiAction, ViewMode,
 };
 use eframe::egui;
 use krono_core::{
@@ -183,7 +182,10 @@ impl KronoApp {
                     if mode != ViewMode::Settings {
                         self.previous_view_mode = mode;
                     }
-                    if matches!(mode, ViewMode::Editor | ViewMode::Collection | ViewMode::Canvas) {
+                    if matches!(
+                        mode,
+                        ViewMode::Editor | ViewMode::Collection | ViewMode::Canvas
+                    ) {
                         self.responsive.last_notes_tab_mode = mode;
                     }
                     self.view_mode = mode;
@@ -228,7 +230,8 @@ impl KronoApp {
                     self.responsive.drawer_inspector_open = false;
                 }
                 UiAction::OpenCreateModal(opt_kind) => {
-                    self.create_modal.open_with(opt_kind.unwrap_or(CreateItemKind::Note));
+                    self.create_modal
+                        .open_with(opt_kind.unwrap_or(CreateItemKind::Note));
                     self.responsive.drawer_sidebar_open = false;
                     self.responsive.drawer_inspector_open = false;
                 }
@@ -256,7 +259,8 @@ impl KronoApp {
                         self.config.inspector_open = !self.config.inspector_open;
                         let _ = self.config.save();
                     } else {
-                        self.responsive.drawer_inspector_open = !self.responsive.drawer_inspector_open;
+                        self.responsive.drawer_inspector_open =
+                            !self.responsive.drawer_inspector_open;
                         if self.responsive.drawer_inspector_open {
                             self.responsive.drawer_sidebar_open = false;
                         }
@@ -330,7 +334,8 @@ impl KronoApp {
                         Ok(None) => {
                             self.has_saved_github_token = false;
                             let s = strings(self.config.language);
-                            self.test_feedback = Some((false, s.gh_token_missing_toast.to_string()));
+                            self.test_feedback =
+                                Some((false, s.gh_token_missing_toast.to_string()));
                         }
                         Err(e) => {
                             self.test_feedback = Some((false, e));
@@ -357,23 +362,21 @@ impl KronoApp {
                         }
                     }
                 }
-                UiAction::DeleteGitHubToken => {
-                    match delete_github_token() {
-                        Ok(()) => {
-                            self.token_draft.zeroize();
-                            self.token_draft.clear();
-                            self.has_saved_github_token = false;
-                            self.token_replace_mode = false;
-                            self.test_feedback = None;
-                            self.reload_index_caches();
-                            let s = strings(self.config.language);
-                            self.push_toast(s.gh_token_deleted_toast, ToastKind::Info);
-                        }
-                        Err(e) => {
-                            self.push_toast(e, ToastKind::Error);
-                        }
+                UiAction::DeleteGitHubToken => match delete_github_token() {
+                    Ok(()) => {
+                        self.token_draft.zeroize();
+                        self.token_draft.clear();
+                        self.has_saved_github_token = false;
+                        self.token_replace_mode = false;
+                        self.test_feedback = None;
+                        self.reload_index_caches();
+                        let s = strings(self.config.language);
+                        self.push_toast(s.gh_token_deleted_toast, ToastKind::Info);
                     }
-                }
+                    Err(e) => {
+                        self.push_toast(e, ToastKind::Error);
+                    }
+                },
                 UiAction::SaveTmdbToken => {
                     let trimmed = self.tmdb_token_draft.trim().to_string();
                     if !trimmed.is_empty() {
@@ -390,19 +393,17 @@ impl KronoApp {
                         }
                     }
                 }
-                UiAction::DeleteTmdbToken => {
-                    match crate::sync::secrets::delete_tmdb_token() {
-                        Ok(()) => {
-                            self.tmdb_token_draft.zeroize();
-                            self.tmdb_token_draft.clear();
-                            self.has_saved_tmdb_token = false;
-                            self.tmdb_token_replace_mode = false;
-                            let s = strings(self.config.language);
-                            self.push_toast(s.tmdb_token_deleted_toast, ToastKind::Info);
-                        }
-                        Err(e) => self.push_toast(e, ToastKind::Error),
+                UiAction::DeleteTmdbToken => match crate::sync::secrets::delete_tmdb_token() {
+                    Ok(()) => {
+                        self.tmdb_token_draft.zeroize();
+                        self.tmdb_token_draft.clear();
+                        self.has_saved_tmdb_token = false;
+                        self.tmdb_token_replace_mode = false;
+                        let s = strings(self.config.language);
+                        self.push_toast(s.tmdb_token_deleted_toast, ToastKind::Info);
                     }
-                }
+                    Err(e) => self.push_toast(e, ToastKind::Error),
+                },
                 UiAction::SetTagFilter(tag) => {
                     self.active_tag_filters = tag.into_iter().collect();
                 }
@@ -669,8 +670,11 @@ impl KronoApp {
                     self.convert_canvas_card_to_note(&node_id, &custom_title);
                 }
                 UiAction::OpenGraphForNode(path) => {
-                    self.graph_state
-                        .sync_if_needed(&self.notes, &self.collections, &self.all_links);
+                    self.graph_state.sync_if_needed(
+                        &self.notes,
+                        &self.collections,
+                        &self.all_links,
+                    );
                     self.graph_state.focus_node(&path, ctx.viewport_rect());
                     if self.view_mode != ViewMode::Graph {
                         self.view_anim_at = Some(Instant::now());
@@ -804,11 +808,8 @@ impl KronoApp {
                 UiAction::InstallUpdate => {
                     if let Some(upd) = self.available_update.clone() {
                         self.flush_unsaved_documents();
-                        self.update_worker.start_install(
-                            upd,
-                            self.config.language,
-                            ctx.clone(),
-                        );
+                        self.update_worker
+                            .start_install(upd, self.config.language, ctx.clone());
                     }
                 }
                 UiAction::LoadNoteHistory(path) => {
@@ -859,5 +860,4 @@ impl KronoApp {
             }
         }
     }
-
 }

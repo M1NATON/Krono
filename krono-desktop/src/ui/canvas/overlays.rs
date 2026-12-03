@@ -1,4 +1,4 @@
-﻿use crate::i18n::{strings, Lang};
+use crate::i18n::{strings, Lang};
 use crate::storage::index::CollectionMeta;
 use crate::ui::components::{
     context_menu_row, focus_once, hairline_h, icon_button, styled_text_input,
@@ -8,14 +8,11 @@ use crate::ui::motion::with_alpha;
 use crate::ui::theme::{font_body, font_medium, font_semibold, ThemePalette};
 use crate::ui::UiAction;
 use eframe::egui::{
-    self, pos2, vec2, Align, Align2, Color32, CursorIcon, Layout, Margin, Pos2, Rect, CornerRadius,
+    self, pos2, vec2, Align, Align2, Color32, CornerRadius, CursorIcon, Layout, Margin, Pos2, Rect,
     Sense, Stroke, Ui,
 };
 use krono_core::{
-    canvas::{
-        suggest_note_title_from_card, CanvasEnd,
-        CanvasNodeKind,
-    },
+    canvas::{suggest_note_title_from_card, CanvasEnd, CanvasNodeKind},
     note::NoteMeta,
     path::VaultFileKind,
 };
@@ -50,12 +47,18 @@ pub(super) fn render_text_card_body(
         {
             let font_sz = (12.0 * zoom).clamp(9.0, 15.5);
             let box_sz = (11.5 * zoom).clamp(8.5, 14.0);
-            let box_r = Rect::from_min_size(pos2(inner.left(), y + 2.0 * zoom), vec2(box_sz, box_sz));
+            let box_r =
+                Rect::from_min_size(pos2(inner.left(), y + 2.0 * zoom), vec2(box_sz, box_sz));
             if done {
                 painter.rect_filled(box_r, CornerRadius::same(2), p.accent);
                 draw_icon(painter, box_r.shrink(1.5), Icon::Check, Color32::WHITE);
             } else {
-                painter.rect_stroke(box_r, CornerRadius::same(2), Stroke::new(1.1_f32, p.border_strong), egui::StrokeKind::Inside);
+                painter.rect_stroke(
+                    box_r,
+                    CornerRadius::same(2),
+                    Stroke::new(1.1_f32, p.border_strong),
+                    egui::StrokeKind::Inside,
+                );
             }
             let text_col = if done { p.text_muted } else { p.text_secondary };
             let indent_x = box_sz + 6.0 * zoom;
@@ -111,16 +114,32 @@ pub(super) fn render_canvas_minimap(
         return;
     }
     let map_rect = Rect::from_min_size(
-        pos2(canvas_rect.right() - map_w - 14.0, canvas_rect.bottom() - map_h - 56.0),
+        pos2(
+            canvas_rect.right() - map_w - 14.0,
+            canvas_rect.bottom() - map_h - 56.0,
+        ),
         vec2(map_w, map_h),
     );
-    ui.ctx()
-        .data_mut(|d| d.insert_temp(egui::Id::unique("c_hud_block_minimap"), map_rect.expand(2.0)));
+    ui.ctx().data_mut(|d| {
+        d.insert_temp(
+            egui::Id::unique("c_hud_block_minimap"),
+            map_rect.expand(2.0),
+        )
+    });
 
     let painter = ui.painter_at(canvas_rect);
     painter.add(p.shadow_elevated.as_shape(map_rect, CornerRadius::same(8)));
-    painter.rect_filled(map_rect, CornerRadius::same(8), with_alpha(p.bg_elevated, 0.92));
-    painter.rect_stroke(map_rect, CornerRadius::same(8), Stroke::new(1.0_f32, p.border_subtle), egui::StrokeKind::Inside);
+    painter.rect_filled(
+        map_rect,
+        CornerRadius::same(8),
+        with_alpha(p.bg_elevated, 0.92),
+    );
+    painter.rect_stroke(
+        map_rect,
+        CornerRadius::same(8),
+        Stroke::new(1.0_f32, p.border_subtle),
+        egui::StrokeKind::Inside,
+    );
 
     let view_world = Rect::from_center_size(
         state.viewport.pan.to_pos2(),
@@ -145,13 +164,22 @@ pub(super) fn render_canvas_minimap(
         let mr = Rect::from_min_max(to_mini(nr.min), to_mini(nr.max));
         let acc = canvas_accent_color(p, n.color.as_deref()).unwrap_or(p.text_muted);
         if n.kind == CanvasNodeKind::Group {
-            painter.rect_stroke(mr, CornerRadius::same(2), Stroke::new(1.0_f32, with_alpha(acc, 0.6)), egui::StrokeKind::Inside);
+            painter.rect_stroke(
+                mr,
+                CornerRadius::same(2),
+                Stroke::new(1.0_f32, with_alpha(acc, 0.6)),
+                egui::StrokeKind::Inside,
+            );
         } else {
             let is_sel = state.is_node_selected(&n.id);
             painter.rect_filled(
                 mr,
                 CornerRadius::same(2),
-                if is_sel { p.accent } else { with_alpha(acc, 0.72) },
+                if is_sel {
+                    p.accent
+                } else {
+                    with_alpha(acc, 0.72)
+                },
             );
         }
     }
@@ -159,10 +187,19 @@ pub(super) fn render_canvas_minimap(
     let vr = Rect::from_min_max(to_mini(view_world.min), to_mini(view_world.max)).intersect(inner);
     if vr.width() > 2.0 && vr.height() > 2.0 {
         painter.rect_filled(vr, CornerRadius::same(2), with_alpha(p.accent, 0.10));
-        painter.rect_stroke(vr, CornerRadius::same(2), Stroke::new(1.2_f32, p.accent), egui::StrokeKind::Inside);
+        painter.rect_stroke(
+            vr,
+            CornerRadius::same(2),
+            Stroke::new(1.2_f32, p.accent),
+            egui::StrokeKind::Inside,
+        );
     }
 
-    let resp = ui.interact(map_rect, egui::Id::unique("krono_canvas_minimap_hit"), Sense::click_and_drag());
+    let resp = ui.interact(
+        map_rect,
+        egui::Id::unique("krono_canvas_minimap_hit"),
+        Sense::click_and_drag(),
+    );
     if (resp.clicked() || resp.dragged()) && resp.interact_pointer_pos().is_some() {
         if let Some(mp) = resp.interact_pointer_pos() {
             state.viewport.pan = vec2((mp.x - off.x) / scale, (mp.y - off.y) / scale);
@@ -184,8 +221,14 @@ pub(super) fn render_canvas_context_menu(
     let s = strings(lang);
     let screen = ctx.viewport_rect();
     let menu_w = 186.0;
-    let mx = pos.x.clamp(screen.left() + 8.0, (screen.right() - menu_w - 8.0).max(screen.left() + 8.0));
-    let my = pos.y.clamp(screen.top() + 8.0, (screen.bottom() - 220.0).max(screen.top() + 8.0));
+    let mx = pos.x.clamp(
+        screen.left() + 8.0,
+        (screen.right() - menu_w - 8.0).max(screen.left() + 8.0),
+    );
+    let my = pos.y.clamp(
+        screen.top() + 8.0,
+        (screen.bottom() - 220.0).max(screen.top() + 8.0),
+    );
     let mut dirty = false;
     let mut close = false;
 
@@ -204,12 +247,15 @@ pub(super) fn render_canvas_context_menu(
                     ui.spacing_mut().item_spacing.y = 2.0;
 
                     if let Some(nid) = state.context_menu_node.clone() {
-                        let is_editable = state
-                            .doc
-                            .nodes
-                            .iter()
-                            .find(|n| n.id == nid)
-                            .is_some_and(|n| matches!(n.kind, CanvasNodeKind::Text | CanvasNodeKind::Group));
+                        let is_editable =
+                            state
+                                .doc
+                                .nodes
+                                .iter()
+                                .find(|n| n.id == nid)
+                                .is_some_and(|n| {
+                                    matches!(n.kind, CanvasNodeKind::Text | CanvasNodeKind::Group)
+                                });
                         let is_text_card = state
                             .doc
                             .nodes
@@ -217,7 +263,8 @@ pub(super) fn render_canvas_context_menu(
                             .find(|n| n.id == nid)
                             .is_some_and(|n| n.kind == CanvasNodeKind::Text);
                         if is_editable
-                            && context_menu_row(ui, p, Icon::Edit, s.canvas_edit_card, false).clicked()
+                            && context_menu_row(ui, p, Icon::Edit, s.canvas_edit_card, false)
+                                .clicked()
                         {
                             state.push_undo();
                             state.selected_node_id = Some(nid.clone());
@@ -241,12 +288,17 @@ pub(super) fn render_canvas_context_menu(
                                 .find(|n| n.id == nid)
                                 .and_then(|n| n.text.as_deref())
                                 .unwrap_or("");
-                            let fb = if lang == Lang::Ru { "Заметка" } else { "Note" };
+                            let fb = if lang == Lang::Ru {
+                                "Заметка"
+                            } else {
+                                "Note"
+                            };
                             let suggested = suggest_note_title_from_card(raw_text, fb);
                             state.convert_card_modal = Some((nid.clone(), suggested));
                             close = true;
                         }
-                        if context_menu_row(ui, p, Icon::Copy, s.canvas_duplicate, false).clicked() {
+                        if context_menu_row(ui, p, Icon::Copy, s.canvas_duplicate, false).clicked()
+                        {
                             state.selected_node_id = Some(nid.clone());
                             if state.duplicate_selected() {
                                 dirty = true;
@@ -259,11 +311,14 @@ pub(super) fn render_canvas_context_menu(
                             ui.spacing_mut().item_spacing.x = 5.0;
                             for (code, tok) in PALETTE_SWATCHES {
                                 let dot = p.token_colors(tok).1;
-                                let (sr, sresp) = ui.allocate_exact_size(vec2(16.0, 22.0), Sense::click());
+                                let (sr, sresp) =
+                                    ui.allocate_exact_size(vec2(16.0, 22.0), Sense::click());
                                 ui.painter().circle_filled(sr.center(), 5.5, dot);
                                 if sresp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
                                     state.push_undo();
-                                    if let Some(n) = state.doc.nodes.iter_mut().find(|n| n.id == nid) {
+                                    if let Some(n) =
+                                        state.doc.nodes.iter_mut().find(|n| n.id == nid)
+                                    {
                                         n.color = Some(code.to_string());
                                         dirty = true;
                                     }
@@ -271,8 +326,10 @@ pub(super) fn render_canvas_context_menu(
                                 }
                             }
                         });
-                        if context_menu_row(ui, p, Icon::ArrowLeft, s.canvas_front, false).clicked() {
-                            if let Some(pos_idx) = state.doc.nodes.iter().position(|n| n.id == nid) {
+                        if context_menu_row(ui, p, Icon::ArrowLeft, s.canvas_front, false).clicked()
+                        {
+                            if let Some(pos_idx) = state.doc.nodes.iter().position(|n| n.id == nid)
+                            {
                                 state.push_undo();
                                 let item = state.doc.nodes.remove(pos_idx);
                                 state.doc.nodes.push(item);
@@ -281,7 +338,8 @@ pub(super) fn render_canvas_context_menu(
                             close = true;
                         }
                         if context_menu_row(ui, p, Icon::Minus, s.canvas_back, false).clicked() {
-                            if let Some(pos_idx) = state.doc.nodes.iter().position(|n| n.id == nid) {
+                            if let Some(pos_idx) = state.doc.nodes.iter().position(|n| n.id == nid)
+                            {
                                 state.push_undo();
                                 let item = state.doc.nodes.remove(pos_idx);
                                 state.doc.nodes.insert(0, item);
@@ -300,7 +358,9 @@ pub(super) fn render_canvas_context_menu(
                             close = true;
                         }
                     } else if let Some(eid) = state.context_menu_edge.clone() {
-                        if context_menu_row(ui, p, Icon::Link, s.canvas_arrow_style, false).clicked() {
+                        if context_menu_row(ui, p, Icon::Link, s.canvas_arrow_style, false)
+                            .clicked()
+                        {
                             state.push_undo();
                             if let Some(e) = state.doc.edges.iter_mut().find(|e| e.id == eid) {
                                 match (e.from_end, e.to_end) {
@@ -321,7 +381,9 @@ pub(super) fn render_canvas_context_menu(
                             }
                             close = true;
                         }
-                        if context_menu_row(ui, p, Icon::SwapArrows, s.canvas_flip_edge, false).clicked() {
+                        if context_menu_row(ui, p, Icon::SwapArrows, s.canvas_flip_edge, false)
+                            .clicked()
+                        {
                             state.push_undo();
                             if let Some(e) = state.doc.edges.iter_mut().find(|e| e.id == eid) {
                                 std::mem::swap(&mut e.from_node, &mut e.to_node);
@@ -343,12 +405,18 @@ pub(super) fn render_canvas_context_menu(
                         }
                     } else {
                         let wp = state.context_menu_world;
-                        if context_menu_row(ui, p, Icon::StickyNote, s.canvas_add_text, false).clicked() {
+                        if context_menu_row(ui, p, Icon::StickyNote, s.canvas_add_text, false)
+                            .clicked()
+                        {
                             state.push_undo();
                             let id = state.doc.add_text_node(
                                 snap(wp.x - 115.0, state.snap_to_grid),
                                 snap(wp.y - 58.0, state.snap_to_grid),
-                                if lang == Lang::Ru { "Новая карточка" } else { "New card" },
+                                if lang == Lang::Ru {
+                                    "Новая карточка"
+                                } else {
+                                    "New card"
+                                },
                                 Some("5"),
                             );
                             state.selected_node_id = Some(id.clone());
@@ -356,28 +424,38 @@ pub(super) fn render_canvas_context_menu(
                             dirty = true;
                             close = true;
                         }
-                        if context_menu_row(ui, p, Icon::FilePlus, s.canvas_add_file, false).clicked() {
+                        if context_menu_row(ui, p, Icon::FilePlus, s.canvas_add_file, false)
+                            .clicked()
+                        {
                             state.file_picker_open = true;
                             state.file_picker_world = Some(wp);
                             state.file_picker_query.clear();
                             close = true;
                         }
-                        if context_menu_row(ui, p, Icon::Image, s.canvas_add_image, false).clicked() {
+                        if context_menu_row(ui, p, Icon::Image, s.canvas_add_image, false).clicked()
+                        {
                             actions.push(UiAction::PickImageForCanvas);
                             close = true;
                         }
-                        if context_menu_row(ui, p, Icon::Copy, s.canvas_paste_image, false).clicked() {
+                        if context_menu_row(ui, p, Icon::Copy, s.canvas_paste_image, false)
+                            .clicked()
+                        {
                             actions.push(UiAction::PasteClipboardImage);
                             close = true;
                         }
-                        if context_menu_row(ui, p, Icon::Group, s.canvas_add_group, false).clicked() {
+                        if context_menu_row(ui, p, Icon::Group, s.canvas_add_group, false).clicked()
+                        {
                             state.push_undo();
                             let id = state.doc.add_group_node(
                                 snap(wp.x - 160.0, state.snap_to_grid),
                                 snap(wp.y - 110.0, state.snap_to_grid),
                                 320.0,
                                 220.0,
-                                if lang == Lang::Ru { "Секция" } else { "Section" },
+                                if lang == Lang::Ru {
+                                    "Секция"
+                                } else {
+                                    "Section"
+                                },
                                 Some("6"),
                             );
                             state.selected_node_id = Some(id);
@@ -391,7 +469,9 @@ pub(super) fn render_canvas_context_menu(
                             }
                             close = true;
                         }
-                        if context_menu_row(ui, p, Icon::Maximize, s.canvas_fit_all, false).clicked() {
+                        if context_menu_row(ui, p, Icon::Maximize, s.canvas_fit_all, false)
+                            .clicked()
+                        {
                             state.needs_fit = true;
                             close = true;
                         }
@@ -503,7 +583,11 @@ pub(super) fn render_file_picker_modal(
                                 let (row_r, row_resp) =
                                     ui.allocate_exact_size(vec2(mw, 32.0), Sense::click());
                                 if row_resp.hovered() {
-                                    ui.painter().rect_filled(row_r, CornerRadius::same(6), p.bg_hover);
+                                    ui.painter().rect_filled(
+                                        row_r,
+                                        CornerRadius::same(6),
+                                        p.bg_hover,
+                                    );
                                 }
                                 draw_icon(
                                     ui.painter(),
@@ -523,7 +607,9 @@ pub(super) fn render_file_picker_modal(
                                 );
                                 if row_resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
                                     state.push_undo();
-                                    let center = state.file_picker_world.unwrap_or_else(|| state.viewport.pan.to_pos2());
+                                    let center = state
+                                        .file_picker_world
+                                        .unwrap_or_else(|| state.viewport.pan.to_pos2());
                                     let id = state.doc.add_file_node(
                                         snap(center.x - 120.0, state.snap_to_grid),
                                         snap(center.y - 56.0, state.snap_to_grid),

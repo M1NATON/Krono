@@ -8,7 +8,9 @@ use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::motion::{anim_bool_eased, with_alpha};
 use crate::ui::theme::{font_body, font_medium, font_mono, font_semibold, ThemePalette};
 use crate::ui::UiAction;
-use eframe::egui::{self, pos2, vec2, Color32, CursorIcon, Margin, Rect, CornerRadius, Sense, Stroke, Ui};
+use eframe::egui::{
+    self, pos2, vec2, Color32, CornerRadius, CursorIcon, Margin, Rect, Sense, Stroke, Ui,
+};
 use krono_core::markdown::{count_words, Heading};
 use std::collections::HashSet;
 
@@ -152,14 +154,8 @@ pub fn render_inspector_drawer(
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
-                                    if icon_button(
-                                        ui,
-                                        p,
-                                        Icon::Close,
-                                        s.tooltip_close,
-                                        false,
-                                    )
-                                    .clicked()
+                                    if icon_button(ui, p, Icon::Close, s.tooltip_close, false)
+                                        .clicked()
                                     {
                                         dismiss = true;
                                     }
@@ -196,7 +192,10 @@ pub fn render_inspector_drawer(
         egui::Id::unique("krono_inspector_drawer_border"),
     ))
     .line_segment(
-        [pos2(dr.left().round(), dr.top()), pos2(dr.left().round(), dr.bottom())],
+        [
+            pos2(dr.left().round(), dr.top()),
+            pos2(dr.left().round(), dr.bottom()),
+        ],
         Stroke::new(1.0_f32, with_alpha(p.border_subtle, anim_t)),
     );
 
@@ -244,7 +243,11 @@ fn render_inspector_contents(
         ] {
             let active = history.active_tab == tab;
             let fill = if active { p.accent_soft } else { p.bg_elevated };
-            let fg = if active { p.accent_text } else { p.text_secondary };
+            let fg = if active {
+                p.accent_text
+            } else {
+                p.text_secondary
+            };
             let stroke = if active {
                 Stroke::new(1.0_f32, p.accent)
             } else {
@@ -464,9 +467,7 @@ fn render_inspector_contents(
                     let g = ui
                         .painter()
                         .layout_no_wrap(out.target.clone(), font_medium(12.5), col);
-                    let text_clip = rect
-                        .intersect(ui.clip_rect())
-                        .shrink2(vec2(4.0, 0.0));
+                    let text_clip = rect.intersect(ui.clip_rect()).shrink2(vec2(4.0, 0.0));
                     ui.painter().with_clip_rect(text_clip).galley(
                         pos2(rect.left() + 24.0, rect.center().y - g.size().y * 0.5),
                         g,
@@ -502,12 +503,7 @@ fn render_inspector_contents(
                 .show(ui, |ui| {
                     stat_row(ui, p, s.stats_words, &words.to_string());
                     stat_row(ui, p, s.stats_chars, &chars.to_string());
-                    stat_row(
-                        ui,
-                        p,
-                        s.stats_read_time,
-                        &format!("~{mins} {}", s.min_unit),
-                    );
+                    stat_row(ui, p, s.stats_read_time, &format!("~{mins} {}", s.min_unit));
                     stat_row(ui, p, s.stats_file, path);
                 });
         });

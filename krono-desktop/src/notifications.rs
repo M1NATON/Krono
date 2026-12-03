@@ -92,7 +92,13 @@ impl TaskNotificationTracker {
 mod tests {
     use super::*;
 
-    fn row(path: &str, idx: usize, text: &str, due: Option<SimpleDate>, done: bool) -> VaultTaskRow {
+    fn row(
+        path: &str,
+        idx: usize,
+        text: &str,
+        due: Option<SimpleDate>,
+        done: bool,
+    ) -> VaultTaskRow {
         VaultTaskRow {
             path: path.to_string(),
             note_title: path.to_string(),

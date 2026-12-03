@@ -284,7 +284,9 @@ impl KronoApp {
             {
                 if self.zen_mode {
                     self.zen_mode = false;
-                } else if self.responsive.drawer_sidebar_open || self.responsive.drawer_inspector_open {
+                } else if self.responsive.drawer_sidebar_open
+                    || self.responsive.drawer_inspector_open
+                {
                     self.responsive.drawer_sidebar_open = false;
                     self.responsive.drawer_inspector_open = false;
                 } else if self.view_mode == ViewMode::Settings {
@@ -311,12 +313,25 @@ impl KronoApp {
             });
         }
         if let Some(delta) = tab_delta {
-            if self.config.keybindings.combo_for(ShortcutAction::NextTab).key == KeyCode::Tab
-                || self.config.keybindings.combo_for(ShortcutAction::PrevTab).key == KeyCode::Tab
+            if self
+                .config
+                .keybindings
+                .combo_for(ShortcutAction::NextTab)
+                .key
+                == KeyCode::Tab
+                || self
+                    .config
+                    .keybindings
+                    .combo_for(ShortcutAction::PrevTab)
+                    .key
+                    == KeyCode::Tab
             {
                 ctx.input_mut(|i| {
                     i.consume_key(egui::Modifiers::CTRL, egui::Key::Tab);
-                    i.consume_key(egui::Modifiers::CTRL | egui::Modifiers::SHIFT, egui::Key::Tab);
+                    i.consume_key(
+                        egui::Modifiers::CTRL | egui::Modifiers::SHIFT,
+                        egui::Key::Tab,
+                    );
                 });
             }
             self.switch_tab_relative(delta);
@@ -369,7 +384,8 @@ impl KronoApp {
             && self.delete_target.is_none()
             && !title_focused
             && !self.adding_tag
-            && (canvas_paste_ready || (self.view_mode == ViewMode::Editor && self.selected_path.is_some()))
+            && (canvas_paste_ready
+                || (self.view_mode == ViewMode::Editor && self.selected_path.is_some()))
         {
             self.try_paste_image_from_clipboard(ctx, false);
         }

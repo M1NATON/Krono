@@ -10,7 +10,7 @@ use crate::ui::theme::{font_body, font_medium, font_mono, font_semibold, ThemePa
 use crate::ui::viewport_2d::{draw_dot_grid, render_zoom_hud, Viewport2D};
 use crate::ui::{LayoutClass, UiAction};
 use eframe::egui::{
-    self, pos2, vec2, Align2, Color32, CursorIcon, Margin, Pos2, Rect, CornerRadius, Sense, Stroke,
+    self, pos2, vec2, Align2, Color32, CornerRadius, CursorIcon, Margin, Pos2, Rect, Sense, Stroke,
     Ui, Vec2,
 };
 use krono_core::{
@@ -167,7 +167,9 @@ impl GraphState {
         links: &[RawLinkEdge],
     ) {
         let fp = data_fingerprint(notes, collections, links);
-        if fp != self.fingerprint || (self.nodes.is_empty() && (!notes.is_empty() || !collections.is_empty())) {
+        if fp != self.fingerprint
+            || (self.nodes.is_empty() && (!notes.is_empty() || !collections.is_empty()))
+        {
             self.rebuild(notes, collections, links);
             self.fingerprint = fp;
         }
@@ -307,7 +309,10 @@ impl GraphState {
                     let mut diff = nodes[i].pos - nodes[j].pos;
                     let mut d2 = diff.length_sq();
                     if d2 < 1.0 {
-                        diff = vec2(((i % 7) as f32 - 3.0) * 0.4 + 0.5, ((j % 5) as f32 - 2.0) * 0.4 + 0.3);
+                        diff = vec2(
+                            ((i % 7) as f32 - 3.0) * 0.4 + 0.5,
+                            ((j % 5) as f32 - 2.0) * 0.4 + 0.3,
+                        );
                         d2 = diff.length_sq().max(1.0);
                     }
                     let d = d2.sqrt().max(24.0);
@@ -347,7 +352,10 @@ impl GraphState {
                                 continue;
                             }
                             if d2 < 1.0 {
-                                diff = vec2(((i % 7) as f32 - 3.0) * 0.4 + 0.5, ((j % 5) as f32 - 2.0) * 0.4 + 0.3);
+                                diff = vec2(
+                                    ((i % 7) as f32 - 3.0) * 0.4 + 0.5,
+                                    ((j % 5) as f32 - 2.0) * 0.4 + 0.3,
+                                );
                                 d2 = diff.length_sq().max(1.0);
                             }
                             let d = d2.sqrt().max(24.0);
@@ -677,7 +685,8 @@ pub fn render_graph_view(
         pos2(canvas_rect.right() - 176.0, canvas_rect.bottom() - 54.0),
         canvas_rect.max,
     );
-    let prev_filter_block = ctx.data(|d| d.get_temp::<Rect>(egui::Id::unique("g_hud_block_filter")));
+    let prev_filter_block =
+        ctx.data(|d| d.get_temp::<Rect>(egui::Id::unique("g_hud_block_filter")));
     let prev_card_block = if state.selected_path.is_some() {
         ctx.data(|d| d.get_temp::<Rect>(egui::Id::unique("g_hud_block_card")))
     } else {
@@ -875,7 +884,10 @@ pub fn render_graph_view(
         let pb = state
             .viewport
             .world_to_screen(canvas_rect, state.nodes[edge.b].pos);
-        if !canvas_rect.expand(40.0).intersects(Rect::from_two_pos(pa, pb)) {
+        if !canvas_rect
+            .expand(40.0)
+            .intersects(Rect::from_two_pos(pa, pb))
+        {
             continue;
         }
         let edge_alpha = state.nodes[edge.a]
@@ -933,8 +945,10 @@ pub fn render_graph_view(
                 ),
             );
 
-            let matches_or_focused =
-                !filter_active || match_mask[i] || is_focus || (active_focus.is_some() && neighbor_set.contains(&i));
+            let matches_or_focused = !filter_active
+                || match_mask[i]
+                || is_focus
+                || (active_focus.is_some() && neighbor_set.contains(&i));
             let show_label = matches_or_focused
                 && (is_focus
                     || (active_focus.is_some() && neighbor_set.contains(&i))
@@ -1080,7 +1094,9 @@ pub fn render_graph_view(
                         let active = state.status_filter == Some(st);
                         let (bg, dot, fg) = p.status_colors(st);
                         let lbl = status_label(lang, st);
-                        let g = ui.painter().layout_no_wrap(lbl.to_string(), font_medium(10.5), fg);
+                        let g = ui
+                            .painter()
+                            .layout_no_wrap(lbl.to_string(), font_medium(10.5), fg);
                         let (sr, sresp) =
                             ui.allocate_exact_size(vec2(g.size().x + 20.0, 21.0), Sense::click());
                         ui.painter().rect_filled(
@@ -1089,8 +1105,12 @@ pub fn render_graph_view(
                             if active { bg } else { p.bg_input },
                         );
                         if active {
-                            ui.painter()
-                                .rect_stroke(sr, CornerRadius::same(5), Stroke::new(1.0_f32, dot), egui::StrokeKind::Inside);
+                            ui.painter().rect_stroke(
+                                sr,
+                                CornerRadius::same(5),
+                                Stroke::new(1.0_f32, dot),
+                                egui::StrokeKind::Inside,
+                            );
                         }
                         ui.painter()
                             .circle_filled(pos2(sr.left() + 8.0, sr.center().y), 3.0, dot);
@@ -1131,10 +1151,16 @@ pub fn render_graph_view(
                                 .folder_filter
                                 .as_deref()
                                 .is_some_and(|f| f.eq_ignore_ascii_case(&folder));
-                            let fg = if active { p.accent_text } else { p.text_secondary };
-                            let g = ui.painter().layout_no_wrap(folder.clone(), font_medium(10.5), fg);
-                            let (fr, fresp) =
-                                ui.allocate_exact_size(vec2(g.size().x + 14.0, 20.0), Sense::click());
+                            let fg = if active {
+                                p.accent_text
+                            } else {
+                                p.text_secondary
+                            };
+                            let g =
+                                ui.painter()
+                                    .layout_no_wrap(folder.clone(), font_medium(10.5), fg);
+                            let (fr, fresp) = ui
+                                .allocate_exact_size(vec2(g.size().x + 14.0, 20.0), Sense::click());
                             ui.painter().rect_filled(
                                 fr,
                                 CornerRadius::same(5),
@@ -1246,32 +1272,32 @@ pub fn render_graph_view(
                     };
                     ui.horizontal(|ui| {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if primary_button(
-                                ui,
-                                p,
-                                Some(Icon::OutLink),
-                                s.graph_open_node,
-                                false,
-                            )
-                            .clicked()
+                            if primary_button(ui, p, Some(Icon::OutLink), s.graph_open_node, false)
+                                .clicked()
                             {
                                 actions.push(open_action_for_node(&sel_node.path, sel_node.kind));
                             }
-                            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                                ui.add(
-                                    egui::Label::new(
-                                        egui::RichText::new(stats_txt)
-                                            .font(font_body(11.0))
-                                            .color(p.text_muted),
-                                    )
-                                    .truncate(),
-                                );
-                            });
+                            ui.with_layout(
+                                egui::Layout::left_to_right(egui::Align::Center),
+                                |ui| {
+                                    ui.add(
+                                        egui::Label::new(
+                                            egui::RichText::new(stats_txt)
+                                                .font(font_body(11.0))
+                                                .color(p.text_muted),
+                                        )
+                                        .truncate(),
+                                    );
+                                },
+                            );
                         });
                     });
                 });
             ctx.data_mut(|d| {
-                d.insert_temp(egui::Id::unique("g_hud_block_card"), card_resp.response.rect);
+                d.insert_temp(
+                    egui::Id::unique("g_hud_block_card"),
+                    card_resp.response.rect,
+                );
             });
         }
     }
@@ -1472,7 +1498,11 @@ pub fn render_local_graph(
                 ui.painter().rect_filled(
                     rect,
                     CornerRadius::same(5),
-                    if active { p.accent_soft } else { Color32::TRANSPARENT },
+                    if active {
+                        p.accent_soft
+                    } else {
+                        Color32::TRANSPARENT
+                    },
                 );
                 ui.painter().text(
                     rect.center(),
@@ -1505,11 +1535,14 @@ pub fn render_local_graph(
     ui.painter().rect_stroke(
         card_rect,
         CornerRadius::same(8),
-        Stroke::new(1.0_f32, p.border_hairline), egui::StrokeKind::Inside);
+        Stroke::new(1.0_f32, p.border_hairline),
+        egui::StrokeKind::Inside,
+    );
 
     if data.nodes.len() <= 1 {
         let center_pos = card_rect.center();
-        ui.painter().circle_filled(center_pos, 9.0, with_alpha(p.accent, 0.25));
+        ui.painter()
+            .circle_filled(center_pos, 9.0, with_alpha(p.accent, 0.25));
         ui.painter().circle_filled(center_pos, 5.5, p.accent);
         ui.painter().text(
             pos2(card_rect.center().x, card_rect.bottom() - 22.0),
@@ -1525,7 +1558,10 @@ pub fn render_local_graph(
     let ry = (card_rect.height() * 0.38).max(30.0);
     let node_pos = |idx: usize| -> Pos2 {
         let u = data.nodes[idx].unit_pos;
-        pos2(card_rect.center().x + u.x * rx, card_rect.center().y + u.y * ry)
+        pos2(
+            card_rect.center().x + u.x * rx,
+            card_rect.center().y + u.y * ry,
+        )
     };
 
     let hover_pos = ui.ctx().pointer_hover_pos();
@@ -1545,7 +1581,10 @@ pub fn render_local_graph(
         } else {
             with_alpha(p.border_subtle, 0.78)
         };
-        gp.line_segment([node_pos(a), node_pos(b)], Stroke::new(if hl { 1.4_f32 } else { 0.9_f32 }, col));
+        gp.line_segment(
+            [node_pos(a), node_pos(b)],
+            Stroke::new(if hl { 1.4_f32 } else { 0.9_f32 }, col),
+        );
     }
 
     for (i, n) in data.nodes.iter().enumerate() {
@@ -1596,7 +1635,10 @@ pub fn render_local_graph(
         let _ = anim_bool_eased(ui.ctx(), card_resp.id.with(("lg_hov", hi)), true, 0.08);
         ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
         if card_resp.clicked() && hi != 0 {
-            actions.push(open_action_for_node(&data.nodes[hi].path, data.nodes[hi].kind));
+            actions.push(open_action_for_node(
+                &data.nodes[hi].path,
+                data.nodes[hi].kind,
+            ));
         }
     }
 }
@@ -1700,8 +1742,14 @@ mod tests {
             sample_note("d.md", "D", NoteStatus::Todo, &[]),
         ];
         let links = vec![
-            RawLinkEdge { source_path: "a.md".into(), target_raw: "B".into() },
-            RawLinkEdge { source_path: "b.md".into(), target_raw: "C".into() },
+            RawLinkEdge {
+                source_path: "a.md".into(),
+                target_raw: "B".into(),
+            },
+            RawLinkEdge {
+                source_path: "b.md".into(),
+                target_raw: "C".into(),
+            },
         ];
         let g1 = build_local_graph("a.md", &notes, &[], &links, 1);
         assert_eq!(g1.nodes.len(), 2); // A, B
@@ -1742,8 +1790,14 @@ mod tests {
             sample_note("road.md", "Дорожная карта", NoteStatus::Todo, &[]),
         ];
         let links = vec![
-            RawLinkEdge { source_path: "welcome.md".into(), target_raw: "Architecture".into() },
-            RawLinkEdge { source_path: "welcome.md".into(), target_raw: "Дорожная карта".into() },
+            RawLinkEdge {
+                source_path: "welcome.md".into(),
+                target_raw: "Architecture".into(),
+            },
+            RawLinkEdge {
+                source_path: "welcome.md".into(),
+                target_raw: "Дорожная карта".into(),
+            },
         ];
         let data = build_local_graph("welcome.md", &notes, &[], &links, 1);
 

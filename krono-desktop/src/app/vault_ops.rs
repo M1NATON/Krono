@@ -9,9 +9,8 @@ use crate::storage::{
         audit_vault_assets, delete_note, delete_vault_folder, duplicate_canvas,
         duplicate_collection, duplicate_note, ensure_starter_vault, migrate_diary_hierarchy,
         move_vault_file_to_folder, read_canvas, read_collection, read_note, rename_canvas,
-        rename_collection, rename_note, rewrite_vault_canvas_links,
-        rewrite_vault_collection_links, rewrite_vault_wikilinks, save_canvas, save_collection,
-        save_note,
+        rename_collection, rename_note, rewrite_vault_canvas_links, rewrite_vault_collection_links,
+        rewrite_vault_wikilinks, save_canvas, save_collection, save_note,
     },
 };
 use crate::ui::{
@@ -39,7 +38,8 @@ pub(super) fn nav_target_from_key(k: &str) -> Option<NavTarget> {
     } else if let Some(p) = k.strip_prefix("col:") {
         Some(NavTarget::Collection(p.to_string()))
     } else {
-        k.strip_prefix("canvas:").map(|p| NavTarget::Canvas(p.to_string()))
+        k.strip_prefix("canvas:")
+            .map(|p| NavTarget::Canvas(p.to_string()))
     }
 }
 
@@ -201,7 +201,10 @@ impl KronoApp {
         let Some(from_idx) = siblings.iter().position(|s| s == folder_path) else {
             return;
         };
-        let is_pinned = self.config.pinned_folders.contains(&folder_path.to_string());
+        let is_pinned = self
+            .config
+            .pinned_folders
+            .contains(&folder_path.to_string());
         let pinned_cnt = siblings
             .iter()
             .filter(|s| self.config.pinned_folders.contains(s))
@@ -224,21 +227,17 @@ impl KronoApp {
     }
 
     pub(super) fn persist_open_tabs_state(&mut self) {
-        self.config.open_tab_keys = self
-            .recent_tabs
-            .iter()
-            .filter_map(nav_target_key)
-            .collect();
-        self.config.last_active_tab_key = self
-            .primary_active_file_path()
-            .and_then(|p| match VaultFileKind::from_path(p) {
-                Some(VaultFileKind::Canvas) => Some(format!("canvas:{p}")),
-                Some(VaultFileKind::Board | VaultFileKind::Table) => Some(format!("col:{p}")),
-                Some(VaultFileKind::Markdown | VaultFileKind::EncryptedMarkdown) => {
-                    Some(format!("note:{p}"))
-                }
-                _ => None,
-            });
+        self.config.open_tab_keys = self.recent_tabs.iter().filter_map(nav_target_key).collect();
+        self.config.last_active_tab_key =
+            self.primary_active_file_path()
+                .and_then(|p| match VaultFileKind::from_path(p) {
+                    Some(VaultFileKind::Canvas) => Some(format!("canvas:{p}")),
+                    Some(VaultFileKind::Board | VaultFileKind::Table) => Some(format!("col:{p}")),
+                    Some(VaultFileKind::Markdown | VaultFileKind::EncryptedMarkdown) => {
+                        Some(format!("note:{p}"))
+                    }
+                    _ => None,
+                });
         let _ = self.config.save();
     }
 
@@ -279,7 +278,8 @@ impl KronoApp {
 
         let is_active = match target {
             NavTarget::Note(p) => {
-                self.view_mode == ViewMode::Editor && self.selected_path.as_deref() == Some(p.as_str())
+                self.view_mode == ViewMode::Editor
+                    && self.selected_path.as_deref() == Some(p.as_str())
             }
             NavTarget::Collection(p) => {
                 self.view_mode == ViewMode::Collection
@@ -333,7 +333,8 @@ impl KronoApp {
     fn active_tab_index(&self) -> Option<usize> {
         self.recent_tabs.iter().position(|t| match t {
             NavTarget::Note(p) => {
-                self.view_mode == ViewMode::Editor && self.selected_path.as_deref() == Some(p.as_str())
+                self.view_mode == ViewMode::Editor
+                    && self.selected_path.as_deref() == Some(p.as_str())
             }
             NavTarget::Collection(p) => {
                 self.view_mode == ViewMode::Collection
@@ -474,16 +475,14 @@ impl KronoApp {
                     .filter(|t| !self.is_tab_pinned(t))
                     .count();
                 if unpinned_count > 10 {
-                    if let Some(idx) = self.recent_tabs.iter().position(|t| !self.is_tab_pinned(t)) {
+                    if let Some(idx) = self.recent_tabs.iter().position(|t| !self.is_tab_pinned(t))
+                    {
                         self.recent_tabs.remove(idx);
                     }
                 }
             }
-            self.config.open_tab_keys = self
-                .recent_tabs
-                .iter()
-                .filter_map(nav_target_key)
-                .collect();
+            self.config.open_tab_keys =
+                self.recent_tabs.iter().filter_map(nav_target_key).collect();
             let _ = self.config.save();
         }
         if self.nav_suppress_push {
@@ -610,7 +609,6 @@ impl KronoApp {
         out
     }
 
-
     pub(super) fn refresh_asset_audit(&mut self) {
         self.asset_audit = audit_vault_assets(&self.config.vault_dir);
     }
@@ -650,7 +648,6 @@ impl KronoApp {
         let s = strings(self.config.language);
         self.push_toast(s.toast_moved_to_trash, ToastKind::Success);
     }
-
 
     pub(super) fn perform_rename(&mut self, old_path: &str, new_title: &str) {
         self.perform_rename_with_prev_title(old_path, new_title, None);
@@ -695,7 +692,9 @@ impl KronoApp {
             VaultFileKind::from_path(old_path),
             Some(VaultFileKind::Board | VaultFileKind::Table)
         ) {
-            if self.active_collection.dirty && self.active_collection.path.as_deref() == Some(old_path) {
+            if self.active_collection.dirty
+                && self.active_collection.path.as_deref() == Some(old_path)
+            {
                 self.save_current_collection();
             }
             let existing = self.existing_paths_set();
@@ -705,7 +704,9 @@ impl KronoApp {
                     if new_path != old_path {
                         let _ = self.index.remove_collection(old_path);
                     }
-                    let _ = self.index.upsert_collection(&new_path, kind, &doc, modified, size);
+                    let _ = self
+                        .index
+                        .upsert_collection(&new_path, kind, &doc, modified, size);
                     if self.active_collection.path.as_deref() == Some(old_path) {
                         self.active_collection.path = Some(new_path.clone());
                         self.active_collection.doc = doc;
@@ -784,7 +785,9 @@ impl KronoApp {
                     ) {
                         rewritten_links += col_count;
                         for (rel, ckind, cdoc, cmod, csize) in &updated_cols {
-                            let _ = self.index.upsert_collection(rel, *ckind, cdoc, *cmod, *csize);
+                            let _ = self
+                                .index
+                                .upsert_collection(rel, *ckind, cdoc, *cmod, *csize);
                             if self.active_collection.path.as_deref() == Some(rel.as_str()) {
                                 self.active_collection.doc = cdoc.clone();
                                 self.active_collection.modified = *cmod;
@@ -844,7 +847,9 @@ impl KronoApp {
             match read_canvas(&self.config.vault_dir, rel_path) {
                 Ok((mut doc, _, _)) => {
                     doc.pinned = !doc.pinned;
-                    if let Ok((modified, size)) = save_canvas(&self.config.vault_dir, rel_path, &doc) {
+                    if let Ok((modified, size)) =
+                        save_canvas(&self.config.vault_dir, rel_path, &doc)
+                    {
                         let _ = self.index.upsert_canvas(rel_path, &doc, modified, size);
                         self.reload_index_caches();
                         self.last_local_save_at = Some(Instant::now());
@@ -867,8 +872,12 @@ impl KronoApp {
             match read_collection(&self.config.vault_dir, rel_path) {
                 Ok((mut doc, _, _, kind)) => {
                     doc.pinned = !doc.pinned;
-                    if let Ok((modified, size)) = save_collection(&self.config.vault_dir, rel_path, &doc) {
-                        let _ = self.index.upsert_collection(rel_path, kind, &doc, modified, size);
+                    if let Ok((modified, size)) =
+                        save_collection(&self.config.vault_dir, rel_path, &doc)
+                    {
+                        let _ = self
+                            .index
+                            .upsert_collection(rel_path, kind, &doc, modified, size);
                         self.reload_index_caches();
                     }
                 }
@@ -898,7 +907,6 @@ impl KronoApp {
         }
     }
 
-
     pub(super) fn perform_duplicate(&mut self, rel_path: &str) {
         let existing = self.existing_paths_set();
         if VaultFileKind::from_path(rel_path) == Some(VaultFileKind::Canvas) {
@@ -920,13 +928,17 @@ impl KronoApp {
             VaultFileKind::from_path(rel_path),
             Some(VaultFileKind::Board | VaultFileKind::Table)
         ) {
-            if self.active_collection.dirty && self.active_collection.path.as_deref() == Some(rel_path) {
+            if self.active_collection.dirty
+                && self.active_collection.path.as_deref() == Some(rel_path)
+            {
                 self.save_current_collection();
             }
             let _write_guard = self.watcher.scoped_write();
             match duplicate_collection(&self.config.vault_dir, rel_path, &existing) {
                 Ok((new_path, doc, modified, size, kind)) => {
-                    let _ = self.index.upsert_collection(&new_path, kind, &doc, modified, size);
+                    let _ = self
+                        .index
+                        .upsert_collection(&new_path, kind, &doc, modified, size);
                     self.reload_index_caches();
                     self.open_collection(&new_path);
                 }
@@ -1170,17 +1182,15 @@ impl KronoApp {
             }
             VaultFileKind::Board | VaultFileKind::Table => {
                 let _ = self.index.remove_collection(old_path);
-                if let Ok((doc, _, _, col_kind)) = read_collection(&self.config.vault_dir, &new_path)
+                if let Ok((doc, _, _, col_kind)) =
+                    read_collection(&self.config.vault_dir, &new_path)
                 {
                     let _ = self
                         .index
                         .upsert_collection(&new_path, col_kind, &doc, modified, size);
                 }
-                let _ = rewrite_vault_collection_links(
-                    &self.config.vault_dir,
-                    &[old_path],
-                    &new_path,
-                );
+                let _ =
+                    rewrite_vault_collection_links(&self.config.vault_dir, &[old_path], &new_path);
             }
             VaultFileKind::Canvas => {
                 let _ = self.index.remove_collection(old_path);
@@ -1225,5 +1235,4 @@ impl KronoApp {
         self.last_local_save_at = Some(Instant::now());
         self.push_toast(format!("→ {new_path}"), ToastKind::Success);
     }
-
 }

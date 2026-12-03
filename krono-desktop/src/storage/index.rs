@@ -89,8 +89,11 @@ pub struct VaultTaskRow {
 
 fn local_today() -> SimpleDate {
     let now = chrono::Local::now().date_naive();
-    SimpleDate::from_ymd(now.year(), now.month(), now.day())
-        .unwrap_or(SimpleDate { year: 2026, month: 1, day: 1 })
+    SimpleDate::from_ymd(now.year(), now.month(), now.day()).unwrap_or(SimpleDate {
+        year: 2026,
+        month: 1,
+        day: 1,
+    })
 }
 
 fn date_from_unix_ts(ts: i64) -> Option<SimpleDate> {
@@ -146,7 +149,8 @@ impl VaultIndex {
     }
 
     pub fn open_in_memory_checked() -> Result<Self, String> {
-        let conn = Connection::open_in_memory().map_err(|e| format!("open in-memory sqlite: {e}"))?;
+        let conn =
+            Connection::open_in_memory().map_err(|e| format!("open in-memory sqlite: {e}"))?;
         let idx = Self { conn };
         idx.init_schema()?;
         Ok(idx)
@@ -399,12 +403,8 @@ impl VaultIndex {
         let mut canvases_to_upsert = Vec::new();
         let mut assets_to_upsert = Vec::new();
 
-        let needs_schema_refresh = self
-            .get_meta("schema_rev")
-            .ok()
-            .flatten()
-            .as_deref()
-            != Some("3");
+        let needs_schema_refresh =
+            self.get_meta("schema_rev").ok().flatten().as_deref() != Some("3");
 
         for f in disk_files {
             match f.kind {
@@ -512,7 +512,14 @@ impl VaultIndex {
                         .map(|s| s.to_string_lossy().to_string())
                         .unwrap_or_else(|| "Untitled".to_string());
                     let doc = NoteDocument::parse(&raw, &stem);
-                    Self::upsert_rows_tx(&tx, &info.rel_path, &doc, info.modified, info.size, &sha)?;
+                    Self::upsert_rows_tx(
+                        &tx,
+                        &info.rel_path,
+                        &doc,
+                        info.modified,
+                        info.size,
+                        &sha,
+                    )?;
                 }
                 report.changed_paths.push(info.rel_path);
             }
@@ -739,10 +746,7 @@ impl VaultIndex {
         Ok(())
     }
 
-    fn delete_fts_by_path_tx(
-        tx: &rusqlite::Transaction<'_>,
-        rel_path: &str,
-    ) -> Result<(), String> {
+    fn delete_fts_by_path_tx(tx: &rusqlite::Transaction<'_>, rel_path: &str) -> Result<(), String> {
         let rid: Option<i64> = tx
             .prepare_cached("SELECT fts_rowid FROM fts_map WHERE path = ?1")
             .map_err(|e| e.to_string())?
@@ -1012,7 +1016,13 @@ impl VaultIndex {
         ])
         .map_err(|e| e.to_string())?;
 
-        Self::replace_fts_tx(tx, rel_path, &doc.frontmatter.title, &tags_joined, &doc.body)?;
+        Self::replace_fts_tx(
+            tx,
+            rel_path,
+            &doc.frontmatter.title,
+            &tags_joined,
+            &doc.body,
+        )?;
 
         tx.prepare_cached("DELETE FROM links WHERE source_path = ?1")
             .map_err(|e| e.to_string())?
@@ -1476,7 +1486,10 @@ impl VaultIndex {
         }
 
         let mut out: Vec<(String, usize)> = counts.into_values().collect();
-        out.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.to_lowercase().cmp(&b.0.to_lowercase())));
+        out.sort_by(|a, b| {
+            b.1.cmp(&a.1)
+                .then_with(|| a.0.to_lowercase().cmp(&b.0.to_lowercase()))
+        });
         Ok(out)
     }
 
@@ -1486,7 +1499,9 @@ impl VaultIndex {
             .prepare("SELECT path, base_sha FROM sync_state")
             .map_err(|e| e.to_string())?;
         let rows = stmt
-            .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
             .map_err(|e| e.to_string())?;
         Ok(rows.flatten().collect())
     }
@@ -1500,7 +1515,8 @@ impl VaultIndex {
                 .prepare("INSERT INTO sync_state (path, base_sha) VALUES (?1, ?2)")
                 .map_err(|e| e.to_string())?;
             for (path, sha) in state {
-                stmt.execute(params![path, sha]).map_err(|e| e.to_string())?;
+                stmt.execute(params![path, sha])
+                    .map_err(|e| e.to_string())?;
             }
         }
         tx.commit().map_err(|e| e.to_string())
@@ -1575,14 +1591,16 @@ impl VaultIndex {
 
     pub fn rebuild_from_disk(&mut self, vault_dir: &Path) -> Result<(), String> {
         let tx = self.conn.transaction().map_err(|e| e.to_string())?;
-        tx.execute("DELETE FROM notes", []).map_err(|e| e.to_string())?;
+        tx.execute("DELETE FROM notes", [])
+            .map_err(|e| e.to_string())?;
         tx.execute("DELETE FROM collections", [])
             .map_err(|e| e.to_string())?;
         tx.execute("DELETE FROM assets", [])
             .map_err(|e| e.to_string())?;
         tx.execute("DELETE FROM notes_fts", [])
             .map_err(|e| e.to_string())?;
-        tx.execute("DELETE FROM links", []).map_err(|e| e.to_string())?;
+        tx.execute("DELETE FROM links", [])
+            .map_err(|e| e.to_string())?;
         tx.commit().map_err(|e| e.to_string())?;
         self.sync_from_disk(vault_dir)?;
         Ok(())
@@ -1674,9 +1692,7 @@ mod tests {
         // Ensure standalone FTS keywords inside quotes never cause a syntax error
         let _ = idx.search("AND OR NOT * ^").unwrap();
 
-        let bl = idx
-            .backlinks_for("road.md", "Дорожная карта")
-            .unwrap();
+        let bl = idx.backlinks_for("road.md", "Дорожная карта").unwrap();
         assert_eq!(bl.len(), 1);
         assert_eq!(bl[0].source_path, "arch.md");
 
@@ -1728,7 +1744,10 @@ mod tests {
         idx.rebuild_from_disk(&dir).unwrap();
         assert_eq!(idx.list_notes().unwrap().len(), 1);
         assert_eq!(idx.total_links_count(), 2);
-        assert_eq!(idx.get_meta("last_sync_commit").unwrap().as_deref(), Some("abc1234"));
+        assert_eq!(
+            idx.get_meta("last_sync_commit").unwrap().as_deref(),
+            Some("abc1234")
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }
@@ -1820,7 +1839,9 @@ mod tests {
             .iter()
             .any(|h| h.path == "boards/youtube.board.json" && h.kind == VaultFileKind::Board));
 
-        let bl = idx.backlinks_for("architecture.md", "Architecture").unwrap();
+        let bl = idx
+            .backlinks_for("architecture.md", "Architecture")
+            .unwrap();
         assert_eq!(bl.len(), 1);
         assert_eq!(bl[0].source_path, "boards/youtube.board.json");
 
@@ -1831,8 +1852,7 @@ mod tests {
 
     #[test]
     fn indexes_canvases_and_lists_graph_links() {
-        let dir =
-            std::env::temp_dir().join(format!("krono_idx_canvas_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("krono_idx_canvas_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("scenes")).unwrap();
 
@@ -2004,13 +2024,7 @@ mod tests {
             std::fs::create_dir_all(&root).unwrap();
             let guard = TempDirGuard(root.clone());
 
-            let folders = [
-                "projects",
-                "notes",
-                "research",
-                "daily/2026/11",
-                "archive",
-            ];
+            let folders = ["projects", "notes", "research", "daily/2026/11", "archive"];
             for f in folders {
                 std::fs::create_dir_all(root.join(f)).unwrap();
             }
@@ -2054,7 +2068,10 @@ mod tests {
                     "kanban",
                     false,
                 );
-                let stage_col = doc.effective_group_column_id().unwrap_or("stage").to_string();
+                let stage_col = doc
+                    .effective_group_column_id()
+                    .unwrap_or("stage")
+                    .to_string();
                 let opt_ids: Vec<String> = doc
                     .columns
                     .iter()
@@ -2064,11 +2081,16 @@ mod tests {
                 if !opt_ids.is_empty() {
                     for r in 0..10 {
                         let opt = &opt_ids[r % opt_ids.len()];
-                        doc.add_record(&format!("Task {b}-{r}"), Some((&stage_col, opt)), (r * 10) as i64);
+                        doc.add_record(
+                            &format!("Task {b}-{r}"),
+                            Some((&stage_col, opt)),
+                            (r * 10) as i64,
+                        );
                     }
                 }
                 let json = serde_json::to_string_pretty(&doc).unwrap();
-                std::fs::write(root.join(format!("projects/board_{b:02}.board.json")), json).unwrap();
+                std::fs::write(root.join(format!("projects/board_{b:02}.board.json")), json)
+                    .unwrap();
             }
 
             for c in 0..canvas_count {
@@ -2223,11 +2245,13 @@ mod tests {
         // Crypto benchmark on ~10 KB note
         let plain_10k = "Secret benchmark payload line with Cyrillic и ASCII.\n".repeat(180);
         let t_enc = Instant::now();
-        let cipher = krono_core::crypto::encrypt_note_str(&plain_10k, "strong-stress-pass").unwrap();
+        let cipher =
+            krono_core::crypto::encrypt_note_str(&plain_10k, "strong-stress-pass").unwrap();
         let enc_ms = t_enc.elapsed().as_secs_f64() * 1000.0;
 
         let t_dec = Instant::now();
-        let decrypted = krono_core::crypto::decrypt_note_str(&cipher, "strong-stress-pass").unwrap();
+        let decrypted =
+            krono_core::crypto::decrypt_note_str(&cipher, "strong-stress-pass").unwrap();
         let dec_ms = t_dec.elapsed().as_secs_f64() * 1000.0;
         assert_eq!(&*decrypted, &plain_10k);
         println!(
@@ -2269,16 +2293,23 @@ mod tests {
             "- [x] Выполнено по маркеру ✅ 2026-11-20\n- [ ] Открытая\n",
             "Tasks Note",
         );
-        idx.upsert_note("tasks.md", &note, 1_763_800_000, 50).unwrap();
+        idx.upsert_note("tasks.md", &note, 1_763_800_000, 50)
+            .unwrap();
 
         let daily = NoteDocument::parse("- [x] Из дневника\n", "2026-11-19");
         idx.upsert_note("daily/2026/11/2026-11-19.md", &daily, 1_763_800_000, 30)
             .unwrap();
 
         let rows = idx.list_tasks().unwrap();
-        let t_marker = rows.iter().find(|r| r.path == "tasks.md" && r.done).unwrap();
+        let t_marker = rows
+            .iter()
+            .find(|r| r.path == "tasks.md" && r.done)
+            .unwrap();
         assert_eq!(t_marker.completed_at, SimpleDate::from_ymd(2026, 11, 20));
-        let t_open = rows.iter().find(|r| r.path == "tasks.md" && !r.done).unwrap();
+        let t_open = rows
+            .iter()
+            .find(|r| r.path == "tasks.md" && !r.done)
+            .unwrap();
         assert_eq!(t_open.completed_at, None);
         let t_daily = rows
             .iter()

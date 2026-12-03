@@ -1,34 +1,22 @@
-﻿use crate::i18n::{strings, Lang};
+use crate::i18n::{strings, Lang};
 use crate::storage::index::CollectionMeta;
-use crate::ui::components::{
-    focus_once, reset_focus_gate,
-};
+use crate::ui::components::{focus_once, reset_focus_gate};
 use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::image_cache::ImageTextureCache;
-use crate::ui::markdown_preview::{
-    render_markdown_preview, resolve_embedded_note, PreviewAction,
-};
+use crate::ui::markdown_preview::{render_markdown_preview, resolve_embedded_note, PreviewAction};
 use crate::ui::motion::{lerp_color, with_alpha};
 use crate::ui::theme::{font_body, font_medium, font_mono, font_semibold, ThemePalette};
 use crate::ui::viewport_2d::{draw_dot_grid, render_zoom_hud, Viewport2D};
 use crate::ui::{LayoutClass, UiAction};
 use eframe::egui::{
-    self, pos2, vec2, Align, CursorIcon, Layout, Pos2, Rect, CornerRadius,
-    Sense, Stroke, Ui, Vec2,
+    self, pos2, vec2, Align, CornerRadius, CursorIcon, Layout, Pos2, Rect, Sense, Stroke, Ui, Vec2,
 };
 use krono_core::{
-    canvas::{
-        CanvasEnd,
-        CanvasNodeKind, CanvasSide,
-    },
+    canvas::{CanvasEnd, CanvasNodeKind, CanvasSide},
     note::NoteMeta,
     path::{vault_file_stem, VaultFileKind},
 };
-use std::{
-    collections::HashSet,
-    path::Path,
-};
-
+use std::{collections::HashSet, path::Path};
 
 mod geometry;
 mod overlays;
@@ -36,8 +24,8 @@ mod panels;
 mod state;
 
 use geometry::{
-    canvas_accent_color, canvas_world_bounds, choose_best_sides, dist_to_polyline,
-    draw_arrow_head, node_world_rect, port_world_pos, sample_cubic_bezier, side_tangent, snap,
+    canvas_accent_color, canvas_world_bounds, choose_best_sides, dist_to_polyline, draw_arrow_head,
+    node_world_rect, port_world_pos, sample_cubic_bezier, side_tangent, snap,
 };
 use overlays::{
     render_canvas_context_menu, render_canvas_minimap, render_file_picker_modal,
@@ -260,7 +248,8 @@ pub fn render_canvas_view(
     };
 
     let raw_pointer_pos = ctx.pointer_hover_pos();
-    let pointer_pos = raw_pointer_pos.filter(|mp| canvas_rect.contains(*mp) && !pointer_blocked_by_hud(*mp));
+    let pointer_pos =
+        raw_pointer_pos.filter(|mp| canvas_rect.contains(*mp) && !pointer_blocked_by_hud(*mp));
     let pointer_world = raw_pointer_pos.map(|mp| state.viewport.screen_to_world(canvas_rect, mp));
     let primary_pressed = pointer_pos.is_some() && ctx.input(|i| i.pointer.primary_pressed());
     let primary_down = ctx.input(|i| i.pointer.primary_down());
@@ -322,14 +311,16 @@ pub fn render_canvas_view(
                         continue;
                     }
                     let o_xs = [other.x, other.x + other.width * 0.5, other.x + other.width];
-                    let o_ys = [other.y, other.y + other.height * 0.5, other.y + other.height];
+                    let o_ys = [
+                        other.y,
+                        other.y + other.height * 0.5,
+                        other.y + other.height,
+                    ];
                     for &ox in &o_xs {
                         for &dx_cand in &d_xs {
                             let shift = ox - dx_cand;
                             let err = shift.abs();
-                            if err <= snap_eps
-                                && best_sx.is_none_or(|(be, _)| err < be)
-                            {
+                            if err <= snap_eps && best_sx.is_none_or(|(be, _)| err < be) {
                                 best_sx = Some((err, shift));
                             }
                         }
@@ -338,9 +329,7 @@ pub fn render_canvas_view(
                         for &dy_cand in &d_ys {
                             let shift = oy - dy_cand;
                             let err = shift.abs();
-                            if err <= snap_eps
-                                && best_sy.is_none_or(|(be, _)| err < be)
-                            {
+                            if err <= snap_eps && best_sy.is_none_or(|(be, _)| err < be) {
                                 best_sy = Some((err, shift));
                             }
                         }
@@ -349,7 +338,11 @@ pub fn render_canvas_view(
 
                 if let Some((_, shift_x)) = best_sx {
                     dx += shift_x;
-                    let snapped_xs = [min_x + shift_x, (min_x + max_x) * 0.5 + shift_x, max_x + shift_x];
+                    let snapped_xs = [
+                        min_x + shift_x,
+                        (min_x + max_x) * 0.5 + shift_x,
+                        max_x + shift_x,
+                    ];
                     for other in &state.doc.nodes {
                         if dragged_ids.contains(other.id.as_str()) {
                             continue;
@@ -368,12 +361,20 @@ pub fn render_canvas_view(
 
                 if let Some((_, shift_y)) = best_sy {
                     dy += shift_y;
-                    let snapped_ys = [min_y + shift_y, (min_y + max_y) * 0.5 + shift_y, max_y + shift_y];
+                    let snapped_ys = [
+                        min_y + shift_y,
+                        (min_y + max_y) * 0.5 + shift_y,
+                        max_y + shift_y,
+                    ];
                     for other in &state.doc.nodes {
                         if dragged_ids.contains(other.id.as_str()) {
                             continue;
                         }
-                        for oy in [other.y, other.y + other.height * 0.5, other.y + other.height] {
+                        for oy in [
+                            other.y,
+                            other.y + other.height * 0.5,
+                            other.y + other.height,
+                        ] {
                             if snapped_ys.iter().any(|sy| (sy - oy).abs() < 0.8) {
                                 state.smart_guides_y.push(oy);
                             }
@@ -425,12 +426,22 @@ pub fn render_canvas_view(
         let accent = canvas_accent_color(p, node.color.as_deref()).unwrap_or(p.border_subtle);
         let selected = state.is_node_selected(&node.id);
         let fill = with_alpha(accent, if p.is_dark { 0.08 } else { 0.07 });
-        let border = if selected { p.accent } else { with_alpha(accent, 0.52) };
-        painter.rect_filled(srect, CornerRadius::same(((10.0 * zoom).clamp(4.0, 14.0)).round().clamp(0.0, 255.0) as u8), fill);
+        let border = if selected {
+            p.accent
+        } else {
+            with_alpha(accent, 0.52)
+        };
+        painter.rect_filled(
+            srect,
+            CornerRadius::same(((10.0 * zoom).clamp(4.0, 14.0)).round().clamp(0.0, 255.0) as u8),
+            fill,
+        );
         painter.rect_stroke(
             srect,
             CornerRadius::same(((10.0 * zoom).clamp(4.0, 14.0)).round().clamp(0.0, 255.0) as u8),
-            Stroke::new(if selected { 1.8_f32 } else { 1.2_f32 }, border), egui::StrokeKind::Inside);
+            Stroke::new(if selected { 1.8_f32 } else { 1.2_f32 }, border),
+            egui::StrokeKind::Inside,
+        );
 
         let header_h = (28.0 * zoom).clamp(18.0, 32.0);
         let grp_foc_gate = egui::Id::unique(("canvas_grp_foc", &state.doc.nodes[gi].id));
@@ -471,7 +482,12 @@ pub fn render_canvas_view(
                 vec2(g.size().x + 14.0, g.size().y + 6.0),
             );
             painter.rect_filled(pill_r, CornerRadius::same(6), pill_fill);
-            painter.rect_stroke(pill_r, CornerRadius::same(6), Stroke::new(1.0_f32, border), egui::StrokeKind::Inside);
+            painter.rect_stroke(
+                pill_r,
+                CornerRadius::same(6),
+                Stroke::new(1.0_f32, border),
+                egui::StrokeKind::Inside,
+            );
             painter.galley(
                 pos2(pill_r.left() + 7.0, pill_r.center().y - g.size().y * 0.5),
                 g,
@@ -576,7 +592,10 @@ pub fn render_canvas_view(
             custom_col.unwrap_or(p.text_muted)
         };
         let sw = if is_sel || is_hov { 2.4_f32 } else { 1.6_f32 };
-        painter.add(egui::Shape::line(ed.pts.clone(), Stroke::new(sw, stroke_col)));
+        painter.add(egui::Shape::line(
+            ed.pts.clone(),
+            Stroke::new(sw, stroke_col),
+        ));
         let arrow_sz = (9.5 * zoom).clamp(6.5, 13.0);
         if ed.draw_arrow && ed.pts.len() >= 2 {
             let p_prev = ed.pts[ed.pts.len() - 2];
@@ -599,9 +618,17 @@ pub fn render_canvas_view(
                     p.text_secondary,
                 );
                 painter.rect_filled(lr, CornerRadius::same(6), p.bg_elevated);
-                painter.rect_stroke(lr, CornerRadius::same(6), Stroke::new(1.0_f32, stroke_col), egui::StrokeKind::Inside);
+                painter.rect_stroke(
+                    lr,
+                    CornerRadius::same(6),
+                    Stroke::new(1.0_f32, stroke_col),
+                    egui::StrokeKind::Inside,
+                );
                 painter.galley(
-                    pos2(lr.center().x - g.size().x * 0.5, lr.center().y - g.size().y * 0.5),
+                    pos2(
+                        lr.center().x - g.size().x * 0.5,
+                        lr.center().y - g.size().y * 0.5,
+                    ),
                     g,
                     p.text_secondary,
                 );
@@ -617,7 +644,10 @@ pub fn render_canvas_view(
             let sp1 = sp0 + side_tangent(*from_side) * d;
             let sp2 = mp;
             let pts = sample_cubic_bezier(sp0, sp1, sp2, mp, 20);
-            painter.add(egui::Shape::line(pts.clone(), Stroke::new(2.0_f32, p.accent)));
+            painter.add(egui::Shape::line(
+                pts.clone(),
+                Stroke::new(2.0_f32, p.accent),
+            ));
             if pts.len() >= 2 {
                 draw_arrow_head(&painter, mp, mp - pts[pts.len() - 2], p.accent, 9.0);
             }
@@ -654,11 +684,17 @@ pub fn render_canvas_view(
             accent.unwrap_or(p.border_subtle)
         };
         let rad = (9.0 * zoom).clamp(4.0, 13.0);
-        painter.rect_filled(srect, CornerRadius::same((rad).round().clamp(0.0, 255.0) as u8), card_fill);
+        painter.rect_filled(
+            srect,
+            CornerRadius::same((rad).round().clamp(0.0, 255.0) as u8),
+            card_fill,
+        );
         painter.rect_stroke(
             srect,
             CornerRadius::same((rad).round().clamp(0.0, 255.0) as u8),
-            Stroke::new(if selected { 2.0_f32 } else { 1.1_f32 }, border_col), egui::StrokeKind::Inside);
+            Stroke::new(if selected { 2.0_f32 } else { 1.1_f32 }, border_col),
+            egui::StrokeKind::Inside,
+        );
 
         let pad = (11.0 * zoom).clamp(6.0, 15.0);
         let inner = srect.shrink(pad);
@@ -693,22 +729,37 @@ pub fn render_canvas_view(
                         painter.rect_stroke(
                             pill_r,
                             CornerRadius::same(5),
-                            Stroke::new(1.0_f32, if selected || lbl_hov { p.accent } else { p.border_hairline }), egui::StrokeKind::Inside);
+                            Stroke::new(
+                                1.0_f32,
+                                if selected || lbl_hov {
+                                    p.accent
+                                } else {
+                                    p.border_hairline
+                                },
+                            ),
+                            egui::StrokeKind::Inside,
+                        );
                         let ic_r = Rect::from_center_size(
                             pos2(pill_r.left() + 10.0, pill_r.center().y),
                             vec2(11.0, 11.0),
                         );
                         draw_icon(&painter, ic_r, Icon::Document, p.accent_text);
-                        let text_clip = painter.with_clip_rect(
-                            canvas_rect.intersect(Rect::from_min_max(
+                        let text_clip =
+                            painter.with_clip_rect(canvas_rect.intersect(Rect::from_min_max(
                                 pos2(pill_r.left() + 18.0, pill_r.top()),
                                 pos2(pill_r.right() - 16.0, pill_r.bottom()),
-                            )),
-                        );
+                            )));
                         text_clip.galley(
-                            pos2(pill_r.left() + 18.0, pill_r.center().y - lbl_g.size().y * 0.5),
+                            pos2(
+                                pill_r.left() + 18.0,
+                                pill_r.center().y - lbl_g.size().y * 0.5,
+                            ),
                             lbl_g,
-                            if lbl_hov { p.text_primary } else { p.text_secondary },
+                            if lbl_hov {
+                                p.text_primary
+                            } else {
+                                p.text_secondary
+                            },
                         );
                         let ext_r = Rect::from_center_size(
                             pos2(pill_r.right() - 9.0, pill_r.center().y),
@@ -740,7 +791,10 @@ pub fn render_canvas_view(
             };
             let g = card_painter.layout_job(job);
             card_painter.galley(
-                pos2(srect.left() + 4.0, (srect.center().y - g.size().y * 0.5).max(srect.top() + 3.0)),
+                pos2(
+                    srect.left() + 4.0,
+                    (srect.center().y - g.size().y * 0.5).max(srect.top() + 3.0),
+                ),
                 g,
                 p.text_primary,
             );
@@ -783,7 +837,8 @@ pub fn render_canvas_view(
                 }
                 CanvasNodeKind::File => {
                     let file_path = node.file.as_deref().unwrap_or("");
-                    let kind = VaultFileKind::from_path(file_path).unwrap_or(VaultFileKind::Markdown);
+                    let kind =
+                        VaultFileKind::from_path(file_path).unwrap_or(VaultFileKind::Markdown);
                     if kind == VaultFileKind::Asset {
                         let img_area = srect.shrink((6.0 * zoom).clamp(4.0, 10.0));
                         if let Some((tex_id, img_sz)) = image_cache.get_or_load_with_profile(
@@ -811,17 +866,27 @@ pub fn render_canvas_view(
                                 );
                                 let cap_r = Rect::from_min_size(
                                     pos2(inner.left(), inner.bottom() - ng.size().y - 6.0),
-                                    vec2((ng.size().x + 10.0).min(inner.width()), ng.size().y + 4.0),
+                                    vec2(
+                                        (ng.size().x + 10.0).min(inner.width()),
+                                        ng.size().y + 4.0,
+                                    ),
                                 );
                                 card_painter.rect_filled(
                                     cap_r,
                                     CornerRadius::same(4),
                                     with_alpha(p.bg_elevated, 0.85),
                                 );
-                                card_painter.galley(pos2(cap_r.left() + 5.0, cap_r.top() + 2.0), ng, p.text_primary);
+                                card_painter.galley(
+                                    pos2(cap_r.left() + 5.0, cap_r.top() + 2.0),
+                                    ng,
+                                    p.text_primary,
+                                );
                             }
                         } else {
-                            let ic_r = Rect::from_center_size(img_area.center(), vec2(26.0 * zoom, 26.0 * zoom));
+                            let ic_r = Rect::from_center_size(
+                                img_area.center(),
+                                vec2(26.0 * zoom, 26.0 * zoom),
+                            );
                             draw_icon(&card_painter, ic_r, Icon::Image, p.text_muted);
                         }
                         if (is_hovered || selected) && zoom >= 0.48 {
@@ -834,7 +899,12 @@ pub fn render_canvas_view(
                                 CornerRadius::same(4),
                                 with_alpha(p.bg_elevated, 0.85),
                             );
-                            draw_icon(&card_painter, open_r.shrink(3.0), Icon::Maximize, p.accent_text);
+                            draw_icon(
+                                &card_painter,
+                                open_r.shrink(3.0),
+                                Icon::Maximize,
+                                p.accent_text,
+                            );
                         }
                     } else if kind == VaultFileKind::Markdown {
                         let card_scroll_active = selected
@@ -845,10 +915,15 @@ pub fn render_canvas_view(
                         if card_scroll_active && pointer_pos.is_some_and(|mp| srect.contains(mp)) {
                             pointer_over_selected_card = true;
                         }
-                        if let Some(note_data) = resolve_embedded_note(file_path, md_ctx.embedded_notes) {
+                        if let Some(note_data) =
+                            resolve_embedded_note(file_path, md_ctx.embedded_notes)
+                        {
                             let content_rect = srect.shrink((8.0 * zoom).clamp(5.0, 12.0));
                             let strict_clip = canvas_rect.intersect(srect.shrink(2.0));
-                            if content_rect.width() >= 24.0 && content_rect.height() >= 24.0 && strict_clip.is_positive() {
+                            if content_rect.width() >= 24.0
+                                && content_rect.height() >= 24.0
+                                && strict_clip.is_positive()
+                            {
                                 let mut child = ui.new_child(
                                     egui::UiBuilder::new()
                                         .max_rect(content_rect)
@@ -859,7 +934,10 @@ pub fn render_canvas_view(
                                 let scroll_w = content_rect.width().max(32.0);
                                 egui::ScrollArea::vertical()
                                     .id_salt(("canvas_md_scroll", &node.id))
-                                    .scroll(egui::Vec2b::new(card_scroll_active, card_scroll_active))
+                                    .scroll(egui::Vec2b::new(
+                                        card_scroll_active,
+                                        card_scroll_active,
+                                    ))
                                     .max_height(scroll_h)
                                     .show(&mut child, |ui| {
                                         ui.set_width(scroll_w);
@@ -884,13 +962,17 @@ pub fn render_canvas_view(
                                             if selected {
                                                 match pv_act {
                                                     PreviewAction::NavigateWikilink(target) => {
-                                                        actions.push(UiAction::OpenOrCreateWikilink(target));
+                                                        actions.push(
+                                                            UiAction::OpenOrCreateWikilink(target),
+                                                        );
                                                     }
                                                     PreviewAction::CopyCode(code) => {
                                                         actions.push(UiAction::CopyText(code));
                                                     }
                                                     PreviewAction::OpenImage(path) => {
-                                                        actions.push(UiAction::OpenImageLightbox(path));
+                                                        actions.push(UiAction::OpenImageLightbox(
+                                                            path,
+                                                        ));
                                                     }
                                                     _ => {}
                                                 }
@@ -908,7 +990,12 @@ pub fn render_canvas_view(
                                 pos2(inner.left() + 8.0 * zoom, inner.top() + 9.0 * zoom),
                                 vec2(14.0 * zoom, 14.0 * zoom),
                             );
-                            draw_icon(&card_painter, ic_r, Icon::Document, accent.unwrap_or(p.accent_text));
+                            draw_icon(
+                                &card_painter,
+                                ic_r,
+                                Icon::Document,
+                                accent.unwrap_or(p.accent_text),
+                            );
                             let title_g = card_painter.layout(
                                 resolved_title,
                                 font_semibold((13.0 * zoom).clamp(10.0, 16.0)),
@@ -999,7 +1086,12 @@ pub fn render_canvas_view(
                             pos2(inner.right() - 8.0, inner.top() + 8.0),
                             vec2(18.0, 18.0),
                         );
-                        draw_icon(&card_painter, open_r.shrink(3.0), Icon::OutLink, p.accent_text);
+                        draw_icon(
+                            &card_painter,
+                            open_r.shrink(3.0),
+                            Icon::OutLink,
+                            p.accent_text,
+                        );
                     }
                 }
                 CanvasNodeKind::Link | CanvasNodeKind::Group => {
@@ -1033,13 +1125,20 @@ pub fn render_canvas_view(
                 painter.circle_filled(sp, pr, if port_hov { p.accent } else { p.bg_elevated });
                 painter.circle_stroke(sp, pr, Stroke::new(1.6_f32, p.accent));
 
-                if port_hov && primary_pressed && state.connecting_from.is_none() && port_drag_started.is_none() {
+                if port_hov
+                    && primary_pressed
+                    && state.connecting_from.is_none()
+                    && port_drag_started.is_none()
+                {
                     port_drag_started = Some((node.id.clone(), side));
                 }
                 if state.connecting_from.is_some()
                     && primary_released
                     && port_hov
-                    && state.connecting_from.as_ref().is_some_and(|(fid, _)| fid != &node.id)
+                    && state
+                        .connecting_from
+                        .as_ref()
+                        .is_some_and(|(fid, _)| fid != &node.id)
                 {
                     complete_connection_to = Some((node.id.clone(), side));
                 }
@@ -1079,9 +1178,10 @@ pub fn render_canvas_view(
     if let Some((to_id, to_side)) = complete_connection_to {
         if let Some((from_id, from_side)) = state.connecting_from.take() {
             state.push_undo();
-            if let Some(eid) = state
-                .doc
-                .add_edge(&from_id, Some(from_side), &to_id, Some(to_side), None)
+            if let Some(eid) =
+                state
+                    .doc
+                    .add_edge(&from_id, Some(from_side), &to_id, Some(to_side), None)
             {
                 state.select_single_edge(eid);
                 state.edge_label_draft.clear();
@@ -1104,7 +1204,7 @@ pub fn render_canvas_view(
                         snap(wp.y - 60.0, state.snap_to_grid),
                         if lang == Lang::Ru {
                             "Новая карточка"
-                    } else {
+                        } else {
                             "New card"
                         },
                         Some("5"),
@@ -1115,9 +1215,10 @@ pub fn render_canvas_view(
                         CanvasSide::Bottom => CanvasSide::Top,
                         CanvasSide::Top => CanvasSide::Bottom,
                     };
-                    let _ = state
-                        .doc
-                        .add_edge(&from_id, Some(from_side), &new_id, Some(to_side), None);
+                    let _ =
+                        state
+                            .doc
+                            .add_edge(&from_id, Some(from_side), &new_id, Some(to_side), None);
                     state.select_single_node(new_id.clone());
                     state.editing_node_id = Some(new_id);
                     dirty = true;
@@ -1149,86 +1250,99 @@ pub fn render_canvas_view(
 
             // 1. Content nodes (topmost first)
             if !hit_any {
-            for &ci in content_indices.iter().rev() {
-                let node = state.doc.nodes[ci].clone();
-                if state.editing_node_id.as_deref() == Some(&node.id) {
-                    let srect = state.viewport.world_rect_to_screen(canvas_rect, node_world_rect(&node));
-                    if srect.contains(mp) {
+                for &ci in content_indices.iter().rev() {
+                    let node = state.doc.nodes[ci].clone();
+                    if state.editing_node_id.as_deref() == Some(&node.id) {
+                        let srect = state
+                            .viewport
+                            .world_rect_to_screen(canvas_rect, node_world_rect(&node));
+                        if srect.contains(mp) {
+                            hit_any = true;
+                            break;
+                        }
+                        continue;
+                    }
+                    let srect = state
+                        .viewport
+                        .world_rect_to_screen(canvas_rect, node_world_rect(&node));
+                    let resize_r = Rect::from_min_size(
+                        pos2(srect.right() - 16.0, srect.bottom() - 16.0),
+                        vec2(16.0, 16.0),
+                    );
+                    let pad = (11.0 * zoom).clamp(6.0, 15.0);
+                    let inner = srect.shrink(pad);
+                    let open_r = Rect::from_center_size(
+                        pos2(inner.right() - 8.0, inner.top() + 8.0),
+                        vec2(18.0, 18.0),
+                    );
+
+                    let is_md_file = node.kind == CanvasNodeKind::File
+                        && node.file.as_deref().is_some_and(|fp| {
+                            VaultFileKind::from_path(fp) == Some(VaultFileKind::Markdown)
+                        });
+                    if node.kind == CanvasNodeKind::File
+                        && !is_md_file
+                        && zoom >= 0.48
+                        && open_r.contains(mp)
+                    {
+                        if let Some(fp) = &node.file {
+                            open_external_target = Some(fp.clone());
+                        }
                         hit_any = true;
                         break;
-                    }
-                    continue;
-                }
-                let srect = state.viewport.world_rect_to_screen(canvas_rect, node_world_rect(&node));
-                let resize_r = Rect::from_min_size(pos2(srect.right() - 16.0, srect.bottom() - 16.0), vec2(16.0, 16.0));
-                let pad = (11.0 * zoom).clamp(6.0, 15.0);
-                let inner = srect.shrink(pad);
-                let open_r = Rect::from_center_size(pos2(inner.right() - 8.0, inner.top() + 8.0), vec2(18.0, 18.0));
-
-                let is_md_file = node.kind == CanvasNodeKind::File
-                    && node
-                        .file
-                        .as_deref()
-                        .is_some_and(|fp| VaultFileKind::from_path(fp) == Some(VaultFileKind::Markdown));
-                if node.kind == CanvasNodeKind::File && !is_md_file && zoom >= 0.48 && open_r.contains(mp) {
-                    if let Some(fp) = &node.file {
-                        open_external_target = Some(fp.clone());
-                    }
-                    hit_any = true;
-                    break;
-                } else if resize_r.contains(mp) {
-                    state.select_single_node(node.id.clone());
-                    state.editing_node_id = None;
-                    if let Some(wp) = pointer_world {
-                        state.resizing_node = Some(ResizingNode {
-                            node_id: node.id,
-                            start_world: wp,
-                            orig_size: vec2(node.width, node.height),
-                        });
-                    }
-                    hit_any = true;
-                    break;
-                } else if srect.contains(mp) {
-                    let ctrl_held = ctx.input(|i| i.modifiers.command);
-                    if ctrl_held {
-                        state.toggle_node_selection(node.id.clone());
-                        state.editing_node_id = None;
-                    } else if state.is_node_selected(&node.id)
-                        && state.selected_node_ids_vec().len() > 1
-                    {
-                        state.editing_node_id = None;
-                        if let Some(wp) = pointer_world {
-                            let orig_positions = state
-                                .selected_node_ids_vec()
-                                .into_iter()
-                                .filter_map(|sid| {
-                                    state
-                                        .doc
-                                        .nodes
-                                        .iter()
-                                        .find(|n| n.id == sid)
-                                        .map(|n| (sid, pos2(n.x, n.y)))
-                                })
-                                .collect();
-                            state.dragging_node = Some(DraggingNode {
-                                start_world: wp,
-                                orig_positions,
-                            });
-                        }
-                    } else {
+                    } else if resize_r.contains(mp) {
                         state.select_single_node(node.id.clone());
                         state.editing_node_id = None;
                         if let Some(wp) = pointer_world {
-                            state.dragging_node = Some(DraggingNode {
+                            state.resizing_node = Some(ResizingNode {
+                                node_id: node.id,
                                 start_world: wp,
-                                orig_positions: vec![(node.id, pos2(node.x, node.y))],
+                                orig_size: vec2(node.width, node.height),
                             });
                         }
+                        hit_any = true;
+                        break;
+                    } else if srect.contains(mp) {
+                        let ctrl_held = ctx.input(|i| i.modifiers.command);
+                        if ctrl_held {
+                            state.toggle_node_selection(node.id.clone());
+                            state.editing_node_id = None;
+                        } else if state.is_node_selected(&node.id)
+                            && state.selected_node_ids_vec().len() > 1
+                        {
+                            state.editing_node_id = None;
+                            if let Some(wp) = pointer_world {
+                                let orig_positions = state
+                                    .selected_node_ids_vec()
+                                    .into_iter()
+                                    .filter_map(|sid| {
+                                        state
+                                            .doc
+                                            .nodes
+                                            .iter()
+                                            .find(|n| n.id == sid)
+                                            .map(|n| (sid, pos2(n.x, n.y)))
+                                    })
+                                    .collect();
+                                state.dragging_node = Some(DraggingNode {
+                                    start_world: wp,
+                                    orig_positions,
+                                });
+                            }
+                        } else {
+                            state.select_single_node(node.id.clone());
+                            state.editing_node_id = None;
+                            if let Some(wp) = pointer_world {
+                                state.dragging_node = Some(DraggingNode {
+                                    start_world: wp,
+                                    orig_positions: vec![(node.id, pos2(node.x, node.y))],
+                                });
+                            }
+                        }
+                        hit_any = true;
+                        break;
                     }
-                    hit_any = true;
-                    break;
                 }
-            }
             }
 
             // 2. Edges (sit ABOVE Groups so edges inside a group are always selectable)
@@ -1252,15 +1366,24 @@ pub fn render_canvas_view(
             if !hit_any {
                 for &gi in group_indices.iter().rev() {
                     let gnode = &state.doc.nodes[gi];
-                    let srect = state.viewport.world_rect_to_screen(canvas_rect, node_world_rect(gnode));
+                    let srect = state
+                        .viewport
+                        .world_rect_to_screen(canvas_rect, node_world_rect(gnode));
                     let header_h = (28.0 * zoom).clamp(18.0, 32.0);
                     let header_rect = Rect::from_min_size(srect.min, vec2(srect.width(), header_h));
                     let pill_hit = Rect::from_min_size(
                         pos2(srect.left(), srect.top() - 14.0 * zoom),
-                        vec2((srect.width() * 0.7).clamp(72.0, 220.0), header_h + 14.0 * zoom),
+                        vec2(
+                            (srect.width() * 0.7).clamp(72.0, 220.0),
+                            header_h + 14.0 * zoom,
+                        ),
                     );
-                    let resize_r = Rect::from_min_size(pos2(srect.right() - 16.0, srect.bottom() - 16.0), vec2(16.0, 16.0));
-                    let on_border = srect.expand(4.0).contains(mp) && !srect.shrink(10.0).contains(mp);
+                    let resize_r = Rect::from_min_size(
+                        pos2(srect.right() - 16.0, srect.bottom() - 16.0),
+                        vec2(16.0, 16.0),
+                    );
+                    let on_border =
+                        srect.expand(4.0).contains(mp) && !srect.shrink(10.0).contains(mp);
 
                     if state.is_node_selected(&gnode.id) && resize_r.contains(mp) {
                         let nid = gnode.id.clone();
@@ -1281,13 +1404,20 @@ pub fn render_canvas_view(
                             let mut orig_positions = vec![(gid, gpos)];
                             for child in &state.doc.nodes {
                                 if child.kind != CanvasNodeKind::Group {
-                                    let cc = pos2(child.x + child.width * 0.5, child.y + child.height * 0.5);
+                                    let cc = pos2(
+                                        child.x + child.width * 0.5,
+                                        child.y + child.height * 0.5,
+                                    );
                                     if grect.contains(cc) {
-                                        orig_positions.push((child.id.clone(), pos2(child.x, child.y)));
+                                        orig_positions
+                                            .push((child.id.clone(), pos2(child.x, child.y)));
                                     }
                                 }
                             }
-                            state.dragging_node = Some(DraggingNode { start_world: wp, orig_positions });
+                            state.dragging_node = Some(DraggingNode {
+                                start_world: wp,
+                                orig_positions,
+                            });
                         }
                         hit_any = true;
                         break;
@@ -1326,7 +1456,9 @@ pub fn render_canvas_view(
             let mut hit_content: Option<(String, CanvasNodeKind, Option<String>)> = None;
             for &ci in content_indices.iter().rev() {
                 let node = &state.doc.nodes[ci];
-                let srect = state.viewport.world_rect_to_screen(canvas_rect, node_world_rect(node));
+                let srect = state
+                    .viewport
+                    .world_rect_to_screen(canvas_rect, node_world_rect(node));
                 if srect.contains(mp) {
                     hit_content = Some((node.id.clone(), node.kind, node.file.clone()));
                     break;
@@ -1363,11 +1495,16 @@ pub fn render_canvas_view(
                 let mut hit_group: Option<String> = None;
                 for &gi in group_indices.iter().rev() {
                     let gnode = &state.doc.nodes[gi];
-                    let srect = state.viewport.world_rect_to_screen(canvas_rect, node_world_rect(gnode));
+                    let srect = state
+                        .viewport
+                        .world_rect_to_screen(canvas_rect, node_world_rect(gnode));
                     let header_h = (28.0 * zoom).clamp(18.0, 32.0);
                     let pill_hit = Rect::from_min_size(
                         pos2(srect.left(), srect.top() - 14.0 * zoom),
-                        vec2((srect.width() * 0.7).clamp(72.0, 220.0), header_h + 14.0 * zoom),
+                        vec2(
+                            (srect.width() * 0.7).clamp(72.0, 220.0),
+                            header_h + 14.0 * zoom,
+                        ),
                     );
                     if srect.contains(mp) || pill_hit.contains(mp) {
                         hit_group = Some(gnode.id.clone());
@@ -1387,7 +1524,11 @@ pub fn render_canvas_view(
                     let id = state.doc.add_text_node(
                         snap(wp.x - 115.0, state.snap_to_grid),
                         snap(wp.y - 58.0, state.snap_to_grid),
-                        if lang == Lang::Ru { "Новая карточка" } else { "New card" },
+                        if lang == Lang::Ru {
+                            "Новая карточка"
+                        } else {
+                            "New card"
+                        },
                         Some("5"),
                     );
                     state.select_single_node(id.clone());
@@ -1403,7 +1544,9 @@ pub fn render_canvas_view(
         if let (Some(mp), Some(wp)) = (pointer_pos, pointer_world) {
             let mut hit_node: Option<String> = None;
             for &ci in content_indices.iter().rev() {
-                let srect = state.viewport.world_rect_to_screen(canvas_rect, node_world_rect(&state.doc.nodes[ci]));
+                let srect = state
+                    .viewport
+                    .world_rect_to_screen(canvas_rect, node_world_rect(&state.doc.nodes[ci]));
                 if srect.contains(mp) {
                     hit_node = Some(state.doc.nodes[ci].id.clone());
                     break;
@@ -1422,7 +1565,9 @@ pub fn render_canvas_view(
             } else {
                 let mut hit_group: Option<String> = None;
                 for &gi in group_indices.iter().rev() {
-                    let srect = state.viewport.world_rect_to_screen(canvas_rect, node_world_rect(&state.doc.nodes[gi]));
+                    let srect = state
+                        .viewport
+                        .world_rect_to_screen(canvas_rect, node_world_rect(&state.doc.nodes[gi]));
                     if srect.contains(mp) {
                         hit_group = Some(state.doc.nodes[gi].id.clone());
                         break;
@@ -1489,7 +1634,9 @@ pub fn render_canvas_view(
             painter.rect_stroke(
                 screen_box,
                 CornerRadius::same(3),
-                Stroke::new(1.2_f32, p.accent), egui::StrokeKind::Inside);
+                Stroke::new(1.2_f32, p.accent),
+                egui::StrokeKind::Inside,
+            );
             ctx.set_cursor_icon(CursorIcon::Crosshair);
         } else {
             if world_box.width() > 4.0 || world_box.height() > 4.0 {
@@ -1497,7 +1644,9 @@ pub fn render_canvas_view(
                     .doc
                     .nodes
                     .iter()
-                    .filter(|n| n.kind != CanvasNodeKind::Group && world_box.intersects(node_world_rect(n)))
+                    .filter(|n| {
+                        n.kind != CanvasNodeKind::Group && world_box.intersects(node_world_rect(n))
+                    })
                     .map(|n| n.id.clone())
                     .collect();
                 if picked.is_empty() {
@@ -1524,9 +1673,14 @@ pub fn render_canvas_view(
         && state.connecting_from.is_none()
         && state.marquee_start_world.is_none()
         && state.editing_node_id.is_none();
-    state
-        .viewport
-        .handle_pan_zoom_ex(ui, canvas_rect, &bg_resp, allow_pan, false, !pointer_over_selected_card);
+    state.viewport.handle_pan_zoom_ex(
+        ui,
+        canvas_rect,
+        &bg_resp,
+        allow_pan,
+        false,
+        !pointer_over_selected_card,
+    );
     if clicked {
         if state.pressed_on_empty_bg && !hit_handled {
             state.clear_selection();
@@ -1537,10 +1691,12 @@ pub fn render_canvas_view(
         state.pressed_on_empty_bg = false;
     }
 
-
     if let Some(drag) = crate::ui::active_workspace_drag(ctx) {
         let _ = drag;
-        if ctx.pointer_hover_pos().is_some_and(|pos| canvas_rect.contains(pos)) {
+        if ctx
+            .pointer_hover_pos()
+            .is_some_and(|pos| canvas_rect.contains(pos))
+        {
             let zone = canvas_rect.shrink(6.0);
             ui.painter().rect_stroke(
                 zone,
@@ -1558,7 +1714,8 @@ pub fn render_canvas_view(
                 pos2(zone.center().x, zone.top() + 26.0),
                 vec2(g.size().x + 24.0, 28.0),
             );
-            ui.painter().rect_filled(pill_r, CornerRadius::same(8), p.bg_elevated);
+            ui.painter()
+                .rect_filled(pill_r, CornerRadius::same(8), p.bg_elevated);
             ui.painter().rect_stroke(
                 pill_r,
                 CornerRadius::same(8),
@@ -1566,7 +1723,10 @@ pub fn render_canvas_view(
                 egui::StrokeKind::Inside,
             );
             ui.painter().galley(
-                pos2(pill_r.center().x - g.size().x * 0.5, pill_r.center().y - g.size().y * 0.5),
+                pos2(
+                    pill_r.center().x - g.size().x * 0.5,
+                    pill_r.center().y - g.size().y * 0.5,
+                ),
                 g,
                 p.accent_text,
             );
@@ -1615,7 +1775,6 @@ pub fn render_canvas_view(
     } else {
         reset_focus_gate(ctx, fp_gate_id);
     }
-
 
     panels::render_convert_to_note_modal(ctx, p, lang, state, &mut actions);
 

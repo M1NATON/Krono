@@ -1,11 +1,13 @@
 use crate::app::history::HistoryState;
 use crate::i18n::{strings, Lang};
-use crate::ui::components::{hairline_h, icon_button, primary_button, secondary_button, section_heading};
+use crate::ui::components::{
+    hairline_h, icon_button, primary_button, secondary_button, section_heading,
+};
 use crate::ui::icons::Icon;
 use crate::ui::motion::with_alpha;
 use crate::ui::theme::{font_body, font_medium, font_mono, ThemePalette};
 use crate::ui::UiAction;
-use eframe::egui::{self, vec2, CursorIcon, Margin, CornerRadius, Sense, Stroke, Ui};
+use eframe::egui::{self, vec2, CornerRadius, CursorIcon, Margin, Sense, Stroke, Ui};
 use krono_core::diff::{diff_lines, DiffOp};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -214,21 +216,9 @@ pub fn render_history_panel(
                     ui.set_width(ui.available_width());
                     for line in &diff {
                         let (prefix, bg, fg) = match line.op {
-                            DiffOp::Insert => (
-                                "+",
-                                with_alpha(p.success, 0.16),
-                                p.text_primary,
-                            ),
-                            DiffOp::Delete => (
-                                "-",
-                                with_alpha(p.danger, 0.16),
-                                p.text_primary,
-                            ),
-                            DiffOp::Equal => (
-                                " ",
-                                egui::Color32::TRANSPARENT,
-                                p.text_muted,
-                            ),
+                            DiffOp::Insert => ("+", with_alpha(p.success, 0.16), p.text_primary),
+                            DiffOp::Delete => ("-", with_alpha(p.danger, 0.16), p.text_primary),
+                            DiffOp::Equal => (" ", egui::Color32::TRANSPARENT, p.text_muted),
                         };
                         egui::Frame::NONE
                             .fill(bg)

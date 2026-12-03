@@ -116,7 +116,10 @@ pub fn is_encrypted_note(path: &str) -> bool {
 /// Validates and normalizes a vault-relative markdown path (`/` separated).
 pub fn validate_rel_path(raw: &str) -> Result<String, String> {
     let (normalized, kind) = validate_vault_path(raw)?;
-    if !matches!(kind, VaultFileKind::Markdown | VaultFileKind::EncryptedMarkdown) {
+    if !matches!(
+        kind,
+        VaultFileKind::Markdown | VaultFileKind::EncryptedMarkdown
+    ) {
         return Err(format!("only .md / .md.enc notes are allowed: {raw}"));
     }
     Ok(normalized)
@@ -154,15 +157,15 @@ pub fn slugify_title(title: &str) -> String {
         ".jpg",
         ".gif",
     ]
-        .iter()
-        .find_map(|ext| {
-            if lower.ends_with(ext) && trimmed_input.len() >= ext.len() {
-                Some(&trimmed_input[..trimmed_input.len() - ext.len()])
-            } else {
-                None
-            }
-        })
-        .unwrap_or(trimmed_input);
+    .iter()
+    .find_map(|ext| {
+        if lower.ends_with(ext) && trimmed_input.len() >= ext.len() {
+            Some(&trimmed_input[..trimmed_input.len() - ext.len()])
+        } else {
+            None
+        }
+    })
+    .unwrap_or(trimmed_input);
 
     let mut slug = String::new();
     let mut prev_dash = false;
@@ -265,11 +268,7 @@ pub fn unique_vault_path(
 }
 
 /// Generates a guaranteed-unique relative path (`<slug>.md`, `<slug>-2.md`, ...).
-pub fn unique_note_path(
-    folder: Option<&str>,
-    title: &str,
-    existing: &HashSet<String>,
-) -> String {
+pub fn unique_note_path(folder: Option<&str>, title: &str, existing: &HashSet<String>) -> String {
     unique_vault_path(folder, title, ".md", existing)
 }
 
@@ -285,8 +284,7 @@ pub fn encode_url_path(rel_path: &str) -> String {
 fn percent_encode_segment(seg: &str) -> String {
     let mut out = String::with_capacity(seg.len());
     for &b in seg.as_bytes() {
-        let is_unreserved =
-            b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~');
+        let is_unreserved = b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~');
         if is_unreserved {
             out.push(b as char);
         } else {
@@ -329,7 +327,10 @@ mod tests {
 
     #[test]
     fn validates_paths_strictly() {
-        assert_eq!(validate_rel_path("notes\\test.md").unwrap(), "notes/test.md");
+        assert_eq!(
+            validate_rel_path("notes\\test.md").unwrap(),
+            "notes/test.md"
+        );
         assert!(validate_rel_path("../secret.md").is_err());
         assert!(validate_rel_path("/abs.md").is_err());
         assert!(validate_rel_path(".krono/index.md").is_err());

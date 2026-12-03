@@ -113,7 +113,9 @@ impl KronoApp {
         let lang = self.config.language;
         let s = strings(lang);
         let sync_busy = self.sync_worker.is_busy();
-        let sync_configured = self.config.is_github_configured(self.has_saved_github_token);
+        let sync_configured = self
+            .config
+            .is_github_configured(self.has_saved_github_token);
         let sync_status_text = if sync_busy {
             s.syncing_label.to_string()
         } else if !sync_configured {
@@ -289,7 +291,9 @@ impl KronoApp {
         // 5. Central Panel
         let inner_pad = match layout {
             LayoutClass::Mobile => match self.view_mode {
-                ViewMode::Editor if self.responsive.mobile_showing_list => Margin::symmetric(12, 10),
+                ViewMode::Editor if self.responsive.mobile_showing_list => {
+                    Margin::symmetric(12, 10)
+                }
                 ViewMode::Editor => Margin::symmetric(14, 8),
                 ViewMode::Graph | ViewMode::Canvas | ViewMode::Overview => Margin::same(0),
                 ViewMode::Board | ViewMode::Collection => Margin {
@@ -389,8 +393,8 @@ impl KronoApp {
                             ui.add_space(12.0);
                             let ratio = (words as f32 / goal as f32).clamp(0.0, 1.0);
                             let pct = ((words as f32 / goal as f32) * 100.0).round() as usize;
-                            let (bar_r, _) =
-                                ui.allocate_exact_size(egui::vec2(120.0, 6.0), egui::Sense::hover());
+                            let (bar_r, _) = ui
+                                .allocate_exact_size(egui::vec2(120.0, 6.0), egui::Sense::hover());
                             ui.painter().rect_filled(
                                 bar_r,
                                 egui::CornerRadius::same(3),
@@ -514,10 +518,8 @@ impl KronoApp {
                     let ratio = self.split.ratio.clamp(0.25, 0.75);
                     let sep_w = 6.0;
                     let left_w = ((avail.width() - sep_w) * ratio).max(200.0);
-                    let l_rect = egui::Rect::from_min_size(
-                        avail.min,
-                        egui::vec2(left_w, avail.height()),
-                    );
+                    let l_rect =
+                        egui::Rect::from_min_size(avail.min, egui::vec2(left_w, avail.height()));
                     let s_rect = egui::Rect::from_min_size(
                         egui::pos2(l_rect.right(), avail.top()),
                         egui::vec2(sep_w, avail.height()),
@@ -537,8 +539,7 @@ impl KronoApp {
                     if sep_resp.dragged() {
                         if let Some(pos) = ctx.pointer_interact_pos() {
                             let usable = (avail.width() - sep_w).max(1.0);
-                            self.split.ratio =
-                                ((pos.x - avail.left()) / usable).clamp(0.25, 0.75);
+                            self.split.ratio = ((pos.x - avail.left()) / usable).clamp(0.25, 0.75);
                         }
                     }
                     let line_col = if sep_resp.hovered() || sep_resp.dragged() {
@@ -574,576 +575,593 @@ impl KronoApp {
 
                 let is_left_active = self.split.active_pane == super::split::SplitPane::Left;
                 let mut render_left_pane = |ui: &mut egui::Ui| match self.view_mode {
-                ViewMode::Editor => {
-                    if layout.is_mobile() && self.responsive.mobile_showing_list {
-                        let mut pages_ui = PagesTreeUiState {
-                            filter: &mut self.pages_filter,
-                            sort: &mut self.pages_sort,
-                            filter_open: &mut self.pages_filter_open,
-                            tree_tab: &mut self.sidebar_tree_tab,
-                            show_system_folders: &mut self.config.sidebar_show_system_folders,
-                            tag_query: &mut self.sidebar_tag_query,
-                            tag_mode: &mut self.tag_filter_mode,
-                            active_tags: &self.active_tag_filters,
-                            kb_nav: &mut self.kb_nav,
-                        };
-                        let mut cal_ui = CalendarUiState {
-                            open: self.config.calendar_open,
-                            year: &mut self.calendar_year,
-                            month: &mut self.calendar_month,
-                            today,
-                            daily_dates: &self.daily_dates,
-                        };
-                        actions.extend(render_mobile_notes_list(
-                            ctx,
-                            ui,
-                            &palette,
-                            lang,
-                            &self.notes,
-                            &self.collections,
-                            &self.vault_folders,
-                            &self.tag_counts,
-                            self.selected_path.as_deref(),
-                            self.active_collection.path.as_deref(),
-                            self.active_canvas.path.as_deref(),
-                            &self.active_tag_filters,
-                            &self.expanded_folders,
-                            &mut pages_ui,
-                            &mut cal_ui,
-                        ));
-                    } else if self.selected_path.is_none() {
-                        let recent = self.build_empty_recent_entries();
-                        actions.extend(crate::ui::empty_state::render_empty_state(
-                            ui, &palette, lang, &recent,
-                        ));
-                    } else if self.is_current_note_locked() {
-                        if let Some(ref lp) = self.selected_path {
-                            crate::ui::vault_modals::render_locked_note_overlay(
+                    ViewMode::Editor => {
+                        if layout.is_mobile() && self.responsive.mobile_showing_list {
+                            let mut pages_ui = PagesTreeUiState {
+                                filter: &mut self.pages_filter,
+                                sort: &mut self.pages_sort,
+                                filter_open: &mut self.pages_filter_open,
+                                tree_tab: &mut self.sidebar_tree_tab,
+                                show_system_folders: &mut self.config.sidebar_show_system_folders,
+                                tag_query: &mut self.sidebar_tag_query,
+                                tag_mode: &mut self.tag_filter_mode,
+                                active_tags: &self.active_tag_filters,
+                                kb_nav: &mut self.kb_nav,
+                            };
+                            let mut cal_ui = CalendarUiState {
+                                open: self.config.calendar_open,
+                                year: &mut self.calendar_year,
+                                month: &mut self.calendar_month,
+                                today,
+                                daily_dates: &self.daily_dates,
+                            };
+                            actions.extend(render_mobile_notes_list(
+                                ctx,
                                 ui,
                                 &palette,
                                 lang,
-                                lp,
-                                &mut actions,
-                            );
+                                &self.notes,
+                                &self.collections,
+                                &self.vault_folders,
+                                &self.tag_counts,
+                                self.selected_path.as_deref(),
+                                self.active_collection.path.as_deref(),
+                                self.active_canvas.path.as_deref(),
+                                &self.active_tag_filters,
+                                &self.expanded_folders,
+                                &mut pages_ui,
+                                &mut cal_ui,
+                            ));
+                        } else if self.selected_path.is_none() {
+                            let recent = self.build_empty_recent_entries();
+                            actions.extend(crate::ui::empty_state::render_empty_state(
+                                ui, &palette, lang, &recent,
+                            ));
+                        } else if self.is_current_note_locked() {
+                            if let Some(ref lp) = self.selected_path {
+                                crate::ui::vault_modals::render_locked_note_overlay(
+                                    ui,
+                                    &palette,
+                                    lang,
+                                    lp,
+                                    &mut actions,
+                                );
+                            }
+                        } else {
+                            let doc_state = EditorDocState {
+                                selected_path: self.selected_path.as_deref(),
+                                title: &mut self.current_doc.frontmatter.title,
+                                status: &mut self.current_doc.frontmatter.status,
+                                tags: &mut self.current_doc.frontmatter.tags,
+                                pinned: &mut self.current_doc.frontmatter.pinned,
+                                extra_lines: &mut self.current_doc.frontmatter.extra_lines,
+                                body: &mut self.current_doc.body,
+                                modified: self.current_modified,
+                                external_conflict: self.external_conflict_open_note,
+                            };
+                            actions.extend(render_editor_view(
+                                ui,
+                                &palette,
+                                lang,
+                                layout,
+                                doc_state,
+                                &mut self.new_tag_input,
+                                &mut self.adding_tag,
+                                self.editor_mode,
+                                prefs,
+                                &self.config.custom_slash_snippets,
+                                &self.notes,
+                                &mut self.focus_title_next,
+                                &mut self.focus_body_next,
+                                note_t.min(view_t),
+                                &self.resolved_titles,
+                                self.copied_code_hash,
+                                &self.config.vault_dir,
+                                &mut self.image_cache,
+                                &self.embedded_boards,
+                                &available_boards,
+                                &embedded_notes,
+                                &mut self.spellchecker,
+                                today,
+                            ));
                         }
-                    } else {
-                        let doc_state = EditorDocState {
-                            selected_path: self.selected_path.as_deref(),
-                            title: &mut self.current_doc.frontmatter.title,
-                            status: &mut self.current_doc.frontmatter.status,
-                            tags: &mut self.current_doc.frontmatter.tags,
-                            pinned: &mut self.current_doc.frontmatter.pinned,
-                            extra_lines: &mut self.current_doc.frontmatter.extra_lines,
-                            body: &mut self.current_doc.body,
-                            modified: self.current_modified,
-                            external_conflict: self.external_conflict_open_note,
-                        };
-                        actions.extend(render_editor_view(
-                            ui,
-                            &palette,
-                            lang,
-                            layout,
-                            doc_state,
-                            &mut self.new_tag_input,
-                            &mut self.adding_tag,
-                            self.editor_mode,
-                            prefs,
-                            &self.config.custom_slash_snippets,
-                            &self.notes,
-                            &mut self.focus_title_next,
-                            &mut self.focus_body_next,
-                            note_t.min(view_t),
-                            &self.resolved_titles,
-                            self.copied_code_hash,
-                            &self.config.vault_dir,
-                            &mut self.image_cache,
-                            &self.embedded_boards,
-                            &available_boards,
-                            &embedded_notes,
-                            &mut self.spellchecker,
-                            today,
-                        ));
                     }
-                }
-                ViewMode::Tasks => {
-                    if view_t < 0.99 {
-                        ui.add_space((1.0 - view_t) * 6.0);
-                    }
-                    actions.extend(crate::ui::tasks_view::render_tasks_view(
-                        ui,
-                        &palette,
-                        lang,
-                        layout,
-                        today,
-                        &self.vault_tasks,
-                        &mut self.tasks_view_state,
-                    ));
-                }
-                ViewMode::Table => {
-                    if view_t < 0.99 {
-                        ui.add_space((1.0 - view_t) * 6.0);
-                    }
-                    actions.extend(render_table_view(
-                        ui,
-                        &palette,
-                        lang,
-                        layout,
-                        &self.notes,
-                        &mut self.table_ui.filter_query,
-                        &mut self.table_ui.status_filter,
-                        &self.active_tag_filters,
-                        self.tag_filter_mode,
-                        &mut self.table_ui.sort,
-                        &mut self.table_ui.col_widths,
-                    ));
-                }
-                ViewMode::Board => {
-                    if view_t < 0.99 {
-                        ui.add_space((1.0 - view_t) * 6.0);
-                    }
-                    let mut board_tags: Vec<String> =
-                        self.tag_counts.iter().map(|(t, _)| t.clone()).collect();
-                    board_tags.sort_by_key(|a| a.to_lowercase());
-                    actions.extend(render_board_view(
-                        ui,
-                        &palette,
-                        lang,
-                        layout,
-                        &mut self.responsive.mobile_board_tab,
-                        &self.notes,
-                        &self.active_tag_filters,
-                        self.tag_filter_mode,
-                        &mut self.board_ui.quick_add_status,
-                        &mut self.board_ui.quick_add_title,
-                        &mut self.board_ui.quick_add_tags,
-                        &mut self.board_ui.quick_add_tag_input,
-                        &board_tags,
-                        &mut self.board_ui.sort,
-                    ));
-                }
-                ViewMode::Graph => {
-                    actions.extend(render_graph_view(
-                        ctx,
-                        ui,
-                        &palette,
-                        lang,
-                        layout,
-                        &self.notes,
-                        &self.collections,
-                        &self.all_links,
-                        &mut self.graph_state,
-                    ));
-                }
-                ViewMode::Overview => {
-                    actions.extend(render_vault_map_view(
-                        ctx,
-                        ui,
-                        &palette,
-                        lang,
-                        layout,
-                        &self.config.vault_dir,
-                        &mut self.vault_map,
-                        &self.notes,
-                        &self.collections,
-                        &self.all_links,
-                    ));
-                }
-                ViewMode::Collection => {
-                    if self.active_collection.path.is_none() {
-                        let recent = self.build_empty_recent_entries();
-                        actions.extend(crate::ui::empty_state::render_empty_state(
-                            ui, &palette, lang, &recent,
-                        ));
-                    } else {
+                    ViewMode::Tasks => {
                         if view_t < 0.99 {
                             ui.add_space((1.0 - view_t) * 6.0);
                         }
-                        actions.extend(render_collection_view(
-                            ctx,
+                        actions.extend(crate::ui::tasks_view::render_tasks_view(
                             ui,
                             &palette,
                             lang,
                             layout,
                             today,
-                            &mut self.active_collection,
-                            &self.notes,
-                            &mut self.cover_cache,
-                            self.has_saved_tmdb_token,
+                            &self.vault_tasks,
+                            &mut self.tasks_view_state,
                         ));
                     }
-                }
-                ViewMode::Canvas => {
-                    if self.active_canvas.path.is_none() {
-                        let recent = self.build_empty_recent_entries();
-                        actions.extend(crate::ui::empty_state::render_empty_state(
-                            ui, &palette, lang, &recent,
+                    ViewMode::Table => {
+                        if view_t < 0.99 {
+                            ui.add_space((1.0 - view_t) * 6.0);
+                        }
+                        actions.extend(render_table_view(
+                            ui,
+                            &palette,
+                            lang,
+                            layout,
+                            &self.notes,
+                            &mut self.table_ui.filter_query,
+                            &mut self.table_ui.status_filter,
+                            &self.active_tag_filters,
+                            self.tag_filter_mode,
+                            &mut self.table_ui.sort,
+                            &mut self.table_ui.col_widths,
                         ));
-                    } else {
-                        let canvas_md_ctx = crate::ui::canvas_view::CanvasMarkdownCtx {
-                            today,
-                            heading_serif: self.config.heading_serif,
-                            resolved_titles: &self.resolved_titles,
-                            copied_code_hash: self.copied_code_hash,
-                            embedded_boards: &self.embedded_boards,
-                            available_boards: &available_boards,
-                            embedded_notes: &embedded_notes,
-                        };
-                        actions.extend(render_canvas_view(
+                    }
+                    ViewMode::Board => {
+                        if view_t < 0.99 {
+                            ui.add_space((1.0 - view_t) * 6.0);
+                        }
+                        let mut board_tags: Vec<String> =
+                            self.tag_counts.iter().map(|(t, _)| t.clone()).collect();
+                        board_tags.sort_by_key(|a| a.to_lowercase());
+                        actions.extend(render_board_view(
+                            ui,
+                            &palette,
+                            lang,
+                            layout,
+                            &mut self.responsive.mobile_board_tab,
+                            &self.notes,
+                            &self.active_tag_filters,
+                            self.tag_filter_mode,
+                            &mut self.board_ui.quick_add_status,
+                            &mut self.board_ui.quick_add_title,
+                            &mut self.board_ui.quick_add_tags,
+                            &mut self.board_ui.quick_add_tag_input,
+                            &board_tags,
+                            &mut self.board_ui.sort,
+                        ));
+                    }
+                    ViewMode::Graph => {
+                        actions.extend(render_graph_view(
                             ctx,
                             ui,
                             &palette,
                             lang,
                             layout,
-                            &mut self.active_canvas,
                             &self.notes,
                             &self.collections,
-                            &self.config.vault_dir,
-                            &mut self.image_cache,
-                            &canvas_md_ctx,
+                            &self.all_links,
+                            &mut self.graph_state,
                         ));
                     }
-                }
-                ViewMode::Settings => {
-                    let prev_tab = self.settings_tab;
-                    actions.extend(render_settings_view(
-                        ui,
-                        &palette,
-                        &mut self.config,
-                        &mut self.settings_tab,
-                        tab_anim_t,
-                        &mut self.vault_draft,
-                        self.has_saved_github_token,
-                        &mut self.token_replace_mode,
-                        &mut self.token_draft,
-                        self.has_saved_tmdb_token,
-                        &mut self.tmdb_token_replace_mode,
-                        &mut self.tmdb_token_draft,
-                        &self.test_feedback,
-                        last_sync_info.as_deref(),
-                        sync_busy,
-                        vault_counts,
-                        &mut self.snippet_draft.trigger,
-                        &mut self.snippet_draft.label,
-                        &mut self.snippet_draft.content,
-                        &self.asset_audit,
-                        &mut self.asset_audit_only_unused,
-                        &vault_dir_snap,
-                        &mut self.image_cache,
-                        &mut self.recording_shortcut,
-                        UpdateUiState {
-                            checking: self.update_worker.is_checking(),
-                            installing: self.update_worker.is_installing(),
-                            available: self.available_update.as_ref(),
-                            status_msg: self.update_status_msg.as_deref(),
-                        },
-                    ));
-                    if self.settings_tab != prev_tab {
-                        self.settings_tab_anim_at = Some(Instant::now());
-                        if self.settings_tab == SettingsTab::Storage {
-                            actions.push(UiAction::RefreshAssetAudit);
+                    ViewMode::Overview => {
+                        actions.extend(render_vault_map_view(
+                            ctx,
+                            ui,
+                            &palette,
+                            lang,
+                            layout,
+                            &self.config.vault_dir,
+                            &mut self.vault_map,
+                            &self.notes,
+                            &self.collections,
+                            &self.all_links,
+                        ));
+                    }
+                    ViewMode::Collection => {
+                        if self.active_collection.path.is_none() {
+                            let recent = self.build_empty_recent_entries();
+                            actions.extend(crate::ui::empty_state::render_empty_state(
+                                ui, &palette, lang, &recent,
+                            ));
+                        } else {
+                            if view_t < 0.99 {
+                                ui.add_space((1.0 - view_t) * 6.0);
+                            }
+                            actions.extend(render_collection_view(
+                                ctx,
+                                ui,
+                                &palette,
+                                lang,
+                                layout,
+                                today,
+                                &mut self.active_collection,
+                                &self.notes,
+                                &mut self.cover_cache,
+                                self.has_saved_tmdb_token,
+                            ));
                         }
                     }
-                }
-            };
-
-            if let (Some(l_rect), Some(r_rect)) = (left_rect_opt, right_rect_opt) {
-                let mut left_ui = ui.new_child(
-                    egui::UiBuilder::new()
-                        .max_rect(l_rect.shrink(4.0))
-                        .layout(egui::Layout::top_down(egui::Align::LEFT)),
-                );
-                left_ui.set_clip_rect(l_rect);
-                render_left_pane(&mut left_ui);
-
-                // Pane frame highlight (Left)
-                let l_stroke = if is_left_active {
-                    egui::Stroke::new(
-                        1.0_f32,
-                        crate::ui::motion::with_alpha(palette.accent, 0.45),
-                    )
-                } else {
-                    egui::Stroke::new(1.0_f32, palette.border_hairline)
-                };
-                ui.painter()
-                    .rect_stroke(l_rect, egui::CornerRadius::same(6), l_stroke, egui::StrokeKind::Inside);
-                if is_left_active {
-                    ui.painter().line_segment(
-                        [
-                            egui::pos2(l_rect.left() + 6.0, l_rect.top() + 1.0),
-                            egui::pos2(l_rect.right() - 6.0, l_rect.top() + 1.0),
-                        ],
-                        egui::Stroke::new(2.0_f32, palette.accent),
-                    );
-                }
-
-                // Right pane
-                let right_prefs = EditorPrefs {
-                    pane_salt: "right",
-                    ..prefs
-                };
-                let mut right_ui = ui.new_child(
-                    egui::UiBuilder::new()
-                        .max_rect(r_rect.shrink(4.0))
-                        .layout(egui::Layout::top_down(egui::Align::LEFT)),
-                );
-                right_ui.set_clip_rect(r_rect);
-                let s_i18n = crate::i18n::strings(lang);
-                right_ui.push_id("krono_split_right_pane", |ui| {
-                    if let Some(ref mut right_content) = self.split.right {
-                        // Slim 28px right pane header
-                        ui.horizontal(|ui| {
-                            ui.set_height(26.0);
-                            let (r_icon, r_title, r_dirty) = match right_content {
-                                super::split::SplitContent::Note(n) => (
-                                    crate::ui::icons::Icon::Document,
-                                    n.doc.frontmatter.title.clone(),
-                                    n.dirty,
-                                ),
-                                super::split::SplitContent::Collection(c) => (
-                                    match c.active_view {
-                                        krono_core::collection::CollectionViewKind::Board => {
-                                            crate::ui::icons::Icon::Board
-                                        }
-                                        krono_core::collection::CollectionViewKind::Table => {
-                                            crate::ui::icons::Icon::Table
-                                        }
-                                        krono_core::collection::CollectionViewKind::Gallery => {
-                                            crate::ui::icons::Icon::Image
-                                        }
-                                    },
-                                    c.doc.title.clone(),
-                                    c.dirty,
-                                ),
+                    ViewMode::Canvas => {
+                        if self.active_canvas.path.is_none() {
+                            let recent = self.build_empty_recent_entries();
+                            actions.extend(crate::ui::empty_state::render_empty_state(
+                                ui, &palette, lang, &recent,
+                            ));
+                        } else {
+                            let canvas_md_ctx = crate::ui::canvas_view::CanvasMarkdownCtx {
+                                today,
+                                heading_serif: self.config.heading_serif,
+                                resolved_titles: &self.resolved_titles,
+                                copied_code_hash: self.copied_code_hash,
+                                embedded_boards: &self.embedded_boards,
+                                available_boards: &available_boards,
+                                embedded_notes: &embedded_notes,
                             };
-                            let (ir, _) = ui.allocate_exact_size(
-                                egui::vec2(14.0, 14.0),
-                                egui::Sense::hover(),
-                            );
-                            crate::ui::icons::draw_icon(
-                                ui.painter(),
-                                ir,
-                                r_icon,
-                                palette.accent_text,
-                            );
-                            let show_title = if r_title.trim().is_empty() {
-                                s_i18n.untitled_hint.to_string()
-                            } else {
-                                r_title.trim().to_string()
-                            };
-                            ui.add(
-                                egui::Label::new(
-                                    egui::RichText::new(show_title)
-                                        .font(crate::ui::theme::font_medium(12.5))
-                                        .color(palette.text_primary),
-                                )
-                                .truncate(),
-                            );
-                            if r_dirty {
-                                crate::ui::components::paint_badge_dot(
-                                    ui.painter(),
-                                    ui.cursor().left_center() + egui::vec2(4.0, 0.0),
-                                    palette.warning,
-                                );
+                            actions.extend(render_canvas_view(
+                                ctx,
+                                ui,
+                                &palette,
+                                lang,
+                                layout,
+                                &mut self.active_canvas,
+                                &self.notes,
+                                &self.collections,
+                                &self.config.vault_dir,
+                                &mut self.image_cache,
+                                &canvas_md_ctx,
+                            ));
+                        }
+                    }
+                    ViewMode::Settings => {
+                        let prev_tab = self.settings_tab;
+                        actions.extend(render_settings_view(
+                            ui,
+                            &palette,
+                            &mut self.config,
+                            &mut self.settings_tab,
+                            tab_anim_t,
+                            &mut self.vault_draft,
+                            self.has_saved_github_token,
+                            &mut self.token_replace_mode,
+                            &mut self.token_draft,
+                            self.has_saved_tmdb_token,
+                            &mut self.tmdb_token_replace_mode,
+                            &mut self.tmdb_token_draft,
+                            &self.test_feedback,
+                            last_sync_info.as_deref(),
+                            sync_busy,
+                            vault_counts,
+                            &mut self.snippet_draft.trigger,
+                            &mut self.snippet_draft.label,
+                            &mut self.snippet_draft.content,
+                            &self.asset_audit,
+                            &mut self.asset_audit_only_unused,
+                            &vault_dir_snap,
+                            &mut self.image_cache,
+                            &mut self.recording_shortcut,
+                            UpdateUiState {
+                                checking: self.update_worker.is_checking(),
+                                installing: self.update_worker.is_installing(),
+                                available: self.available_update.as_ref(),
+                                status_msg: self.update_status_msg.as_deref(),
+                            },
+                        ));
+                        if self.settings_tab != prev_tab {
+                            self.settings_tab_anim_at = Some(Instant::now());
+                            if self.settings_tab == SettingsTab::Storage {
+                                actions.push(UiAction::RefreshAssetAudit);
                             }
+                        }
+                    }
+                };
 
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    if crate::ui::components::icon_button(
-                                        ui,
-                                        &palette,
-                                        crate::ui::icons::Icon::Close,
-                                        s_i18n.split_close_btn,
-                                        false,
+                if let (Some(l_rect), Some(r_rect)) = (left_rect_opt, right_rect_opt) {
+                    let mut left_ui = ui.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(l_rect.shrink(4.0))
+                            .layout(egui::Layout::top_down(egui::Align::LEFT)),
+                    );
+                    left_ui.set_clip_rect(l_rect);
+                    render_left_pane(&mut left_ui);
+
+                    // Pane frame highlight (Left)
+                    let l_stroke = if is_left_active {
+                        egui::Stroke::new(
+                            1.0_f32,
+                            crate::ui::motion::with_alpha(palette.accent, 0.45),
+                        )
+                    } else {
+                        egui::Stroke::new(1.0_f32, palette.border_hairline)
+                    };
+                    ui.painter().rect_stroke(
+                        l_rect,
+                        egui::CornerRadius::same(6),
+                        l_stroke,
+                        egui::StrokeKind::Inside,
+                    );
+                    if is_left_active {
+                        ui.painter().line_segment(
+                            [
+                                egui::pos2(l_rect.left() + 6.0, l_rect.top() + 1.0),
+                                egui::pos2(l_rect.right() - 6.0, l_rect.top() + 1.0),
+                            ],
+                            egui::Stroke::new(2.0_f32, palette.accent),
+                        );
+                    }
+
+                    // Right pane
+                    let right_prefs = EditorPrefs {
+                        pane_salt: "right",
+                        ..prefs
+                    };
+                    let mut right_ui = ui.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(r_rect.shrink(4.0))
+                            .layout(egui::Layout::top_down(egui::Align::LEFT)),
+                    );
+                    right_ui.set_clip_rect(r_rect);
+                    let s_i18n = crate::i18n::strings(lang);
+                    right_ui.push_id("krono_split_right_pane", |ui| {
+                        if let Some(ref mut right_content) = self.split.right {
+                            // Slim 28px right pane header
+                            ui.horizontal(|ui| {
+                                ui.set_height(26.0);
+                                let (r_icon, r_title, r_dirty) = match right_content {
+                                    super::split::SplitContent::Note(n) => (
+                                        crate::ui::icons::Icon::Document,
+                                        n.doc.frontmatter.title.clone(),
+                                        n.dirty,
+                                    ),
+                                    super::split::SplitContent::Collection(c) => (
+                                        match c.active_view {
+                                            krono_core::collection::CollectionViewKind::Board => {
+                                                crate::ui::icons::Icon::Board
+                                            }
+                                            krono_core::collection::CollectionViewKind::Table => {
+                                                crate::ui::icons::Icon::Table
+                                            }
+                                            krono_core::collection::CollectionViewKind::Gallery => {
+                                                crate::ui::icons::Icon::Image
+                                            }
+                                        },
+                                        c.doc.title.clone(),
+                                        c.dirty,
+                                    ),
+                                };
+                                let (ir, _) = ui.allocate_exact_size(
+                                    egui::vec2(14.0, 14.0),
+                                    egui::Sense::hover(),
+                                );
+                                crate::ui::icons::draw_icon(
+                                    ui.painter(),
+                                    ir,
+                                    r_icon,
+                                    palette.accent_text,
+                                );
+                                let show_title = if r_title.trim().is_empty() {
+                                    s_i18n.untitled_hint.to_string()
+                                } else {
+                                    r_title.trim().to_string()
+                                };
+                                ui.add(
+                                    egui::Label::new(
+                                        egui::RichText::new(show_title)
+                                            .font(crate::ui::theme::font_medium(12.5))
+                                            .color(palette.text_primary),
                                     )
-                                    .clicked()
-                                    {
-                                        right_pane_actions.push(UiAction::CloseSplit);
-                                    }
-                                    if let super::split::SplitContent::Note(ref mut sn) =
-                                        right_content
-                                    {
-                                        for (m, lbl) in [
-                                            (crate::ui::EditorMode::Read, s_i18n.mode_read),
-                                            (crate::ui::EditorMode::Edit, s_i18n.mode_edit),
-                                        ] {
-                                            let active = sn.editor_mode == m;
-                                            if ui
-                                                .selectable_label(
-                                                    active,
-                                                    egui::RichText::new(lbl)
-                                                        .font(crate::ui::theme::font_medium(11.0)),
-                                                )
-                                                .clicked()
-                                            {
-                                                sn.editor_mode = m;
+                                    .truncate(),
+                                );
+                                if r_dirty {
+                                    crate::ui::components::paint_badge_dot(
+                                        ui.painter(),
+                                        ui.cursor().left_center() + egui::vec2(4.0, 0.0),
+                                        palette.warning,
+                                    );
+                                }
+
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        if crate::ui::components::icon_button(
+                                            ui,
+                                            &palette,
+                                            crate::ui::icons::Icon::Close,
+                                            s_i18n.split_close_btn,
+                                            false,
+                                        )
+                                        .clicked()
+                                        {
+                                            right_pane_actions.push(UiAction::CloseSplit);
+                                        }
+                                        if let super::split::SplitContent::Note(ref mut sn) =
+                                            right_content
+                                        {
+                                            for (m, lbl) in [
+                                                (crate::ui::EditorMode::Read, s_i18n.mode_read),
+                                                (crate::ui::EditorMode::Edit, s_i18n.mode_edit),
+                                            ] {
+                                                let active = sn.editor_mode == m;
+                                                if ui
+                                                    .selectable_label(
+                                                        active,
+                                                        egui::RichText::new(lbl).font(
+                                                            crate::ui::theme::font_medium(11.0),
+                                                        ),
+                                                    )
+                                                    .clicked()
+                                                {
+                                                    sn.editor_mode = m;
+                                                }
                                             }
                                         }
-                                    }
-                                },
-                            );
-                        });
-                        crate::ui::components::hairline_h(ui, &palette);
-                        ui.add_space(4.0);
+                                    },
+                                );
+                            });
+                            crate::ui::components::hairline_h(ui, &palette);
+                            ui.add_space(4.0);
 
-                        match right_content {
-                            super::split::SplitContent::Note(ref mut sn) => {
-                                let doc_state = EditorDocState {
-                                    selected_path: Some(sn.path.as_str()),
-                                    title: &mut sn.doc.frontmatter.title,
-                                    status: &mut sn.doc.frontmatter.status,
-                                    tags: &mut sn.doc.frontmatter.tags,
-                                    pinned: &mut sn.doc.frontmatter.pinned,
-                                    extra_lines: &mut sn.doc.frontmatter.extra_lines,
-                                    body: &mut sn.doc.body,
-                                    modified: sn.modified,
-                                    external_conflict: sn.external_conflict,
-                                };
-                                right_pane_actions.extend(render_editor_view(
-                                    ui,
-                                    &palette,
-                                    lang,
-                                    LayoutClass::Compact,
-                                    doc_state,
-                                    &mut sn.new_tag_input,
-                                    &mut sn.adding_tag,
-                                    sn.editor_mode,
-                                    right_prefs,
-                                    &self.config.custom_slash_snippets,
-                                    &self.notes,
-                                    &mut sn.focus_title_next,
-                                    &mut sn.focus_body_next,
-                                    1.0,
-                                    &self.resolved_titles,
-                                    self.copied_code_hash,
-                                    &self.config.vault_dir,
-                                    &mut self.image_cache,
-                                    &self.embedded_boards,
-                                    &available_boards,
-                                    &right_embedded_notes,
-                                    &mut self.spellchecker,
-                                    today,
-                                ));
-                            }
-                            super::split::SplitContent::Collection(ref mut sc) => {
-                                right_pane_actions.extend(render_collection_view(
-                                    ctx,
-                                    ui,
-                                    &palette,
-                                    lang,
-                                    LayoutClass::Compact,
-                                    today,
-                                    sc,
-                                    &self.notes,
-                                    &mut self.cover_cache,
-                                    self.has_saved_tmdb_token,
-                                ));
+                            match right_content {
+                                super::split::SplitContent::Note(ref mut sn) => {
+                                    let doc_state = EditorDocState {
+                                        selected_path: Some(sn.path.as_str()),
+                                        title: &mut sn.doc.frontmatter.title,
+                                        status: &mut sn.doc.frontmatter.status,
+                                        tags: &mut sn.doc.frontmatter.tags,
+                                        pinned: &mut sn.doc.frontmatter.pinned,
+                                        extra_lines: &mut sn.doc.frontmatter.extra_lines,
+                                        body: &mut sn.doc.body,
+                                        modified: sn.modified,
+                                        external_conflict: sn.external_conflict,
+                                    };
+                                    right_pane_actions.extend(render_editor_view(
+                                        ui,
+                                        &palette,
+                                        lang,
+                                        LayoutClass::Compact,
+                                        doc_state,
+                                        &mut sn.new_tag_input,
+                                        &mut sn.adding_tag,
+                                        sn.editor_mode,
+                                        right_prefs,
+                                        &self.config.custom_slash_snippets,
+                                        &self.notes,
+                                        &mut sn.focus_title_next,
+                                        &mut sn.focus_body_next,
+                                        1.0,
+                                        &self.resolved_titles,
+                                        self.copied_code_hash,
+                                        &self.config.vault_dir,
+                                        &mut self.image_cache,
+                                        &self.embedded_boards,
+                                        &available_boards,
+                                        &right_embedded_notes,
+                                        &mut self.spellchecker,
+                                        today,
+                                    ));
+                                }
+                                super::split::SplitContent::Collection(ref mut sc) => {
+                                    right_pane_actions.extend(render_collection_view(
+                                        ctx,
+                                        ui,
+                                        &palette,
+                                        lang,
+                                        LayoutClass::Compact,
+                                        today,
+                                        sc,
+                                        &self.notes,
+                                        &mut self.cover_cache,
+                                        self.has_saved_tmdb_token,
+                                    ));
+                                }
                             }
                         }
-                    }
-                });
+                    });
 
-                // Pane frame highlight (Right)
-                let r_stroke = if !is_left_active {
-                    egui::Stroke::new(
-                        1.0_f32,
-                        crate::ui::motion::with_alpha(palette.accent, 0.45),
-                    )
-                } else {
-                    egui::Stroke::new(1.0_f32, palette.border_hairline)
-                };
-                ui.painter()
-                    .rect_stroke(r_rect, egui::CornerRadius::same(6), r_stroke, egui::StrokeKind::Inside);
-                if !is_left_active {
-                    ui.painter().line_segment(
-                        [
-                            egui::pos2(r_rect.left() + 6.0, r_rect.top() + 1.0),
-                            egui::pos2(r_rect.right() - 6.0, r_rect.top() + 1.0),
-                        ],
-                        egui::Stroke::new(2.0_f32, palette.accent),
+                    // Pane frame highlight (Right)
+                    let r_stroke = if !is_left_active {
+                        egui::Stroke::new(
+                            1.0_f32,
+                            crate::ui::motion::with_alpha(palette.accent, 0.45),
+                        )
+                    } else {
+                        egui::Stroke::new(1.0_f32, palette.border_hairline)
+                    };
+                    ui.painter().rect_stroke(
+                        r_rect,
+                        egui::CornerRadius::same(6),
+                        r_stroke,
+                        egui::StrokeKind::Inside,
                     );
+                    if !is_left_active {
+                        ui.painter().line_segment(
+                            [
+                                egui::pos2(r_rect.left() + 6.0, r_rect.top() + 1.0),
+                                egui::pos2(r_rect.right() - 6.0, r_rect.top() + 1.0),
+                            ],
+                            egui::Stroke::new(2.0_f32, palette.accent),
+                        );
+                    }
+                } else {
+                    render_left_pane(ui);
                 }
-            } else {
-                render_left_pane(ui);
-            }
 
-            if !layout.is_mobile() && matches!(self.view_mode, ViewMode::Editor | ViewMode::Collection) {
-                let central_rect = ui.max_rect();
-                let split_drop_rect = egui::Rect::from_min_max(
-                    egui::pos2(central_rect.center().x, central_rect.top()),
-                    central_rect.max,
-                );
-                if let Some(drag) = crate::ui::active_workspace_drag(ctx) {
-                    if drag.kind != krono_core::path::VaultFileKind::Canvas
-                        && ctx.pointer_hover_pos().is_some_and(|pos| split_drop_rect.contains(pos))
-                    {
-                        let lp = ctx.layer_painter(egui::LayerId::new(
-                            egui::Order::Foreground,
-                            egui::Id::unique("split_drop_zone_overlay"),
-                        ));
-                        let zone = split_drop_rect.shrink(8.0);
-                        lp.rect_filled(
-                            zone,
-                            egui::CornerRadius::same(10),
-                            crate::ui::motion::with_alpha(palette.accent, 0.12),
-                        );
-                        lp.rect_stroke(
-                            zone,
-                            egui::CornerRadius::same(10),
-                            egui::Stroke::new(1.8_f32, palette.accent),
-                            egui::StrokeKind::Inside,
-                        );
-                        let drop_lbl = match lang {
-                            crate::i18n::Lang::Ru => "Открыть справа в Split View",
-                            crate::i18n::Lang::En => "Drop to open in Split View",
-                        };
-                        let g = ctx.fonts_mut(|f| {
-                            f.layout_no_wrap(
-                                drop_lbl.to_string(),
-                                crate::ui::theme::font_semibold(13.0),
+                if !layout.is_mobile()
+                    && matches!(self.view_mode, ViewMode::Editor | ViewMode::Collection)
+                {
+                    let central_rect = ui.max_rect();
+                    let split_drop_rect = egui::Rect::from_min_max(
+                        egui::pos2(central_rect.center().x, central_rect.top()),
+                        central_rect.max,
+                    );
+                    if let Some(drag) = crate::ui::active_workspace_drag(ctx) {
+                        if drag.kind != krono_core::path::VaultFileKind::Canvas
+                            && ctx
+                                .pointer_hover_pos()
+                                .is_some_and(|pos| split_drop_rect.contains(pos))
+                        {
+                            let lp = ctx.layer_painter(egui::LayerId::new(
+                                egui::Order::Foreground,
+                                egui::Id::unique("split_drop_zone_overlay"),
+                            ));
+                            let zone = split_drop_rect.shrink(8.0);
+                            lp.rect_filled(
+                                zone,
+                                egui::CornerRadius::same(10),
+                                crate::ui::motion::with_alpha(palette.accent, 0.12),
+                            );
+                            lp.rect_stroke(
+                                zone,
+                                egui::CornerRadius::same(10),
+                                egui::Stroke::new(1.8_f32, palette.accent),
+                                egui::StrokeKind::Inside,
+                            );
+                            let drop_lbl = match lang {
+                                crate::i18n::Lang::Ru => "Открыть справа в Split View",
+                                crate::i18n::Lang::En => "Drop to open in Split View",
+                            };
+                            let g = ctx.fonts_mut(|f| {
+                                f.layout_no_wrap(
+                                    drop_lbl.to_string(),
+                                    crate::ui::theme::font_semibold(13.0),
+                                    palette.accent_text,
+                                )
+                            });
+                            let badge_r = egui::Rect::from_center_size(
+                                zone.center(),
+                                egui::vec2(g.size().x + 28.0, 34.0),
+                            );
+                            lp.rect_filled(
+                                badge_r,
+                                egui::CornerRadius::same(8),
+                                palette.bg_elevated,
+                            );
+                            lp.rect_stroke(
+                                badge_r,
+                                egui::CornerRadius::same(8),
+                                egui::Stroke::new(1.0_f32, palette.accent),
+                                egui::StrokeKind::Inside,
+                            );
+                            lp.galley(
+                                egui::pos2(
+                                    badge_r.center().x - g.size().x * 0.5,
+                                    badge_r.center().y - g.size().y * 0.5,
+                                ),
+                                g,
                                 palette.accent_text,
-                            )
-                        });
-                        let badge_r = egui::Rect::from_center_size(
-                            zone.center(),
-                            egui::vec2(g.size().x + 28.0, 34.0),
-                        );
-                        lp.rect_filled(badge_r, egui::CornerRadius::same(8), palette.bg_elevated);
-                        lp.rect_stroke(
-                            badge_r,
-                            egui::CornerRadius::same(8),
-                            egui::Stroke::new(1.0_f32, palette.accent),
-                            egui::StrokeKind::Inside,
-                        );
-                        lp.galley(
-                            egui::pos2(
-                                badge_r.center().x - g.size().x * 0.5,
-                                badge_r.center().y - g.size().y * 0.5,
-                            ),
-                            g,
-                            palette.accent_text,
-                        );
+                            );
+                        }
+                    }
+                    if let Some(drop) = crate::ui::take_workspace_drop_in(ctx, split_drop_rect) {
+                        match drop.payload.kind {
+                            krono_core::path::VaultFileKind::Board
+                            | krono_core::path::VaultFileKind::Table => {
+                                actions.push(UiAction::OpenInSplit(
+                                    crate::ui::NavTarget::Collection(drop.payload.path),
+                                ));
+                            }
+                            krono_core::path::VaultFileKind::Markdown
+                            | krono_core::path::VaultFileKind::EncryptedMarkdown => {
+                                actions.push(UiAction::OpenInSplit(crate::ui::NavTarget::Note(
+                                    drop.payload.path,
+                                )));
+                            }
+                            _ => {}
+                        }
                     }
                 }
-                if let Some(drop) = crate::ui::take_workspace_drop_in(ctx, split_drop_rect) {
-                    match drop.payload.kind {
-                        krono_core::path::VaultFileKind::Board
-                        | krono_core::path::VaultFileKind::Table => {
-                            actions.push(UiAction::OpenInSplit(crate::ui::NavTarget::Collection(
-                                drop.payload.path,
-                            )));
-                        }
-                        krono_core::path::VaultFileKind::Markdown
-                        | krono_core::path::VaultFileKind::EncryptedMarkdown => {
-                            actions.push(UiAction::OpenInSplit(crate::ui::NavTarget::Note(
-                                drop.payload.path,
-                            )));
-                        }
-                        _ => {}
-                    }
-                }
-            }
-        });
+            });
 
         if !right_pane_actions.is_empty() {
             self.handle_right_pane_actions(ctx, right_pane_actions);
@@ -1207,10 +1225,7 @@ impl KronoApp {
             }
         }
 
-        if !layout.is_desktop()
-            && self.view_mode == ViewMode::Editor
-            && drawer_inspector_t > 0.02
-        {
+        if !layout.is_desktop() && self.view_mode == ViewMode::Editor && drawer_inspector_t > 0.02 {
             let current_full_md = self.current_doc.serialize();
             let (i_actions, dismissed) = render_inspector_drawer(
                 ctx,
@@ -1311,9 +1326,7 @@ impl KronoApp {
             self.perform_rename(&old_path, &new_title);
         }
 
-        if let Some(del_path) =
-            render_delete_modal(ctx, &palette, lang, &mut self.delete_target)
-        {
+        if let Some(del_path) = render_delete_modal(ctx, &palette, lang, &mut self.delete_target) {
             if let Some(folder) = del_path.strip_suffix('/') {
                 self.delete_folder(folder);
             } else {

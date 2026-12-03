@@ -166,7 +166,9 @@ fn is_atx_heading(trimmed: &str) -> bool {
     if !(1..=6).contains(&hashes) {
         return false;
     }
-    trimmed[hashes..].is_empty() || trimmed[hashes..].starts_with(' ') || trimmed[hashes..].starts_with('\t')
+    trimmed[hashes..].is_empty()
+        || trimmed[hashes..].starts_with(' ')
+        || trimmed[hashes..].starts_with('\t')
 }
 
 fn is_horizontal_rule(trimmed: &str) -> bool {
@@ -434,9 +436,31 @@ fn extract_cf_html_fragment(raw: &str) -> &str {
 fn looks_like_html(s: &str) -> bool {
     let low = s.to_ascii_lowercase();
     [
-        "<p", "<div", "<h1", "<h2", "<h3", "<h4", "<h5", "<h6", "<a ", "<strong", "<b", "<em",
-        "<i", "<code", "<pre", "<ul", "<ol", "<li", "<br", "<blockquote", "<table", "<tr",
-        "<td", "<th", "<span",
+        "<p",
+        "<div",
+        "<h1",
+        "<h2",
+        "<h3",
+        "<h4",
+        "<h5",
+        "<h6",
+        "<a ",
+        "<strong",
+        "<b",
+        "<em",
+        "<i",
+        "<code",
+        "<pre",
+        "<ul",
+        "<ol",
+        "<li",
+        "<br",
+        "<blockquote",
+        "<table",
+        "<tr",
+        "<td",
+        "<th",
+        "<span",
     ]
     .iter()
     .any(|tag| low.contains(tag))
@@ -630,7 +654,8 @@ fn convert_html_fragment_to_md(html: &str) -> String {
                                 table_row_cells.clear();
                                 cell_is_header = false;
                             } else if !table_row_cells.is_empty() {
-                                table_rows.push((cell_is_header, std::mem::take(&mut table_row_cells)));
+                                table_rows
+                                    .push((cell_is_header, std::mem::take(&mut table_row_cells)));
                             }
                         }
                     }
@@ -743,7 +768,9 @@ fn extract_attr(tag: &str, attr_name: &str) -> Option<String> {
         let end = inner.find(q)?;
         Some(decode_html_entities(&inner[..end]))
     } else {
-        let end = rest.find(|c: char| c.is_whitespace() || c == '>').unwrap_or(rest.len());
+        let end = rest
+            .find(|c: char| c.is_whitespace() || c == '>')
+            .unwrap_or(rest.len());
         Some(decode_html_entities(&rest[..end]))
     }
 }
@@ -818,7 +845,10 @@ pub fn classify_smart_paste(
         && !trimmed_clip.contains('\n')
     {
         let clip_low = trimmed_clip.to_lowercase();
-        if let Some(found) = existing_titles.iter().find(|t| t.trim().to_lowercase() == clip_low) {
+        if let Some(found) = existing_titles
+            .iter()
+            .find(|t| t.trim().to_lowercase() == clip_low)
+        {
             return SmartPasteOutcome::SuggestWikilink {
                 note_title: found.trim().to_string(),
             };
@@ -840,12 +870,26 @@ pub fn plan_extract_selection(selection: &str, fallback_title: &str) -> Option<E
     let is_heading = raw_first.starts_with('#');
 
     let mut cleaned = raw_first.trim_start_matches('#').trim();
-    for (open, close) in [("**", "**"), ("__", "__"), ("[[", "]]"), ("*", "*"), ("_", "_")] {
-        if cleaned.starts_with(open) && cleaned.ends_with(close) && cleaned.len() > open.len() + close.len() {
+    for (open, close) in [
+        ("**", "**"),
+        ("__", "__"),
+        ("[[", "]]"),
+        ("*", "*"),
+        ("_", "_"),
+    ] {
+        if cleaned.starts_with(open)
+            && cleaned.ends_with(close)
+            && cleaned.len() > open.len() + close.len()
+        {
             cleaned = cleaned[open.len()..cleaned.len() - close.len()].trim();
         }
     }
-    let cleaned_title: String = cleaned.chars().take(80).collect::<String>().trim().to_string();
+    let cleaned_title: String = cleaned
+        .chars()
+        .take(80)
+        .collect::<String>()
+        .trim()
+        .to_string();
     let title = if cleaned_title.is_empty() {
         fallback_title.to_string()
     } else {
@@ -894,7 +938,11 @@ pub fn prev_word_boundary_char(text: &str, cursor_char: usize) -> usize {
         return 0;
     }
     if chars[i - 1] == '\n' {
-        return if i >= 2 && chars[i - 2] == '\r' { i - 2 } else { i - 1 };
+        return if i >= 2 && chars[i - 2] == '\r' {
+            i - 2
+        } else {
+            i - 1
+        };
     }
     while i > 0 && is_hspace(chars[i - 1]) {
         i -= 1;
@@ -923,7 +971,11 @@ pub fn next_word_boundary_char(text: &str, cursor_char: usize) -> usize {
         return len;
     }
     if chars[i] == '\r' {
-        return if i + 1 < len && chars[i + 1] == '\n' { i + 2 } else { i + 1 };
+        return if i + 1 < len && chars[i + 1] == '\n' {
+            i + 2
+        } else {
+            i + 1
+        };
     }
     if chars[i] == '\n' {
         return i + 1;
@@ -1037,7 +1089,10 @@ mod tests {
                 note_title: "Архитектура Krono".to_string()
             }
         );
-        assert_eq!(classify_smart_paste("", "обычный текст", &titles), SmartPasteOutcome::Plain);
+        assert_eq!(
+            classify_smart_paste("", "обычный текст", &titles),
+            SmartPasteOutcome::Plain
+        );
     }
 
     #[test]

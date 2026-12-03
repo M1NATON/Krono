@@ -1,16 +1,19 @@
 use crate::i18n::{strings, Lang, Strings};
 use crate::storage::index::VaultTaskRow;
-use crate::ui::components::{hairline_h, icon_button, secondary_button, styled_text_input, tag_chip};
+use crate::ui::components::{
+    hairline_h, icon_button, secondary_button, styled_text_input, tag_chip,
+};
 use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::motion::{anim_bool_eased, with_alpha};
-use crate::ui::theme::{font_body, font_medium, font_mono, font_semibold, font_serif_bold, ThemePalette};
-use crate::ui::{LayoutClass, UiAction, ViewMode};
-use eframe::egui::{self, pos2, vec2, Align, Color32, CursorIcon, Layout, Margin, Rect, CornerRadius, Sense, Stroke, Ui};
-use krono_core::{
-    daily::SimpleDate,
-    markdown::TaskPriority,
-    tasks::TaskRecurrence,
+use crate::ui::theme::{
+    font_body, font_medium, font_mono, font_semibold, font_serif_bold, ThemePalette,
 };
+use crate::ui::{LayoutClass, UiAction, ViewMode};
+use eframe::egui::{
+    self, pos2, vec2, Align, Color32, CornerRadius, CursorIcon, Layout, Margin, Rect, Sense,
+    Stroke, Ui,
+};
+use krono_core::{daily::SimpleDate, markdown::TaskPriority, tasks::TaskRecurrence};
 
 use std::collections::BTreeMap;
 
@@ -52,7 +55,9 @@ pub fn render_tasks_view(
                     .color(p.text_primary),
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if secondary_button(ui, p, Some(Icon::CalendarDays), s.tasks_carry_over_btn).clicked() {
+                if secondary_button(ui, p, Some(Icon::CalendarDays), s.tasks_carry_over_btn)
+                    .clicked()
+                {
                     actions.push(UiAction::CarryOverDailyTasks);
                 }
                 ui.add_space(6.0);
@@ -93,21 +98,46 @@ pub fn render_tasks_view(
     // Filter toolbar
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
-        let search_w = if is_mobile { ui.available_width() } else { 240.0 };
-        styled_text_input(ui, p, &mut state.query, s.search_placeholder, false, search_w);
+        let search_w = if is_mobile {
+            ui.available_width()
+        } else {
+            240.0
+        };
+        styled_text_input(
+            ui,
+            p,
+            &mut state.query,
+            s.search_placeholder,
+            false,
+            search_w,
+        );
 
-        tab_pill(ui, p, s.tasks_tab_active, state.tab == TasksTab::Active, || {
-            state.tab = TasksTab::Active;
-        });
-        tab_pill(ui, p, s.tasks_tab_archive, state.tab == TasksTab::Archive, || {
-            state.tab = TasksTab::Archive;
-        });
+        tab_pill(
+            ui,
+            p,
+            s.tasks_tab_active,
+            state.tab == TasksTab::Active,
+            || {
+                state.tab = TasksTab::Active;
+            },
+        );
+        tab_pill(
+            ui,
+            p,
+            s.tasks_tab_archive,
+            state.tab == TasksTab::Archive,
+            || {
+                state.tab = TasksTab::Archive;
+            },
+        );
 
         if state.tab == TasksTab::Active {
             filter_toggle_pill(ui, p, s.tasks_show_no_date, &mut state.show_no_date);
         }
 
-        if is_mobile && secondary_button(ui, p, Some(Icon::CalendarDays), s.tasks_carry_over_btn).clicked() {
+        if is_mobile
+            && secondary_button(ui, p, Some(Icon::CalendarDays), s.tasks_carry_over_btn).clicked()
+        {
             actions.push(UiAction::CarryOverDailyTasks);
         }
     });
@@ -158,7 +188,11 @@ pub fn render_tasks_view(
                     (None, None) => std::cmp::Ordering::Equal,
                 });
                 for (date_opt, mut list) in groups {
-                    list.sort_by(|a, b| a.path.cmp(&b.path).then_with(|| a.task_idx.cmp(&b.task_idx)));
+                    list.sort_by(|a, b| {
+                        a.path
+                            .cmp(&b.path)
+                            .then_with(|| a.task_idx.cmp(&b.task_idx))
+                    });
                     let heading = match date_opt {
                         Some(d) if d == today => format!("{} · {}", s.tasks_today, d.format_iso()),
                         Some(d) => d.format_iso(),
@@ -253,24 +287,76 @@ pub fn render_tasks_view(
             }
 
             if !overdue.is_empty() {
-                render_task_section(ui, p, lang, s, s.tasks_overdue, p.danger, &overdue, today, content_top, viewport, &mut actions);
+                render_task_section(
+                    ui,
+                    p,
+                    lang,
+                    s,
+                    s.tasks_overdue,
+                    p.danger,
+                    &overdue,
+                    today,
+                    content_top,
+                    viewport,
+                    &mut actions,
+                );
                 ui.add_space(16.0);
             }
             if !due_today.is_empty() {
-                render_task_section(ui, p, lang, s, s.tasks_today, p.accent_text, &due_today, today, content_top, viewport, &mut actions);
+                render_task_section(
+                    ui,
+                    p,
+                    lang,
+                    s,
+                    s.tasks_today,
+                    p.accent_text,
+                    &due_today,
+                    today,
+                    content_top,
+                    viewport,
+                    &mut actions,
+                );
                 ui.add_space(16.0);
             }
             if !upcoming.is_empty() {
-                render_task_section(ui, p, lang, s, s.tasks_upcoming, p.text_secondary, &upcoming, today, content_top, viewport, &mut actions);
+                render_task_section(
+                    ui,
+                    p,
+                    lang,
+                    s,
+                    s.tasks_upcoming,
+                    p.text_secondary,
+                    &upcoming,
+                    today,
+                    content_top,
+                    viewport,
+                    &mut actions,
+                );
                 ui.add_space(16.0);
             }
             if !no_date.is_empty() {
-                render_task_section(ui, p, lang, s, s.tasks_no_date, p.text_muted, &no_date, today, content_top, viewport, &mut actions);
+                render_task_section(
+                    ui,
+                    p,
+                    lang,
+                    s,
+                    s.tasks_no_date,
+                    p.text_muted,
+                    &no_date,
+                    today,
+                    content_top,
+                    viewport,
+                    &mut actions,
+                );
                 ui.add_space(16.0);
             }
             if !completed_today.is_empty() {
                 let hdr_resp = ui.horizontal(|ui| {
-                    let chev = if state.completed_today_collapsed { "▸" } else { "▾" };
+                    let chev = if state.completed_today_collapsed {
+                        "▸"
+                    } else {
+                        "▾"
+                    };
                     let lbl = format!("{chev} {}", s.tasks_completed_today);
                     let r = ui.add(
                         egui::Label::new(
@@ -288,7 +374,11 @@ pub fn render_tasks_view(
                     );
                     r
                 });
-                if hdr_resp.inner.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                if hdr_resp
+                    .inner
+                    .on_hover_cursor(CursorIcon::PointingHand)
+                    .clicked()
+                {
                     state.completed_today_collapsed = !state.completed_today_collapsed;
                 }
                 if !state.completed_today_collapsed {
@@ -321,11 +411,22 @@ pub fn render_tasks_view(
 fn tab_pill(ui: &mut Ui, p: &ThemePalette, label: &str, active: bool, on_click: impl FnOnce()) {
     let fill = if active { p.accent_soft } else { p.bg_elevated };
     let border = if active { p.accent } else { p.border_hairline };
-    let text_col = if active { p.accent_text } else { p.text_secondary };
-    let g = ui.painter().layout_no_wrap(label.to_string(), font_medium(12.0), text_col);
+    let text_col = if active {
+        p.accent_text
+    } else {
+        p.text_secondary
+    };
+    let g = ui
+        .painter()
+        .layout_no_wrap(label.to_string(), font_medium(12.0), text_col);
     let (rect, resp) = ui.allocate_exact_size(vec2(g.size().x + 20.0, 28.0), Sense::click());
     ui.painter().rect_filled(rect, CornerRadius::same(7), fill);
-    ui.painter().rect_stroke(rect, CornerRadius::same(7), Stroke::new(1.0_f32, border), egui::StrokeKind::Inside);
+    ui.painter().rect_stroke(
+        rect,
+        CornerRadius::same(7),
+        Stroke::new(1.0_f32, border),
+        egui::StrokeKind::Inside,
+    );
     ui.painter().galley(
         pos2(rect.left() + 10.0, rect.center().y - g.size().y * 0.5),
         g,
@@ -346,13 +447,28 @@ fn prio_rank(p: Option<TaskPriority>) -> u8 {
 }
 
 fn filter_toggle_pill(ui: &mut Ui, p: &ThemePalette, label: &str, active: &mut bool) {
-    let fill = if *active { p.accent_soft } else { p.bg_elevated };
+    let fill = if *active {
+        p.accent_soft
+    } else {
+        p.bg_elevated
+    };
     let border = if *active { p.accent } else { p.border_hairline };
-    let text_col = if *active { p.accent_text } else { p.text_secondary };
-    let g = ui.painter().layout_no_wrap(label.to_string(), font_medium(12.0), text_col);
+    let text_col = if *active {
+        p.accent_text
+    } else {
+        p.text_secondary
+    };
+    let g = ui
+        .painter()
+        .layout_no_wrap(label.to_string(), font_medium(12.0), text_col);
     let (rect, resp) = ui.allocate_exact_size(vec2(g.size().x + 20.0, 28.0), Sense::click());
     ui.painter().rect_filled(rect, CornerRadius::same(7), fill);
-    ui.painter().rect_stroke(rect, CornerRadius::same(7), Stroke::new(1.0_f32, border), egui::StrokeKind::Inside);
+    ui.painter().rect_stroke(
+        rect,
+        CornerRadius::same(7),
+        Stroke::new(1.0_f32, border),
+        egui::StrokeKind::Inside,
+    );
     ui.painter().galley(
         pos2(rect.left() + 10.0, rect.center().y - g.size().y * 0.5),
         g,
@@ -481,7 +597,12 @@ fn render_task_row(
         };
         let stroke_col = if task.done { p.accent } else { p.border_subtle };
         ui.painter().rect_filled(box_r, CornerRadius::same(4), fill);
-        ui.painter().rect_stroke(box_r, CornerRadius::same(4), Stroke::new(1.2_f32, stroke_col), egui::StrokeKind::Inside);
+        ui.painter().rect_stroke(
+            box_r,
+            CornerRadius::same(4),
+            Stroke::new(1.2_f32, stroke_col),
+            egui::StrokeKind::Inside,
+        );
         if task.done {
             draw_icon(
                 ui.painter(),
@@ -513,7 +634,11 @@ fn render_task_row(
                 &task.clean_text
             })
             .font(font_body(13.5))
-            .color(if task.done { p.text_muted } else { p.text_primary });
+            .color(if task.done {
+                p.text_muted
+            } else {
+                p.text_primary
+            });
             if task.done {
                 rt = rt.strikethrough();
             }
@@ -560,12 +685,19 @@ fn render_task_row(
 
                 // Source note button
                 let note_lbl = format!("↗ {}", task.note_title);
-                let g = ui.painter().layout_no_wrap(note_lbl, font_medium(11.5), p.text_muted);
-                let (nr, nresp) = ui.allocate_exact_size(vec2(g.size().x + 8.0, 18.0), Sense::click());
+                let g = ui
+                    .painter()
+                    .layout_no_wrap(note_lbl, font_medium(11.5), p.text_muted);
+                let (nr, nresp) =
+                    ui.allocate_exact_size(vec2(g.size().x + 8.0, 18.0), Sense::click());
                 ui.painter().galley(
                     pos2(nr.left() + 4.0, nr.center().y - g.size().y * 0.5),
                     g,
-                    if nresp.hovered() { p.accent_text } else { p.text_muted },
+                    if nresp.hovered() {
+                        p.accent_text
+                    } else {
+                        p.text_muted
+                    },
                 );
                 if nresp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
                     actions.push(UiAction::OpenNote(task.path.clone()));
@@ -587,8 +719,11 @@ fn render_task_row(
 }
 
 fn mini_pill(ui: &mut Ui, bg: Color32, fg: Color32, text: &str) {
-    let g = ui.painter().layout_no_wrap(text.to_string(), font_mono(11.0), fg);
+    let g = ui
+        .painter()
+        .layout_no_wrap(text.to_string(), font_mono(11.0), fg);
     let (r, _) = ui.allocate_exact_size(vec2(g.size().x + 12.0, 18.0), Sense::hover());
     ui.painter().rect_filled(r, CornerRadius::same(5), bg);
-    ui.painter().galley(pos2(r.left() + 6.0, r.center().y - g.size().y * 0.5), g, fg);
+    ui.painter()
+        .galley(pos2(r.left() + 6.0, r.center().y - g.size().y * 0.5), g, fg);
 }

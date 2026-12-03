@@ -8,7 +8,9 @@ use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::motion::{anim_bool_eased, ease_out_back, lerp_color, with_alpha};
 use crate::ui::theme::{accent_swatch_color, font_body, font_medium, font_mono, ThemePalette};
 use crate::ui::UiAction;
-use eframe::egui::{self, pos2, vec2, Align, CornerRadius, CursorIcon, Layout, Rect, Sense, Stroke, Ui};
+use eframe::egui::{
+    self, pos2, vec2, Align, CornerRadius, CursorIcon, Layout, Rect, Sense, Stroke, Ui,
+};
 
 pub(super) fn render_appearance_tab(
     ui: &mut Ui,
@@ -18,389 +20,337 @@ pub(super) fn render_appearance_tab(
 ) {
     let lang = cfg.language;
     let s = strings(lang);
-                    section_intro(ui, p, s.settings_tab_appearance, s.settings_appearance_desc);
-                    ui.add_space(14.0);
+    section_intro(ui, p, s.settings_tab_appearance, s.settings_appearance_desc);
+    ui.add_space(14.0);
 
-                    settings_card(ui, p, |ui| {
-                        ui.label(
-                            egui::RichText::new(s.settings_themes_heading)
-                                .font(font_medium(13.5))
-                                .color(p.text_primary),
-                        );
-                        ui.add_space(12.0);
+    settings_card(ui, p, |ui| {
+        ui.label(
+            egui::RichText::new(s.settings_themes_heading)
+                .font(font_medium(13.5))
+                .color(p.text_primary),
+        );
+        ui.add_space(12.0);
 
-                        let theme_cols = if ui.available_width() < 420.0 { 2 } else { 3 };
-                        for row in ThemePreset::ALL.chunks(theme_cols) {
-                            ui.columns(theme_cols, |cols| {
-                                for (idx, &preset) in row.iter().enumerate() {
-                                    if theme_preview_card(
-                                        &mut cols[idx],
-                                        p,
-                                        lang,
-                                        preset,
-                                        cfg.accent,
-                                        cfg.theme == preset,
-                                    )
-                                    .clicked()
-                                    {
-                                        cfg.select_theme(preset);
-                                        actions.push(UiAction::ConfigChanged);
-                                    }
-                                }
-                            });
-                            ui.add_space(10.0);
-                        }
-                    });
+        let theme_cols = if ui.available_width() < 420.0 { 2 } else { 3 };
+        for row in ThemePreset::ALL.chunks(theme_cols) {
+            ui.columns(theme_cols, |cols| {
+                for (idx, &preset) in row.iter().enumerate() {
+                    if theme_preview_card(
+                        &mut cols[idx],
+                        p,
+                        lang,
+                        preset,
+                        cfg.accent,
+                        cfg.theme == preset,
+                    )
+                    .clicked()
+                    {
+                        cfg.select_theme(preset);
+                        actions.push(UiAction::ConfigChanged);
+                    }
+                }
+            });
+            ui.add_space(10.0);
+        }
+    });
 
-                    ui.add_space(14.0);
+    ui.add_space(14.0);
 
-                    settings_card(ui, p, |ui| {
-                        setting_row(
-                            ui,
-                            p,
-                            s.settings_accent_heading,
-                            s.settings_accent_desc,
-                            170.0,
-                            |ui| {
-                                ui.allocate_ui_with_layout(
-                                    vec2(162.0, 26.0),
-                                    Layout::left_to_right(Align::Center),
-                                    |ui| {
-                                        ui.spacing_mut().item_spacing.x = 8.0;
-                                        for acc in AccentPreset::ALL {
-                                            if accent_swatch_button(
-                                                ui,
-                                                p,
-                                                lang,
-                                                acc,
-                                                cfg.accent == acc,
-                                            )
-                                            .clicked()
-                                            {
-                                                cfg.accent = acc;
-                                                actions.push(UiAction::ConfigChanged);
-                                            }
-                                        }
-                                    },
-                                );
-                            },
-                        );
-                    });
-
-                    ui.add_space(14.0);
-                    settings_group_heading(ui, p, s.settings_grp_background);
-                    settings_card(ui, p, |ui| {
-                        setting_row(
-                            ui,
-                            p,
-                            s.settings_glass_ui,
-                            s.settings_glass_ui_desc,
-                            56.0,
-                            |ui| {
-                                if toggle_switch(
-                                    ui,
-                                    p,
-                                    "sw_glass_ui",
-                                    &mut cfg.glass_ui_enabled,
-                                ) {
-                                    actions.push(UiAction::ConfigChanged);
-                                }
-                            },
-                        );
-
-                        if cfg.glass_ui_enabled {
-                            ui.add_space(12.0);
-                            hairline_h(ui, p);
-                            ui.add_space(12.0);
-
-                            setting_row(
-                                ui,
-                                p,
-                                s.settings_bg_art_blur_radius,
-                                s.settings_bg_art_blur_radius_desc,
-                                210.0,
-                                |ui| {
-                                    ui.horizontal(|ui| {
-                                        ui.spacing_mut().slider_width = 140.0;
-                                        if ui
-                                            .add(
-                                                egui::Slider::new(
-                                                    &mut cfg.bg_art_blur_radius,
-                                                    1.0..=14.0,
-                                                )
-                                                .step_by(0.5)
-                                                .show_value(false),
-                                            )
-                                            .changed()
-                                        {
-                                            actions.push(UiAction::ConfigChanged);
-                                        }
-                                        ui.label(
-                                            egui::RichText::new(format!(
-                                                "{:.1} px",
-                                                cfg.bg_art_blur_radius
-                                            ))
-                                            .font(font_mono(12.0))
-                                            .color(p.text_secondary),
-                                        );
-                                    });
-                                },
-                            );
-                        }
-
-                        ui.add_space(12.0);
-                        hairline_h(ui, p);
-                        ui.add_space(12.0);
-
-                        setting_row(
-                            ui,
-                            p,
-                            s.settings_bg_art_enabled,
-                            s.settings_bg_art_enabled_desc,
-                            56.0,
-                            |ui| {
-                                if toggle_switch(
-                                    ui,
-                                    p,
-                                    "sw_bg_art_enabled",
-                                    &mut cfg.bg_art_enabled,
-                                ) {
-                                    actions.push(UiAction::ConfigChanged);
-                                }
-                            },
-                        );
-
-                        if cfg.bg_art_enabled {
-                            ui.add_space(12.0);
-                            hairline_h(ui, p);
-                            ui.add_space(12.0);
-
-                            setting_row(
-                                ui,
-                                p,
-                                s.settings_bg_art_scope,
-                                s.settings_bg_art_scope_desc,
-                                220.0,
-                                |ui| {
-                                    if segmented_control(
-                                        ui,
-                                        p,
-                                        "seg_bg_art_scope",
-                                        &mut cfg.bg_art_scope,
-                                        &[
-                                            (BgArtScope::Everywhere, None, s.bg_scope_everywhere),
-                                            (BgArtScope::EmptyOnly, None, s.bg_scope_empty_only),
-                                        ],
-                                    ) {
-                                        actions.push(UiAction::ConfigChanged);
-                                    }
-                                },
-                            );
-
-                            ui.add_space(12.0);
-                            hairline_h(ui, p);
-                            ui.add_space(12.0);
-
-                            setting_row(
-                                ui,
-                                p,
-                                s.settings_bg_art_opacity,
-                                s.settings_bg_art_opacity_desc,
-                                210.0,
-                                |ui| {
-                                    ui.horizontal(|ui| {
-                                        ui.spacing_mut().slider_width = 140.0;
-                                        if ui
-                                            .add(
-                                                egui::Slider::new(
-                                                    &mut cfg.bg_art_opacity,
-                                                    0.05..=0.60,
-                                                )
-                                                .step_by(0.01)
-                                                .show_value(false),
-                                            )
-                                            .changed()
-                                        {
-                                            actions.push(UiAction::ConfigChanged);
-                                        }
-                                        let pct = (cfg.bg_art_opacity * 100.0).round() as i32;
-                                        ui.label(
-                                            egui::RichText::new(format!("{pct}%"))
-                                                .font(font_mono(12.0))
-                                                .color(p.text_secondary),
-                                        );
-                                    });
-                                },
-                            );
-
-                        }
-                    });
-
-                    ui.add_space(14.0);
-                    settings_group_heading(ui, p, s.settings_grp_window);
-                    settings_card(ui, p, |ui| {
-                        setting_row(
-                            ui,
-                            p,
-                            s.settings_ui_zoom,
-                            s.settings_ui_zoom_desc,
-                            210.0,
-                            |ui| {
-                                ui.horizontal(|ui| {
-                                    if secondary_button(ui, p, None, "−").clicked() {
-                                        cfg.ui_zoom = crate::config::AppConfig::clamp_ui_zoom(
-                                            cfg.ui_zoom - 0.10,
-                                        );
-                                        actions.push(UiAction::ConfigChanged);
-                                    }
-                                    let pct = (cfg.ui_zoom * 100.0).round() as i32;
-                                    ui.label(
-                                        egui::RichText::new(format!("{pct}%"))
-                                            .font(font_mono(12.5))
-                                            .color(p.text_primary),
-                                    );
-                                    if secondary_button(ui, p, None, "+").clicked() {
-                                        cfg.ui_zoom = crate::config::AppConfig::clamp_ui_zoom(
-                                            cfg.ui_zoom + 0.10,
-                                        );
-                                        actions.push(UiAction::ConfigChanged);
-                                    }
-                                    if secondary_button(ui, p, None, s.settings_ui_zoom_reset).clicked() {
-                                        cfg.ui_zoom = 1.0;
-                                        actions.push(UiAction::ConfigChanged);
-                                    }
-                                });
-                            },
-                        );
-
-                        ui.add_space(12.0);
-                        hairline_h(ui, p);
-                        ui.add_space(12.0);
-
-                        setting_row(
-                            ui,
-                            p,
-                            s.settings_custom_titlebar,
-                            s.settings_custom_titlebar_desc,
-                            56.0,
-                            |ui| {
-                                if toggle_switch(
-                                    ui,
-                                    p,
-                                    "sw_custom_titlebar",
-                                    &mut cfg.custom_titlebar,
-                                ) {
-                                    actions.push(UiAction::ConfigChanged);
-                                }
-                            },
-                        );
-
-                        ui.add_space(12.0);
-                        hairline_h(ui, p);
-                        ui.add_space(12.0);
-
-                        let (fps_title, fps_desc) = match lang {
-                            Lang::Ru => (
-                                "Частота кадров (FPS)",
-                                "144/240 Гц и Uncapped отключают VSync (требуется перезапуск)",
-                            ),
-                            Lang::En => (
-                                "Frame Rate Mode",
-                                "144/240 Hz and Uncapped disable VSync (restart required)",
-                            ),
-                        };
-                        setting_row(ui, p, fps_title, fps_desc, 250.0, |ui| {
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = 4.0;
-                                for (mode, label) in [
-                                    (crate::config::FrameRateMode::AutoVsync, "VSync"),
-                                    (crate::config::FrameRateMode::Hz144, "144 Hz"),
-                                    (crate::config::FrameRateMode::Hz240, "240 Hz"),
-                                    (crate::config::FrameRateMode::Uncapped, "Uncapped"),
-                                ] {
-                                    let active = cfg.frame_rate_mode == mode;
-                                    let btn = if active {
-                                        primary_button(ui, p, None, label, false)
-                                    } else {
-                                        secondary_button(ui, p, None, label)
-                                    };
-                                    if btn.on_hover_text(fps_desc).clicked() && !active {
-                                        cfg.frame_rate_mode = mode;
-                                        actions.push(UiAction::ConfigChanged);
-                                    }
-                                }
-                            });
-                        });
-
-                        ui.add_space(12.0);
-                        hairline_h(ui, p);
-                        ui.add_space(12.0);
-
-                        let (ov_title, ov_desc) = match lang {
-                            Lang::Ru => (
-                                "Счётчик FPS",
-                                "Показывать компактный FPS и время кадра в углу окна",
-                            ),
-                            Lang::En => (
-                                "FPS Overlay",
-                                "Show compact FPS and frame CPU time in the corner",
-                            ),
-                        };
-                        setting_row(ui, p, ov_title, ov_desc, 56.0, |ui| {
-                            if toggle_switch(
-                                ui,
-                                p,
-                                "sw_show_fps_overlay",
-                                &mut cfg.show_fps_overlay,
-                            ) {
+    settings_card(ui, p, |ui| {
+        setting_row(
+            ui,
+            p,
+            s.settings_accent_heading,
+            s.settings_accent_desc,
+            170.0,
+            |ui| {
+                ui.allocate_ui_with_layout(
+                    vec2(162.0, 26.0),
+                    Layout::left_to_right(Align::Center),
+                    |ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        for acc in AccentPreset::ALL {
+                            if accent_swatch_button(ui, p, lang, acc, cfg.accent == acc).clicked() {
+                                cfg.accent = acc;
                                 actions.push(UiAction::ConfigChanged);
                             }
-                        });
+                        }
+                    },
+                );
+            },
+        );
+    });
 
-                        ui.add_space(12.0);
-                        hairline_h(ui, p);
-                        ui.add_space(12.0);
+    ui.add_space(14.0);
+    settings_group_heading(ui, p, s.settings_grp_background);
+    settings_card(ui, p, |ui| {
+        setting_row(
+            ui,
+            p,
+            s.settings_glass_ui,
+            s.settings_glass_ui_desc,
+            56.0,
+            |ui| {
+                if toggle_switch(ui, p, "sw_glass_ui", &mut cfg.glass_ui_enabled) {
+                    actions.push(UiAction::ConfigChanged);
+                }
+            },
+        );
 
-                        setting_row(
-                            ui,
-                            p,
-                            s.settings_show_footer,
-                            s.settings_show_footer_desc,
-                            56.0,
-                            |ui| {
-                                if toggle_switch(
-                                    ui,
-                                    p,
-                                    "sw_show_footer",
-                                    &mut cfg.show_editor_footer,
-                                ) {
-                                    actions.push(UiAction::ConfigChanged);
-                                }
-                            },
-                        );
+        if cfg.glass_ui_enabled {
+            ui.add_space(12.0);
+            hairline_h(ui, p);
+            ui.add_space(12.0);
 
-                        ui.add_space(12.0);
-                        hairline_h(ui, p);
-                        ui.add_space(12.0);
-
-                        setting_row(
-                            ui,
-                            p,
-                            s.settings_show_inspector,
-                            s.settings_show_inspector_desc,
-                            56.0,
-                            |ui| {
-                                if toggle_switch(
-                                    ui,
-                                    p,
-                                    "sw_show_inspector",
-                                    &mut cfg.inspector_open,
-                                ) {
-                                    actions.push(UiAction::ConfigChanged);
-                                }
-                            },
+            setting_row(
+                ui,
+                p,
+                s.settings_bg_art_blur_radius,
+                s.settings_bg_art_blur_radius_desc,
+                210.0,
+                |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().slider_width = 140.0;
+                        if ui
+                            .add(
+                                egui::Slider::new(&mut cfg.bg_art_blur_radius, 1.0..=14.0)
+                                    .step_by(0.5)
+                                    .show_value(false),
+                            )
+                            .changed()
+                        {
+                            actions.push(UiAction::ConfigChanged);
+                        }
+                        ui.label(
+                            egui::RichText::new(format!("{:.1} px", cfg.bg_art_blur_radius))
+                                .font(font_mono(12.0))
+                                .color(p.text_secondary),
                         );
                     });
+                },
+            );
+        }
+
+        ui.add_space(12.0);
+        hairline_h(ui, p);
+        ui.add_space(12.0);
+
+        setting_row(
+            ui,
+            p,
+            s.settings_bg_art_enabled,
+            s.settings_bg_art_enabled_desc,
+            56.0,
+            |ui| {
+                if toggle_switch(ui, p, "sw_bg_art_enabled", &mut cfg.bg_art_enabled) {
+                    actions.push(UiAction::ConfigChanged);
+                }
+            },
+        );
+
+        if cfg.bg_art_enabled {
+            ui.add_space(12.0);
+            hairline_h(ui, p);
+            ui.add_space(12.0);
+
+            setting_row(
+                ui,
+                p,
+                s.settings_bg_art_scope,
+                s.settings_bg_art_scope_desc,
+                220.0,
+                |ui| {
+                    if segmented_control(
+                        ui,
+                        p,
+                        "seg_bg_art_scope",
+                        &mut cfg.bg_art_scope,
+                        &[
+                            (BgArtScope::Everywhere, None, s.bg_scope_everywhere),
+                            (BgArtScope::EmptyOnly, None, s.bg_scope_empty_only),
+                        ],
+                    ) {
+                        actions.push(UiAction::ConfigChanged);
+                    }
+                },
+            );
+
+            ui.add_space(12.0);
+            hairline_h(ui, p);
+            ui.add_space(12.0);
+
+            setting_row(
+                ui,
+                p,
+                s.settings_bg_art_opacity,
+                s.settings_bg_art_opacity_desc,
+                210.0,
+                |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().slider_width = 140.0;
+                        if ui
+                            .add(
+                                egui::Slider::new(&mut cfg.bg_art_opacity, 0.05..=0.60)
+                                    .step_by(0.01)
+                                    .show_value(false),
+                            )
+                            .changed()
+                        {
+                            actions.push(UiAction::ConfigChanged);
+                        }
+                        let pct = (cfg.bg_art_opacity * 100.0).round() as i32;
+                        ui.label(
+                            egui::RichText::new(format!("{pct}%"))
+                                .font(font_mono(12.0))
+                                .color(p.text_secondary),
+                        );
+                    });
+                },
+            );
+        }
+    });
+
+    ui.add_space(14.0);
+    settings_group_heading(ui, p, s.settings_grp_window);
+    settings_card(ui, p, |ui| {
+        setting_row(
+            ui,
+            p,
+            s.settings_ui_zoom,
+            s.settings_ui_zoom_desc,
+            210.0,
+            |ui| {
+                ui.horizontal(|ui| {
+                    if secondary_button(ui, p, None, "−").clicked() {
+                        cfg.ui_zoom = crate::config::AppConfig::clamp_ui_zoom(cfg.ui_zoom - 0.10);
+                        actions.push(UiAction::ConfigChanged);
+                    }
+                    let pct = (cfg.ui_zoom * 100.0).round() as i32;
+                    ui.label(
+                        egui::RichText::new(format!("{pct}%"))
+                            .font(font_mono(12.5))
+                            .color(p.text_primary),
+                    );
+                    if secondary_button(ui, p, None, "+").clicked() {
+                        cfg.ui_zoom = crate::config::AppConfig::clamp_ui_zoom(cfg.ui_zoom + 0.10);
+                        actions.push(UiAction::ConfigChanged);
+                    }
+                    if secondary_button(ui, p, None, s.settings_ui_zoom_reset).clicked() {
+                        cfg.ui_zoom = 1.0;
+                        actions.push(UiAction::ConfigChanged);
+                    }
+                });
+            },
+        );
+
+        ui.add_space(12.0);
+        hairline_h(ui, p);
+        ui.add_space(12.0);
+
+        setting_row(
+            ui,
+            p,
+            s.settings_custom_titlebar,
+            s.settings_custom_titlebar_desc,
+            56.0,
+            |ui| {
+                if toggle_switch(ui, p, "sw_custom_titlebar", &mut cfg.custom_titlebar) {
+                    actions.push(UiAction::ConfigChanged);
+                }
+            },
+        );
+
+        ui.add_space(12.0);
+        hairline_h(ui, p);
+        ui.add_space(12.0);
+
+        let (fps_title, fps_desc) = match lang {
+            Lang::Ru => (
+                "Частота кадров (FPS)",
+                "144/240 Гц и Uncapped отключают VSync (требуется перезапуск)",
+            ),
+            Lang::En => (
+                "Frame Rate Mode",
+                "144/240 Hz and Uncapped disable VSync (restart required)",
+            ),
+        };
+        setting_row(ui, p, fps_title, fps_desc, 250.0, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                for (mode, label) in [
+                    (crate::config::FrameRateMode::AutoVsync, "VSync"),
+                    (crate::config::FrameRateMode::Hz144, "144 Hz"),
+                    (crate::config::FrameRateMode::Hz240, "240 Hz"),
+                    (crate::config::FrameRateMode::Uncapped, "Uncapped"),
+                ] {
+                    let active = cfg.frame_rate_mode == mode;
+                    let btn = if active {
+                        primary_button(ui, p, None, label, false)
+                    } else {
+                        secondary_button(ui, p, None, label)
+                    };
+                    if btn.on_hover_text(fps_desc).clicked() && !active {
+                        cfg.frame_rate_mode = mode;
+                        actions.push(UiAction::ConfigChanged);
+                    }
+                }
+            });
+        });
+
+        ui.add_space(12.0);
+        hairline_h(ui, p);
+        ui.add_space(12.0);
+
+        let (ov_title, ov_desc) = match lang {
+            Lang::Ru => (
+                "Счётчик FPS",
+                "Показывать компактный FPS и время кадра в углу окна",
+            ),
+            Lang::En => (
+                "FPS Overlay",
+                "Show compact FPS and frame CPU time in the corner",
+            ),
+        };
+        setting_row(ui, p, ov_title, ov_desc, 56.0, |ui| {
+            if toggle_switch(ui, p, "sw_show_fps_overlay", &mut cfg.show_fps_overlay) {
+                actions.push(UiAction::ConfigChanged);
+            }
+        });
+
+        ui.add_space(12.0);
+        hairline_h(ui, p);
+        ui.add_space(12.0);
+
+        setting_row(
+            ui,
+            p,
+            s.settings_show_footer,
+            s.settings_show_footer_desc,
+            56.0,
+            |ui| {
+                if toggle_switch(ui, p, "sw_show_footer", &mut cfg.show_editor_footer) {
+                    actions.push(UiAction::ConfigChanged);
+                }
+            },
+        );
+
+        ui.add_space(12.0);
+        hairline_h(ui, p);
+        ui.add_space(12.0);
+
+        setting_row(
+            ui,
+            p,
+            s.settings_show_inspector,
+            s.settings_show_inspector_desc,
+            56.0,
+            |ui| {
+                if toggle_switch(ui, p, "sw_show_inspector", &mut cfg.inspector_open) {
+                    actions.push(UiAction::ConfigChanged);
+                }
+            },
+        );
+    });
 }
 
 fn theme_name(lang: Lang, preset: ThemePreset) -> &'static str {
@@ -470,7 +420,9 @@ fn theme_preview_card(
     ui.painter().rect_stroke(
         rect,
         CornerRadius::same(9),
-        Stroke::new(border_w, border_col), egui::StrokeKind::Inside);
+        Stroke::new(border_w, border_col),
+        egui::StrokeKind::Inside,
+    );
 
     // Miniature Krono UI window preview inside 6px padding
     let preview_rect = Rect::from_min_max(
@@ -497,7 +449,10 @@ fn theme_preview_card(
     );
     let div_x = sb_rect.right().round();
     ui.painter().line_segment(
-        [pos2(div_x, preview_rect.top()), pos2(div_x, preview_rect.bottom())],
+        [
+            pos2(div_x, preview_rect.top()),
+            pos2(div_x, preview_rect.bottom()),
+        ],
         Stroke::new(1.0_f32, tp.border_hairline),
     );
 
@@ -537,11 +492,17 @@ fn theme_preview_card(
     ui.painter().rect_stroke(
         preview_rect,
         CornerRadius::same(6),
-        Stroke::new(1.0_f32, tp.border_subtle), egui::StrokeKind::Inside);
+        Stroke::new(1.0_f32, tp.border_subtle),
+        egui::StrokeKind::Inside,
+    );
 
     // Bottom label & animated check indicator
     let label_y = preview_rect.bottom() + 16.0;
-    let label_col = lerp_color(ui_p.text_secondary, ui_p.text_primary, sel_t.max(hov_t * 0.6));
+    let label_col = lerp_color(
+        ui_p.text_secondary,
+        ui_p.text_primary,
+        sel_t.max(hov_t * 0.6),
+    );
     let g = ui.painter().layout_no_wrap(
         theme_name(lang, preset).to_string(),
         if selected {
@@ -582,18 +543,8 @@ fn accent_swatch_button(
 ) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(26.0, 26.0), Sense::click());
     let fill = accent_swatch_color(accent, p.is_dark);
-    let sel_t = anim_bool_eased(
-        ui.ctx(),
-        resp.id.with("sel"),
-        selected,
-        0.16,
-    );
-    let hov_t = anim_bool_eased(
-        ui.ctx(),
-        resp.id.with("hov"),
-        resp.hovered(),
-        0.10,
-    );
+    let sel_t = anim_bool_eased(ui.ctx(), resp.id.with("sel"), selected, 0.16);
+    let hov_t = anim_bool_eased(ui.ctx(), resp.id.with("hov"), resp.hovered(), 0.10);
 
     let ring_alpha = sel_t.max(hov_t * 0.75);
     if ring_alpha > 0.02 {

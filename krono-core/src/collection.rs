@@ -323,7 +323,12 @@ impl CollectionDoc {
 
         let priority_col = ColumnDef {
             id: "priority".to_string(),
-            name: if is_ru { "Приоритет" } else { "Priority" }.to_string(),
+            name: if is_ru {
+                "Приоритет"
+            } else {
+                "Priority"
+            }
+            .to_string(),
             col_type: ColumnType::Select,
             width: 120.0,
             options: if is_ru {
@@ -484,7 +489,9 @@ impl CollectionDoc {
             pinned: false,
             default_view: CollectionViewKind::Table,
             group_by_column: Some("status".to_string()),
-            columns: vec![status_col, notes_col, num_col, check_col, date_col, link_col],
+            columns: vec![
+                status_col, notes_col, num_col, check_col, date_col, link_col,
+            ],
             records: Vec::new(),
             saved_views: Vec::new(),
         }
@@ -498,40 +505,96 @@ impl CollectionDoc {
                 if let Some(st) = doc.columns.iter_mut().find(|c| c.id == "stage") {
                     st.options = if is_ru {
                         vec![
-                            SelectOption { id: "opt_idea".into(), label: "Идеи".into(), color: ColorToken::Violet },
-                            SelectOption { id: "opt_script".into(), label: "Сценарий".into(), color: ColorToken::Blue },
-                            SelectOption { id: "opt_shoot".into(), label: "Съёмка".into(), color: ColorToken::Amber },
-                            SelectOption { id: "opt_edit".into(), label: "Монтаж".into(), color: ColorToken::Coral },
-                            SelectOption { id: "opt_pub".into(), label: "Вышло".into(), color: ColorToken::Green },
+                            SelectOption {
+                                id: "opt_idea".into(),
+                                label: "Идеи".into(),
+                                color: ColorToken::Violet,
+                            },
+                            SelectOption {
+                                id: "opt_script".into(),
+                                label: "Сценарий".into(),
+                                color: ColorToken::Blue,
+                            },
+                            SelectOption {
+                                id: "opt_shoot".into(),
+                                label: "Съёмка".into(),
+                                color: ColorToken::Amber,
+                            },
+                            SelectOption {
+                                id: "opt_edit".into(),
+                                label: "Монтаж".into(),
+                                color: ColorToken::Coral,
+                            },
+                            SelectOption {
+                                id: "opt_pub".into(),
+                                label: "Вышло".into(),
+                                color: ColorToken::Green,
+                            },
                         ]
                     } else {
                         vec![
-                            SelectOption { id: "opt_idea".into(), label: "Ideas".into(), color: ColorToken::Violet },
-                            SelectOption { id: "opt_script".into(), label: "Script".into(), color: ColorToken::Blue },
-                            SelectOption { id: "opt_shoot".into(), label: "Filming".into(), color: ColorToken::Amber },
-                            SelectOption { id: "opt_edit".into(), label: "Editing".into(), color: ColorToken::Coral },
-                            SelectOption { id: "opt_pub".into(), label: "Published".into(), color: ColorToken::Green },
+                            SelectOption {
+                                id: "opt_idea".into(),
+                                label: "Ideas".into(),
+                                color: ColorToken::Violet,
+                            },
+                            SelectOption {
+                                id: "opt_script".into(),
+                                label: "Script".into(),
+                                color: ColorToken::Blue,
+                            },
+                            SelectOption {
+                                id: "opt_shoot".into(),
+                                label: "Filming".into(),
+                                color: ColorToken::Amber,
+                            },
+                            SelectOption {
+                                id: "opt_edit".into(),
+                                label: "Editing".into(),
+                                color: ColorToken::Coral,
+                            },
+                            SelectOption {
+                                id: "opt_pub".into(),
+                                label: "Published".into(),
+                                color: ColorToken::Green,
+                            },
                         ]
                     };
                 }
                 doc.add_column(
-                    if is_ru { "Платформа" } else { "Platform" },
+                    if is_ru {
+                        "Платформа"
+                    } else {
+                        "Platform"
+                    },
                     ColumnType::Text,
                     is_ru,
                 );
                 let r1 = doc.add_record(
-                    if is_ru { "Выпуск #1: Главный обзор" } else { "Episode #1: Main Deep Dive" },
+                    if is_ru {
+                        "Выпуск #1: Главный обзор"
+                    } else {
+                        "Episode #1: Main Deep Dive"
+                    },
                     Some(("stage", "opt_idea")),
                     1,
                 );
                 let _ = doc.add_record(
-                    if is_ru { "Шортс / Тизер" } else { "Short Teaser" },
+                    if is_ru {
+                        "Шортс / Тизер"
+                    } else {
+                        "Short Teaser"
+                    },
                     Some(("stage", "opt_script")),
                     2,
                 );
                 if let Some(rec) = doc.records.iter_mut().find(|r| r.id == r1) {
                     rec.checklist.push(ChecklistItem {
-                        text: if is_ru { "Собрать тезисы".into() } else { "Outline key hooks".into() },
+                        text: if is_ru {
+                            "Собрать тезисы".into()
+                        } else {
+                            "Outline key hooks".into()
+                        },
                         done: false,
                     });
                 }
@@ -541,17 +604,49 @@ impl CollectionDoc {
                     st.name = if is_ru { "Статус" } else { "Sprint" }.to_string();
                     st.options = if is_ru {
                         vec![
-                            SelectOption { id: "sp_back".into(), label: "Бэклог".into(), color: ColorToken::Slate },
-                            SelectOption { id: "sp_work".into(), label: "В работе".into(), color: ColorToken::Blue },
-                            SelectOption { id: "sp_rev".into(), label: "Ревью".into(), color: ColorToken::Amber },
-                            SelectOption { id: "sp_rel".into(), label: "Релиз".into(), color: ColorToken::Green },
+                            SelectOption {
+                                id: "sp_back".into(),
+                                label: "Бэклог".into(),
+                                color: ColorToken::Slate,
+                            },
+                            SelectOption {
+                                id: "sp_work".into(),
+                                label: "В работе".into(),
+                                color: ColorToken::Blue,
+                            },
+                            SelectOption {
+                                id: "sp_rev".into(),
+                                label: "Ревью".into(),
+                                color: ColorToken::Amber,
+                            },
+                            SelectOption {
+                                id: "sp_rel".into(),
+                                label: "Релиз".into(),
+                                color: ColorToken::Green,
+                            },
                         ]
                     } else {
                         vec![
-                            SelectOption { id: "sp_back".into(), label: "Backlog".into(), color: ColorToken::Slate },
-                            SelectOption { id: "sp_work".into(), label: "In Progress".into(), color: ColorToken::Blue },
-                            SelectOption { id: "sp_rev".into(), label: "Review".into(), color: ColorToken::Amber },
-                            SelectOption { id: "sp_rel".into(), label: "Shipped".into(), color: ColorToken::Green },
+                            SelectOption {
+                                id: "sp_back".into(),
+                                label: "Backlog".into(),
+                                color: ColorToken::Slate,
+                            },
+                            SelectOption {
+                                id: "sp_work".into(),
+                                label: "In Progress".into(),
+                                color: ColorToken::Blue,
+                            },
+                            SelectOption {
+                                id: "sp_rev".into(),
+                                label: "Review".into(),
+                                color: ColorToken::Amber,
+                            },
+                            SelectOption {
+                                id: "sp_rel".into(),
+                                label: "Shipped".into(),
+                                color: ColorToken::Green,
+                            },
                         ]
                     };
                 }
@@ -561,7 +656,11 @@ impl CollectionDoc {
                     is_ru,
                 );
                 let _ = doc.add_record(
-                    if is_ru { "Ключевая задача спринта" } else { "Core sprint deliverable" },
+                    if is_ru {
+                        "Ключевая задача спринта"
+                    } else {
+                        "Core sprint deliverable"
+                    },
                     Some(("stage", "sp_work")),
                     1,
                 );
@@ -570,15 +669,39 @@ impl CollectionDoc {
                 if let Some(st) = doc.columns.iter_mut().find(|c| c.id == "stage") {
                     st.options = if is_ru {
                         vec![
-                            SelectOption { id: "col_1".into(), label: "Сделать".into(), color: ColorToken::Slate },
-                            SelectOption { id: "col_2".into(), label: "В процессе".into(), color: ColorToken::Blue },
-                            SelectOption { id: "col_3".into(), label: "Готово".into(), color: ColorToken::Green },
+                            SelectOption {
+                                id: "col_1".into(),
+                                label: "Сделать".into(),
+                                color: ColorToken::Slate,
+                            },
+                            SelectOption {
+                                id: "col_2".into(),
+                                label: "В процессе".into(),
+                                color: ColorToken::Blue,
+                            },
+                            SelectOption {
+                                id: "col_3".into(),
+                                label: "Готово".into(),
+                                color: ColorToken::Green,
+                            },
                         ]
                     } else {
                         vec![
-                            SelectOption { id: "col_1".into(), label: "To Do".into(), color: ColorToken::Slate },
-                            SelectOption { id: "col_2".into(), label: "Doing".into(), color: ColorToken::Blue },
-                            SelectOption { id: "col_3".into(), label: "Done".into(), color: ColorToken::Green },
+                            SelectOption {
+                                id: "col_1".into(),
+                                label: "To Do".into(),
+                                color: ColorToken::Slate,
+                            },
+                            SelectOption {
+                                id: "col_2".into(),
+                                label: "Doing".into(),
+                                color: ColorToken::Blue,
+                            },
+                            SelectOption {
+                                id: "col_3".into(),
+                                label: "Done".into(),
+                                color: ColorToken::Green,
+                            },
                         ]
                     };
                 }
@@ -601,18 +724,40 @@ impl CollectionDoc {
                     columns: vec![
                         ColumnDef {
                             id: "category".into(),
-                            name: if is_ru { "Категория" } else { "Category" }.into(),
+                            name: if is_ru {
+                                "Категория"
+                            } else {
+                                "Category"
+                            }
+                            .into(),
                             col_type: ColumnType::Select,
                             width: 140.0,
                             options: vec![
-                                SelectOption { id: "cat_work".into(), label: if is_ru { "Работа" } else { "Work" }.into(), color: ColorToken::Blue },
-                                SelectOption { id: "cat_cloud".into(), label: if is_ru { "Сервисы" } else { "Cloud" }.into(), color: ColorToken::Teal },
-                                SelectOption { id: "cat_life".into(), label: if is_ru { "Личное" } else { "Personal" }.into(), color: ColorToken::Amber },
+                                SelectOption {
+                                    id: "cat_work".into(),
+                                    label: if is_ru { "Работа" } else { "Work" }.into(),
+                                    color: ColorToken::Blue,
+                                },
+                                SelectOption {
+                                    id: "cat_cloud".into(),
+                                    label: if is_ru { "Сервисы" } else { "Cloud" }.into(),
+                                    color: ColorToken::Teal,
+                                },
+                                SelectOption {
+                                    id: "cat_life".into(),
+                                    label: if is_ru { "Личное" } else { "Personal" }.into(),
+                                    color: ColorToken::Amber,
+                                },
                             ],
                         },
                         ColumnDef {
                             id: "price".into(),
-                            name: if is_ru { "Сумма / мес" } else { "Monthly" }.into(),
+                            name: if is_ru {
+                                "Сумма / мес"
+                            } else {
+                                "Monthly"
+                            }
+                            .into(),
                             col_type: ColumnType::Number,
                             options: Vec::new(),
                             width: 112.0,
@@ -626,7 +771,12 @@ impl CollectionDoc {
                         },
                         ColumnDef {
                             id: "renewal".into(),
-                            name: if is_ru { "Продление" } else { "Renewal" }.into(),
+                            name: if is_ru {
+                                "Продление"
+                            } else {
+                                "Renewal"
+                            }
+                            .into(),
                             col_type: ColumnType::Date,
                             options: Vec::new(),
                             width: 116.0,
@@ -656,9 +806,26 @@ impl CollectionDoc {
                             col_type: ColumnType::Select,
                             width: 136.0,
                             options: vec![
-                                SelectOption { id: "rd_queue".into(), label: if is_ru { "В планах" } else { "Queued" }.into(), color: ColorToken::Slate },
-                                SelectOption { id: "rd_now".into(), label: if is_ru { "Изучаю" } else { "Reading" }.into(), color: ColorToken::Blue },
-                                SelectOption { id: "rd_done".into(), label: if is_ru { "Прочитано" } else { "Finished" }.into(), color: ColorToken::Green },
+                                SelectOption {
+                                    id: "rd_queue".into(),
+                                    label: if is_ru { "В планах" } else { "Queued" }.into(),
+                                    color: ColorToken::Slate,
+                                },
+                                SelectOption {
+                                    id: "rd_now".into(),
+                                    label: if is_ru { "Изучаю" } else { "Reading" }.into(),
+                                    color: ColorToken::Blue,
+                                },
+                                SelectOption {
+                                    id: "rd_done".into(),
+                                    label: if is_ru {
+                                        "Прочитано"
+                                    } else {
+                                        "Finished"
+                                    }
+                                    .into(),
+                                    color: ColorToken::Green,
+                                },
                             ],
                         },
                         ColumnDef {
@@ -707,28 +874,55 @@ impl CollectionDoc {
                             col_type: ColumnType::Select,
                             width: 138.0,
                             options: vec![
-                                SelectOption { id: "crm_new".into(), label: if is_ru { "Контакт" } else { "Lead" }.into(), color: ColorToken::Slate },
-                                SelectOption { id: "crm_talk".into(), label: if is_ru { "Диалог" } else { "Active" }.into(), color: ColorToken::Blue },
-                                SelectOption { id: "crm_won".into(), label: if is_ru { "Партнёр" } else { "Partner" }.into(), color: ColorToken::Green },
+                                SelectOption {
+                                    id: "crm_new".into(),
+                                    label: if is_ru { "Контакт" } else { "Lead" }.into(),
+                                    color: ColorToken::Slate,
+                                },
+                                SelectOption {
+                                    id: "crm_talk".into(),
+                                    label: if is_ru { "Диалог" } else { "Active" }.into(),
+                                    color: ColorToken::Blue,
+                                },
+                                SelectOption {
+                                    id: "crm_won".into(),
+                                    label: if is_ru { "Партнёр" } else { "Partner" }.into(),
+                                    color: ColorToken::Green,
+                                },
                             ],
                         },
                         ColumnDef {
                             id: "org".into(),
-                            name: if is_ru { "Роль / Компания" } else { "Company" }.into(),
+                            name: if is_ru {
+                                "Роль / Компания"
+                            } else {
+                                "Company"
+                            }
+                            .into(),
                             col_type: ColumnType::Text,
                             options: Vec::new(),
                             width: 165.0,
                         },
                         ColumnDef {
                             id: "contact".into(),
-                            name: if is_ru { "Канал связи" } else { "Channel" }.into(),
+                            name: if is_ru {
+                                "Канал связи"
+                            } else {
+                                "Channel"
+                            }
+                            .into(),
                             col_type: ColumnType::Text,
                             options: Vec::new(),
                             width: 145.0,
                         },
                         ColumnDef {
                             id: "followup".into(),
-                            name: if is_ru { "Следующий шаг" } else { "Follow-up" }.into(),
+                            name: if is_ru {
+                                "Следующий шаг"
+                            } else {
+                                "Follow-up"
+                            }
+                            .into(),
                             col_type: ColumnType::Date,
                             options: Vec::new(),
                             width: 116.0,
@@ -738,7 +932,11 @@ impl CollectionDoc {
                     saved_views: Vec::new(),
                 };
                 let _ = doc.add_record(
-                    if is_ru { "Новый контакт" } else { "Sample Contact" },
+                    if is_ru {
+                        "Новый контакт"
+                    } else {
+                        "Sample Contact"
+                    },
                     Some(("stage", "crm_new")),
                     1,
                 );
@@ -754,7 +952,12 @@ impl CollectionDoc {
                     columns: vec![
                         ColumnDef {
                             id: "translation".into(),
-                            name: if is_ru { "Перевод" } else { "Translation" }.into(),
+                            name: if is_ru {
+                                "Перевод"
+                            } else {
+                                "Translation"
+                            }
+                            .into(),
                             col_type: ColumnType::Text,
                             options: Vec::new(),
                             width: 165.0,
@@ -779,7 +982,12 @@ impl CollectionDoc {
                                 },
                                 SelectOption {
                                     id: "lvl_review".into(),
-                                    label: if is_ru { "Повторить" } else { "Review" }.into(),
+                                    label: if is_ru {
+                                        "Повторить"
+                                    } else {
+                                        "Review"
+                                    }
+                                    .into(),
                                     color: ColorToken::Amber,
                                 },
                                 SelectOption {
@@ -791,7 +999,12 @@ impl CollectionDoc {
                         },
                         ColumnDef {
                             id: "next_review".into(),
-                            name: if is_ru { "Следующее повторение" } else { "Next Review" }.into(),
+                            name: if is_ru {
+                                "Следующее повторение"
+                            } else {
+                                "Next Review"
+                            }
+                            .into(),
                             col_type: ColumnType::Date,
                             options: Vec::new(),
                             width: 155.0,
@@ -801,14 +1014,24 @@ impl CollectionDoc {
                     saved_views: vec![
                         SavedCollectionView {
                             id: "view_due_today".into(),
-                            name: if is_ru { "На сегодня" } else { "Due Today" }.into(),
+                            name: if is_ru {
+                                "На сегодня"
+                            } else {
+                                "Due Today"
+                            }
+                            .into(),
                             view_kind: CollectionViewKind::Table,
                             date_preset: DateFilterPreset::DueTodayOrOverdue,
                             ..Default::default()
                         },
                         SavedCollectionView {
                             id: "view_all".into(),
-                            name: if is_ru { "Все слова" } else { "All Words" }.into(),
+                            name: if is_ru {
+                                "Все слова"
+                            } else {
+                                "All Words"
+                            }
+                            .into(),
                             view_kind: CollectionViewKind::Table,
                             date_preset: DateFilterPreset::All,
                             ..Default::default()
@@ -819,7 +1042,14 @@ impl CollectionDoc {
                 if let Some(rec) = doc.records.iter_mut().find(|r| r.id == r1) {
                     rec.values.insert(
                         "translation".into(),
-                        FieldValue::Text(if is_ru { "повсеместный" } else { "everywhere" }.into()),
+                        FieldValue::Text(
+                            if is_ru {
+                                "повсеместный"
+                            } else {
+                                "everywhere"
+                            }
+                            .into(),
+                        ),
                     );
                     rec.values.insert(
                         "example".into(),
@@ -867,7 +1097,12 @@ impl CollectionDoc {
                             options: vec![
                                 SelectOption {
                                     id: "watchlist".into(),
-                                    label: if is_ru { "Хочу посмотреть" } else { "Watchlist" }.into(),
+                                    label: if is_ru {
+                                        "Хочу посмотреть"
+                                    } else {
+                                        "Watchlist"
+                                    }
+                                    .into(),
                                     color: ColorToken::Slate,
                                 },
                                 SelectOption {
@@ -877,7 +1112,12 @@ impl CollectionDoc {
                                 },
                                 SelectOption {
                                     id: "watched".into(),
-                                    label: if is_ru { "Посмотрел" } else { "Watched" }.into(),
+                                    label: if is_ru {
+                                        "Посмотрел"
+                                    } else {
+                                        "Watched"
+                                    }
+                                    .into(),
                                     color: ColorToken::Green,
                                 },
                                 SelectOption {
@@ -922,21 +1162,36 @@ impl CollectionDoc {
                         },
                         ColumnDef {
                             id: "progress".into(),
-                            name: if is_ru { "Прогресс" } else { "Progress" }.into(),
+                            name: if is_ru {
+                                "Прогресс"
+                            } else {
+                                "Progress"
+                            }
+                            .into(),
                             col_type: ColumnType::Text,
                             options: Vec::new(),
                             width: 110.0,
                         },
                         ColumnDef {
                             id: "review".into(),
-                            name: if is_ru { "Мини-отзыв" } else { "Mini-review" }.into(),
+                            name: if is_ru {
+                                "Мини-отзыв"
+                            } else {
+                                "Mini-review"
+                            }
+                            .into(),
                             col_type: ColumnType::Text,
                             options: Vec::new(),
                             width: 240.0,
                         },
                         ColumnDef {
                             id: "note_link".into(),
-                            name: if is_ru { "Заметка" } else { "Review Note" }.into(),
+                            name: if is_ru {
+                                "Заметка"
+                            } else {
+                                "Review Note"
+                            }
+                            .into(),
                             col_type: ColumnType::NoteLink,
                             options: Vec::new(),
                             width: 170.0,
@@ -960,7 +1215,12 @@ impl CollectionDoc {
                     saved_views: vec![
                         SavedCollectionView {
                             id: "view_watchlist".into(),
-                            name: if is_ru { "Хочу посмотреть" } else { "Watchlist" }.into(),
+                            name: if is_ru {
+                                "Хочу посмотреть"
+                            } else {
+                                "Watchlist"
+                            }
+                            .into(),
                             view_kind: CollectionViewKind::Gallery,
                             select_col_id: Some("status".into()),
                             select_opt_id: Some("watchlist".into()),
@@ -976,7 +1236,12 @@ impl CollectionDoc {
                         },
                         SavedCollectionView {
                             id: "view_favorites".into(),
-                            name: if is_ru { "Избранное (8+)" } else { "Favorites (8+)" }.into(),
+                            name: if is_ru {
+                                "Избранное (8+)"
+                            } else {
+                                "Favorites (8+)"
+                            }
+                            .into(),
                             view_kind: CollectionViewKind::Gallery,
                             min_number_col_id: Some("rating".into()),
                             min_number: Some(8),
@@ -984,16 +1249,26 @@ impl CollectionDoc {
                         },
                     ],
                 };
-                let sample_title = if is_ru { "Интерстеллар" } else { "Interstellar" };
+                let sample_title = if is_ru {
+                    "Интерстеллар"
+                } else {
+                    "Interstellar"
+                };
                 let r1 = doc.add_record(sample_title, Some(("status", "watched")), 1);
                 if let Some(rec) = doc.records.iter_mut().find(|r| r.id == r1) {
-                    rec.values.insert("media_type".into(), FieldValue::Text("movie".into()));
+                    rec.values
+                        .insert("media_type".into(), FieldValue::Text("movie".into()));
                     rec.values.insert("rating".into(), FieldValue::Number(9.0));
                     rec.values.insert("year".into(), FieldValue::Number(2014.0));
                     rec.values.insert(
                         "genres".into(),
                         FieldValue::Text(
-                            if is_ru { "Фантастика, Драма" } else { "Sci-Fi, Drama" }.into(),
+                            if is_ru {
+                                "Фантастика, Драма"
+                            } else {
+                                "Sci-Fi, Drama"
+                            }
+                            .into(),
                         ),
                     );
                     rec.values.insert(
@@ -1009,12 +1284,14 @@ impl CollectionDoc {
                     );
                     rec.values.insert(
                         "review".into(),
-                        FieldValue::Text(if is_ru {
-                            "Эталонная научная фантастика и музыка Ханса Циммера."
-                        } else {
-                            "Benchmark sci-fi with an unforgettable Hans Zimmer score."
-                        }
-                        .into()),
+                        FieldValue::Text(
+                            if is_ru {
+                                "Эталонная научная фантастика и музыка Ханса Циммера."
+                            } else {
+                                "Benchmark sci-fi with an unforgettable Hans Zimmer score."
+                            }
+                            .into(),
+                        ),
                     );
                 }
                 doc
@@ -1165,12 +1442,22 @@ impl CollectionDoc {
             vec![
                 SelectOption {
                     id: "opt_1".into(),
-                    label: if is_ru { "Вариант 1" } else { "Option 1" }.into(),
+                    label: if is_ru {
+                        "Вариант 1"
+                    } else {
+                        "Option 1"
+                    }
+                    .into(),
                     color: ColorToken::Blue,
                 },
                 SelectOption {
                     id: "opt_2".into(),
-                    label: if is_ru { "Вариант 2" } else { "Option 2" }.into(),
+                    label: if is_ru {
+                        "Вариант 2"
+                    } else {
+                        "Option 2"
+                    }
+                    .into(),
                     color: ColorToken::Green,
                 },
             ]
@@ -1380,17 +1667,12 @@ impl CollectionDoc {
             return false;
         };
         let fallback_opt = opt_ids.first().cloned().unwrap_or_default();
-        let Some(rec_raw) = self
-            .records
-            .iter()
-            .find(|r| r.id == record_id)
-            .map(|r| {
-                r.values
-                    .get(group_col_id)
-                    .map(|v| v.as_text())
-                    .unwrap_or_default()
-            })
-        else {
+        let Some(rec_raw) = self.records.iter().find(|r| r.id == record_id).map(|r| {
+            r.values
+                .get(group_col_id)
+                .map(|v| v.as_text())
+                .unwrap_or_default()
+        }) else {
             return false;
         };
         let target_opt = if opt_ids.iter().any(|id| id == &rec_raw) {
@@ -1427,7 +1709,8 @@ impl CollectionDoc {
         let Some(pos) = group_ids.iter().position(|id| id == record_id) else {
             return false;
         };
-        let next = (pos as isize + delta).clamp(0, group_ids.len().saturating_sub(1) as isize) as usize;
+        let next =
+            (pos as isize + delta).clamp(0, group_ids.len().saturating_sub(1) as isize) as usize;
         if next == pos {
             return false;
         }
@@ -1436,8 +1719,10 @@ impl CollectionDoc {
 
         for (idx, rid) in group_ids.iter().enumerate() {
             if let Some(rec) = self.records.iter_mut().find(|r| r.id == *rid) {
-                rec.values
-                    .insert(group_col_id.to_string(), FieldValue::Text(target_opt.clone()));
+                rec.values.insert(
+                    group_col_id.to_string(),
+                    FieldValue::Text(target_opt.clone()),
+                );
                 rec.order = ((idx + 1) as i64) * 10;
             }
         }
@@ -1552,7 +1837,8 @@ impl CollectionDoc {
 
         let mut total = 0usize;
         for rec in &mut self.records {
-            let (new_desc, desc_count) = rewrite_wikilinks(&rec.description, old_targets, clean_new);
+            let (new_desc, desc_count) =
+                rewrite_wikilinks(&rec.description, old_targets, clean_new);
             if desc_count > 0 {
                 rec.description = new_desc;
                 total += desc_count;
@@ -1578,9 +1864,9 @@ impl CollectionDoc {
                         None => (trimmed, None),
                     },
                 };
-                let matched = old_targets
-                    .iter()
-                    .any(|old| !old.trim().is_empty() && raw_target.eq_ignore_ascii_case(old.trim()));
+                let matched = old_targets.iter().any(|old| {
+                    !old.trim().is_empty() && raw_target.eq_ignore_ascii_case(old.trim())
+                });
                 if matched {
                     let replacement = match (inner.is_some(), alias) {
                         (true, Some(a)) => format!("[[{clean_new}|{a}]]"),
@@ -1621,8 +1907,14 @@ pub fn record_matches_smart_filter(
     if !query_lower.is_empty() {
         let mut hit = rec.title.to_lowercase().contains(query_lower)
             || rec.description.to_lowercase().contains(query_lower)
-            || rec.tags.iter().any(|t| t.to_lowercase().contains(query_lower))
-            || rec.checklist.iter().any(|c| c.text.to_lowercase().contains(query_lower));
+            || rec
+                .tags
+                .iter()
+                .any(|t| t.to_lowercase().contains(query_lower))
+            || rec
+                .checklist
+                .iter()
+                .any(|c| c.text.to_lowercase().contains(query_lower));
         if !hit {
             for col in cols {
                 if let Some(val) = rec.values.get(&col.id) {
@@ -1725,7 +2017,9 @@ pub fn normalize_genre_label(raw: &str, is_ru: bool) -> String {
             "adventure" | "приключения" => return "Приключения".to_string(),
             "family" | "семейный" => return "Семейный".to_string(),
             "biography" | "биография" => return "Биография".to_string(),
-            "history" | "история" | "исторический" => return "История".to_string(),
+            "history" | "история" | "исторический" => {
+                return "История".to_string()
+            }
             _ => {}
         }
     } else {
@@ -1738,7 +2032,9 @@ pub fn normalize_genre_label(raw: &str, is_ru: bool) -> String {
             "comedy" | "комедия" => return "Comedy".to_string(),
             "action" | "боевик" => return "Action".to_string(),
             "crime" | "криминал" => return "Crime".to_string(),
-            "animation" | "мультфильм" | "анимация" => return "Animation".to_string(),
+            "animation" | "мультфильм" | "анимация" => {
+                return "Animation".to_string()
+            }
             "fantasy" | "фэнтези" => return "Fantasy".to_string(),
             "mystery" | "детектив" => return "Mystery".to_string(),
             "documentary" | "документальный" | "документальное" => {
@@ -1749,7 +2045,9 @@ pub fn normalize_genre_label(raw: &str, is_ru: bool) -> String {
             "adventure" | "приключения" => return "Adventure".to_string(),
             "family" | "семейный" => return "Family".to_string(),
             "biography" | "биография" => return "Biography".to_string(),
-            "history" | "история" | "исторический" => return "History".to_string(),
+            "history" | "история" | "исторический" => {
+                return "History".to_string()
+            }
             _ => {}
         }
     }
@@ -1775,8 +2073,16 @@ impl CollectionDoc {
             return false;
         }
         let mut changed = false;
-        let expected_title = if is_ru { "Кинотека" } else { "Media Library" };
-        let alt_title = if is_ru { "Media Library" } else { "Кинотека" };
+        let expected_title = if is_ru {
+            "Кинотека"
+        } else {
+            "Media Library"
+        };
+        let alt_title = if is_ru {
+            "Media Library"
+        } else {
+            "Кинотека"
+        };
         if self.title == alt_title {
             self.title = expected_title.to_string();
             changed = true;
@@ -1878,7 +2184,9 @@ impl CollectionDoc {
                 for part in raw_genres.split([',', ';', '/']) {
                     let norm = normalize_genre_label(part, is_ru);
                     if !norm.is_empty()
-                        && !norm_list.iter().any(|x| x.to_lowercase() == norm.to_lowercase())
+                        && !norm_list
+                            .iter()
+                            .any(|x| x.to_lowercase() == norm.to_lowercase())
                     {
                         norm_list.push(norm);
                     }
@@ -1988,8 +2296,16 @@ pub fn compare_records(
                 ba.cmp(&bb)
             }
             _ => {
-                let sa = va.map(FieldValue::as_text).unwrap_or_default().trim().to_lowercase();
-                let sb = vb.map(FieldValue::as_text).unwrap_or_default().trim().to_lowercase();
+                let sa = va
+                    .map(FieldValue::as_text)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_lowercase();
+                let sb = vb
+                    .map(FieldValue::as_text)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_lowercase();
                 match (sa.is_empty(), sb.is_empty()) {
                     (true, true) => Ordering::Equal,
                     (true, false) => return Ordering::Greater,
@@ -2028,8 +2344,7 @@ mod tests {
         });
 
         let json1 = board.serialize_pretty().unwrap();
-        let parsed =
-            CollectionDoc::parse(&json1, "Fallback", CollectionViewKind::Board).unwrap();
+        let parsed = CollectionDoc::parse(&json1, "Fallback", CollectionViewKind::Board).unwrap();
         let json2 = parsed.serialize_pretty().unwrap();
         assert_eq!(json1, json2);
         assert_eq!(parsed.records.len(), 2);
@@ -2048,7 +2363,9 @@ mod tests {
         let mut work_cards: Vec<&RecordItem> = board
             .records
             .iter()
-            .filter(|r| r.values.get("stage").map(FieldValue::as_text).as_deref() == Some("opt_work"))
+            .filter(|r| {
+                r.values.get("stage").map(FieldValue::as_text).as_deref() == Some("opt_work")
+            })
             .collect();
         work_cards.sort_by_key(|r| r.order);
         let order_ids: Vec<&str> = work_cards.iter().map(|r| r.id.as_str()).collect();
@@ -2066,10 +2383,7 @@ mod tests {
         assert_eq!(rewritten, 3);
         let b_rec = board.records.iter().find(|r| r.id == b).unwrap();
         assert_eq!(b_rec.description, "See [[New Spec]] and [[New Spec|Spec]].");
-        assert_eq!(
-            b_rec.values.get("note_link").unwrap().as_text(),
-            "New Spec"
-        );
+        assert_eq!(b_rec.values.get("note_link").unwrap().as_text(), "New Spec");
     }
 
     #[test]
@@ -2162,7 +2476,9 @@ mod tests {
         assert_eq!(reparsed.saved_views.len(), 1);
         assert_eq!(reparsed.saved_views[0].name, "Срочные UI");
 
-        let count_matching = |preset: DateFilterPreset, tag: Option<&str>, sel: Option<(&str, &str)>| {
+        let count_matching = |preset: DateFilterPreset,
+                              tag: Option<&str>,
+                              sel: Option<(&str, &str)>| {
             reparsed
                 .records
                 .iter()
@@ -2188,44 +2504,79 @@ mod tests {
     #[test]
     fn sorts_records_by_priority_date_and_title_with_empty_last() {
         let board = CollectionDoc::new_board("Test", true);
-        let mut r_low = RecordItem { id: "rec_1".into(), title: "Beta".into(), ..Default::default() };
-        r_low.values.insert("priority".into(), FieldValue::Text("prio_low".into()));
-        r_low.values.insert("due".into(), FieldValue::Text("2026-11-30".into()));
+        let mut r_low = RecordItem {
+            id: "rec_1".into(),
+            title: "Beta".into(),
+            ..Default::default()
+        };
+        r_low
+            .values
+            .insert("priority".into(), FieldValue::Text("prio_low".into()));
+        r_low
+            .values
+            .insert("due".into(), FieldValue::Text("2026-11-30".into()));
 
-        let mut r_high = RecordItem { id: "rec_2".into(), title: "Alpha".into(), ..Default::default() };
-        r_high.values.insert("priority".into(), FieldValue::Text("prio_high".into()));
+        let mut r_high = RecordItem {
+            id: "rec_2".into(),
+            title: "Alpha".into(),
+            ..Default::default()
+        };
+        r_high
+            .values
+            .insert("priority".into(), FieldValue::Text("prio_high".into()));
 
-        let mut r_none = RecordItem { id: "rec_3".into(), title: "Gamma".into(), ..Default::default() };
-        r_none.values.insert("due".into(), FieldValue::Text("2026-11-20".into()));
+        let mut r_none = RecordItem {
+            id: "rec_3".into(),
+            title: "Gamma".into(),
+            ..Default::default()
+        };
+        r_none
+            .values
+            .insert("due".into(), FieldValue::Text("2026-11-20".into()));
 
         let mut list = [r_low.clone(), r_none.clone(), r_high.clone()];
         list.sort_by(|a, b| compare_records(a, b, "priority", SortDirection::Asc, &board.columns));
-        assert_eq!(list.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), vec!["rec_2", "rec_1", "rec_3"]);
+        assert_eq!(
+            list.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
+            vec!["rec_2", "rec_1", "rec_3"]
+        );
 
         list.sort_by(|a, b| compare_records(a, b, "due", SortDirection::Asc, &board.columns));
-        assert_eq!(list.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), vec!["rec_3", "rec_1", "rec_2"]);
+        assert_eq!(
+            list.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
+            vec!["rec_3", "rec_1", "rec_2"]
+        );
 
         list.sort_by(|a, b| compare_records(a, b, "due", SortDirection::Desc, &board.columns));
-        assert_eq!(list.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), vec!["rec_1", "rec_3", "rec_2"]);
+        assert_eq!(
+            list.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
+            vec!["rec_1", "rec_3", "rec_2"]
+        );
     }
 
     #[test]
     fn vocabulary_preset_and_dynamic_due_filter() {
         let mut doc = CollectionDoc::new_table_preset("English Vocab", "vocabulary", true);
         assert_eq!(doc.saved_views.len(), 2);
-        assert_eq!(doc.saved_views[0].date_preset, DateFilterPreset::DueTodayOrOverdue);
+        assert_eq!(
+            doc.saved_views[0].date_preset,
+            DateFilterPreset::DueTodayOrOverdue
+        );
 
         let r_due = doc.add_record("resilient", Some(("level", "lvl_review")), 2);
         if let Some(rec) = doc.records.iter_mut().find(|r| r.id == r_due) {
-            rec.values.insert("next_review".into(), FieldValue::Text("2026-11-20".into()));
+            rec.values
+                .insert("next_review".into(), FieldValue::Text("2026-11-20".into()));
         }
         let r_today = doc.add_record("ephemeral", Some(("level", "lvl_new")), 3);
         if let Some(rec) = doc.records.iter_mut().find(|r| r.id == r_today) {
-            rec.values.insert("next_review".into(), FieldValue::Text("2026-11-21".into()));
+            rec.values
+                .insert("next_review".into(), FieldValue::Text("2026-11-21".into()));
         }
         let r_future = doc.add_record("pragmatic", Some(("level", "lvl_done")), 4);
         if let Some(rec) = doc.records.iter_mut().find(|r| r.id == r_future) {
-            rec.values.insert("next_review".into(), FieldValue::Text("2026-11-25".into()));
+            rec.values
+                .insert("next_review".into(), FieldValue::Text("2026-11-25".into()));
         }
 
         let today = SimpleDate::from_ymd(2026, 11, 21).unwrap();
@@ -2269,11 +2620,25 @@ mod tests {
         let decoded: SavedCollectionView = serde_json::from_str(&encoded).unwrap();
         assert_eq!(decoded, fav);
 
-        let mut r_ok = RecordItem { id: "1".into(), title: "A".into(), ..Default::default() };
+        let mut r_ok = RecordItem {
+            id: "1".into(),
+            title: "A".into(),
+            ..Default::default()
+        };
         r_ok.values.insert("rating".into(), FieldValue::Number(8.0));
-        let mut r_low = RecordItem { id: "2".into(), title: "B".into(), ..Default::default() };
-        r_low.values.insert("rating".into(), FieldValue::Number(7.9));
-        let r_empty = RecordItem { id: "3".into(), title: "C".into(), ..Default::default() };
+        let mut r_low = RecordItem {
+            id: "2".into(),
+            title: "B".into(),
+            ..Default::default()
+        };
+        r_low
+            .values
+            .insert("rating".into(), FieldValue::Number(7.9));
+        let r_empty = RecordItem {
+            id: "3".into(),
+            title: "C".into(),
+            ..Default::default()
+        };
 
         assert!(record_matches_min_number(&r_ok, Some(("rating", 8))));
         assert!(!record_matches_min_number(&r_low, Some(("rating", 8))));
@@ -2313,15 +2678,21 @@ mod tests {
 
         let mut doc = CollectionDoc::new_table_preset("Media Library", "media_library", false);
         if let Some(rec) = doc.records.first_mut() {
-            rec.values
-                .insert("genres".into(), FieldValue::Text("Drama, драма, Sci-Fi".into()));
+            rec.values.insert(
+                "genres".into(),
+                FieldValue::Text("Drama, драма, Sci-Fi".into()),
+            );
         }
         assert!(doc.localize_media_library_in_place(true));
         assert_eq!(doc.title, "Кинотека");
         assert_eq!(doc.saved_views[0].name, "Хочу посмотреть");
         assert_eq!(doc.saved_views[2].name, "Избранное (8+)");
         assert_eq!(
-            doc.records[0].values.get("genres").map(FieldValue::as_text).as_deref(),
+            doc.records[0]
+                .values
+                .get("genres")
+                .map(FieldValue::as_text)
+                .as_deref(),
             Some("Драма, Фантастика")
         );
 
@@ -2330,7 +2701,11 @@ mod tests {
         assert_eq!(doc.saved_views[0].name, "Watchlist");
         assert_eq!(doc.saved_views[2].name, "Favorites (8+)");
         assert_eq!(
-            doc.records[0].values.get("genres").map(FieldValue::as_text).as_deref(),
+            doc.records[0]
+                .values
+                .get("genres")
+                .map(FieldValue::as_text)
+                .as_deref(),
             Some("Drama, Sci-Fi")
         );
     }

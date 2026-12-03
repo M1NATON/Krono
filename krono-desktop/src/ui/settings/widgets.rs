@@ -18,7 +18,11 @@ pub(super) fn section_intro(ui: &mut Ui, p: &ThemePalette, title: &str, desc: &s
 }
 
 pub(super) fn settings_card(ui: &mut Ui, p: &ThemePalette, add_contents: impl FnOnce(&mut Ui)) {
-    let pad_x = if ui.available_width() < 400.0 { 12.0 } else { 18.0 };
+    let pad_x = if ui.available_width() < 400.0 {
+        12.0
+    } else {
+        18.0
+    };
     crate::ui::empty_state::glass_frame(
         ui,
         p,
@@ -151,7 +155,8 @@ pub(super) fn settings_search_catalog(s: &Strings) -> Vec<SettingsSearchEntry> {
         },
         SettingsSearchEntry {
             title: s.settings_bg_art_enabled,
-            keywords: "background фон гравюра размытие blur chronos sidebar glass стекло liquid apple",
+            keywords:
+                "background фон гравюра размытие blur chronos sidebar glass стекло liquid apple",
             tab: SettingsTab::Appearance,
             tab_label: s.settings_tab_appearance,
         },

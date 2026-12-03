@@ -27,7 +27,10 @@ pub enum LiveTableOutcome {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum BodySegment {
-    Text { start: usize, end: usize },
+    Text {
+        start: usize,
+        end: usize,
+    },
     Table {
         start: usize,
         end: usize,
@@ -74,12 +77,18 @@ pub fn split_body_segments(body: &str) -> Vec<BodySegment> {
                 // Extend to end of the current line (without consuming trailing newline)
                 if let Some(rel_nl) = body[end..].find('\n') {
                     let tail = &body[end..end + rel_nl];
-                    if tail.chars().all(|c| c == ' ' || c == '\t' || c == '\r' || c == '|') {
+                    if tail
+                        .chars()
+                        .all(|c| c == ' ' || c == '\t' || c == '\r' || c == '|')
+                    {
                         end += rel_nl;
                     }
                 } else {
                     let tail = &body[end..];
-                    if tail.chars().all(|c| c == ' ' || c == '\t' || c == '\r' || c == '|') {
+                    if tail
+                        .chars()
+                        .all(|c| c == ' ' || c == '\t' || c == '\r' || c == '|')
+                    {
                         end = body.len();
                     }
                 }
@@ -199,7 +208,8 @@ fn parse_standalone_image_line(line: &str) -> Option<(String, String)> {
                 let alt = &rest[..split_idx];
                 if !alt.contains('[') && !alt.contains(']') {
                     let mut dest = rest[split_idx + 2..rest.len() - 1].trim();
-                    if let Some(stripped) = dest.strip_prefix('<').and_then(|s| s.strip_suffix('>')) {
+                    if let Some(stripped) = dest.strip_prefix('<').and_then(|s| s.strip_suffix('>'))
+                    {
                         dest = stripped.trim();
                     } else if let Some(q_idx) = dest.rfind(['"', '\'']) {
                         let q = dest.as_bytes()[q_idx] as char;
@@ -268,7 +278,11 @@ fn strip_trailing_line_breaks(s: &str, max_count: usize) -> (&str, &str) {
     (&s[..idx], &s[idx..])
 }
 
-pub fn strip_chunk_separators(raw: &str, after_table: bool, before_table: bool) -> (&str, &str, &str) {
+pub fn strip_chunk_separators(
+    raw: &str,
+    after_table: bool,
+    before_table: bool,
+) -> (&str, &str, &str) {
     let (leading_sep, rest) = if after_table {
         strip_leading_line_breaks(raw, 2)
     } else {
@@ -600,12 +614,20 @@ pub fn render_live_table(
             return;
         }
         let toggle_lbl = if state.raw_mode {
-            if is_ru { "Таблица" } else { "Table" }
+            if is_ru {
+                "Таблица"
+            } else {
+                "Table"
+            }
         } else {
             "MD"
         };
         let toggle_tip = if state.raw_mode {
-            if is_ru { "Показать таблицу" } else { "Show table" }
+            if is_ru {
+                "Показать таблицу"
+            } else {
+                "Show table"
+            }
         } else if is_ru {
             "Редактировать Markdown"
         } else {
@@ -635,11 +657,18 @@ pub fn render_live_table(
             }
         }
 
-        let del_tip = if is_ru { "Удалить таблицу" } else { "Delete table" };
+        let del_tip = if is_ru {
+            "Удалить таблицу"
+        } else {
+            "Delete table"
+        };
         let (del_rect, del_resp) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::click());
         if del_resp.hovered() {
-            ui.painter()
-                .rect_filled(del_rect, CornerRadius::same(4), with_alpha(p.danger, 0.14 * ctrl_alpha));
+            ui.painter().rect_filled(
+                del_rect,
+                CornerRadius::same(4),
+                with_alpha(p.danger, 0.14 * ctrl_alpha),
+            );
         }
         draw_icon(
             ui.painter(),
@@ -660,15 +689,19 @@ pub fn render_live_table(
         }
     });
     if delete_clicked {
-        ui.ctx().data_mut(|d| d.remove::<LiveTableUiState>(table_id));
+        ui.ctx()
+            .data_mut(|d| d.remove::<LiveTableUiState>(table_id));
         return Some(LiveTableOutcome::Delete);
     }
     ui.add_space(3.0);
 
     if state.raw_mode {
         let raw_id = table_id.with("raw_md_ed");
-        let (sc_changed, did_undo) =
-            crate::ui::markdown_editor::handle_unicode_text_shortcuts(ui, raw_id, &mut state.raw_buf);
+        let (sc_changed, did_undo) = crate::ui::markdown_editor::handle_unicode_text_shortcuts(
+            ui,
+            raw_id,
+            &mut state.raw_buf,
+        );
         let resp = ui.add(
             egui::TextEdit::multiline(&mut state.raw_buf)
                 .id(raw_id)
@@ -686,7 +719,8 @@ pub fn render_live_table(
         );
         if sc_changed || resp.changed() {
             if state.raw_buf.trim().is_empty() {
-                ui.ctx().data_mut(|d| d.remove::<LiveTableUiState>(table_id));
+                ui.ctx()
+                    .data_mut(|d| d.remove::<LiveTableUiState>(table_id));
                 return Some(LiveTableOutcome::Delete);
             }
             state.last_raw_hash = hash_str(&state.raw_buf);
@@ -1048,7 +1082,11 @@ pub fn render_live_table(
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
         let add_row_lbl = if is_ru { "+ Строка" } else { "+ Row" };
-        let add_col_lbl = if is_ru { "+ Столбец" } else { "+ Column" };
+        let add_col_lbl = if is_ru {
+            "+ Столбец"
+        } else {
+            "+ Column"
+        };
         if ui
             .add(
                 egui::Button::new(
@@ -1119,7 +1157,8 @@ pub fn render_live_table(
             CellContextAction::DeleteCol(idx) => table.delete_col(idx),
             CellContextAction::AlignCol(c, al) => table.set_alignment(c, al),
             CellContextAction::DeleteTable => {
-                ui.ctx().data_mut(|d| d.remove::<LiveTableUiState>(table_id));
+                ui.ctx()
+                    .data_mut(|d| d.remove::<LiveTableUiState>(table_id));
                 return Some(LiveTableOutcome::Delete);
             }
         }
@@ -1211,12 +1250,20 @@ pub fn render_live_image(
             return;
         }
         let toggle_lbl = if state.raw_mode {
-            if is_ru { "Фото" } else { "Image" }
+            if is_ru {
+                "Фото"
+            } else {
+                "Image"
+            }
         } else {
             "MD"
         };
         let toggle_tip = if state.raw_mode {
-            if is_ru { "Показать изображение" } else { "Show image" }
+            if is_ru {
+                "Показать изображение"
+            } else {
+                "Show image"
+            }
         } else if is_ru {
             "Редактировать Markdown"
         } else {
@@ -1245,11 +1292,18 @@ pub fn render_live_image(
             }
         }
 
-        let del_tip = if is_ru { "Удалить изображение" } else { "Delete image" };
+        let del_tip = if is_ru {
+            "Удалить изображение"
+        } else {
+            "Delete image"
+        };
         let (del_rect, del_resp) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::click());
         if del_resp.hovered() {
-            ui.painter()
-                .rect_filled(del_rect, CornerRadius::same(4), with_alpha(p.danger, 0.14 * ctrl_alpha));
+            ui.painter().rect_filled(
+                del_rect,
+                CornerRadius::same(4),
+                with_alpha(p.danger, 0.14 * ctrl_alpha),
+            );
         }
         draw_icon(
             ui.painter(),
@@ -1270,15 +1324,19 @@ pub fn render_live_image(
         }
     });
     if delete_clicked {
-        ui.ctx().data_mut(|d| d.remove::<LiveImageUiState>(image_id));
+        ui.ctx()
+            .data_mut(|d| d.remove::<LiveImageUiState>(image_id));
         return (Some(LiveTableOutcome::Delete), None);
     }
     ui.add_space(3.0);
 
     if state.raw_mode {
         let raw_id = image_id.with("raw_md_ed");
-        let (sc_changed, did_undo) =
-            crate::ui::markdown_editor::handle_unicode_text_shortcuts(ui, raw_id, &mut state.raw_buf);
+        let (sc_changed, did_undo) = crate::ui::markdown_editor::handle_unicode_text_shortcuts(
+            ui,
+            raw_id,
+            &mut state.raw_buf,
+        );
         let resp = ui.add(
             egui::TextEdit::multiline(&mut state.raw_buf)
                 .id(raw_id)
@@ -1296,7 +1354,8 @@ pub fn render_live_image(
         );
         if sc_changed || resp.changed() {
             if state.raw_buf.trim().is_empty() {
-                ui.ctx().data_mut(|d| d.remove::<LiveImageUiState>(image_id));
+                ui.ctx()
+                    .data_mut(|d| d.remove::<LiveImageUiState>(image_id));
                 return (Some(LiveTableOutcome::Delete), None);
             }
             state.last_raw_hash = hash_str(&state.raw_buf);
@@ -1331,7 +1390,11 @@ pub fn render_live_image(
         }
         resp.context_menu(|ui| {
             if ui
-                .button(if is_ru { "Открыть полностью" } else { "Open full size" })
+                .button(if is_ru {
+                    "Открыть полностью"
+                } else {
+                    "Open full size"
+                })
                 .clicked()
             {
                 open_lightbox = Some(path.to_string());
@@ -1349,7 +1412,11 @@ pub fn render_live_image(
                 ui.close();
             }
             if ui
-                .button(if is_ru { "Редактировать Markdown" } else { "Edit Markdown" })
+                .button(if is_ru {
+                    "Редактировать Markdown"
+                } else {
+                    "Edit Markdown"
+                })
                 .clicked()
             {
                 state.raw_mode = true;
@@ -1359,7 +1426,11 @@ pub fn render_live_image(
             }
             ui.separator();
             if ui
-                .button(if is_ru { "Удалить изображение" } else { "Delete image" })
+                .button(if is_ru {
+                    "Удалить изображение"
+                } else {
+                    "Delete image"
+                })
                 .clicked()
             {
                 outcome = Some(LiveTableOutcome::Delete);
@@ -1405,9 +1476,11 @@ pub fn render_live_image(
     }
 
     let block_rect = Rect::from_min_max(block_top, ui.min_rect().max);
-    ui.ctx().data_mut(|d| d.insert_temp(block_rect_id, block_rect));
+    ui.ctx()
+        .data_mut(|d| d.insert_temp(block_rect_id, block_rect));
     if matches!(outcome, Some(LiveTableOutcome::Delete)) {
-        ui.ctx().data_mut(|d| d.remove::<LiveImageUiState>(image_id));
+        ui.ctx()
+            .data_mut(|d| d.remove::<LiveImageUiState>(image_id));
     } else {
         ui.ctx().data_mut(|d| d.insert_temp(image_id, state));
     }
@@ -1476,7 +1549,8 @@ mod tests {
             }
         );
 
-        let two_tables = "| A | B |\n| --- | --- |\n| 1 | 2 |\n\n| C | D |\n| --- | --- |\n| 3 | 4 |";
+        let two_tables =
+            "| A | B |\n| --- | --- |\n| 1 | 2 |\n\n| C | D |\n| --- | --- |\n| 3 | 4 |";
         let segs2 = split_body_segments(two_tables);
         assert_eq!(segs2.len(), 5);
         assert!(matches!(segs2[0], BodySegment::Text { .. }));
@@ -1490,7 +1564,10 @@ mod tests {
     fn chunk_separators_strip_and_reassemble_preserve_markdown_tables() {
         let (lead, edit, trail) = strip_chunk_separators("\n\nHello\n\n", true, true);
         assert_eq!((lead, edit, trail), ("\n\n", "Hello", "\n\n"));
-        assert_eq!(reassemble_chunk("World", lead, trail, true, true), "\n\nWorld\n\n");
+        assert_eq!(
+            reassemble_chunk("World", lead, trail, true, true),
+            "\n\nWorld\n\n"
+        );
         assert_eq!(reassemble_chunk("", "\n\n", "\n\n", true, true), "\n\n");
         assert_eq!(reassemble_chunk("", "", "", false, true), "");
         assert_eq!(reassemble_chunk("Intro", "", "", false, true), "Intro\n\n");
@@ -1505,7 +1582,10 @@ mod tests {
         let between = "Intro\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\nOutro";
         let tbl_start = between.find('|').unwrap();
         let tbl_end = between.rfind('|').unwrap() + 1;
-        assert_eq!(remove_table_range(between, tbl_start, tbl_end), "Intro\n\nOutro");
+        assert_eq!(
+            remove_table_range(between, tbl_start, tbl_end),
+            "Intro\n\nOutro"
+        );
 
         let leading = "| A | B |\n| --- | --- |\n| 1 | 2 |\n\nOutro";
         let l_end = leading.rfind('|').unwrap() + 1;

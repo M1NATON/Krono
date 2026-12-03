@@ -12,7 +12,7 @@ use crate::ui::motion::{anim_bool_eased, lerp_color, with_alpha};
 use crate::ui::theme::{font_body, font_medium, font_mono, font_semibold, ThemePalette};
 use crate::ui::{LayoutClass, UiAction};
 use eframe::egui::{
-    self, pos2, vec2, Color32, CursorIcon, Margin, Order, PopupCloseBehavior, Rect, CornerRadius,
+    self, pos2, vec2, Color32, CornerRadius, CursorIcon, Margin, Order, PopupCloseBehavior, Rect,
     Sense, Stroke, Ui,
 };
 use krono_core::{
@@ -44,7 +44,13 @@ pub fn render_custom_board(
         return;
     };
 
-    let Some(group_col) = state.doc.columns.iter().find(|c| c.id == group_col_id).cloned() else {
+    let Some(group_col) = state
+        .doc
+        .columns
+        .iter()
+        .find(|c| c.id == group_col_id)
+        .cloned()
+    else {
         render_missing_select_state(ui, p, lang, state, actions);
         return;
     };
@@ -172,9 +178,7 @@ pub fn render_custom_board(
                 CollectionSortDir::Asc => SortDirection::Asc,
                 CollectionSortDir::Desc => SortDirection::Desc,
             };
-            list.sort_by(|a, b| {
-                compare_records(a, b, &sort.column_key, dir, &state.doc.columns)
-            });
+            list.sort_by(|a, b| compare_records(a, b, &sort.column_key, dir, &state.doc.columns));
         } else {
             list.sort_by_key(|r| (r.order, r.created_at));
         }
@@ -229,10 +233,7 @@ pub fn render_custom_board(
                 }
                 None
             };
-            let cur_pos = state
-                .kb_selected_record_id
-                .as_deref()
-                .and_then(find_pos);
+            let cur_pos = state.kb_selected_record_id.as_deref().and_then(find_pos);
             let down = ui.input(|i| i.key_pressed(egui::Key::ArrowDown));
             let up = ui.input(|i| i.key_pressed(egui::Key::ArrowUp));
             let right = ui.input(|i| i.key_pressed(egui::Key::ArrowRight));
@@ -304,548 +305,530 @@ pub fn render_custom_board(
     }
 
     let h_out = h_sa.show(ui, |ui| {
-            ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = 14.0;
-                let col_w = 284.0_f32;
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 14.0;
+            let col_w = 284.0_f32;
 
-                for (opt_idx, opt) in group_col.options.iter().enumerate() {
-                    let (pill_bg, dot_col, text_col) = p.token_colors(opt.color);
-                    let cards = grouped.get(&opt.id).map(Vec::as_slice).unwrap_or(&[]);
-                    let inner_w = col_w - 20.0;
+            for (opt_idx, opt) in group_col.options.iter().enumerate() {
+                let (pill_bg, dot_col, text_col) = p.token_colors(opt.color);
+                let cards = grouped.get(&opt.id).map(Vec::as_slice).unwrap_or(&[]);
+                let inner_w = col_w - 20.0;
 
-                    let prev_col_rect = dnd.columns.get(&opt.id).map(|c| c.drop_rect);
-                    let is_adding_top = state.quick_add_col_opt.as_deref() == Some(opt.id.as_str())
-                        && state.quick_add_at_top;
-                    let pop_id = ui.make_persistent_id(("stage_cfg_pop", &opt.id));
-                    let pop_open = egui::Popup::is_id_open(ui.ctx(), pop_id);
-                    let col_ptr_inside = prev_col_rect
-                        .is_some_and(|r| ptr_pos.is_some_and(|pt| r.contains(pt)));
-                    let col_hov_t = anim_bool_eased(
-                        ui.ctx(),
-                        ui.make_persistent_id(("cboard_col_hov", &opt.id)),
-                        col_ptr_inside || is_adding_top || pop_open,
-                        0.12,
-                    );
+                let prev_col_rect = dnd.columns.get(&opt.id).map(|c| c.drop_rect);
+                let is_adding_top = state.quick_add_col_opt.as_deref() == Some(opt.id.as_str())
+                    && state.quick_add_at_top;
+                let pop_id = ui.make_persistent_id(("stage_cfg_pop", &opt.id));
+                let pop_open = egui::Popup::is_id_open(ui.ctx(), pop_id);
+                let col_ptr_inside =
+                    prev_col_rect.is_some_and(|r| ptr_pos.is_some_and(|pt| r.contains(pt)));
+                let col_hov_t = anim_bool_eased(
+                    ui.ctx(),
+                    ui.make_persistent_id(("cboard_col_hov", &opt.id)),
+                    col_ptr_inside || is_adding_top || pop_open,
+                    0.12,
+                );
 
-                    ui.vertical(|ui| {
-                        ui.set_width(col_w);
-                        ui.set_max_width(col_w);
+                ui.vertical(|ui| {
+                    ui.set_width(col_w);
+                    ui.set_max_width(col_w);
 
-                        let mut col_frame = egui::Frame::NONE
-                            .fill(Color32::TRANSPARENT)
-                            .stroke(Stroke::NONE)
-                            .corner_radius(CornerRadius::same(12))
-                            .inner_margin(Margin::symmetric(10, 8))
-                            .begin(ui);
+                    let mut col_frame = egui::Frame::NONE
+                        .fill(Color32::TRANSPARENT)
+                        .stroke(Stroke::NONE)
+                        .corner_radius(CornerRadius::same(12))
+                        .inner_margin(Margin::symmetric(10, 8))
+                        .begin(ui);
 
-                        let mut col_base_cards: Vec<(String, f32, f32)> =
-                            Vec::with_capacity(cards.len());
-                        let col_scroll_rect;
-                        let col_scroll_offset_y;
-                        {
-                            let cui = &mut col_frame.content_ui;
-                            cui.set_width(inner_w);
-                            cui.set_max_width(inner_w);
+                    let mut col_base_cards: Vec<(String, f32, f32)> =
+                        Vec::with_capacity(cards.len());
+                    let col_scroll_rect;
+                    let col_scroll_offset_y;
+                    {
+                        let cui = &mut col_frame.content_ui;
+                        cui.set_width(inner_w);
+                        cui.set_max_width(inner_w);
 
-                            // Column header: colored pill + count + muted '+' & edit (fade in on column hover)
-                            cui.horizontal(|ui| {
-                                egui::Frame::NONE
-                                    .fill(pill_bg)
-                                    .corner_radius(CornerRadius::same(10))
-                                    .inner_margin(Margin::symmetric(9, 3))
-                                    .show(ui, |ui| {
-                                        ui.horizontal(|ui| {
-                                            ui.spacing_mut().item_spacing.x = 6.0;
-                                            let (dr, _) = ui.allocate_exact_size(
-                                                vec2(7.0, 12.0),
-                                                Sense::hover(),
-                                            );
-                                            ui.painter().circle_filled(dr.center(), 3.2, dot_col);
-                                            ui.label(
-                                                egui::RichText::new(&opt.label)
-                                                    .font(font_medium(12.0))
-                                                    .color(text_col),
-                                            );
-                                        });
-                                    });
-                                ui.add_space(4.0);
-                                ui.label(
-                                    egui::RichText::new(cards.len().to_string())
-                                        .font(font_mono(11.5))
-                                        .color(p.text_muted),
-                                );
-                                ui.with_layout(
-                                    egui::Layout::right_to_left(egui::Align::Center),
-                                    |ui| {
-                                        let hdr_alpha = col_hov_t;
-                                        let gear = muted_icon_btn(
-                                            ui,
-                                            p,
-                                            Icon::Edit,
-                                            s.col_schema_title,
-                                            pop_open,
-                                            hdr_alpha,
+                        // Column header: colored pill + count + muted '+' & edit (fade in on column hover)
+                        cui.horizontal(|ui| {
+                            egui::Frame::NONE
+                                .fill(pill_bg)
+                                .corner_radius(CornerRadius::same(10))
+                                .inner_margin(Margin::symmetric(9, 3))
+                                .show(ui, |ui| {
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 6.0;
+                                        let (dr, _) =
+                                            ui.allocate_exact_size(vec2(7.0, 12.0), Sense::hover());
+                                        ui.painter().circle_filled(dr.center(), 3.2, dot_col);
+                                        ui.label(
+                                            egui::RichText::new(&opt.label)
+                                                .font(font_medium(12.0))
+                                                .color(text_col),
                                         );
-                                        egui::Popup::from_toggle_button_response(&gear)
-                                            .id(pop_id)
-                                            .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
-                                            .show(|ui| {
-                                                ui.set_min_width(214.0);
-                                                ui.set_max_width(236.0);
-                                                let mut lbl = opt.label.clone();
-                                                ui.label(
-                                                    egui::RichText::new(s.col_field_name)
-                                                        .font(font_medium(11.5))
-                                                        .color(p.text_secondary),
-                                                );
-                                                ui.add_space(4.0);
-                                                let r = styled_text_input(
-                                                    ui,
-                                                    p,
-                                                    &mut lbl,
-                                                    s.col_option_hint,
-                                                    false,
-                                                    f32::INFINITY,
-                                                );
-                                                if r.changed() {
-                                                    rename_opt = Some((opt.id.clone(), lbl));
-                                                }
-                                                ui.add_space(8.0);
-                                                let mut ctok = opt.color;
-                                                if render_color_token_picker(ui, p, &mut ctok) {
-                                                    recolor_opt = Some((opt.id.clone(), ctok));
-                                                }
-                                                ui.add_space(8.0);
-                                                ui.horizontal(|ui| {
-                                                    if opt_idx > 0
-                                                        && icon_button(
-                                                            ui,
-                                                            p,
-                                                            Icon::ChevronLeft,
-                                                            "<-",
-                                                            false,
-                                                        )
-                                                        .clicked()
-                                                    {
-                                                        move_opt_dir = Some((opt.id.clone(), -1));
-                                                    }
-                                                    if opt_idx + 1 < group_col.options.len()
-                                                        && icon_button(
-                                                            ui,
-                                                            p,
-                                                            Icon::ChevronRight,
-                                                            "->",
-                                                            false,
-                                                        )
-                                                        .clicked()
-                                                    {
-                                                        move_opt_dir = Some((opt.id.clone(), 1));
-                                                    }
-                                                    ui.with_layout(
-                                                        egui::Layout::right_to_left(egui::Align::Center),
-                                                        |ui| {
-                                                            if group_col.options.len() > 1
-                                                                && icon_button(
-                                                                    ui,
-                                                                    p,
-                                                                    Icon::Trash,
-                                                                    s.delete_btn,
-                                                                    false,
-                                                                )
-                                                                .clicked()
-                                                            {
-                                                                delete_opt_id =
-                                                                    Some(opt.id.clone());
-                                                                ui.close();
-                                                            }
-                                                        },
-                                                    );
-                                                });
-                                            });
-
-                                        let hdr_alpha = col_hov_t;
-                                        if muted_icon_btn(
-                                            ui,
-                                            p,
-                                            Icon::Plus,
-                                            s.col_new_card,
-                                            is_adding_top,
-                                            hdr_alpha,
-                                        )
-                                        .clicked()
-                                        {
-                                            if is_adding_top {
-                                                state.quick_add_col_opt = None;
-                                                state.quick_add_at_top = false;
-                                                state.quick_add_title.clear();
-                                                state.quick_add_tags.clear();
-                                                state.quick_add_tag_input.clear();
-                                            } else {
-                                                state.quick_add_col_opt = Some(opt.id.clone());
-                                                state.quick_add_at_top = true;
-                                                state.quick_add_title.clear();
-                                                state.quick_add_tags.clear();
-                                                state.quick_add_tag_input.clear();
+                                    });
+                                });
+                            ui.add_space(4.0);
+                            ui.label(
+                                egui::RichText::new(cards.len().to_string())
+                                    .font(font_mono(11.5))
+                                    .color(p.text_muted),
+                            );
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    let hdr_alpha = col_hov_t;
+                                    let gear = muted_icon_btn(
+                                        ui,
+                                        p,
+                                        Icon::Edit,
+                                        s.col_schema_title,
+                                        pop_open,
+                                        hdr_alpha,
+                                    );
+                                    egui::Popup::from_toggle_button_response(&gear)
+                                        .id(pop_id)
+                                        .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
+                                        .show(|ui| {
+                                            ui.set_min_width(214.0);
+                                            ui.set_max_width(236.0);
+                                            let mut lbl = opt.label.clone();
+                                            ui.label(
+                                                egui::RichText::new(s.col_field_name)
+                                                    .font(font_medium(11.5))
+                                                    .color(p.text_secondary),
+                                            );
+                                            ui.add_space(4.0);
+                                            let r = styled_text_input(
+                                                ui,
+                                                p,
+                                                &mut lbl,
+                                                s.col_option_hint,
+                                                false,
+                                                f32::INFINITY,
+                                            );
+                                            if r.changed() {
+                                                rename_opt = Some((opt.id.clone(), lbl));
                                             }
-                                        }
-                                    },
-                                );
-                            });
+                                            ui.add_space(8.0);
+                                            let mut ctok = opt.color;
+                                            if render_color_token_picker(ui, p, &mut ctok) {
+                                                recolor_opt = Some((opt.id.clone(), ctok));
+                                            }
+                                            ui.add_space(8.0);
+                                            ui.horizontal(|ui| {
+                                                if opt_idx > 0
+                                                    && icon_button(
+                                                        ui,
+                                                        p,
+                                                        Icon::ChevronLeft,
+                                                        "<-",
+                                                        false,
+                                                    )
+                                                    .clicked()
+                                                {
+                                                    move_opt_dir = Some((opt.id.clone(), -1));
+                                                }
+                                                if opt_idx + 1 < group_col.options.len()
+                                                    && icon_button(
+                                                        ui,
+                                                        p,
+                                                        Icon::ChevronRight,
+                                                        "->",
+                                                        false,
+                                                    )
+                                                    .clicked()
+                                                {
+                                                    move_opt_dir = Some((opt.id.clone(), 1));
+                                                }
+                                                ui.with_layout(
+                                                    egui::Layout::right_to_left(
+                                                        egui::Align::Center,
+                                                    ),
+                                                    |ui| {
+                                                        if group_col.options.len() > 1
+                                                            && icon_button(
+                                                                ui,
+                                                                p,
+                                                                Icon::Trash,
+                                                                s.delete_btn,
+                                                                false,
+                                                            )
+                                                            .clicked()
+                                                        {
+                                                            delete_opt_id = Some(opt.id.clone());
+                                                            ui.close();
+                                                        }
+                                                    },
+                                                );
+                                            });
+                                        });
 
-                            cui.add_space(6.0);
-                            let (hr, _) = cui.allocate_exact_size(vec2(inner_w, 1.0), Sense::hover());
-                            cui.painter().line_segment(
-                                [hr.left_center(), hr.right_center()],
-                                Stroke::new(1.0_f32, with_alpha(p.border_hairline, 0.75)),
+                                    let hdr_alpha = col_hov_t;
+                                    if muted_icon_btn(
+                                        ui,
+                                        p,
+                                        Icon::Plus,
+                                        s.col_new_card,
+                                        is_adding_top,
+                                        hdr_alpha,
+                                    )
+                                    .clicked()
+                                    {
+                                        if is_adding_top {
+                                            state.quick_add_col_opt = None;
+                                            state.quick_add_at_top = false;
+                                            state.quick_add_title.clear();
+                                            state.quick_add_tags.clear();
+                                            state.quick_add_tag_input.clear();
+                                        } else {
+                                            state.quick_add_col_opt = Some(opt.id.clone());
+                                            state.quick_add_at_top = true;
+                                            state.quick_add_title.clear();
+                                            state.quick_add_tags.clear();
+                                            state.quick_add_tag_input.clear();
+                                        }
+                                    }
+                                },
+                            );
+                        });
+
+                        cui.add_space(6.0);
+                        let (hr, _) = cui.allocate_exact_size(vec2(inner_w, 1.0), Sense::hover());
+                        cui.painter().line_segment(
+                            [hr.left_center(), hr.right_center()],
+                            Stroke::new(1.0_f32, with_alpha(p.border_hairline, 0.75)),
+                        );
+                        cui.add_space(8.0);
+                        if is_adding_top {
+                            render_column_quick_add(
+                                cui,
+                                p,
+                                lang,
+                                &group_col_id,
+                                &opt.id,
+                                inner_w,
+                                "top",
+                                state,
+                                available_tags,
+                                actions,
                             );
                             cui.add_space(8.0);
-                            if is_adding_top {
+                        } else {
+                            reset_focus_gate(
+                                cui.ctx(),
+                                egui::Id::unique(("col_qa_foc", &opt.id, "top")),
+                            );
+                        }
+
+                        // Vertical card list with deterministic unshifted D&D hit-testing
+                        let scroll_max_h = (board_bottom - cui.cursor().top() - 12.0).max(160.0);
+                        let mut v_sa = egui::ScrollArea::vertical()
+                            .id_salt(("custom_col_scroll", &opt.id))
+                            .scroll_source(egui::scroll_area::ScrollSource {
+                                drag: if dnd.is_dragging() {
+                                    egui::scroll_area::DragScroll::Never
+                                } else {
+                                    egui::scroll_area::DragScroll::OnTouch
+                                },
+                                ..Default::default()
+                            })
+                            .auto_shrink([false, true])
+                            .max_height(scroll_max_h);
+                        if let Some(next_y) = dnd.vertical_autoscroll_offset(cui.ctx(), &opt.id) {
+                            v_sa = v_sa.vertical_scroll_offset(next_y);
+                        }
+                        let dragged_id = dnd.dragged_card_id().map(str::to_string);
+                        let hidden_id = dnd.hidden_card_id().map(str::to_string);
+                        let drag_h = dnd.dragged_card_height();
+                        let dnd_active = dnd.is_active();
+                        let dnd_dragging = dnd.is_dragging();
+
+                        let v_out = v_sa.show(cui, |ui| {
+                            ui.set_width(inner_w);
+                            let scroll_origin_y = ui.cursor().top();
+                            let others: Vec<(usize, &RecordItem)> = cards
+                                .iter()
+                                .enumerate()
+                                .filter(|(_, r)| dragged_id.as_deref() != Some(r.id.as_str()))
+                                .collect();
+
+                            // Compute unshifted base card coords for stable hysteresis hit-testing
+                            let mut base_y = scroll_origin_y;
+                            for (_, rec) in &others {
+                                let h = dnd.card_heights.get(&rec.id).copied().unwrap_or(80.0);
+                                col_base_cards.push((rec.id.clone(), base_y, h));
+                                base_y += h + 10.0;
+                            }
+
+                            let others_len = others.len();
+                            for slot_idx in 0..=others_len {
+                                let gap_t = dnd.slot_gap_factor(&opt.id, slot_idx);
+                                if gap_t > 0.01 {
+                                    let (ph, _) = ui.allocate_exact_size(
+                                        vec2(inner_w, (drag_h * gap_t).max(4.0)),
+                                        Sense::hover(),
+                                    );
+                                    if dnd.is_active_target_slot(&opt.id, slot_idx) {
+                                        ui.painter().rect_filled(
+                                            ph,
+                                            CornerRadius::same(10),
+                                            with_alpha(p.accent, gap_t * 0.08),
+                                        );
+                                        let bar_y = ph.center().y;
+                                        ui.painter().line_segment(
+                                            [
+                                                pos2(ph.left() + 12.0, bar_y),
+                                                pos2(ph.right() - 12.0, bar_y),
+                                            ],
+                                            Stroke::new(
+                                                2.0_f32,
+                                                with_alpha(p.accent, gap_t * 0.92),
+                                            ),
+                                        );
+                                        ui.painter().circle_filled(
+                                            pos2(ph.left() + 12.0, bar_y),
+                                            3.5 * gap_t,
+                                            with_alpha(p.accent, gap_t),
+                                        );
+                                        ui.painter().circle_filled(
+                                            pos2(ph.right() - 12.0, bar_y),
+                                            3.5 * gap_t,
+                                            with_alpha(p.accent, gap_t),
+                                        );
+                                    } else {
+                                        ui.painter().rect_filled(
+                                            ph,
+                                            CornerRadius::same(10),
+                                            with_alpha(p.bg_elevated, gap_t * 0.24),
+                                        );
+                                        draw_dashed_rect(
+                                            ui.painter(),
+                                            ph,
+                                            10.0,
+                                            Stroke::new(
+                                                1.25_f32,
+                                                with_alpha(p.border_strong, gap_t * 0.52),
+                                            ),
+                                            6.0,
+                                            4.0,
+                                        );
+                                    }
+                                    ui.add_space(10.0 * gap_t);
+                                }
+
+                                if let Some(&(orig_idx, rec)) = others.get(slot_idx) {
+                                    let drag_id = ui.make_persistent_id(("c_card", &rec.id));
+                                    if hidden_id.as_deref() == Some(rec.id.as_str()) {
+                                        let h = dnd
+                                            .card_heights
+                                            .get(&rec.id)
+                                            .copied()
+                                            .unwrap_or(drag_h);
+                                        let (r, _) = ui
+                                            .allocate_exact_size(vec2(inner_w, h), Sense::hover());
+                                        dnd.resolve_settling_rect(&rec.id, r);
+                                        ui.add_space(10.0);
+                                        continue;
+                                    }
+
+                                    let card_top = ui.next_widget_position();
+                                    let est_h =
+                                        dnd.card_heights.get(&rec.id).copied().unwrap_or(80.0);
+                                    let est_rect =
+                                        Rect::from_min_size(card_top, vec2(inner_w, est_h));
+                                    let is_hov = !dnd_active && ui.rect_contains_pointer(est_rect);
+                                    let hov_t = anim_bool_eased(
+                                        ui.ctx(),
+                                        drag_id.with("hov"),
+                                        is_hov,
+                                        0.11,
+                                    );
+                                    let reorder_caps = if !is_sorted
+                                        && !dnd_active
+                                        && others_len > 1
+                                        && hov_t > 0.18
+                                    {
+                                        Some((slot_idx > 0, slot_idx + 1 < others_len, hov_t))
+                                    } else {
+                                        None
+                                    };
+
+                                    let mut link_hit = None;
+                                    let mut reorder_hit = None;
+                                    let mut convert_hit = false;
+                                    let inner_resp = paint_custom_card(
+                                        ui,
+                                        p,
+                                        rec,
+                                        &other_select_cols,
+                                        date_col_id.as_deref(),
+                                        &note_link_cols,
+                                        inner_w,
+                                        hov_t,
+                                        false,
+                                        reorder_caps,
+                                        s.tasks_convert_to_note,
+                                        &mut link_hit,
+                                        &mut reorder_hit,
+                                        &mut convert_hit,
+                                    );
+                                    dnd.card_heights
+                                        .insert(rec.id.clone(), inner_resp.rect.height());
+                                    if state.kb_selected_record_id.as_deref()
+                                        == Some(rec.id.as_str())
+                                        && state.editing_record_id.is_none()
+                                    {
+                                        ui.painter().rect_stroke(
+                                            inner_resp.rect,
+                                            CornerRadius::same(8),
+                                            Stroke::new(1.5_f32, p.accent),
+                                            egui::StrokeKind::Inside,
+                                        );
+                                        if kb_moved {
+                                            inner_resp.scroll_to_me(Some(egui::Align::Center));
+                                        }
+                                    }
+
+                                    if convert_hit {
+                                        convert_record_id = Some(rec.id.clone());
+                                    } else if let Some(target) = link_hit {
+                                        clicked_note_link = Some(target);
+                                    } else if let Some(delta) = reorder_hit {
+                                        pending_reorder = Some((rec.id.clone(), delta));
+                                    } else if !dnd_dragging {
+                                        let card_resp = ui.interact(
+                                            inner_resp.rect,
+                                            drag_id,
+                                            Sense::click_and_drag(),
+                                        );
+                                        if card_resp.hovered() {
+                                            card_resp.clone().on_hover_cursor(CursorIcon::Grab);
+                                        }
+                                        if card_resp.is_pointer_button_down_on()
+                                            && ui.input(|i| i.pointer.primary_pressed())
+                                        {
+                                            if let Some(press_pos) = ptr_pos {
+                                                dnd.try_begin_pending(
+                                                    &rec.id,
+                                                    &opt.id,
+                                                    orig_idx,
+                                                    inner_resp.rect,
+                                                    press_pos,
+                                                );
+                                            }
+                                        }
+                                        if card_resp.clicked() {
+                                            state.modal_new_tag.clear();
+                                            state.editing_record_id = Some(rec.id.clone());
+                                        }
+                                        card_resp.context_menu(|ui| {
+                                            if crate::ui::components::context_menu_row(
+                                                ui,
+                                                p,
+                                                Icon::FilePlus,
+                                                s.tasks_convert_to_note,
+                                                false,
+                                            )
+                                            .clicked()
+                                            {
+                                                convert_record_id = Some(rec.id.clone());
+                                                ui.close();
+                                            }
+                                        });
+                                    }
+
+                                    ui.add_space(10.0);
+                                }
+                            }
+
+                            if others_len == 0 && dnd_dragging && !dnd.is_target_col(&opt.id) {
+                                let (hr, _) =
+                                    ui.allocate_exact_size(vec2(inner_w, 52.0), Sense::hover());
+                                ui.painter().rect_stroke(
+                                    hr,
+                                    CornerRadius::same(8),
+                                    Stroke::new(1.0_f32, with_alpha(p.accent, 0.65)),
+                                    egui::StrokeKind::Inside,
+                                );
+                                let g = ui.painter().layout_no_wrap(
+                                    s.drop_here_hint.to_string(),
+                                    font_body(12.0),
+                                    p.accent_text,
+                                );
+                                ui.painter().galley(
+                                    pos2(
+                                        hr.center().x - g.size().x * 0.5,
+                                        hr.center().y - g.size().y * 0.5,
+                                    ),
+                                    g,
+                                    p.accent_text,
+                                );
+                                ui.add_space(6.0);
+                            }
+
+                            if !is_adding_top {
                                 render_column_quick_add(
-                                    cui,
+                                    ui,
                                     p,
                                     lang,
                                     &group_col_id,
                                     &opt.id,
                                     inner_w,
-                                    "top",
+                                    "inline",
                                     state,
                                     available_tags,
                                     actions,
                                 );
-                                cui.add_space(8.0);
-                            } else {
-                                reset_focus_gate(
-                                    cui.ctx(),
-                                    egui::Id::unique(("col_qa_foc", &opt.id, "top")),
-                                );
                             }
+                            ui.add_space(10.0);
+                        });
+                        col_scroll_rect = v_out.inner_rect;
+                        col_scroll_offset_y = v_out.state.clamped_offset().y;
+                    }
 
-                            // Vertical card list with deterministic unshifted D&D hit-testing
-                            let scroll_max_h = (board_bottom - cui.cursor().top() - 12.0).max(160.0);
-                            let mut v_sa = egui::ScrollArea::vertical()
-                                .id_salt(("custom_col_scroll", &opt.id))
-                                .scroll_source(egui::scroll_area::ScrollSource {
-                                    drag: if dnd.is_dragging() {
-                                        egui::scroll_area::DragScroll::Never
-                                    } else {
-                                        egui::scroll_area::DragScroll::OnTouch
-                                    },
-                                    ..Default::default()
-                                })
-                                .auto_shrink([false, true])
-                                .max_height(scroll_max_h);
-                            if let Some(next_y) = dnd.vertical_autoscroll_offset(cui.ctx(), &opt.id) {
-                                v_sa = v_sa.vertical_scroll_offset(next_y);
-                            }
-                            let dragged_id = dnd.dragged_card_id().map(str::to_string);
-                            let hidden_id = dnd.hidden_card_id().map(str::to_string);
-                            let drag_h = dnd.dragged_card_height();
-                            let dnd_active = dnd.is_active();
-                            let dnd_dragging = dnd.is_dragging();
+                    let col_resp = col_frame.allocate_space(ui);
+                    let drop_zone_rect = Rect::from_min_max(
+                        col_resp.rect.min,
+                        pos2(
+                            col_resp.rect.right(),
+                            board_bottom.max(col_resp.rect.bottom()),
+                        ),
+                    );
+                    new_columns.insert(
+                        opt.id.clone(),
+                        ColumnGeometry {
+                            col_id: opt.id.clone(),
+                            drop_rect: drop_zone_rect,
+                            scroll_rect: col_scroll_rect,
+                            scroll_offset_y: col_scroll_offset_y,
+                            base_cards: col_base_cards,
+                        },
+                    );
 
-                            let v_out = v_sa.show(cui, |ui| {
-                                    ui.set_width(inner_w);
-                                    let scroll_origin_y = ui.cursor().top();
-                                    let others: Vec<(usize, &RecordItem)> = cards
-                                        .iter()
-                                        .enumerate()
-                                        .filter(|(_, r)| dragged_id.as_deref() != Some(r.id.as_str()))
-                                        .collect();
-
-                                    // Compute unshifted base card coords for stable hysteresis hit-testing
-                                    let mut base_y = scroll_origin_y;
-                                    for (_, rec) in &others {
-                                        let h = dnd.card_heights.get(&rec.id).copied().unwrap_or(80.0);
-                                        col_base_cards.push((rec.id.clone(), base_y, h));
-                                        base_y += h + 10.0;
-                                    }
-
-                                    let others_len = others.len();
-                                    for slot_idx in 0..=others_len {
-                                        let gap_t = dnd.slot_gap_factor(&opt.id, slot_idx);
-                                        if gap_t > 0.01 {
-                                            let (ph, _) = ui.allocate_exact_size(
-                                                vec2(inner_w, (drag_h * gap_t).max(4.0)),
-                                                Sense::hover(),
-                                            );
-                                            if dnd.is_active_target_slot(&opt.id, slot_idx) {
-                                                ui.painter().rect_filled(
-                                                    ph,
-                                                    CornerRadius::same(10),
-                                                    with_alpha(p.accent, gap_t * 0.08),
-                                                );
-                                                let bar_y = ph.center().y;
-                                                ui.painter().line_segment(
-                                                    [
-                                                        pos2(ph.left() + 12.0, bar_y),
-                                                        pos2(ph.right() - 12.0, bar_y),
-                                                    ],
-                                                    Stroke::new(
-                                                        2.0_f32,
-                                                        with_alpha(p.accent, gap_t * 0.92),
-                                                    ),
-                                                );
-                                                ui.painter().circle_filled(
-                                                    pos2(ph.left() + 12.0, bar_y),
-                                                    3.5 * gap_t,
-                                                    with_alpha(p.accent, gap_t),
-                                                );
-                                                ui.painter().circle_filled(
-                                                    pos2(ph.right() - 12.0, bar_y),
-                                                    3.5 * gap_t,
-                                                    with_alpha(p.accent, gap_t),
-                                                );
-                                            } else {
-                                                ui.painter().rect_filled(
-                                                    ph,
-                                                    CornerRadius::same(10),
-                                                    with_alpha(p.bg_elevated, gap_t * 0.24),
-                                                );
-                                                draw_dashed_rect(
-                                                    ui.painter(),
-                                                    ph,
-                                                    10.0,
-                                                    Stroke::new(
-                                                        1.25_f32,
-                                                        with_alpha(p.border_strong, gap_t * 0.52),
-                                                    ),
-                                                    6.0,
-                                                    4.0,
-                                                );
-                                            }
-                                            ui.add_space(10.0 * gap_t);
-                                        }
-
-                                        if let Some(&(orig_idx, rec)) = others.get(slot_idx) {
-                                            let drag_id = ui.make_persistent_id(("c_card", &rec.id));
-                                            if hidden_id.as_deref() == Some(rec.id.as_str()) {
-                                                let h = dnd
-                                                    .card_heights
-                                                    .get(&rec.id)
-                                                    .copied()
-                                                    .unwrap_or(drag_h);
-                                                let (r, _) = ui.allocate_exact_size(
-                                                    vec2(inner_w, h),
-                                                    Sense::hover(),
-                                                );
-                                                dnd.resolve_settling_rect(&rec.id, r);
-                                                ui.add_space(10.0);
-                                                continue;
-                                            }
-
-                                            let card_top = ui.next_widget_position();
-                                            let est_h = dnd
-                                                .card_heights
-                                                .get(&rec.id)
-                                                .copied()
-                                                .unwrap_or(80.0);
-                                            let est_rect = Rect::from_min_size(
-                                                card_top,
-                                                vec2(inner_w, est_h),
-                                            );
-                                            let is_hov = !dnd_active
-                                                && ui.rect_contains_pointer(est_rect);
-                                            let hov_t = anim_bool_eased(
-                                                ui.ctx(),
-                                                drag_id.with("hov"),
-                                                is_hov,
-                                                0.11,
-                                            );
-                                            let reorder_caps = if !is_sorted
-                                                && !dnd_active
-                                                && others_len > 1
-                                                && hov_t > 0.18
-                                            {
-                                                Some((
-                                                    slot_idx > 0,
-                                                    slot_idx + 1 < others_len,
-                                                    hov_t,
-                                                ))
-                                            } else {
-                                                None
-                                            };
-
-                                            let mut link_hit = None;
-                                            let mut reorder_hit = None;
-                                            let mut convert_hit = false;
-                                            let inner_resp = paint_custom_card(
-                                                ui,
-                                                p,
-                                                rec,
-                                                &other_select_cols,
-                                                date_col_id.as_deref(),
-                                                &note_link_cols,
-                                                inner_w,
-                                                hov_t,
-                                                false,
-                                                reorder_caps,
-                                                s.tasks_convert_to_note,
-                                                &mut link_hit,
-                                                &mut reorder_hit,
-                                                &mut convert_hit,
-                                            );
-                                            dnd.card_heights
-                                                .insert(rec.id.clone(), inner_resp.rect.height());
-                                            if state.kb_selected_record_id.as_deref()
-                                                == Some(rec.id.as_str())
-                                                && state.editing_record_id.is_none()
-                                            {
-                                                ui.painter().rect_stroke(
-                                                    inner_resp.rect,
-                                                    CornerRadius::same(8),
-                                                    Stroke::new(1.5_f32, p.accent), egui::StrokeKind::Inside);
-                                                if kb_moved {
-                                                    inner_resp.scroll_to_me(Some(egui::Align::Center));
-                                                }
-                                            }
-
-                                            if convert_hit {
-                                                convert_record_id = Some(rec.id.clone());
-                                            } else if let Some(target) = link_hit {
-                                                clicked_note_link = Some(target);
-                                            } else if let Some(delta) = reorder_hit {
-                                                pending_reorder = Some((rec.id.clone(), delta));
-                                            } else if !dnd_dragging {
-                                                let card_resp = ui.interact(
-                                                    inner_resp.rect,
-                                                    drag_id,
-                                                    Sense::click_and_drag(),
-                                                );
-                                                if card_resp.hovered() {
-                                                    card_resp
-                                                        .clone()
-                                                        .on_hover_cursor(CursorIcon::Grab);
-                                                }
-                                                if card_resp.is_pointer_button_down_on()
-                                                    && ui.input(|i| i.pointer.primary_pressed())
-                                                {
-                                                    if let Some(press_pos) = ptr_pos {
-                                                        dnd.try_begin_pending(
-                                                            &rec.id,
-                                                            &opt.id,
-                                                            orig_idx,
-                                                            inner_resp.rect,
-                                                            press_pos,
-                                                        );
-                                                    }
-                                                }
-                                                if card_resp.clicked() {
-                                                    state.modal_new_tag.clear();
-                                                    state.editing_record_id = Some(rec.id.clone());
-                                                }
-                                                card_resp.context_menu(|ui| {
-                                                    if crate::ui::components::context_menu_row(
-                                                        ui,
-                                                        p,
-                                                        Icon::FilePlus,
-                                                        s.tasks_convert_to_note,
-                                                        false,
-                                                    )
-                                                    .clicked()
-                                                    {
-                                                        convert_record_id = Some(rec.id.clone());
-                                                        ui.close();
-                                                    }
-                                                });
-                                            }
-
-                                            ui.add_space(10.0);
-                                        }
-                                    }
-
-                                    if others_len == 0
-                                        && dnd_dragging
-                                        && !dnd.is_target_col(&opt.id)
-                                    {
-                                        let (hr, _) = ui.allocate_exact_size(
-                                            vec2(inner_w, 52.0),
-                                            Sense::hover(),
-                                        );
-                                        ui.painter().rect_stroke(
-                                            hr,
-                                            CornerRadius::same(8),
-                                            Stroke::new(1.0_f32, with_alpha(p.accent, 0.65)), egui::StrokeKind::Inside);
-                                        let g = ui.painter().layout_no_wrap(
-                                            s.drop_here_hint.to_string(),
-                                            font_body(12.0),
-                                            p.accent_text,
-                                        );
-                                        ui.painter().galley(
-                                            pos2(
-                                                hr.center().x - g.size().x * 0.5,
-                                                hr.center().y - g.size().y * 0.5,
-                                            ),
-                                            g,
-                                            p.accent_text,
-                                        );
-                                        ui.add_space(6.0);
-                                    }
-
-                                    if !is_adding_top {
-                                        render_column_quick_add(
-                                            ui,
-                                            p,
-                                            lang,
-                                            &group_col_id,
-                                            &opt.id,
-                                            inner_w,
-                                            "inline",
-                                            state,
-                                            available_tags,
-                                            actions,
-                                        );
-                                    }
-                                    ui.add_space(10.0);
-                                });
-                            col_scroll_rect = v_out.inner_rect;
-                            col_scroll_offset_y = v_out.state.clamped_offset().y;
-                        }
-
-                        let col_resp = col_frame.allocate_space(ui);
-                        let drop_zone_rect = Rect::from_min_max(
-                            col_resp.rect.min,
-                            pos2(
-                                col_resp.rect.right(),
-                                board_bottom.max(col_resp.rect.bottom()),
-                            ),
-                        );
-                        new_columns.insert(
-                            opt.id.clone(),
-                            ColumnGeometry {
-                                col_id: opt.id.clone(),
-                                drop_rect: drop_zone_rect,
-                                scroll_rect: col_scroll_rect,
-                                scroll_offset_y: col_scroll_offset_y,
-                                base_cards: col_base_cards,
-                            },
-                        );
-
-                        let can_drop = dnd.is_dragging()
-                            && dnd.is_target_col(&opt.id)
-                            && !dnd.is_same_col_sorted_locked(&opt.id, is_sorted);
-                        let drop_t = anim_bool_eased(
-                            ui.ctx(),
-                            ui.make_persistent_id(("custom_col_drop", &opt.id)),
-                            can_drop,
-                            0.12,
-                        );
-                        if drop_t > 0.01 {
-                            col_frame.frame.stroke = Stroke::new(
-                                1.25_f32,
-                                with_alpha(dot_col, 0.55 * drop_t),
-                            );
-                            col_frame.frame.fill = with_alpha(dot_col, 0.07 * drop_t);
-                        }
-                        col_frame.paint(ui);
-                    });
-                }
-
-                // Trailing "+ Колонка" adder card
-                ui.vertical(|ui| {
-                    render_add_stage_column(ui, p, lang, &group_col_id, state, actions);
+                    let can_drop = dnd.is_dragging()
+                        && dnd.is_target_col(&opt.id)
+                        && !dnd.is_same_col_sorted_locked(&opt.id, is_sorted);
+                    let drop_t = anim_bool_eased(
+                        ui.ctx(),
+                        ui.make_persistent_id(("custom_col_drop", &opt.id)),
+                        can_drop,
+                        0.12,
+                    );
+                    if drop_t > 0.01 {
+                        col_frame.frame.stroke =
+                            Stroke::new(1.25_f32, with_alpha(dot_col, 0.55 * drop_t));
+                        col_frame.frame.fill = with_alpha(dot_col, 0.07 * drop_t);
+                    }
+                    col_frame.paint(ui);
                 });
+            }
+
+            // Trailing "+ Колонка" adder card
+            ui.vertical(|ui| {
+                render_add_stage_column(ui, p, lang, &group_col_id, state, actions);
             });
         });
+    });
 
     ui.style_mut().interaction.selectable_labels = prev_selectable;
     dnd.board_scroll_rect = Some(h_out.inner_rect);
@@ -891,7 +874,10 @@ pub fn render_custom_board(
         actions.push(UiAction::ConvertRecordToNote { record_id: rec_id });
     }
     if let Some((rec_id, delta)) = pending_reorder {
-        if state.doc.shift_record_in_group(&rec_id, &group_col_id, delta) {
+        if state
+            .doc
+            .shift_record_in_group(&rec_id, &group_col_id, delta)
+        {
             actions.push(UiAction::MarkCollectionDirty);
         }
     }
@@ -1003,12 +989,14 @@ fn render_mobile_custom_board(
                     ui.painter().rect_stroke(
                         rect,
                         CornerRadius::same(8),
-                        Stroke::new(
-                            1.0_f32,
-                            if active { dot_col } else { p.border_hairline },
-                        ), egui::StrokeKind::Inside);
-                    ui.painter()
-                        .circle_filled(pos2(rect.left() + 11.0, rect.center().y), 3.0, dot_col);
+                        Stroke::new(1.0_f32, if active { dot_col } else { p.border_hairline }),
+                        egui::StrokeKind::Inside,
+                    );
+                    ui.painter().circle_filled(
+                        pos2(rect.left() + 11.0, rect.center().y),
+                        3.0,
+                        dot_col,
+                    );
                     ui.painter().galley(
                         pos2(rect.left() + 19.0, rect.center().y - g.size().y * 0.5),
                         g,
@@ -1076,7 +1064,11 @@ fn render_mobile_custom_board(
                     actions.push(UiAction::OpenOrCreateWikilink(target));
                 } else if let Some(delta) = reord_hit {
                     mob_reorder = Some((rec.id.clone(), delta));
-                } else if resp.interact(Sense::click()).on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                } else if resp
+                    .interact(Sense::click())
+                    .on_hover_cursor(CursorIcon::PointingHand)
+                    .clicked()
+                {
                     state.modal_new_tag.clear();
                     state.editing_record_id = Some(rec.id.clone());
                 }
@@ -1140,9 +1132,16 @@ fn paint_custom_card(
 
     let mut frame = egui::Frame::NONE
         .fill(bg)
-        .stroke(Stroke::new(if floating { 1.5_f32 } else { 1.0_f32 }, border))
+        .stroke(Stroke::new(
+            if floating { 1.5_f32 } else { 1.0_f32 },
+            border,
+        ))
         .corner_radius(CornerRadius::same(10))
-        .shadow(if floating { p.shadow_floating } else { rest_shadow })
+        .shadow(if floating {
+            p.shadow_floating
+        } else {
+            rest_shadow
+        })
         .inner_margin(Margin::symmetric(14, 12))
         .begin(ui);
 
@@ -1242,9 +1241,9 @@ fn paint_custom_card(
                                 p.accent_text,
                             );
                             let bw = (g.size().x + 22.0).min(150.0);
-                            let (r, resp) =
-                                ui.allocate_exact_size(vec2(bw, 19.0), Sense::click());
-                            ui.painter().rect_filled(r, CornerRadius::same(4), p.accent_soft);
+                            let (r, resp) = ui.allocate_exact_size(vec2(bw, 19.0), Sense::click());
+                            ui.painter()
+                                .rect_filled(r, CornerRadius::same(4), p.accent_soft);
                             draw_icon(
                                 ui.painter(),
                                 Rect::from_center_size(
@@ -1282,24 +1281,49 @@ fn paint_custom_card(
                 .unwrap_or((false, false));
             let btn_count = 1 + usize::from(has_up) + usize::from(has_down);
             let pill_w = (btn_count as f32) * btn_w + ((btn_count.saturating_sub(1)) as f32) * 2.0;
-            let backdrop = Rect::from_min_size(pos2(rx - pill_w - 2.0, pill_y - 2.0), vec2(pill_w + 4.0, 22.0));
-            cui.painter().rect_filled(backdrop, CornerRadius::same(6), with_alpha(p.bg_elevated, 0.92 * hover_t));
-            cui.painter().rect_stroke(backdrop, CornerRadius::same(6), Stroke::new(1.0_f32, with_alpha(p.border_subtle, 0.75 * hover_t)), egui::StrokeKind::Inside);
+            let backdrop = Rect::from_min_size(
+                pos2(rx - pill_w - 2.0, pill_y - 2.0),
+                vec2(pill_w + 4.0, 22.0),
+            );
+            cui.painter().rect_filled(
+                backdrop,
+                CornerRadius::same(6),
+                with_alpha(p.bg_elevated, 0.92 * hover_t),
+            );
+            cui.painter().rect_stroke(
+                backdrop,
+                CornerRadius::same(6),
+                Stroke::new(1.0_f32, with_alpha(p.border_subtle, 0.75 * hover_t)),
+                egui::StrokeKind::Inside,
+            );
 
             // Convert to note quick button
             rx -= btn_w;
             let cr = Rect::from_min_size(pos2(rx, pill_y), vec2(btn_w, 18.0));
-            let cresp = cui.interact(cr, cui.make_persistent_id(("c_conv", &rec.id)), Sense::click());
+            let cresp = cui.interact(
+                cr,
+                cui.make_persistent_id(("c_conv", &rec.id)),
+                Sense::click(),
+            );
             if cresp.hovered() {
-                cui.painter().rect_filled(cr, CornerRadius::same(4), p.accent_soft);
+                cui.painter()
+                    .rect_filled(cr, CornerRadius::same(4), p.accent_soft);
             }
             draw_icon(
                 cui.painter(),
                 Rect::from_center_size(cr.center(), vec2(11.0, 11.0)),
                 Icon::FilePlus,
-                if cresp.hovered() { p.accent_text } else { with_alpha(p.text_secondary, hover_t) },
+                if cresp.hovered() {
+                    p.accent_text
+                } else {
+                    with_alpha(p.text_secondary, hover_t)
+                },
             );
-            if cresp.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(convert_label).clicked() {
+            if cresp
+                .on_hover_cursor(CursorIcon::PointingHand)
+                .on_hover_text(convert_label)
+                .clicked()
+            {
                 *convert_out = true;
             }
             rx -= 2.0;
@@ -1310,13 +1334,31 @@ fn paint_custom_card(
                 }
                 rx -= btn_w;
                 let br = Rect::from_min_size(pos2(rx, pill_y), vec2(btn_w, 18.0));
-                let bresp = cui.interact(br, cui.make_persistent_id(("c_reord", &rec.id, delta)), Sense::click());
+                let bresp = cui.interact(
+                    br,
+                    cui.make_persistent_id(("c_reord", &rec.id, delta)),
+                    Sense::click(),
+                );
                 if bresp.hovered() {
-                    cui.painter().rect_filled(br, CornerRadius::same(4), p.accent_soft);
+                    cui.painter()
+                        .rect_filled(br, CornerRadius::same(4), p.accent_soft);
                 }
-                let fg = if bresp.hovered() { p.accent_text } else { with_alpha(p.text_secondary, hover_t) };
-                let g = cui.painter().layout_no_wrap(lbl.to_string(), font_mono(11.0), fg);
-                cui.painter().galley(pos2(br.center().x - g.size().x * 0.5, br.center().y - g.size().y * 0.5), g, fg);
+                let fg = if bresp.hovered() {
+                    p.accent_text
+                } else {
+                    with_alpha(p.text_secondary, hover_t)
+                };
+                let g = cui
+                    .painter()
+                    .layout_no_wrap(lbl.to_string(), font_mono(11.0), fg);
+                cui.painter().galley(
+                    pos2(
+                        br.center().x - g.size().x * 0.5,
+                        br.center().y - g.size().y * 0.5,
+                    ),
+                    g,
+                    fg,
+                );
                 if bresp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
                     *reorder_out = Some(delta);
                 }
@@ -1327,11 +1369,21 @@ fn paint_custom_card(
 
     let resp = frame.end(ui);
     if p.is_dark {
-        let sheen_alpha = if floating { 28 } else { (14.0 + 12.0 * hover_t) as u8 };
+        let sheen_alpha = if floating {
+            28
+        } else {
+            (14.0 + 12.0 * hover_t) as u8
+        };
         let r = resp.rect;
         ui.painter().line_segment(
-            [pos2(r.left() + 10.0, r.top() + 1.0), pos2(r.right() - 10.0, r.top() + 1.0)],
-            Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 255, 255, sheen_alpha)),
+            [
+                pos2(r.left() + 10.0, r.top() + 1.0),
+                pos2(r.right() - 10.0, r.top() + 1.0),
+            ],
+            Stroke::new(
+                1.0_f32,
+                Color32::from_rgba_unmultiplied(255, 255, 255, sheen_alpha),
+            ),
         );
     }
     resp
@@ -1384,10 +1436,22 @@ fn draw_dashed_rect(
     let r = rect.shrink(0.5);
     let ins = (rounding * 0.45).min(6.0);
     let edges = [
-        (pos2(r.left() + ins, r.top()), pos2(r.right() - ins, r.top())),
-        (pos2(r.right(), r.top() + ins), pos2(r.right(), r.bottom() - ins)),
-        (pos2(r.right() - ins, r.bottom()), pos2(r.left() + ins, r.bottom())),
-        (pos2(r.left(), r.bottom() - ins), pos2(r.left(), r.top() + ins)),
+        (
+            pos2(r.left() + ins, r.top()),
+            pos2(r.right() - ins, r.top()),
+        ),
+        (
+            pos2(r.right(), r.top() + ins),
+            pos2(r.right(), r.bottom() - ins),
+        ),
+        (
+            pos2(r.right() - ins, r.bottom()),
+            pos2(r.left() + ins, r.bottom()),
+        ),
+        (
+            pos2(r.left(), r.bottom() - ins),
+            pos2(r.left(), r.top() + ins),
+        ),
     ];
     let step = dash_len + gap_len;
     for (a, b) in edges {
@@ -1425,7 +1489,9 @@ fn draw_mini_badge_bordered(
         ui.painter().rect_stroke(
             r,
             CornerRadius::same(6),
-            Stroke::new(1.0_f32, with_alpha(dcol, 0.34)), egui::StrokeKind::Inside);
+            Stroke::new(1.0_f32, with_alpha(dcol, 0.34)),
+            egui::StrokeKind::Inside,
+        );
         ui.painter()
             .circle_filled(pos2(r.left() + 8.5, r.center().y), 2.6, dcol);
     }
@@ -1545,9 +1611,8 @@ fn render_column_quick_add(
                         Some((group_col_id, opt_id)),
                         chrono::Utc::now().timestamp(),
                     );
-                    let tags = krono_core::note::normalize_tags(
-                        std::mem::take(&mut state.quick_add_tags),
-                    );
+                    let tags =
+                        krono_core::note::normalize_tags(std::mem::take(&mut state.quick_add_tags));
                     if let Some(rec) = state.doc.records.iter_mut().find(|r| r.id == new_id) {
                         rec.tags = tags;
                     }
@@ -1591,7 +1656,9 @@ fn render_column_quick_add(
             ui.painter().rect_stroke(
                 rect,
                 CornerRadius::same(8),
-                Stroke::new(1.0_f32, with_alpha(p.border_subtle, hov)), egui::StrokeKind::Inside);
+                Stroke::new(1.0_f32, with_alpha(p.border_subtle, hov)),
+                egui::StrokeKind::Inside,
+            );
         }
         let fg = lerp_color(p.text_muted, p.text_primary, hov);
         draw_icon(
@@ -1681,7 +1748,9 @@ fn render_add_stage_column(
         ui.painter().rect_stroke(
             rect,
             CornerRadius::same(9),
-            Stroke::new(1.0_f32, lerp_color(p.border_hairline, p.border_subtle, hov)), egui::StrokeKind::Inside);
+            Stroke::new(1.0_f32, lerp_color(p.border_hairline, p.border_subtle, hov)),
+            egui::StrokeKind::Inside,
+        );
         let g = ui.painter().layout_no_wrap(
             s.col_add_column.to_string(),
             font_medium(12.5),

@@ -5,12 +5,12 @@ use crate::ui::components::{
     focus_on_modal_open, focus_once, icon_button, optional_status_pill_picker, primary_button,
     reset_focus_gate, secondary_button, tag_chip,
 };
-use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::embedded_board::render_embedded_board_widget;
+use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::image_cache::ImageTextureCache;
 use crate::ui::live_table::{
-    reassemble_chunk, remove_table_range, render_live_image, render_live_table, split_body_segments,
-    strip_chunk_separators, BodySegment, LiveTableOutcome,
+    reassemble_chunk, remove_table_range, render_live_image, render_live_table,
+    split_body_segments, strip_chunk_separators, BodySegment, LiveTableOutcome,
 };
 use crate::ui::markdown_editor::{
     get_global_cursor_char, has_doc_undo_history, record_doc_typing, record_doc_undo_checkpoint,
@@ -24,9 +24,7 @@ use crate::ui::theme::{
     font_body, font_bold, font_medium, font_mono, font_serif_bold, ThemePalette,
 };
 use crate::ui::{EditorDocState, EditorMode, EditorPrefs, LayoutClass, SidebarModule, UiAction};
-use eframe::egui::{
-    self, pos2, vec2, CursorIcon, Margin, Rect, CornerRadius, Sense, Stroke, Ui,
-};
+use eframe::egui::{self, pos2, vec2, CornerRadius, CursorIcon, Margin, Rect, Sense, Stroke, Ui};
 use krono_core::{
     collection::CollectionDoc,
     daily::SimpleDate,
@@ -252,7 +250,10 @@ fn render_editor_minimap(
     let rendered_h = (total_weight * unit_px).clamp(44.0, max_map_h);
 
     let map_rect = Rect::from_min_size(
-        pos2(pane_anchor.right() - map_w - 8.0, pane_anchor.top() + top_inset),
+        pos2(
+            pane_anchor.right() - map_w - 8.0,
+            pane_anchor.top() + top_inset,
+        ),
         vec2(map_w, rendered_h),
     );
     if map_rect.height() < 40.0 {
@@ -261,12 +262,8 @@ fn render_editor_minimap(
 
     let resp = ui.interact(map_rect, cache_id.with("interact"), Sense::click_and_drag());
     let active = resp.hovered() || resp.dragged();
-    let vis_t = crate::ui::motion::anim_bool_eased(
-        ui.ctx(),
-        cache_id.with("hover_anim"),
-        active,
-        0.12,
-    );
+    let vis_t =
+        crate::ui::motion::anim_bool_eased(ui.ctx(), cache_id.with("hover_anim"), active, 0.12);
 
     let painter = ui.painter().with_clip_rect(map_rect);
     if vis_t > 0.01 {
@@ -315,10 +312,8 @@ fn render_editor_minimap(
             MinimapLineKind::Image => {
                 last_painted_y = y;
                 let card_h = (block_h - 2.5).max(5.0);
-                let card_r = Rect::from_min_size(
-                    pos2(inner_left, y + 1.0),
-                    vec2(inner_w * 0.86, card_h),
-                );
+                let card_r =
+                    Rect::from_min_size(pos2(inner_left, y + 1.0), vec2(inner_w * 0.86, card_h));
                 painter.rect_filled(
                     card_r,
                     CornerRadius::same(2),
@@ -587,7 +582,11 @@ fn render_in_note_find_bar(
                             ui.painter(),
                             ir,
                             Icon::Search,
-                            if input_focused { p.accent_text } else { p.text_muted },
+                            if input_focused {
+                                p.accent_text
+                            } else {
+                                p.text_muted
+                            },
                         );
 
                         let hint = if is_ru {
@@ -635,7 +634,11 @@ fn render_in_note_find_bar(
                                 ui,
                                 p,
                                 Icon::Close,
-                                if is_ru { "Закрыть (Esc)" } else { "Close (Esc)" },
+                                if is_ru {
+                                    "Закрыть (Esc)"
+                                } else {
+                                    "Close (Esc)"
+                                },
                                 false,
                             )
                             .clicked()
@@ -817,134 +820,134 @@ pub fn render_editor_view(
             sa = sa.vertical_scroll_offset(target_y);
         }
         let scroll_out = sa.show(ui, |ui| {
-                ui.add_space(6.0 + (1.0 - entrance_t) * 6.0);
-                if doc.external_conflict {
-                    render_external_conflict_banner(ui, p, lang, &mut actions);
-                    ui.add_space(10.0);
-                }
-                if crate::app::english::is_english_lesson_path(rel_path) {
-                    render_english_lesson_nav_bar(ui, p, lang, rel_path, all_notes, &mut actions);
-                    ui.add_space(10.0);
-                }
-                render_document_header(
-                    ui,
-                    p,
-                    lang,
-                    layout,
-                    today,
-                    is_today_daily,
-                    doc.title,
-                    doc.status,
-                    doc.tags,
-                    doc.pinned,
-                    doc.extra_lines,
-                    doc.modified,
-                    new_tag_input,
-                    adding_tag,
-                    prefs.heading_serif,
-                    prefs.pane_salt,
-                    focus_title,
-                    focus_body,
-                    &mut actions,
-                );
-                ui.add_space(14.0);
+            ui.add_space(6.0 + (1.0 - entrance_t) * 6.0);
+            if doc.external_conflict {
+                render_external_conflict_banner(ui, p, lang, &mut actions);
+                ui.add_space(10.0);
+            }
+            if crate::app::english::is_english_lesson_path(rel_path) {
+                render_english_lesson_nav_bar(ui, p, lang, rel_path, all_notes, &mut actions);
+                ui.add_space(10.0);
+            }
+            render_document_header(
+                ui,
+                p,
+                lang,
+                layout,
+                today,
+                is_today_daily,
+                doc.title,
+                doc.status,
+                doc.tags,
+                doc.pinned,
+                doc.extra_lines,
+                doc.modified,
+                new_tag_input,
+                adding_tag,
+                prefs.heading_serif,
+                prefs.pane_salt,
+                focus_title,
+                focus_body,
+                &mut actions,
+            );
+            ui.add_space(14.0);
 
-                let show_split_minimap =
-                    prefs.md_show_minimap && !layout.is_mobile() && pane_anchor.width() >= 660.0;
-                let minimap_reserve = if show_split_minimap { 96.0 } else { 0.0 };
-                let avail_w = (ui.available_width() - minimap_reserve).max(360.0);
-                let col_w = ((avail_w - 28.0) * 0.5).max(160.0);
+            let show_split_minimap =
+                prefs.md_show_minimap && !layout.is_mobile() && pane_anchor.width() >= 660.0;
+            let minimap_reserve = if show_split_minimap { 96.0 } else { 0.0 };
+            let avail_w = (ui.available_width() - minimap_reserve).max(360.0);
+            let col_w = ((avail_w - 28.0) * 0.5).max(160.0);
 
-                ui.horizontal_top(|ui| {
-                    ui.vertical(|ui| {
-                        ui.set_width(col_w);
-                        let ed_id = if prefs.pane_salt.is_empty() {
-                            egui::Id::unique("krono_md_editor_split")
-                        } else {
-                            egui::Id::unique("krono_md_editor_right_split")
-                        };
-                        let fb = *focus_body;
-                        *focus_body = false;
-                        if let Some((rs, re)) =
-                            ui.data(|d| d.get_temp::<(usize, usize)>(ed_id.with("pending_restore_range")))
-                        {
-                            ui.data_mut(|d| {
-                                d.remove::<(usize, usize)>(ed_id.with("pending_restore_range"));
-                                d.insert_temp(ed_id.with("scroll_to_caret"), true);
-                            });
-                            let len = doc.body.chars().count();
-                            let mut st = egui::TextEdit::load_state(ui.ctx(), ed_id)
-                                .unwrap_or_default();
-                            st.cursor.set_char_range(Some(egui::text::CCursorRange::two(
-                                egui::text::CCursor::new(rs.min(len)),
-                                egui::text::CCursor::new(re.min(len)),
-                            )));
-                            st.store(ui.ctx(), ed_id);
-                        }
-                        let (changed, extra) = render_markdown_editor(
-                            ui,
-                            p,
-                            lang,
-                            today,
-                            doc.body,
-                            ed_id,
-                            prefs,
-                            custom_snippets,
-                            all_notes,
-                            resolved_titles,
-                            fb,
-                            spellchecker,
-                        );
-                        if changed {
-                            actions.push(UiAction::MarkDirty);
-                        }
-                        if let Some(act) = extra {
-                            actions.push(act);
-                        }
-                    });
-
-                    ui.add_space(12.0);
-                    let sep_h = ui.available_height().max(460.0);
-                    let (sep_rect, _) = ui.allocate_exact_size(vec2(1.0, sep_h), Sense::hover());
-                    ui.painter().line_segment(
-                        [
-                            pos2(sep_rect.center().x, sep_rect.top()),
-                            pos2(sep_rect.center().x, sep_rect.bottom()),
-                        ],
-                        Stroke::new(1.0_f32, p.border_hairline),
+            ui.horizontal_top(|ui| {
+                ui.vertical(|ui| {
+                    ui.set_width(col_w);
+                    let ed_id = if prefs.pane_salt.is_empty() {
+                        egui::Id::unique("krono_md_editor_split")
+                    } else {
+                        egui::Id::unique("krono_md_editor_right_split")
+                    };
+                    let fb = *focus_body;
+                    *focus_body = false;
+                    if let Some((rs, re)) = ui
+                        .data(|d| d.get_temp::<(usize, usize)>(ed_id.with("pending_restore_range")))
+                    {
+                        ui.data_mut(|d| {
+                            d.remove::<(usize, usize)>(ed_id.with("pending_restore_range"));
+                            d.insert_temp(ed_id.with("scroll_to_caret"), true);
+                        });
+                        let len = doc.body.chars().count();
+                        let mut st =
+                            egui::TextEdit::load_state(ui.ctx(), ed_id).unwrap_or_default();
+                        st.cursor.set_char_range(Some(egui::text::CCursorRange::two(
+                            egui::text::CCursor::new(rs.min(len)),
+                            egui::text::CCursor::new(re.min(len)),
+                        )));
+                        st.store(ui.ctx(), ed_id);
+                    }
+                    let (changed, extra) = render_markdown_editor(
+                        ui,
+                        p,
+                        lang,
+                        today,
+                        doc.body,
+                        ed_id,
+                        prefs,
+                        custom_snippets,
+                        all_notes,
+                        resolved_titles,
+                        fb,
+                        spellchecker,
                     );
-                    ui.add_space(12.0);
-
-                    ui.vertical(|ui| {
-                        ui.set_width(col_w);
-                        ui.add_space(32.0);
-                        if let Some(act) = render_markdown_preview(
-                            ui,
-                            p,
-                            lang,
-                            today,
-                            doc.body,
-                            prefs.font_size,
-                            prefs.heading_serif,
-                            resolved_titles,
-                            copied_code_hash,
-                            vault_dir,
-                            image_cache,
-                            embedded_boards,
-                            available_boards,
-                            embedded_notes,
-                            Some(rel_path),
-                        ) {
-                            handle_preview_action(act, &mut actions);
-                        }
-                    });
+                    if changed {
+                        actions.push(UiAction::MarkDirty);
+                    }
+                    if let Some(act) = extra {
+                        actions.push(act);
+                    }
                 });
 
-                if prefs.show_footer {
-                    ui.add_space(28.0);
-                    render_editor_footer(ui, p, lang, layout, rel_path, doc.body, effective_mode);
-                }
+                ui.add_space(12.0);
+                let sep_h = ui.available_height().max(460.0);
+                let (sep_rect, _) = ui.allocate_exact_size(vec2(1.0, sep_h), Sense::hover());
+                ui.painter().line_segment(
+                    [
+                        pos2(sep_rect.center().x, sep_rect.top()),
+                        pos2(sep_rect.center().x, sep_rect.bottom()),
+                    ],
+                    Stroke::new(1.0_f32, p.border_hairline),
+                );
+                ui.add_space(12.0);
+
+                ui.vertical(|ui| {
+                    ui.set_width(col_w);
+                    ui.add_space(32.0);
+                    if let Some(act) = render_markdown_preview(
+                        ui,
+                        p,
+                        lang,
+                        today,
+                        doc.body,
+                        prefs.font_size,
+                        prefs.heading_serif,
+                        resolved_titles,
+                        copied_code_hash,
+                        vault_dir,
+                        image_cache,
+                        embedded_boards,
+                        available_boards,
+                        embedded_notes,
+                        Some(rel_path),
+                    ) {
+                        handle_preview_action(act, &mut actions);
+                    }
+                });
             });
+
+            if prefs.show_footer {
+                ui.add_space(28.0);
+                render_editor_footer(ui, p, lang, layout, rel_path, doc.body, effective_mode);
+            }
+        });
         if prefs.md_show_minimap && !layout.is_mobile() && pane_anchor.width() >= 660.0 {
             render_editor_minimap(
                 ui,
@@ -1782,13 +1785,9 @@ fn render_document_header(
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
 
-        if let Some(new_status) = optional_status_pill_picker(
-            ui,
-            p,
-            lang,
-            "editor_status_pill",
-            *note_status,
-        ) {
+        if let Some(new_status) =
+            optional_status_pill_picker(ui, p, lang, "editor_status_pill", *note_status)
+        {
             if new_status != *note_status {
                 *note_status = new_status;
                 actions.push(UiAction::MarkDirty);
@@ -1807,11 +1806,9 @@ fn render_document_header(
             .position(|(k, _)| k.trim().eq_ignore_ascii_case("date"))
         {
             let date_val = note_extra_lines[date_idx].1.clone();
-            let g = ui.painter().layout_no_wrap(
-                date_val,
-                font_mono(11.5),
-                p.text_secondary,
-            );
+            let g = ui
+                .painter()
+                .layout_no_wrap(date_val, font_mono(11.5), p.text_secondary);
             let (rect, resp) =
                 ui.allocate_exact_size(vec2(g.size().x + 34.0, 22.0), Sense::click());
             ui.painter()
@@ -1819,7 +1816,9 @@ fn render_document_header(
             ui.painter().rect_stroke(
                 rect,
                 CornerRadius::same(11),
-                Stroke::new(1.0_f32, p.border_hairline), egui::StrokeKind::Inside);
+                Stroke::new(1.0_f32, p.border_hairline),
+                egui::StrokeKind::Inside,
+            );
             draw_icon(
                 ui.painter(),
                 Rect::from_center_size(pos2(rect.left() + 11.0, rect.center().y), vec2(11.0, 11.0)),
@@ -1975,7 +1974,8 @@ fn render_document_header(
         let (brect, bresp) =
             ui.allocate_exact_size(vec2(bg_g.size().x + 14.0, 21.0), Sense::click());
         if bresp.hovered() {
-            ui.painter().rect_filled(brect, CornerRadius::same(5), p.bg_hover);
+            ui.painter()
+                .rect_filled(brect, CornerRadius::same(5), p.bg_hover);
         }
         ui.painter().galley(
             pos2(
@@ -2063,7 +2063,11 @@ fn render_editor_footer(
     let (words, _) = count_words(body);
     let mins = ((words as f32) / 200.0).ceil().max(1.0) as usize;
     let summary = if layout.is_mobile() {
-        format!("{words} {} · ~{mins} {}", plural_words_label(lang, words), s.min_unit)
+        format!(
+            "{words} {} · ~{mins} {}",
+            plural_words_label(lang, words),
+            s.min_unit
+        )
     } else {
         format!(
             "{words} {} · ~{mins} {} · {rel_path}",
@@ -2214,7 +2218,9 @@ mod tests {
     #[test]
     fn minimap_classifies_headings_code_media_and_scroll_bounds() {
         let long_line = "word ".repeat(20);
-        let md = format!("# Title\n\nSome text here\n{long_line}\n```rust\nlet x = 1;\n```\n![img](a.png)\n");
+        let md = format!(
+            "# Title\n\nSome text here\n{long_line}\n```rust\nlet x = 1;\n```\n![img](a.png)\n"
+        );
         let lines = build_minimap_lines(&md);
         assert_eq!(lines[0].kind, MinimapLineKind::Heading1);
         assert!(!lines[0].segments.is_empty());
@@ -2228,9 +2234,21 @@ mod tests {
         assert_eq!(lines[7].kind, MinimapLineKind::Image);
         assert!(lines[7].weight > 5.0);
 
-        assert_eq!(minimap_pointer_to_scroll_y(100.0, 0.0, 200.0, 500.0, 600.0), 0.0);
-        assert_eq!(minimap_pointer_to_scroll_y(0.0, 0.0, 200.0, 1000.0, 400.0), 0.0);
-        assert_eq!(minimap_pointer_to_scroll_y(200.0, 0.0, 200.0, 1000.0, 400.0), 600.0);
-        assert_eq!(minimap_pointer_to_scroll_y(100.0, 0.0, 200.0, 1000.0, 400.0), 300.0);
+        assert_eq!(
+            minimap_pointer_to_scroll_y(100.0, 0.0, 200.0, 500.0, 600.0),
+            0.0
+        );
+        assert_eq!(
+            minimap_pointer_to_scroll_y(0.0, 0.0, 200.0, 1000.0, 400.0),
+            0.0
+        );
+        assert_eq!(
+            minimap_pointer_to_scroll_y(200.0, 0.0, 200.0, 1000.0, 400.0),
+            600.0
+        );
+        assert_eq!(
+            minimap_pointer_to_scroll_y(100.0, 0.0, 200.0, 1000.0, 400.0),
+            300.0
+        );
     }
 }

@@ -6,9 +6,7 @@ use crate::ui::markdown_preview::EmbeddedNoteData;
 use crate::ui::motion::with_alpha;
 use crate::ui::theme::{font_body, font_medium, font_mono, font_semibold, ThemePalette};
 use crate::ui::{NavTarget, UiAction};
-use eframe::egui::{
-    self, pos2, vec2, Align, CornerRadius, Layout, Margin, Rect, Sense, Stroke,
-};
+use eframe::egui::{self, pos2, vec2, Align, CornerRadius, Layout, Margin, Rect, Sense, Stroke};
 use krono_core::{
     note::NoteMeta,
     path::{is_encrypted_note, vault_file_stem},
@@ -380,8 +378,7 @@ pub fn render_wikilink_peek_popover(
 
         if st.open_target.is_some() {
             let over_popover = pointer_pos.is_some_and(|mp| {
-                st.popover_rect
-                    .is_some_and(|r| r.expand(10.0).contains(mp))
+                st.popover_rect.is_some_and(|r| r.expand(10.0).contains(mp))
                     || st.open_anchor.is_some_and(|r| r.expand(8.0).contains(mp))
             });
             if over_popover {
@@ -419,19 +416,25 @@ pub fn render_wikilink_peek_popover(
         return actions;
     };
 
-    let anchor = st.open_anchor.unwrap_or_else(|| Rect::from_min_size(pos2(40.0, 40.0), vec2(40.0, 20.0)));
+    let anchor = st
+        .open_anchor
+        .unwrap_or_else(|| Rect::from_min_size(pos2(40.0, 40.0), vec2(40.0, 20.0)));
     let screen = ctx.viewport_rect();
     let pop_w = 344.0_f32.min((screen.width() - 24.0).max(220.0));
     let est_h = st.popover_rect.map(|r| r.height()).unwrap_or(220.0);
 
-    let x = anchor
-        .left()
-        .clamp(screen.left() + 8.0, (screen.right() - pop_w - 8.0).max(screen.left() + 8.0));
+    let x = anchor.left().clamp(
+        screen.left() + 8.0,
+        (screen.right() - pop_w - 8.0).max(screen.left() + 8.0),
+    );
     let mut y = anchor.bottom() + 6.0;
     if y + est_h > screen.bottom() - 10.0 && anchor.top() - est_h - 6.0 >= screen.top() + 8.0 {
         y = anchor.top() - est_h - 6.0;
     }
-    y = y.clamp(screen.top() + 8.0, (screen.bottom() - 80.0).max(screen.top() + 8.0));
+    y = y.clamp(
+        screen.top() + 8.0,
+        (screen.bottom() - 80.0).max(screen.top() + 8.0),
+    );
 
     let content = load_peek_content(meta, vault_dir, embedded_notes_cache);
     let is_enc = matches!(content, PeekContent::Encrypted);
@@ -498,7 +501,10 @@ pub fn render_wikilink_peek_popover(
                                     .show(ui, |ui| {
                                         ui.horizontal(|ui| {
                                             ui.spacing_mut().item_spacing.x = 4.0;
-                                            let (dr, _) = ui.allocate_exact_size(vec2(6.0, 6.0), Sense::hover());
+                                            let (dr, _) = ui.allocate_exact_size(
+                                                vec2(6.0, 6.0),
+                                                Sense::hover(),
+                                            );
                                             ui.painter().circle_filled(dr.center(), 3.0, dot);
                                             ui.label(
                                                 egui::RichText::new(status_label(lang, status))
@@ -564,11 +570,23 @@ pub fn render_wikilink_peek_popover(
                                             ui.horizontal(|ui| {
                                                 ui.spacing_mut().item_spacing.x = 5.0;
                                                 ui.label(
-                                                    egui::RichText::new(if done { "☑" } else { "☐" })
-                                                        .font(font_mono(12.0))
-                                                        .color(if done { p.accent_text } else { p.text_muted }),
+                                                    egui::RichText::new(if done {
+                                                        "☑"
+                                                    } else {
+                                                        "☐"
+                                                    })
+                                                    .font(font_mono(12.0))
+                                                    .color(if done {
+                                                        p.accent_text
+                                                    } else {
+                                                        p.text_muted
+                                                    }),
                                                 );
-                                                let col = if done { p.text_muted } else { p.text_secondary };
+                                                let col = if done {
+                                                    p.text_muted
+                                                } else {
+                                                    p.text_secondary
+                                                };
                                                 let mut rt = egui::RichText::new(&line.text)
                                                     .font(font_body(12.0))
                                                     .color(col);

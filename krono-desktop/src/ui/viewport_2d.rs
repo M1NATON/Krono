@@ -2,7 +2,7 @@ use crate::i18n::{strings, Lang};
 use crate::ui::components::icon_button;
 use crate::ui::icons::Icon;
 use crate::ui::theme::{font_mono, ThemePalette};
-use eframe::egui::{self, pos2, vec2, CursorIcon, Pos2, Rect, CornerRadius, Stroke, Ui, Vec2};
+use eframe::egui::{self, pos2, vec2, CornerRadius, CursorIcon, Pos2, Rect, Stroke, Ui, Vec2};
 
 pub const MIN_ZOOM: f32 = 0.18;
 pub const MAX_ZOOM: f32 = 2.8;
@@ -70,7 +70,13 @@ impl Viewport2D {
         }
     }
 
-    pub fn fit_bounds(&mut self, canvas_rect: Rect, world_bounds: Rect, padding_px: f32, instant: bool) {
+    pub fn fit_bounds(
+        &mut self,
+        canvas_rect: Rect,
+        world_bounds: Rect,
+        padding_px: f32,
+        instant: bool,
+    ) {
         let avail_w = (canvas_rect.width() - padding_px * 2.0).max(80.0);
         let avail_h = (canvas_rect.height() - padding_px * 2.0).max(80.0);
         let bw = world_bounds.width().max(80.0);
@@ -160,8 +166,8 @@ impl Viewport2D {
 
         let space_down = ui.ctx().input(|i| i.key_down(egui::Key::Space));
         let middle_drag = bg_resp.dragged_by(egui::PointerButton::Middle);
-        let left_drag = bg_resp.dragged_by(egui::PointerButton::Primary)
-            && (allow_left_drag_pan || space_down);
+        let left_drag =
+            bg_resp.dragged_by(egui::PointerButton::Primary) && (allow_left_drag_pan || space_down);
         if middle_drag || left_drag {
             let delta = bg_resp.drag_delta() / self.zoom.max(MIN_ZOOM);
             self.pan -= delta;

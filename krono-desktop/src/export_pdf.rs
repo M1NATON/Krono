@@ -1,7 +1,9 @@
-use krono_core::export::{parse_markdown_to_export_blocks, resolve_transclusions, wrap_text_chars, ExportBlock};
+use krono_core::export::{
+    parse_markdown_to_export_blocks, resolve_transclusions, wrap_text_chars, ExportBlock,
+};
 use printpdf::{
-    Color, ColorBits, ColorSpace, Image, ImageTransform, ImageXObject, IndirectFontRef, Line,
-    Mm, PdfDocument, PdfDocumentReference, PdfLayerIndex, PdfLayerReference, PdfPageIndex, Point,
+    Color, ColorBits, ColorSpace, Image, ImageTransform, ImageXObject, IndirectFontRef, Line, Mm,
+    PdfDocument, PdfDocumentReference, PdfLayerIndex, PdfLayerReference, PdfPageIndex, Point,
     Polygon, Px, Rgb,
 };
 use std::io::{BufWriter, Cursor};
@@ -91,7 +93,14 @@ where
     };
 
     if !title.trim().is_empty() {
-        cur.write_wrapped_lines(title.trim(), MARGIN_MM, USABLE_W_MM, 20.0, true, (0.08, 0.09, 0.12));
+        cur.write_wrapped_lines(
+            title.trim(),
+            MARGIN_MM,
+            USABLE_W_MM,
+            20.0,
+            true,
+            (0.08, 0.09, 0.12),
+        );
         cur.y_mm -= 3.0;
     }
 
@@ -105,11 +114,25 @@ where
                     3 => 11.5,
                     _ => 10.5,
                 };
-                cur.write_wrapped_lines(&text, MARGIN_MM, USABLE_W_MM, pt, true, (0.10, 0.12, 0.16));
+                cur.write_wrapped_lines(
+                    &text,
+                    MARGIN_MM,
+                    USABLE_W_MM,
+                    pt,
+                    true,
+                    (0.10, 0.12, 0.16),
+                );
                 cur.y_mm -= 1.5;
             }
             ExportBlock::Paragraph(text) => {
-                cur.write_wrapped_lines(&text, MARGIN_MM, USABLE_W_MM, 10.5, false, (0.16, 0.18, 0.22));
+                cur.write_wrapped_lines(
+                    &text,
+                    MARGIN_MM,
+                    USABLE_W_MM,
+                    10.5,
+                    false,
+                    (0.16, 0.18, 0.22),
+                );
                 cur.y_mm -= 2.2;
             }
             ExportBlock::ListItem {
@@ -125,12 +148,26 @@ where
                     None => "• ".to_string(),
                 };
                 let full = format!("{prefix}{text}");
-                cur.write_wrapped_lines(&full, MARGIN_MM + 4.0, USABLE_W_MM - 4.0, 10.5, false, (0.16, 0.18, 0.22));
+                cur.write_wrapped_lines(
+                    &full,
+                    MARGIN_MM + 4.0,
+                    USABLE_W_MM - 4.0,
+                    10.5,
+                    false,
+                    (0.16, 0.18, 0.22),
+                );
                 cur.y_mm -= 1.2;
             }
             ExportBlock::Quote(text) => {
                 let start_y = cur.y_mm;
-                cur.write_wrapped_lines(&text, MARGIN_MM + 5.0, USABLE_W_MM - 5.0, 10.0, false, (0.35, 0.39, 0.46));
+                cur.write_wrapped_lines(
+                    &text,
+                    MARGIN_MM + 5.0,
+                    USABLE_W_MM - 5.0,
+                    10.0,
+                    false,
+                    (0.35, 0.39, 0.46),
+                );
                 let end_y = cur.y_mm;
                 if start_y > end_y {
                     let layer = cur.current_layer();
@@ -149,11 +186,20 @@ where
             }
             ExportBlock::CodeBlock { code, .. } => {
                 cur.y_mm -= 1.5;
-                cur.write_wrapped_lines(&code, MARGIN_MM + 3.0, USABLE_W_MM - 6.0, 9.0, false, (0.20, 0.24, 0.30));
+                cur.write_wrapped_lines(
+                    &code,
+                    MARGIN_MM + 3.0,
+                    USABLE_W_MM - 6.0,
+                    9.0,
+                    false,
+                    (0.20, 0.24, 0.30),
+                );
                 cur.y_mm -= 2.5;
             }
             ExportBlock::Table { headers, rows } => {
-                let cols = headers.len().max(rows.iter().map(|r| r.len()).max().unwrap_or(0));
+                let cols = headers
+                    .len()
+                    .max(rows.iter().map(|r| r.len()).max().unwrap_or(0));
                 if cols == 0 {
                     continue;
                 }
@@ -190,7 +236,11 @@ where
                     layer.add_line(border);
 
                     let max_cell_chars = ((col_w / (9.0 * 0.3527 * 0.58)).floor() as usize).max(6);
-                    let font = if is_header { cur.font_bold } else { cur.font_reg };
+                    let font = if is_header {
+                        cur.font_bold
+                    } else {
+                        cur.font_reg
+                    };
                     layer.set_fill_color(Color::Rgb(Rgb::new(0.12, 0.14, 0.18, None)));
                     for (ci, cell) in cells.iter().take(cols).enumerate() {
                         let clipped: String = cell.chars().take(max_cell_chars).collect();

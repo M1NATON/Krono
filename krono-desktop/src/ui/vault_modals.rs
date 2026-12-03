@@ -5,7 +5,7 @@ use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::motion::with_alpha;
 use crate::ui::theme::{font_body, font_medium, font_semibold, font_serif_bold, ThemePalette};
 use crate::ui::UiAction;
-use eframe::egui::{self, vec2, Align2, Color32, Margin, CornerRadius, Sense, Stroke, Ui};
+use eframe::egui::{self, vec2, Align2, Color32, CornerRadius, Margin, Sense, Stroke, Ui};
 
 pub fn render_locked_note_overlay(
     ui: &mut Ui,
@@ -51,7 +51,8 @@ pub fn render_vault_crypto_modal(
     };
     let s = strings(lang);
     let vault_unlocked = state.is_unlocked();
-    let needs_password_inputs = !matches!(kind, CryptoModalKind::CreateEncrypted) || !vault_unlocked;
+    let needs_password_inputs =
+        !matches!(kind, CryptoModalKind::CreateEncrypted) || !vault_unlocked;
     let mut submit = false;
     let mut cancel = false;
 
@@ -159,7 +160,8 @@ pub fn render_vault_crypto_modal(
 
                         if matches!(
                             kind,
-                            CryptoModalKind::CreateEncrypted | CryptoModalKind::EncryptExisting { .. }
+                            CryptoModalKind::CreateEncrypted
+                                | CryptoModalKind::EncryptExisting { .. }
                         ) {
                             ui.add_space(10.0);
                             ui.label(

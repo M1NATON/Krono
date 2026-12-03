@@ -1,7 +1,7 @@
 use crate::config::{AccentPreset, ThemePreset};
 use crate::ui::motion::{lerp_color, lerp_f32};
 use eframe::egui::{
-    self, epaint::Shadow, Color32, FontData, FontDefinitions, FontFamily, FontId, CornerRadius,
+    self, epaint::Shadow, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId,
     Stroke,
 };
 use krono_core::{collection::ColorToken, note::NoteStatus};
@@ -48,7 +48,10 @@ impl ThemePalette {
             lerp_f32(a as f32, b as f32, t).round().clamp(0.0, 255.0) as u8
         };
         let lerp_shadow = |sa: Shadow, sb: Shadow| Shadow {
-            offset: [lerp_i8(sa.offset[0], sb.offset[0]), lerp_i8(sa.offset[1], sb.offset[1])],
+            offset: [
+                lerp_i8(sa.offset[0], sb.offset[0]),
+                lerp_i8(sa.offset[1], sb.offset[1]),
+            ],
             blur: lerp_u8(sa.blur, sb.blur),
             spread: lerp_u8(sa.spread, sb.spread),
             color: lerp_color(sa.color, sb.color, t),
@@ -99,7 +102,16 @@ impl ThemePalette {
         p
     }
 
-    fn dark_semantics() -> (Color32, Color32, Color32, Color32, Color32, Color32, Shadow, Shadow) {
+    fn dark_semantics() -> (
+        Color32,
+        Color32,
+        Color32,
+        Color32,
+        Color32,
+        Color32,
+        Shadow,
+        Shadow,
+    ) {
         (
             Color32::from_rgb(228, 102, 98),
             Color32::from_rgba_unmultiplied(228, 102, 98, 28),
@@ -122,7 +134,16 @@ impl ThemePalette {
         )
     }
 
-    fn light_semantics() -> (Color32, Color32, Color32, Color32, Color32, Color32, Shadow, Shadow) {
+    fn light_semantics() -> (
+        Color32,
+        Color32,
+        Color32,
+        Color32,
+        Color32,
+        Color32,
+        Shadow,
+        Shadow,
+    ) {
         (
             Color32::from_rgb(198, 56, 52),
             Color32::from_rgba_unmultiplied(198, 56, 52, 20),
@@ -147,24 +168,32 @@ impl ThemePalette {
 
     /// "Graphite" — calm warm neutral slate with opaque tonal dividers.
     pub fn graphite() -> Self {
-        let (danger, danger_soft, warning, warning_soft, success, success_soft, shadow_elevated, shadow_floating) =
-            Self::dark_semantics();
+        let (
+            danger,
+            danger_soft,
+            warning,
+            warning_soft,
+            success,
+            success_soft,
+            shadow_elevated,
+            shadow_floating,
+        ) = Self::dark_semantics();
         Self {
             is_dark: true,
-            bg_sidebar: Color32::from_rgb(20, 20, 19),       // #141413
-            bg_canvas: Color32::from_rgb(22, 22, 21),        // #161615
-            bg_elevated: Color32::from_rgb(42, 42, 39),      // #2A2A27
-            bg_card: Color32::from_rgb(35, 35, 33),          // #232321
-            bg_input: Color32::from_rgb(23, 23, 21),         // #171715
-            bg_hover: Color32::from_rgb(44, 44, 40),         // #2C2C28
-            bg_selected: Color32::from_rgb(50, 49, 44),      // #32312C
-            bg_code: Color32::from_rgb(19, 19, 18),          // #131312
-            border_hairline: Color32::from_rgb(40, 40, 37),  // #282825
-            border_subtle: Color32::from_rgb(50, 50, 46),    // #32322E
-            border_strong: Color32::from_rgb(65, 64, 59),    // #41403B
-            text_primary: Color32::from_rgb(236, 234, 228),  // #ECEAE4
-            text_secondary: Color32::from_rgb(156, 153, 144),// #9C9990
-            text_muted: Color32::from_rgb(105, 102, 95),     // #69665F
+            bg_sidebar: Color32::from_rgb(20, 20, 19), // #141413
+            bg_canvas: Color32::from_rgb(22, 22, 21),  // #161615
+            bg_elevated: Color32::from_rgb(42, 42, 39), // #2A2A27
+            bg_card: Color32::from_rgb(35, 35, 33),    // #232321
+            bg_input: Color32::from_rgb(23, 23, 21),   // #171715
+            bg_hover: Color32::from_rgb(44, 44, 40),   // #2C2C28
+            bg_selected: Color32::from_rgb(50, 49, 44), // #32312C
+            bg_code: Color32::from_rgb(19, 19, 18),    // #131312
+            border_hairline: Color32::from_rgb(40, 40, 37), // #282825
+            border_subtle: Color32::from_rgb(50, 50, 46), // #32322E
+            border_strong: Color32::from_rgb(65, 64, 59), // #41403B
+            text_primary: Color32::from_rgb(236, 234, 228), // #ECEAE4
+            text_secondary: Color32::from_rgb(156, 153, 144), // #9C9990
+            text_muted: Color32::from_rgb(105, 102, 95), // #69665F
             accent: Color32::from_rgb(90, 139, 224),
             accent_hover: Color32::from_rgb(110, 155, 236),
             accent_soft: Color32::from_rgba_unmultiplied(90, 139, 224, 34),
@@ -183,24 +212,32 @@ impl ThemePalette {
 
     /// "Obsidian OLED" — pure ink black canvas with crisp tonal elevation steps.
     pub fn obsidian_oled() -> Self {
-        let (danger, danger_soft, warning, warning_soft, success, success_soft, shadow_elevated, shadow_floating) =
-            Self::dark_semantics();
+        let (
+            danger,
+            danger_soft,
+            warning,
+            warning_soft,
+            success,
+            success_soft,
+            shadow_elevated,
+            shadow_floating,
+        ) = Self::dark_semantics();
         Self {
             is_dark: true,
-            bg_sidebar: Color32::from_rgb(5, 5, 5),          // #050505
-            bg_canvas: Color32::from_rgb(8, 8, 9),           // #080809
-            bg_elevated: Color32::from_rgb(28, 28, 32),      // #1C1C20
-            bg_card: Color32::from_rgb(21, 21, 24),          // #151518
-            bg_input: Color32::from_rgb(8, 8, 9),            // #080809
-            bg_hover: Color32::from_rgb(29, 29, 32),         // #1D1D20
-            bg_selected: Color32::from_rgb(36, 36, 40),      // #242428
-            bg_code: Color32::from_rgb(6, 6, 7),             // #060607
-            border_hairline: Color32::from_rgb(27, 27, 30),  // #1B1B1E
-            border_subtle: Color32::from_rgb(36, 36, 40),    // #242428
-            border_strong: Color32::from_rgb(52, 52, 58),    // #34343A
-            text_primary: Color32::from_rgb(239, 239, 239),  // #EFEFEF
-            text_secondary: Color32::from_rgb(152, 152, 160),// #9898A0
-            text_muted: Color32::from_rgb(98, 98, 106),      // #62626A
+            bg_sidebar: Color32::from_rgb(5, 5, 5), // #050505
+            bg_canvas: Color32::from_rgb(8, 8, 9),  // #080809
+            bg_elevated: Color32::from_rgb(28, 28, 32), // #1C1C20
+            bg_card: Color32::from_rgb(21, 21, 24), // #151518
+            bg_input: Color32::from_rgb(8, 8, 9),   // #080809
+            bg_hover: Color32::from_rgb(29, 29, 32), // #1D1D20
+            bg_selected: Color32::from_rgb(36, 36, 40), // #242428
+            bg_code: Color32::from_rgb(6, 6, 7),    // #060607
+            border_hairline: Color32::from_rgb(27, 27, 30), // #1B1B1E
+            border_subtle: Color32::from_rgb(36, 36, 40), // #242428
+            border_strong: Color32::from_rgb(52, 52, 58), // #34343A
+            text_primary: Color32::from_rgb(239, 239, 239), // #EFEFEF
+            text_secondary: Color32::from_rgb(152, 152, 160), // #9898A0
+            text_muted: Color32::from_rgb(98, 98, 106), // #62626A
             accent: Color32::from_rgb(90, 139, 224),
             accent_hover: Color32::from_rgb(110, 155, 236),
             accent_soft: Color32::from_rgba_unmultiplied(90, 139, 224, 34),
@@ -219,24 +256,32 @@ impl ThemePalette {
 
     /// "Everforest" — forest moss and parchment text for long low-strain writing.
     pub fn everforest() -> Self {
-        let (danger, danger_soft, warning, warning_soft, success, success_soft, shadow_elevated, shadow_floating) =
-            Self::dark_semantics();
+        let (
+            danger,
+            danger_soft,
+            warning,
+            warning_soft,
+            success,
+            success_soft,
+            shadow_elevated,
+            shadow_floating,
+        ) = Self::dark_semantics();
         Self {
             is_dark: true,
-            bg_sidebar: Color32::from_rgb(34, 41, 45),       // #22292D
-            bg_canvas: Color32::from_rgb(41, 49, 54),        // #293136
-            bg_elevated: Color32::from_rgb(53, 64, 70),      // #354046
-            bg_card: Color32::from_rgb(47, 56, 62),          // #2F383E
-            bg_input: Color32::from_rgb(33, 40, 44),         // #21282C
-            bg_hover: Color32::from_rgb(59, 71, 78),         // #3B474E
-            bg_selected: Color32::from_rgb(66, 80, 87),      // #425057
-            bg_code: Color32::from_rgb(30, 37, 41),          // #1E2529
-            border_hairline: Color32::from_rgb(55, 66, 71),  // #374247
-            border_subtle: Color32::from_rgb(65, 78, 84),    // #414E54
-            border_strong: Color32::from_rgb(80, 96, 104),   // #506068
-            text_primary: Color32::from_rgb(211, 198, 170),  // #D3C6AA
-            text_secondary: Color32::from_rgb(157, 169, 160),// #9DA9A0
-            text_muted: Color32::from_rgb(116, 130, 123),    // #74827B
+            bg_sidebar: Color32::from_rgb(34, 41, 45), // #22292D
+            bg_canvas: Color32::from_rgb(41, 49, 54),  // #293136
+            bg_elevated: Color32::from_rgb(53, 64, 70), // #354046
+            bg_card: Color32::from_rgb(47, 56, 62),    // #2F383E
+            bg_input: Color32::from_rgb(33, 40, 44),   // #21282C
+            bg_hover: Color32::from_rgb(59, 71, 78),   // #3B474E
+            bg_selected: Color32::from_rgb(66, 80, 87), // #425057
+            bg_code: Color32::from_rgb(30, 37, 41),    // #1E2529
+            border_hairline: Color32::from_rgb(55, 66, 71), // #374247
+            border_subtle: Color32::from_rgb(65, 78, 84), // #414E54
+            border_strong: Color32::from_rgb(80, 96, 104), // #506068
+            text_primary: Color32::from_rgb(211, 198, 170), // #D3C6AA
+            text_secondary: Color32::from_rgb(157, 169, 160), // #9DA9A0
+            text_muted: Color32::from_rgb(116, 130, 123), // #74827B
             accent: Color32::from_rgb(90, 139, 224),
             accent_hover: Color32::from_rgb(110, 155, 236),
             accent_soft: Color32::from_rgba_unmultiplied(90, 139, 224, 34),
@@ -255,24 +300,32 @@ impl ThemePalette {
 
     /// "Warm Espresso" — deep roasted sepia dark surface with cream ink.
     pub fn warm_espresso() -> Self {
-        let (danger, danger_soft, warning, warning_soft, success, success_soft, shadow_elevated, shadow_floating) =
-            Self::dark_semantics();
+        let (
+            danger,
+            danger_soft,
+            warning,
+            warning_soft,
+            success,
+            success_soft,
+            shadow_elevated,
+            shadow_floating,
+        ) = Self::dark_semantics();
         Self {
             is_dark: true,
-            bg_sidebar: Color32::from_rgb(24, 20, 17),       // #181411
-            bg_canvas: Color32::from_rgb(32, 27, 23),        // #201B17
-            bg_elevated: Color32::from_rgb(46, 39, 33),      // #2E2721
-            bg_card: Color32::from_rgb(39, 33, 28),          // #27211C
-            bg_input: Color32::from_rgb(26, 21, 18),         // #1A1512
-            bg_hover: Color32::from_rgb(54, 46, 39),         // #362E27
-            bg_selected: Color32::from_rgb(62, 53, 45),      // #3E352D
-            bg_code: Color32::from_rgb(22, 18, 15),          // #16120F
-            border_hairline: Color32::from_rgb(49, 41, 35),  // #312923
-            border_subtle: Color32::from_rgb(61, 51, 43),    // #3D332B
-            border_strong: Color32::from_rgb(78, 65, 55),    // #4E4137
-            text_primary: Color32::from_rgb(239, 230, 216),  // #EFE6D8
-            text_secondary: Color32::from_rgb(175, 161, 144),// #AFA190
-            text_muted: Color32::from_rgb(122, 110, 97),     // #7A6E61
+            bg_sidebar: Color32::from_rgb(24, 20, 17), // #181411
+            bg_canvas: Color32::from_rgb(32, 27, 23),  // #201B17
+            bg_elevated: Color32::from_rgb(46, 39, 33), // #2E2721
+            bg_card: Color32::from_rgb(39, 33, 28),    // #27211C
+            bg_input: Color32::from_rgb(26, 21, 18),   // #1A1512
+            bg_hover: Color32::from_rgb(54, 46, 39),   // #362E27
+            bg_selected: Color32::from_rgb(62, 53, 45), // #3E352D
+            bg_code: Color32::from_rgb(22, 18, 15),    // #16120F
+            border_hairline: Color32::from_rgb(49, 41, 35), // #312923
+            border_subtle: Color32::from_rgb(61, 51, 43), // #3D332B
+            border_strong: Color32::from_rgb(78, 65, 55), // #4E4137
+            text_primary: Color32::from_rgb(239, 230, 216), // #EFE6D8
+            text_secondary: Color32::from_rgb(175, 161, 144), // #AFA190
+            text_muted: Color32::from_rgb(122, 110, 97), // #7A6E61
             accent: Color32::from_rgb(90, 139, 224),
             accent_hover: Color32::from_rgb(110, 155, 236),
             accent_soft: Color32::from_rgba_unmultiplied(90, 139, 224, 34),
@@ -291,24 +344,32 @@ impl ThemePalette {
 
     /// "Chronos" — deep nocturnal slate-blue inspired by celestial copperplate engravings.
     pub fn chronos() -> Self {
-        let (danger, danger_soft, warning, warning_soft, success, success_soft, shadow_elevated, shadow_floating) =
-            Self::dark_semantics();
+        let (
+            danger,
+            danger_soft,
+            warning,
+            warning_soft,
+            success,
+            success_soft,
+            shadow_elevated,
+            shadow_floating,
+        ) = Self::dark_semantics();
         Self {
             is_dark: true,
-            bg_sidebar: Color32::from_rgb(14, 21, 34),       // #0E1522
-            bg_canvas: Color32::from_rgb(17, 25, 39),        // #111927
-            bg_elevated: Color32::from_rgb(28, 39, 59),      // #1C273B
-            bg_card: Color32::from_rgb(22, 32, 49),          // #162031
-            bg_input: Color32::from_rgb(15, 22, 35),         // #0F1623
-            bg_hover: Color32::from_rgb(30, 42, 64),         // #1E2A40
-            bg_selected: Color32::from_rgb(35, 50, 76),      // #23324C
-            bg_code: Color32::from_rgb(12, 18, 29),          // #0C121D
-            border_hairline: Color32::from_rgb(30, 41, 59),  // #1E293B
-            border_subtle: Color32::from_rgb(42, 56, 80),    // #2A3850
-            border_strong: Color32::from_rgb(60, 78, 108),   // #3C4E6C
-            text_primary: Color32::from_rgb(232, 237, 245),  // #E8EDF5
-            text_secondary: Color32::from_rgb(156, 170, 192),// #9CAAC0
-            text_muted: Color32::from_rgb(104, 118, 142),    // #68768E
+            bg_sidebar: Color32::from_rgb(14, 21, 34), // #0E1522
+            bg_canvas: Color32::from_rgb(17, 25, 39),  // #111927
+            bg_elevated: Color32::from_rgb(28, 39, 59), // #1C273B
+            bg_card: Color32::from_rgb(22, 32, 49),    // #162031
+            bg_input: Color32::from_rgb(15, 22, 35),   // #0F1623
+            bg_hover: Color32::from_rgb(30, 42, 64),   // #1E2A40
+            bg_selected: Color32::from_rgb(35, 50, 76), // #23324C
+            bg_code: Color32::from_rgb(12, 18, 29),    // #0C121D
+            border_hairline: Color32::from_rgb(30, 41, 59), // #1E293B
+            border_subtle: Color32::from_rgb(42, 56, 80), // #2A3850
+            border_strong: Color32::from_rgb(60, 78, 108), // #3C4E6C
+            text_primary: Color32::from_rgb(232, 237, 245), // #E8EDF5
+            text_secondary: Color32::from_rgb(156, 170, 192), // #9CAAC0
+            text_muted: Color32::from_rgb(104, 118, 142), // #68768E
             accent: Color32::from_rgb(79, 134, 226),
             accent_hover: Color32::from_rgb(102, 152, 236),
             accent_soft: Color32::from_rgba_unmultiplied(79, 134, 226, 38),
@@ -327,24 +388,32 @@ impl ThemePalette {
 
     /// "Paper" — crisp warm alabaster light theme with opaque stone borders.
     pub fn paper() -> Self {
-        let (danger, danger_soft, warning, warning_soft, success, success_soft, shadow_elevated, shadow_floating) =
-            Self::light_semantics();
+        let (
+            danger,
+            danger_soft,
+            warning,
+            warning_soft,
+            success,
+            success_soft,
+            shadow_elevated,
+            shadow_floating,
+        ) = Self::light_semantics();
         Self {
             is_dark: false,
-            bg_sidebar: Color32::from_rgb(243, 242, 238),    // #F3F2EE
-            bg_canvas: Color32::from_rgb(252, 252, 251),     // #FCFCFB
-            bg_elevated: Color32::from_rgb(255, 255, 255),   // #FFFFFF
-            bg_card: Color32::from_rgb(255, 255, 255),       // #FFFFFF
-            bg_input: Color32::from_rgb(246, 245, 241),      // #F6F5F1
-            bg_hover: Color32::from_rgb(234, 233, 227),      // #EAE9E3
-            bg_selected: Color32::from_rgb(227, 225, 218),   // #E3E1DA
-            bg_code: Color32::from_rgb(241, 240, 234),       // #F1F0EA
-            border_hairline: Color32::from_rgb(229, 227, 220),// #E5E3DC
+            bg_sidebar: Color32::from_rgb(243, 242, 238), // #F3F2EE
+            bg_canvas: Color32::from_rgb(252, 252, 251),  // #FCFCFB
+            bg_elevated: Color32::from_rgb(255, 255, 255), // #FFFFFF
+            bg_card: Color32::from_rgb(255, 255, 255),    // #FFFFFF
+            bg_input: Color32::from_rgb(246, 245, 241),   // #F6F5F1
+            bg_hover: Color32::from_rgb(234, 233, 227),   // #EAE9E3
+            bg_selected: Color32::from_rgb(227, 225, 218), // #E3E1DA
+            bg_code: Color32::from_rgb(241, 240, 234),    // #F1F0EA
+            border_hairline: Color32::from_rgb(229, 227, 220), // #E5E3DC
             border_subtle: Color32::from_rgb(216, 214, 206), // #D8D6CE
             border_strong: Color32::from_rgb(196, 193, 184), // #C4C1B8
-            text_primary: Color32::from_rgb(26, 25, 23),     // #1A1917
-            text_secondary: Color32::from_rgb(95, 93, 86),   // #5F5D56
-            text_muted: Color32::from_rgb(142, 139, 130),    // #8E8B82
+            text_primary: Color32::from_rgb(26, 25, 23),  // #1A1917
+            text_secondary: Color32::from_rgb(95, 93, 86), // #5F5D56
+            text_muted: Color32::from_rgb(142, 139, 130), // #8E8B82
             accent: Color32::from_rgb(45, 99, 196),
             accent_hover: Color32::from_rgb(35, 82, 168),
             accent_soft: Color32::from_rgba_unmultiplied(45, 99, 196, 22),
@@ -363,24 +432,32 @@ impl ThemePalette {
 
     /// "Editorial Sand" — soft warm oat parchment for bright rooms without glare.
     pub fn editorial_sand() -> Self {
-        let (danger, danger_soft, warning, warning_soft, success, success_soft, shadow_elevated, shadow_floating) =
-            Self::light_semantics();
+        let (
+            danger,
+            danger_soft,
+            warning,
+            warning_soft,
+            success,
+            success_soft,
+            shadow_elevated,
+            shadow_floating,
+        ) = Self::light_semantics();
         Self {
             is_dark: false,
-            bg_sidebar: Color32::from_rgb(236, 229, 216),    // #ECE5D8
-            bg_canvas: Color32::from_rgb(245, 239, 228),     // #F5EFE4
-            bg_elevated: Color32::from_rgb(253, 251, 246),   // #FDFBF6
-            bg_card: Color32::from_rgb(251, 247, 240),       // #FBF7F0
-            bg_input: Color32::from_rgb(239, 232, 219),      // #EFE8DB
-            bg_hover: Color32::from_rgb(229, 221, 208),      // #E5DDD0
-            bg_selected: Color32::from_rgb(221, 211, 195),   // #DDD3C3
-            bg_code: Color32::from_rgb(234, 226, 212),       // #EAE2D4
-            border_hairline: Color32::from_rgb(223, 214, 199),// #DFD6C7
+            bg_sidebar: Color32::from_rgb(236, 229, 216), // #ECE5D8
+            bg_canvas: Color32::from_rgb(245, 239, 228),  // #F5EFE4
+            bg_elevated: Color32::from_rgb(253, 251, 246), // #FDFBF6
+            bg_card: Color32::from_rgb(251, 247, 240),    // #FBF7F0
+            bg_input: Color32::from_rgb(239, 232, 219),   // #EFE8DB
+            bg_hover: Color32::from_rgb(229, 221, 208),   // #E5DDD0
+            bg_selected: Color32::from_rgb(221, 211, 195), // #DDD3C3
+            bg_code: Color32::from_rgb(234, 226, 212),    // #EAE2D4
+            border_hairline: Color32::from_rgb(223, 214, 199), // #DFD6C7
             border_subtle: Color32::from_rgb(210, 199, 181), // #D2C7B5
             border_strong: Color32::from_rgb(189, 176, 155), // #BDB09B
-            text_primary: Color32::from_rgb(43, 36, 28),     // #2B241C
-            text_secondary: Color32::from_rgb(105, 94, 80),  // #695E50
-            text_muted: Color32::from_rgb(150, 138, 122),    // #968A7A
+            text_primary: Color32::from_rgb(43, 36, 28),  // #2B241C
+            text_secondary: Color32::from_rgb(105, 94, 80), // #695E50
+            text_muted: Color32::from_rgb(150, 138, 122), // #968A7A
             accent: Color32::from_rgb(45, 99, 196),
             accent_hover: Color32::from_rgb(35, 82, 168),
             accent_soft: Color32::from_rgba_unmultiplied(45, 99, 196, 22),
@@ -448,21 +525,57 @@ impl ThemePalette {
         let idx = (h as usize) % 6;
         if self.is_dark {
             match idx {
-                0 => (Color32::from_rgba_unmultiplied(90, 139, 224, 26), Color32::from_rgb(148, 184, 245)),
-                1 => (Color32::from_rgba_unmultiplied(84, 168, 158, 26), Color32::from_rgb(134, 204, 196)),
-                2 => (Color32::from_rgba_unmultiplied(110, 168, 112, 26), Color32::from_rgb(154, 204, 156)),
-                3 => (Color32::from_rgba_unmultiplied(204, 156, 84, 26), Color32::from_rgb(228, 188, 124)),
-                4 => (Color32::from_rgba_unmultiplied(198, 118, 114, 26), Color32::from_rgb(228, 158, 154)),
-                _ => (Color32::from_rgba_unmultiplied(154, 151, 143, 24), Color32::from_rgb(186, 182, 174)),
+                0 => (
+                    Color32::from_rgba_unmultiplied(90, 139, 224, 26),
+                    Color32::from_rgb(148, 184, 245),
+                ),
+                1 => (
+                    Color32::from_rgba_unmultiplied(84, 168, 158, 26),
+                    Color32::from_rgb(134, 204, 196),
+                ),
+                2 => (
+                    Color32::from_rgba_unmultiplied(110, 168, 112, 26),
+                    Color32::from_rgb(154, 204, 156),
+                ),
+                3 => (
+                    Color32::from_rgba_unmultiplied(204, 156, 84, 26),
+                    Color32::from_rgb(228, 188, 124),
+                ),
+                4 => (
+                    Color32::from_rgba_unmultiplied(198, 118, 114, 26),
+                    Color32::from_rgb(228, 158, 154),
+                ),
+                _ => (
+                    Color32::from_rgba_unmultiplied(154, 151, 143, 24),
+                    Color32::from_rgb(186, 182, 174),
+                ),
             }
         } else {
             match idx {
-                0 => (Color32::from_rgb(230, 238, 250), Color32::from_rgb(40, 88, 172)),
-                1 => (Color32::from_rgb(226, 242, 240), Color32::from_rgb(24, 114, 106)),
-                2 => (Color32::from_rgb(228, 242, 228), Color32::from_rgb(38, 116, 46)),
-                3 => (Color32::from_rgb(248, 238, 218), Color32::from_rgb(146, 98, 22)),
-                4 => (Color32::from_rgb(248, 232, 230), Color32::from_rgb(158, 58, 54)),
-                _ => (Color32::from_rgb(236, 235, 230), Color32::from_rgb(82, 80, 74)),
+                0 => (
+                    Color32::from_rgb(230, 238, 250),
+                    Color32::from_rgb(40, 88, 172),
+                ),
+                1 => (
+                    Color32::from_rgb(226, 242, 240),
+                    Color32::from_rgb(24, 114, 106),
+                ),
+                2 => (
+                    Color32::from_rgb(228, 242, 228),
+                    Color32::from_rgb(38, 116, 46),
+                ),
+                3 => (
+                    Color32::from_rgb(248, 238, 218),
+                    Color32::from_rgb(146, 98, 22),
+                ),
+                4 => (
+                    Color32::from_rgb(248, 232, 230),
+                    Color32::from_rgb(158, 58, 54),
+                ),
+                _ => (
+                    Color32::from_rgb(236, 235, 230),
+                    Color32::from_rgb(82, 80, 74),
+                ),
             }
         }
     }
@@ -701,35 +814,51 @@ pub fn setup_fonts(ctx: &egui::Context) {
 
     fonts.font_data.insert(
         "plex_sans_regular".to_owned(),
-        std::sync::Arc::new(FontData::from_static(include_bytes!("../../assets/fonts/IBMPlexSans-Regular.ttf"))),
+        std::sync::Arc::new(FontData::from_static(include_bytes!(
+            "../../assets/fonts/IBMPlexSans-Regular.ttf"
+        ))),
     );
     fonts.font_data.insert(
         "plex_sans_medium".to_owned(),
-        std::sync::Arc::new(FontData::from_static(include_bytes!("../../assets/fonts/IBMPlexSans-Medium.ttf"))),
+        std::sync::Arc::new(FontData::from_static(include_bytes!(
+            "../../assets/fonts/IBMPlexSans-Medium.ttf"
+        ))),
     );
     fonts.font_data.insert(
         "plex_sans_semibold".to_owned(),
-        std::sync::Arc::new(FontData::from_static(include_bytes!("../../assets/fonts/IBMPlexSans-SemiBold.ttf"))),
+        std::sync::Arc::new(FontData::from_static(include_bytes!(
+            "../../assets/fonts/IBMPlexSans-SemiBold.ttf"
+        ))),
     );
     fonts.font_data.insert(
         "plex_sans_bold".to_owned(),
-        std::sync::Arc::new(FontData::from_static(include_bytes!("../../assets/fonts/IBMPlexSans-Bold.ttf"))),
+        std::sync::Arc::new(FontData::from_static(include_bytes!(
+            "../../assets/fonts/IBMPlexSans-Bold.ttf"
+        ))),
     );
     fonts.font_data.insert(
         "plex_serif_semibold".to_owned(),
-        std::sync::Arc::new(FontData::from_static(include_bytes!("../../assets/fonts/IBMPlexSerif-SemiBold.ttf"))),
+        std::sync::Arc::new(FontData::from_static(include_bytes!(
+            "../../assets/fonts/IBMPlexSerif-SemiBold.ttf"
+        ))),
     );
     fonts.font_data.insert(
         "plex_serif_bold".to_owned(),
-        std::sync::Arc::new(FontData::from_static(include_bytes!("../../assets/fonts/IBMPlexSerif-Bold.ttf"))),
+        std::sync::Arc::new(FontData::from_static(include_bytes!(
+            "../../assets/fonts/IBMPlexSerif-Bold.ttf"
+        ))),
     );
     fonts.font_data.insert(
         "plex_mono".to_owned(),
-        std::sync::Arc::new(FontData::from_static(include_bytes!("../../assets/fonts/IBMPlexMono-Regular.ttf"))),
+        std::sync::Arc::new(FontData::from_static(include_bytes!(
+            "../../assets/fonts/IBMPlexMono-Regular.ttf"
+        ))),
     );
     fonts.font_data.insert(
         "lucide".to_owned(),
-        std::sync::Arc::new(FontData::from_static(include_bytes!("../../assets/fonts/lucide.ttf"))),
+        std::sync::Arc::new(FontData::from_static(include_bytes!(
+            "../../assets/fonts/lucide.ttf"
+        ))),
     );
 
     fonts
@@ -740,11 +869,17 @@ pub fn setup_fonts(ctx: &egui::Context) {
 
     fonts.families.insert(
         FontFamily::Name("medium".into()),
-        vec!["plex_sans_medium".to_owned(), "plex_sans_regular".to_owned()],
+        vec![
+            "plex_sans_medium".to_owned(),
+            "plex_sans_regular".to_owned(),
+        ],
     );
     fonts.families.insert(
         FontFamily::Name("semibold".into()),
-        vec!["plex_sans_semibold".to_owned(), "plex_sans_regular".to_owned()],
+        vec![
+            "plex_sans_semibold".to_owned(),
+            "plex_sans_regular".to_owned(),
+        ],
     );
     fonts.families.insert(
         FontFamily::Name("bold".into()),
@@ -752,7 +887,10 @@ pub fn setup_fonts(ctx: &egui::Context) {
     );
     fonts.families.insert(
         FontFamily::Name("serif_semibold".into()),
-        vec!["plex_serif_semibold".to_owned(), "plex_sans_semibold".to_owned()],
+        vec![
+            "plex_serif_semibold".to_owned(),
+            "plex_sans_semibold".to_owned(),
+        ],
     );
     fonts.families.insert(
         FontFamily::Name("serif_bold".into()),
@@ -857,11 +995,21 @@ pub fn apply_palette(ctx: &egui::Context, p: &ThemePalette) {
         ..Default::default()
     };
 
-    style.text_styles.insert(egui::TextStyle::Body, font_body(14.5));
-    style.text_styles.insert(egui::TextStyle::Button, font_medium(13.0));
-    style.text_styles.insert(egui::TextStyle::Small, font_body(12.0));
-    style.text_styles.insert(egui::TextStyle::Monospace, font_mono(13.5));
-    style.text_styles.insert(egui::TextStyle::Heading, font_serif_semibold(20.0));
+    style
+        .text_styles
+        .insert(egui::TextStyle::Body, font_body(14.5));
+    style
+        .text_styles
+        .insert(egui::TextStyle::Button, font_medium(13.0));
+    style
+        .text_styles
+        .insert(egui::TextStyle::Small, font_body(12.0));
+    style
+        .text_styles
+        .insert(egui::TextStyle::Monospace, font_mono(13.5));
+    style
+        .text_styles
+        .insert(egui::TextStyle::Heading, font_serif_semibold(20.0));
 
     let mut v = if p.is_dark {
         egui::Visuals::dark()
@@ -909,7 +1057,8 @@ pub fn apply_palette(ctx: &egui::Context, p: &ThemePalette) {
     v.widgets.open.bg_stroke = Stroke::new(1.0_f32, p.border_subtle);
     v.widgets.open.corner_radius = CornerRadius::same(6);
 
-    v.selection.bg_fill = crate::ui::motion::with_alpha(p.accent, if p.is_dark { 0.36 } else { 0.26 });
+    v.selection.bg_fill =
+        crate::ui::motion::with_alpha(p.accent, if p.is_dark { 0.36 } else { 0.26 });
     v.selection.stroke = Stroke::new(1.0_f32, p.accent);
     v.text_cursor.stroke = Stroke::new(2.0_f32, p.accent);
     v.text_cursor.on_duration = 0.65;

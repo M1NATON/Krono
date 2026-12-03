@@ -94,9 +94,7 @@ impl VaultCryptoState {
 
 impl KronoApp {
     pub fn is_current_note_locked(&self) -> bool {
-        self.selected_path
-            .as_deref()
-            .is_some_and(is_encrypted_note)
+        self.selected_path.as_deref().is_some_and(is_encrypted_note)
             && !self.vault_crypto.is_unlocked()
     }
 
@@ -141,11 +139,8 @@ impl KronoApp {
     pub(crate) fn lock_vault(&mut self) {
         if self.vault_crypto.is_unlocked() {
             self.flush_unsaved_documents();
-            let main_enc_dirty = self.dirty
-                && self
-                    .selected_path
-                    .as_deref()
-                    .is_some_and(is_encrypted_note);
+            let main_enc_dirty =
+                self.dirty && self.selected_path.as_deref().is_some_and(is_encrypted_note);
             let split_enc_dirty = matches!(
                 &self.split.right,
                 Some(crate::app::split::SplitContent::Note(n))
@@ -154,7 +149,10 @@ impl KronoApp {
             if main_enc_dirty || split_enc_dirty {
                 self.vault_crypto.last_activity_at = Instant::now();
                 let msg: String = match self.config.language {
-                    Lang::Ru => "Не удалось сохранить зашифрованную заметку — блокировка сейфа отменена".into(),
+                    Lang::Ru => {
+                        "Не удалось сохранить зашифрованную заметку — блокировка сейфа отменена"
+                            .into()
+                    }
                     Lang::En => "Failed to save encrypted note — vault lock cancelled".into(),
                 };
                 self.push_toast(msg, ToastKind::Error);
@@ -168,11 +166,7 @@ impl KronoApp {
         self.vault_crypto.confirm_draft.zeroize();
         self.vault_crypto.modal_error = None;
 
-        if self
-            .selected_path
-            .as_deref()
-            .is_some_and(is_encrypted_note)
-        {
+        if self.selected_path.as_deref().is_some_and(is_encrypted_note) {
             self.current_doc.body.zeroize();
             self.current_doc.frontmatter.title.zeroize();
             self.current_doc = NoteDocument::default();
@@ -242,7 +236,11 @@ impl KronoApp {
         }
 
         let secret_guard = Zeroizing::new(secret);
-        let gen = self.vault_crypto.clipboard_gen.fetch_add(1, Ordering::SeqCst) + 1;
+        let gen = self
+            .vault_crypto
+            .clipboard_gen
+            .fetch_add(1, Ordering::SeqCst)
+            + 1;
         let gen_ref = Arc::clone(&self.vault_crypto.clipboard_gen);
         self.vault_crypto.clipboard_clear_deadline = Some(Instant::now() + Duration::from_secs(15));
 
@@ -294,8 +292,8 @@ impl KronoApp {
         password: &str,
     ) -> Result<(i64, u64), String> {
         let plain = Zeroizing::new(doc.serialize());
-        let can_use_cache =
-            !self.vault_crypto.is_unlocked() || self.vault_crypto.master_password() == Some(password);
+        let can_use_cache = !self.vault_crypto.is_unlocked()
+            || self.vault_crypto.master_password() == Some(password);
         let env_json = if can_use_cache {
             if let Some(cached) = self.vault_crypto.cached_note_keys.get(rel_path) {
                 cached.encrypt_str(&plain)?
@@ -379,8 +377,12 @@ impl KronoApp {
             }
             Err(purge_err) => {
                 let msg = match lang {
-                    Lang::Ru => format!("Заметка зашифрована, но не удалось удалить исходный .md: {purge_err}"),
-                    Lang::En => format!("Note encrypted, but failed to delete original .md: {purge_err}"),
+                    Lang::Ru => format!(
+                        "Заметка зашифрована, но не удалось удалить исходный .md: {purge_err}"
+                    ),
+                    Lang::En => {
+                        format!("Note encrypted, but failed to delete original .md: {purge_err}")
+                    }
                 };
                 self.push_toast(msg, ToastKind::Error);
             }

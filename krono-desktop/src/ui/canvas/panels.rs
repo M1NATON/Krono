@@ -1,19 +1,16 @@
-﻿use crate::i18n::{strings, Lang};
+use crate::i18n::{strings, Lang};
 use crate::ui::components::{
-    context_menu_row, focus_once, icon_button, primary_button, reset_focus_gate,
-    secondary_button, styled_text_input,
+    context_menu_row, focus_once, icon_button, primary_button, reset_focus_gate, secondary_button,
+    styled_text_input,
 };
 use crate::ui::icons::Icon;
 use crate::ui::theme::{font_medium, font_mono, font_semibold, ThemePalette};
 use crate::ui::{LayoutClass, UiAction};
 use eframe::egui::{
-    self, pos2, vec2, Align, Align2, CursorIcon, Layout, Margin, Pos2, Rect, CornerRadius,
-    Sense, Stroke, Ui, Vec2,
+    self, pos2, vec2, Align, Align2, CornerRadius, CursorIcon, Layout, Margin, Pos2, Rect, Sense,
+    Stroke, Ui, Vec2,
 };
-use krono_core::canvas::{
-        canvas_folder_for_path, CanvasEnd,
-        CanvasNodeKind,
-    };
+use krono_core::canvas::{canvas_folder_for_path, CanvasEnd, CanvasNodeKind};
 use std::collections::HashSet;
 
 use super::geometry::{snap, PALETTE_SWATCHES};
@@ -73,7 +70,10 @@ pub(super) fn render_canvas_hud_panels(
     let compact_tb = layout.is_mobile() || canvas_rect.width() < 620.0;
     let tb_max_w = (canvas_rect.width() - 24.0).max(220.0);
     let tb_rect = Rect::from_min_size(
-        pos2(canvas_rect.left() + 12.0, canvas_rect.top() + toolbar_top_offset),
+        pos2(
+            canvas_rect.left() + 12.0,
+            canvas_rect.top() + toolbar_top_offset,
+        ),
         vec2(tb_max_w, 46.0),
     );
     let mut tb_ui = ui.new_child(
@@ -100,7 +100,11 @@ pub(super) fn render_canvas_hud_panels(
                         let id = state.doc.add_text_node(
                             snap(center_world.x - 124.0, state.snap_to_grid),
                             snap(center_world.y - 66.0, state.snap_to_grid),
-                            if lang == Lang::Ru { "Новая карточка" } else { "New card" },
+                            if lang == Lang::Ru {
+                                "Новая карточка"
+                            } else {
+                                "New card"
+                            },
                             Some("5"),
                         );
                         state.selected_node_id = Some(id.clone());
@@ -122,19 +126,28 @@ pub(super) fn render_canvas_hud_panels(
                             snap(center_world.y - 110.0, state.snap_to_grid),
                             320.0,
                             220.0,
-                            if lang == Lang::Ru { "Секция" } else { "Section" },
+                            if lang == Lang::Ru {
+                                "Секция"
+                            } else {
+                                "Section"
+                            },
                             Some("6"),
                         );
                         state.selected_node_id = Some(id);
                         dirty = true;
                     }
                 } else {
-                    if secondary_button(ui, p, Some(Icon::StickyNote), s.canvas_add_text).clicked() {
+                    if secondary_button(ui, p, Some(Icon::StickyNote), s.canvas_add_text).clicked()
+                    {
                         state.push_undo();
                         let id = state.doc.add_text_node(
                             snap(center_world.x - 124.0, state.snap_to_grid),
                             snap(center_world.y - 66.0, state.snap_to_grid),
-                            if lang == Lang::Ru { "Новая карточка" } else { "New card" },
+                            if lang == Lang::Ru {
+                                "Новая карточка"
+                            } else {
+                                "New card"
+                            },
                             Some("5"),
                         );
                         state.selected_node_id = Some(id.clone());
@@ -156,7 +169,11 @@ pub(super) fn render_canvas_hud_panels(
                             snap(center_world.y - 110.0, state.snap_to_grid),
                             320.0,
                             220.0,
-                            if lang == Lang::Ru { "Секция" } else { "Section" },
+                            if lang == Lang::Ru {
+                                "Секция"
+                            } else {
+                                "Section"
+                            },
                             Some("6"),
                         );
                         state.selected_node_id = Some(id);
@@ -164,7 +181,9 @@ pub(super) fn render_canvas_hud_panels(
                     }
                 }
 
-                if icon_button(ui, p, Icon::Search, s.canvas_search_hint, state.search_open).clicked() {
+                if icon_button(ui, p, Icon::Search, s.canvas_search_hint, state.search_open)
+                    .clicked()
+                {
                     state.search_open = !state.search_open;
                 }
                 if icon_button(
@@ -183,7 +202,8 @@ pub(super) fn render_canvas_hud_panels(
                     .as_deref()
                     .is_some_and(crate::app::english::is_english_canvas_path)
                 {
-                    if primary_button(ui, p, Some(Icon::Plus), s.eng_new_lesson_btn, false).clicked()
+                    if primary_button(ui, p, Some(Icon::Plus), s.eng_new_lesson_btn, false)
+                        .clicked()
                     {
                         actions.push(UiAction::CreateNextEnglishLesson { open_note: false });
                     }
@@ -191,29 +211,41 @@ pub(super) fn render_canvas_hud_panels(
                         actions.push(UiAction::OpenEnglishVocabulary);
                     }
                 }
-                if icon_button(ui, p, Icon::Magnet, s.canvas_snap_grid, state.snap_to_grid).clicked() {
+                if icon_button(ui, p, Icon::Magnet, s.canvas_snap_grid, state.snap_to_grid)
+                    .clicked()
+                {
                     state.snap_to_grid = !state.snap_to_grid;
                 }
                 ui.add_enabled_ui(!state.undo_stack.is_empty(), |ui| {
-                    if icon_button(ui, p, Icon::Undo, s.canvas_undo, false).clicked() && state.undo() {
+                    if icon_button(ui, p, Icon::Undo, s.canvas_undo, false).clicked()
+                        && state.undo()
+                    {
                         dirty = true;
                     }
                 });
                 ui.add_enabled_ui(!state.redo_stack.is_empty(), |ui| {
-                    if icon_button(ui, p, Icon::Redo, s.canvas_redo, false).clicked() && state.redo() {
+                    if icon_button(ui, p, Icon::Redo, s.canvas_redo, false).clicked()
+                        && state.redo()
+                    {
                         dirty = true;
                     }
                 });
-                if icon_button(ui, p, Icon::Sparkles, s.canvas_tidy, false).clicked() && state.auto_layout() {
+                if icon_button(ui, p, Icon::Sparkles, s.canvas_tidy, false).clicked()
+                    && state.auto_layout()
+                {
                     dirty = true;
                 }
-                if !compact_tb && icon_button(ui, p, Icon::Map, s.canvas_minimap, state.show_minimap).clicked() {
+                if !compact_tb
+                    && icon_button(ui, p, Icon::Map, s.canvas_minimap, state.show_minimap).clicked()
+                {
                     state.show_minimap = !state.show_minimap;
                 }
 
                 if !compact_tb {
                     if let Some(sel_id) = state.selected_node_id.clone() {
-                        if icon_button(ui, p, Icon::Copy, s.canvas_duplicate, false).clicked() && state.duplicate_selected() {
+                        if icon_button(ui, p, Icon::Copy, s.canvas_duplicate, false).clicked()
+                            && state.duplicate_selected()
+                        {
                             dirty = true;
                         }
                         for (code, tok) in PALETTE_SWATCHES {
@@ -225,11 +257,15 @@ pub(super) fn render_canvas_hud_panels(
                                 .find(|n| n.id == sel_id)
                                 .and_then(|n| n.color.as_deref())
                                 == Some(code);
-                            let (sr, sresp) = ui.allocate_exact_size(vec2(15.0, 22.0), Sense::click());
+                            let (sr, sresp) =
+                                ui.allocate_exact_size(vec2(15.0, 22.0), Sense::click());
                             ui.painter().circle_filled(sr.center(), 5.2, dot);
                             if is_cur {
-                                ui.painter()
-                                    .circle_stroke(sr.center(), 7.0, Stroke::new(1.3_f32, p.text_primary));
+                                ui.painter().circle_stroke(
+                                    sr.center(),
+                                    7.0,
+                                    Stroke::new(1.3_f32, p.text_primary),
+                                );
                             }
                             if sresp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
                                 state.push_undo();
@@ -246,7 +282,10 @@ pub(super) fn render_canvas_hud_panels(
                     }
                 }
 
-                if !compact_tb && (has_sel_node || has_sel_edge) && icon_button(ui, p, Icon::Trash, s.delete_btn, false).clicked() {
+                if !compact_tb
+                    && (has_sel_node || has_sel_edge)
+                    && icon_button(ui, p, Icon::Trash, s.delete_btn, false).clicked()
+                {
                     state.push_undo();
                     let sel_ids = state.selected_node_ids_vec();
                     if !sel_ids.is_empty() {
@@ -272,12 +311,20 @@ pub(super) fn render_canvas_hud_panels(
                 }
             });
         });
-    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("c_hud_block_tb"), tb_frame_resp.response.rect));
+    ctx.data_mut(|d| {
+        d.insert_temp(
+            egui::Id::unique("c_hud_block_tb"),
+            tb_frame_resp.response.rect,
+        )
+    });
 
     // 6b. Compact/Mobile floating selection action pill below toolbar
     if compact_tb && (has_sel_node || has_sel_edge) {
         let sel_r = Rect::from_min_size(
-            pos2(canvas_rect.left() + 12.0, tb_frame_resp.response.rect.bottom() + 6.0),
+            pos2(
+                canvas_rect.left() + 12.0,
+                tb_frame_resp.response.rect.bottom() + 6.0,
+            ),
             vec2(tb_max_w, 38.0),
         );
         let mut sel_ui = ui.new_child(egui::UiBuilder::new().max_rect(sel_r));
@@ -292,13 +339,18 @@ pub(super) fn render_canvas_hud_panels(
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
                     if let Some(sel_id) = state.selected_node_id.clone() {
-                        let is_text = state
-                            .doc
-                            .nodes
-                            .iter()
-                            .find(|n| n.id == sel_id)
-                            .is_some_and(|n| matches!(n.kind, CanvasNodeKind::Text | CanvasNodeKind::Group));
-                        if is_text && icon_button(ui, p, Icon::Edit, s.canvas_edit_card, false).clicked() {
+                        let is_text =
+                            state
+                                .doc
+                                .nodes
+                                .iter()
+                                .find(|n| n.id == sel_id)
+                                .is_some_and(|n| {
+                                    matches!(n.kind, CanvasNodeKind::Text | CanvasNodeKind::Group)
+                                });
+                        if is_text
+                            && icon_button(ui, p, Icon::Edit, s.canvas_edit_card, false).clicked()
+                        {
                             state.push_undo();
                             state.editing_node_id = Some(sel_id.clone());
                         }
@@ -316,7 +368,8 @@ pub(super) fn render_canvas_hud_panels(
                                 .find(|n| n.id == sel_id)
                                 .and_then(|n| n.color.as_deref())
                                 == Some(code);
-                            let (sr, sresp) = ui.allocate_exact_size(vec2(16.0, 22.0), Sense::click());
+                            let (sr, sresp) =
+                                ui.allocate_exact_size(vec2(16.0, 22.0), Sense::click());
                             ui.painter().circle_filled(sr.center(), 5.0, dot);
                             if is_cur {
                                 ui.painter().circle_stroke(
@@ -360,7 +413,10 @@ pub(super) fn render_canvas_hud_panels(
     if let Some(eid) = state.selected_edge_id.clone() {
         let ep_w = (canvas_rect.width() - 210.0).clamp(220.0, 468.0);
         let ep_rect = Rect::from_min_size(
-            pos2(canvas_rect.left() + 14.0, (canvas_rect.bottom() - 52.0).max(canvas_rect.top() + 54.0)),
+            pos2(
+                canvas_rect.left() + 14.0,
+                (canvas_rect.bottom() - 52.0).max(canvas_rect.top() + 54.0),
+            ),
             vec2(ep_w, 40.0),
         );
         let mut ep_ui = ui.new_child(egui::UiBuilder::new().max_rect(ep_rect));
@@ -392,7 +448,7 @@ pub(super) fn render_canvas_hud_panels(
                             let tr = state.edge_label_draft.trim();
                             e.label = if tr.is_empty() {
                                 None
-                    } else {
+                            } else {
                                 Some(tr.to_string())
                             };
                             dirty = true;
@@ -400,7 +456,8 @@ pub(super) fn render_canvas_hud_panels(
                     }
 
                     if let Some(cur_edge) = state.doc.edges.iter().find(|e| e.id == eid).cloned() {
-                        let is_one = cur_edge.from_end.unwrap_or(CanvasEnd::None) == CanvasEnd::None
+                        let is_one = cur_edge.from_end.unwrap_or(CanvasEnd::None)
+                            == CanvasEnd::None
                             && cur_edge.to_end.unwrap_or(CanvasEnd::Arrow) == CanvasEnd::Arrow;
                         let is_both = cur_edge.from_end == Some(CanvasEnd::Arrow)
                             && cur_edge.to_end == Some(CanvasEnd::Arrow);
@@ -409,10 +466,15 @@ pub(super) fn render_canvas_hud_panels(
 
                         for (lbl, active, new_ends) in [
                             ("→", is_one, (None, Some(CanvasEnd::Arrow))),
-                            ("↔", is_both, (Some(CanvasEnd::Arrow), Some(CanvasEnd::Arrow))),
+                            (
+                                "↔",
+                                is_both,
+                                (Some(CanvasEnd::Arrow), Some(CanvasEnd::Arrow)),
+                            ),
                             ("—", is_none, (Some(CanvasEnd::None), Some(CanvasEnd::None))),
                         ] {
-                            let (br, bresp) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::click());
+                            let (br, bresp) =
+                                ui.allocate_exact_size(vec2(22.0, 22.0), Sense::click());
                             ui.painter().rect_filled(
                                 br,
                                 CornerRadius::same(5),
@@ -420,14 +482,23 @@ pub(super) fn render_canvas_hud_panels(
                                     p.accent_soft
                                 } else if bresp.hovered() {
                                     p.bg_hover
-                    } else {
+                                } else {
                                     p.bg_input
                                 },
                             );
-                            let fg = if active { p.accent_text } else { p.text_secondary };
-                            let g = ui.painter().layout_no_wrap(lbl.to_string(), font_mono(11.5), fg);
+                            let fg = if active {
+                                p.accent_text
+                            } else {
+                                p.text_secondary
+                            };
+                            let g =
+                                ui.painter()
+                                    .layout_no_wrap(lbl.to_string(), font_mono(11.5), fg);
                             ui.painter().galley(
-                                pos2(br.center().x - g.size().x * 0.5, br.center().y - g.size().y * 0.5),
+                                pos2(
+                                    br.center().x - g.size().x * 0.5,
+                                    br.center().y - g.size().y * 0.5,
+                                ),
                                 g,
                                 fg,
                             );
@@ -445,7 +516,8 @@ pub(super) fn render_canvas_hud_panels(
                             }
                         }
 
-                        if icon_button(ui, p, Icon::SwapArrows, s.canvas_flip_edge, false).clicked() {
+                        if icon_button(ui, p, Icon::SwapArrows, s.canvas_flip_edge, false).clicked()
+                        {
                             state.push_undo();
                             if let Some(e) = state.doc.edges.iter_mut().find(|e| e.id == eid) {
                                 std::mem::swap(&mut e.from_node, &mut e.to_node);
@@ -459,7 +531,8 @@ pub(super) fn render_canvas_hud_panels(
                             for (code, tok) in PALETTE_SWATCHES {
                                 let dot = p.token_colors(tok).1;
                                 let is_cur = cur_edge.color.as_deref() == Some(code);
-                                let (sr, sresp) = ui.allocate_exact_size(vec2(13.0, 22.0), Sense::click());
+                                let (sr, sresp) =
+                                    ui.allocate_exact_size(vec2(13.0, 22.0), Sense::click());
                                 ui.painter().circle_filled(sr.center(), 4.6, dot);
                                 if is_cur {
                                     ui.painter().circle_stroke(
@@ -470,7 +543,9 @@ pub(super) fn render_canvas_hud_panels(
                                 }
                                 if sresp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
                                     state.push_undo();
-                                    if let Some(e) = state.doc.edges.iter_mut().find(|e| e.id == eid) {
+                                    if let Some(e) =
+                                        state.doc.edges.iter_mut().find(|e| e.id == eid)
+                                    {
                                         e.color = Some(code.to_string());
                                         dirty = true;
                                     }
@@ -487,7 +562,9 @@ pub(super) fn render_canvas_hud_panels(
                     }
                 });
             });
-        ctx.data_mut(|d| d.insert_temp(egui::Id::unique("c_hud_block_edge"), ep_resp.response.rect));
+        ctx.data_mut(|d| {
+            d.insert_temp(egui::Id::unique("c_hud_block_edge"), ep_resp.response.rect)
+        });
     } else {
         let multi_ids = state.selected_node_ids_vec();
         if multi_ids.len() > 1 {
@@ -607,7 +684,10 @@ pub(super) fn render_canvas_hud_panels(
     if state.search_open {
         let sw = 246.0_f32.min((canvas_rect.width() - 28.0).max(180.0));
         let srect = Rect::from_min_size(
-            pos2(canvas_rect.right() - sw - 12.0, tb_frame_resp.response.rect.bottom() + 8.0),
+            pos2(
+                canvas_rect.right() - sw - 12.0,
+                tb_frame_resp.response.rect.bottom() + 8.0,
+            ),
             vec2(sw, 260.0),
         );
         let mut s_ui = ui.new_child(egui::UiBuilder::new().max_rect(srect));
@@ -645,11 +725,21 @@ pub(super) fn render_canvas_hud_panels(
                             return true;
                         }
                         n.display_title().to_lowercase().contains(&q)
-                            || n.text.as_deref().is_some_and(|t| t.to_lowercase().contains(&q))
-                            || n.file.as_deref().is_some_and(|f| f.to_lowercase().contains(&q))
+                            || n.text
+                                .as_deref()
+                                .is_some_and(|t| t.to_lowercase().contains(&q))
+                            || n.file
+                                .as_deref()
+                                .is_some_and(|f| f.to_lowercase().contains(&q))
                     })
                     .take(6)
-                    .map(|n| (n.id.clone(), n.display_title(), pos2(n.x + n.width * 0.5, n.y + n.height * 0.5)))
+                    .map(|n| {
+                        (
+                            n.id.clone(),
+                            n.display_title(),
+                            pos2(n.x + n.width * 0.5, n.y + n.height * 0.5),
+                        )
+                    })
                     .collect();
 
                 if !matches.is_empty() {
@@ -662,7 +752,9 @@ pub(super) fn render_canvas_hud_panels(
                             ui.painter().rect_stroke(
                                 row_resp.rect,
                                 CornerRadius::same(5),
-                                Stroke::new(1.0_f32, p.accent), egui::StrokeKind::Inside);
+                                Stroke::new(1.0_f32, p.accent),
+                                egui::StrokeKind::Inside,
+                            );
                         }
                         if row_resp.clicked() || (enter && idx == 0) {
                             state.select_single_node(nid);
@@ -672,7 +764,9 @@ pub(super) fn render_canvas_hud_panels(
                     }
                 }
             });
-        ctx.data_mut(|d| d.insert_temp(egui::Id::unique("c_hud_block_search"), s_resp.response.rect));
+        ctx.data_mut(|d| {
+            d.insert_temp(egui::Id::unique("c_hud_block_search"), s_resp.response.rect)
+        });
     } else {
         reset_focus_gate(&ctx, search_gate);
         ctx.data_mut(|d| d.remove::<Rect>(egui::Id::unique("c_hud_block_search")));
@@ -714,9 +808,12 @@ pub(super) fn render_convert_to_note_modal(
             )
             .show(ctx, |ui| {
                 ui.label(
-                    egui::RichText::new(format!("{}: {folder_preview}/", s.canvas_convert_folder_hint))
-                        .font(font_mono(11.5))
-                        .color(p.text_muted),
+                    egui::RichText::new(format!(
+                        "{}: {folder_preview}/",
+                        s.canvas_convert_folder_hint
+                    ))
+                    .font(font_mono(11.5))
+                    .color(p.text_muted),
                 );
                 ui.add_space(8.0);
                 let resp = styled_text_input(ui, p, &mut title_draft, "note_title", false, 328.0);
@@ -733,8 +830,14 @@ pub(super) fn render_convert_to_note_modal(
                         keep_open = false;
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if primary_button(ui, p, Some(Icon::FileOutput), s.canvas_convert_confirm, false)
-                            .clicked()
+                        if primary_button(
+                            ui,
+                            p,
+                            Some(Icon::FileOutput),
+                            s.canvas_convert_confirm,
+                            false,
+                        )
+                        .clicked()
                         {
                             confirm = true;
                         }

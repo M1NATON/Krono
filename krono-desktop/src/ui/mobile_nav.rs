@@ -7,7 +7,7 @@ use crate::ui::motion::{anim_bool_eased, anim_value_smooth, lerp_color, with_alp
 use crate::ui::sidebar::{render_pages_and_tags_tree, render_search_trigger};
 use crate::ui::theme::{font_body, font_medium, ThemePalette};
 use crate::ui::{CalendarUiState, PagesTreeUiState, SettingsTab, UiAction, ViewMode};
-use eframe::egui::{self, pos2, vec2, CursorIcon, Margin, Rect, CornerRadius, Sense, Stroke, Ui};
+use eframe::egui::{self, pos2, vec2, CornerRadius, CursorIcon, Margin, Rect, Sense, Stroke, Ui};
 use krono_core::note::NoteMeta;
 use std::collections::HashSet;
 
@@ -77,12 +77,8 @@ pub fn render_mobile_bottom_bar(
             });
 
             if let Some(target_cx) = active_center_x {
-                let cx = anim_value_smooth(
-                    ctx,
-                    egui::Id::unique("mobile_tab_ind_cx"),
-                    target_cx,
-                    0.16,
-                );
+                let cx =
+                    anim_value_smooth(ctx, egui::Id::unique("mobile_tab_ind_cx"), target_cx, 0.16);
                 let top_y = slots.first().map(|sl| sl.rect.top()).unwrap_or(0.0);
                 let ind_r = Rect::from_center_size(pos2(cx, top_y + 1.5), vec2(28.0, 2.5));
                 ui.painter()
@@ -135,12 +131,19 @@ pub fn render_mobile_bottom_bar(
                     fg,
                 );
                 ui.painter().galley(
-                    pos2(slot.rect.center().x - g.size().x * 0.5, slot.rect.top() + 31.5),
+                    pos2(
+                        slot.rect.center().x - g.size().x * 0.5,
+                        slot.rect.top() + 31.5,
+                    ),
                     g,
                     fg,
                 );
 
-                if slot.resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                if slot
+                    .resp
+                    .on_hover_cursor(CursorIcon::PointingHand)
+                    .clicked()
+                {
                     match slot.mode {
                         ViewMode::Settings => {
                             if view_mode != ViewMode::Settings {
@@ -230,7 +233,9 @@ pub fn render_mobile_notes_list(
                             ui.painter().rect_stroke(
                                 resp.rect,
                                 CornerRadius::same(5),
-                                Stroke::new(1.5_f32, p.accent), egui::StrokeKind::Inside);
+                                Stroke::new(1.5_f32, p.accent),
+                                egui::StrokeKind::Inside,
+                            );
                         }
                         if resp.clicked() {
                             actions.push(UiAction::ToggleTagFilter(tag.clone()));

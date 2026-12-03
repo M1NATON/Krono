@@ -252,8 +252,8 @@ pub fn render_sidebar_drawer(
     selected_canvas_path: Option<&str>,
     active_tags: &[String],
     expanded_folders: &HashSet<String>,
-    _pinned_folders: &[String],
-    _folder_order: &[String],
+    pinned_folders: &[String],
+    folder_order: &[String],
     view_mode: ViewMode,
     pages_ui: &mut PagesTreeUiState<'_>,
     cal: &mut CalendarUiState<'_>,
@@ -321,8 +321,8 @@ pub fn render_sidebar_drawer(
                             selected_canvas_path,
                             active_tags,
                             expanded_folders,
-                            &[],
-                            &[],
+                            pinned_folders,
+                            folder_order,
                             view_mode,
                             pages_ui,
                             cal,
@@ -1283,13 +1283,16 @@ fn render_pages_and_tags_tree_inner(
 
     let mut pinned_entries: Vec<TreeEntry<'_>> = Vec::new();
     for n in notes {
-        if n.pinned && note_matches_tag_filters(&n.tags, active_tags, *pages_ui.tag_mode) {
+        if n.pinned
+            && entry_matches_filter(TreeEntry::Note(n), *pages_ui.filter)
+            && note_matches_tag_filters(&n.tags, active_tags, *pages_ui.tag_mode)
+        {
             pinned_entries.push(TreeEntry::Note(n));
         }
     }
     if active_tags.is_empty() {
         for c in collections {
-            if c.pinned {
+            if c.pinned && entry_matches_filter(TreeEntry::Collection(c), *pages_ui.filter) {
                 pinned_entries.push(TreeEntry::Collection(c));
             }
         }

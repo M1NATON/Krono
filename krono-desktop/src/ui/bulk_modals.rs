@@ -283,7 +283,11 @@ pub fn render_tag_rename_modal(
             if r1.changed() || r2.changed() {
                 changed = true;
             }
-            if secondary_button(ui, p, None, s.bulk_scan_btn).clicked() {
+            let enter_pressed = (r1.lost_focus() || r2.lost_focus())
+                && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            if (secondary_button(ui, p, None, s.bulk_scan_btn).clicked() || enter_pressed)
+                && !state.old_tag.trim().is_empty()
+            {
                 outcome = BulkModalOutcome::Rescan;
             }
         });

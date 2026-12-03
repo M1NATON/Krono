@@ -46,6 +46,7 @@ impl KronoApp {
             }
             doc.body.push_str(&task_line);
             doc.body.push('\n');
+            let _write_guard = self.watcher.scoped_write();
             if let Ok((modified, size)) = save_note(&self.config.vault_dir, &rel_path, &doc) {
                 self.last_local_save_at = Some(Instant::now());
                 let _ = self.index.upsert_note(&rel_path, &doc, modified, size);
@@ -54,6 +55,7 @@ impl KronoApp {
         } else {
             let tmpl = self.config.daily_template.clone();
             let tmpl_opt = (!tmpl.trim().is_empty()).then_some(tmpl.as_str());
+            let _write_guard = self.watcher.scoped_write();
             if let Ok(created) = crate::storage::vault::create_daily_note_with_template(
                 &self.config.vault_dir,
                 today,
@@ -103,6 +105,7 @@ impl KronoApp {
             Ok((mut doc, _, _)) => {
                 if let Some(updated) = toggle_task_in_markdown(&doc.body, task_idx, ref_date) {
                     doc.body = updated;
+                    let _write_guard = self.watcher.scoped_write();
                     match save_note(&self.config.vault_dir, path, &doc) {
                         Ok((modified, size)) => {
                             self.last_local_save_at = Some(Instant::now());
@@ -234,6 +237,7 @@ impl KronoApp {
             initial_body.push_str(&format!("Due: {}\n\n", due.format_iso()));
         }
 
+        let _write_guard = self.watcher.scoped_write();
         match create_note_with_tags(
             &self.config.vault_dir,
             &raw_title_or_path,

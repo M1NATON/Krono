@@ -1162,10 +1162,15 @@ pub fn render_recent_tabs_bar(
                 pos2(inner.right() + 12.0, inner.bottom() + 3.0),
             );
             crate::ui::empty_state::paint_chrome_glass_overlay(ui, p, outer_rect, true);
-            egui::ScrollArea::horizontal()
+            let tab_scroll_id = egui::Id::unique("recent_tabs_pending_x");
+            let mut hscroll = egui::ScrollArea::horizontal()
                 .id_salt("recent_tabs_hscroll")
-                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-                .show(ui, |ui| {
+                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
+            if let Some(target_x) = ctx.data(|d| d.get_temp::<f32>(tab_scroll_id)) {
+                ctx.data_mut(|d| d.remove::<f32>(tab_scroll_id));
+                hscroll = hscroll.horizontal_scroll_offset(target_x);
+            }
+            let scroll_out = hscroll.show(ui, |ui| {
                     ui.horizontal_centered(|ui| {
                         ui.spacing_mut().item_spacing.x = 5.0;
                         let mut group_idx_counter = [0usize, 0usize]; // [unpinned, pinned]
@@ -1395,6 +1400,76 @@ pub fn render_recent_tabs_bar(
                         }
                     });
                 });
+            let max_scroll_x =
+                (scroll_out.content_size.x - scroll_out.inner_rect.width()).max(0.0);
+            if max_scroll_x > 2.0 {
+                let cur_x = scroll_out.state.clamped_offset().x;
+                let hovered_bar = ctx
+                    .pointer_hover_pos()
+                    .is_some_and(|pt| outer_rect.contains(pt));
+                if hovered_bar {
+                    let wheel_y = ctx.input(|i| i.smooth_scroll_delta.y);
+                    if wheel_y.abs() > 0.1 {
+                        let next_x = (cur_x - wheel_y).clamp(0.0, max_scroll_x);
+                        ctx.data_mut(|d| d.insert_temp(tab_scroll_id, next_x));
+                        ctx.request_repaint();
+                    }
+                }
+                let can_left = cur_x > 1.0;
+                let can_right = cur_x < max_scroll_x - 1.0;
+                if can_left {
+                    let l_rect = Rect::from_min_size(
+                        pos2(outer_rect.left() + 2.0, outer_rect.top() + 4.0),
+                        vec2(18.0, 23.0),
+                    );
+                    let l_resp = ui.interact(
+                        l_rect,
+                        egui::Id::unique("recent_tabs_scroll_left"),
+                        Sense::click(),
+                    );
+                    ui.painter().rect_filled(
+                        l_rect,
+                        CornerRadius::same(5),
+                        with_alpha(p.bg_elevated, if l_resp.hovered() { 0.96 } else { 0.84 }),
+                    );
+                    draw_icon(
+                        ui.painter(),
+                        Rect::from_center_size(l_rect.center(), vec2(11.0, 11.0)),
+                        Icon::ChevronLeft,
+                        p.text_primary,
+                    );
+                    if l_resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                        let next_x = (cur_x - 160.0).clamp(0.0, max_scroll_x);
+                        ctx.data_mut(|d| d.insert_temp(tab_scroll_id, next_x));
+                    }
+                }
+                if can_right {
+                    let r_rect = Rect::from_min_size(
+                        pos2(outer_rect.right() - 20.0, outer_rect.top() + 4.0),
+                        vec2(18.0, 23.0),
+                    );
+                    let r_resp = ui.interact(
+                        r_rect,
+                        egui::Id::unique("recent_tabs_scroll_right"),
+                        Sense::click(),
+                    );
+                    ui.painter().rect_filled(
+                        r_rect,
+                        CornerRadius::same(5),
+                        with_alpha(p.bg_elevated, if r_resp.hovered() { 0.96 } else { 0.84 }),
+                    );
+                    draw_icon(
+                        ui.painter(),
+                        Rect::from_center_size(r_rect.center(), vec2(11.0, 11.0)),
+                        Icon::ChevronRight,
+                        p.text_primary,
+                    );
+                    if r_resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                        let next_x = (cur_x + 160.0).clamp(0.0, max_scroll_x);
+                        ctx.data_mut(|d| d.insert_temp(tab_scroll_id, next_x));
+                    }
+                }
+            }
         });
 
     // Drag-reorder with 5px threshold, hysteresis, and lifted floating ghost pill

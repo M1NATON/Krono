@@ -309,7 +309,7 @@ pub(super) fn render_appearance_tab(
                                 "144/240 Hz and Uncapped disable VSync (restart required)",
                             ),
                         };
-                        setting_row(ui, p, fps_title, fps_desc, 56.0, |ui| {
+                        setting_row(ui, p, fps_title, fps_desc, 250.0, |ui| {
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = 4.0;
                                 for (mode, label) in [

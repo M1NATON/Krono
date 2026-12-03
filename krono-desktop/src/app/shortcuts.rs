@@ -205,9 +205,7 @@ impl KronoApp {
             if fires(ShortcutAction::NewItem) {
                 actions.push(UiAction::OpenCreateModal(None));
             }
-            if fires(ShortcutAction::QuickScratchpad)
-                || (ctrl && shift && !i.modifiers.alt && i.key_pressed(egui::Key::Space))
-            {
+            if fires(ShortcutAction::QuickScratchpad) {
                 actions.push(UiAction::OpenScratchpad);
             }
             if fires(ShortcutAction::OpenSettings) {
@@ -262,9 +260,7 @@ impl KronoApp {
                         }
                     }
                 }
-                if fires(ShortcutAction::FocusSidebar)
-                    || (alt && !cmd && !ctrl && !shift && i.key_pressed(egui::Key::Num1))
-                {
+                if fires(ShortcutAction::FocusSidebar) {
                     focus_zone_req = Some(crate::ui::FocusZone::Sidebar);
                 } else if fires(ShortcutAction::FocusEditor) {
                     focus_zone_req = Some(crate::ui::FocusZone::Editor);

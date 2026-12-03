@@ -339,7 +339,8 @@ pub fn render_create_item_modal(
                                             ic_col,
                                         );
                                         let lg = ui.painter().layout_no_wrap(lbl.to_string(), font_medium(12.5), fg);
-                                        ui.painter().galley(
+                                        let lbl_clip = kr.shrink2(vec2(4.0, 0.0));
+                                        ui.painter().with_clip_rect(lbl_clip).galley(
                                             pos2(kr.left() + 29.0, kr.center().y - lg.size().y * 0.5),
                                             lg,
                                             fg,
@@ -649,13 +650,17 @@ pub fn render_rename_modal(
             let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
 
             ui.add_space(14.0);
+            let rename_valid = !rename_draft.trim().is_empty();
             ui.horizontal(|ui| {
-                if primary_button(ui, p, None, s.apply_btn, false).clicked() || enter {
+                let apply_clicked = ui
+                    .add_enabled_ui(rename_valid, |ui| {
+                        primary_button(ui, p, None, s.apply_btn, false).clicked()
+                    })
+                    .inner;
+                if (apply_clicked || enter) && rename_valid {
                     let next = rename_draft.trim().to_string();
-                    if !next.is_empty() {
-                        confirmed = Some((target.clone(), next));
-                        *rename_target = None;
-                    }
+                    confirmed = Some((target.clone(), next));
+                    *rename_target = None;
                 }
                 if secondary_button(ui, p, None, s.cancel_btn).clicked() {
                     *rename_target = None;
@@ -738,10 +743,13 @@ pub fn render_delete_modal(
                 .inner_margin(Margin::symmetric(10, 6))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.label(
-                        egui::RichText::new(&target)
-                            .font(font_medium(12.5))
-                            .color(with_alpha(p.text_primary, anim_t)),
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(&target)
+                                .font(font_medium(12.5))
+                                .color(with_alpha(p.text_primary, anim_t)),
+                        )
+                        .truncate(),
                     );
                 });
             ui.add_space(16.0);
@@ -1131,11 +1139,14 @@ pub fn render_create_subfolder_modal(
             focus_on_modal_open(ctx, egui::Id::unique("krono_subf_focus_gate"), resp.id);
             let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
             ui.add_space(14.0);
+            let subf_valid = !draft.trim().is_empty();
             ui.horizontal(|ui| {
-                if (primary_button(ui, p, Some(Icon::Plus), s.create_btn, false).clicked()
-                    || enter)
-                    && !draft.trim().is_empty()
-                {
+                let create_clicked = ui
+                    .add_enabled_ui(subf_valid, |ui| {
+                        primary_button(ui, p, Some(Icon::Plus), s.create_btn, false).clicked()
+                    })
+                    .inner;
+                if (create_clicked || enter) && subf_valid {
                     created = Some((parent.clone(), draft.trim().to_string()));
                     *parent_folder = None;
                     draft.clear();

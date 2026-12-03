@@ -104,6 +104,81 @@ pub fn render_settings_view(
             ui.add_space(6.0);
 
             if compact_tabs {
+                let search_id = egui::Id::unique("settings_search_query");
+                let mut search_q = ui
+                    .ctx()
+                    .data(|d| d.get_temp::<String>(search_id))
+                    .unwrap_or_default();
+                let row_w = ui.available_width().max(200.0);
+                ui.horizontal(|ui| {
+                    let inp_w = if search_q.trim().is_empty() {
+                        row_w
+                    } else {
+                        (row_w - 28.0).max(140.0)
+                    };
+                    styled_text_input(
+                        ui,
+                        p,
+                        &mut search_q,
+                        s.settings_search_hint,
+                        false,
+                        inp_w,
+                    );
+                    if !search_q.trim().is_empty()
+                        && icon_button(ui, p, Icon::Close, s.col_clear_filters, false).clicked()
+                    {
+                        search_q.clear();
+                    }
+                });
+                ui.add_space(6.0);
+                if !search_q.trim().is_empty() {
+                    let catalog = settings_search_catalog(s);
+                    let matches = filter_settings_catalog(&catalog, &search_q);
+                    if matches.is_empty() {
+                        ui.label(
+                            egui::RichText::new(s.settings_search_empty)
+                                .font(font_body(12.0))
+                                .color(p.text_muted),
+                        );
+                    } else {
+                        for idx in matches.into_iter().take(8) {
+                            let entry = &catalog[idx];
+                            let (rect, resp) =
+                                ui.allocate_exact_size(vec2(row_w, 38.0), Sense::click());
+                            if resp.hovered() {
+                                ui.painter()
+                                    .rect_filled(rect, CornerRadius::same(7), p.bg_hover);
+                            }
+                            let tg = ui.painter().layout_no_wrap(
+                                entry.title.to_string(),
+                                font_medium(12.5),
+                                p.text_primary,
+                            );
+                            let sg = ui.painter().layout_no_wrap(
+                                entry.tab_label.to_string(),
+                                font_body(10.5),
+                                p.text_muted,
+                            );
+                            ui.painter().galley(
+                                pos2(rect.left() + 10.0, rect.top() + 4.0),
+                                tg,
+                                p.text_primary,
+                            );
+                            ui.painter().galley(
+                                pos2(rect.left() + 10.0, rect.top() + 20.0),
+                                sg,
+                                p.text_muted,
+                            );
+                            if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                                *tab = entry.tab;
+                                search_q.clear();
+                            }
+                        }
+                    }
+                    ui.add_space(6.0);
+                }
+                ui.ctx().data_mut(|d| d.insert_temp(search_id, search_q));
+
                 let nav_items = [
                     (SettingsTab::General, Some(Icon::Settings), s.settings_tab_general),
                     (SettingsTab::Appearance, Some(Icon::Palette), s.settings_tab_appearance),

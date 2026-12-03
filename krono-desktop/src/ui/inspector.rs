@@ -298,22 +298,39 @@ fn render_inspector_contents(
                     let indent = ((h.level.saturating_sub(1)) as f32) * 12.0;
                     ui.horizontal(|ui| {
                         ui.add_space(indent);
-                        ui.add(
-                            egui::Label::new(
-                                egui::RichText::new(&h.text)
-                                    .font(if h.level == 1 {
-                                        font_medium(12.5)
-                                    } else {
-                                        font_body(12.0)
-                                    })
-                                    .color(if h.level == 1 {
-                                        p.text_primary
-                                    } else {
-                                        p.text_secondary
-                                    }),
+                        let resp = ui
+                            .add(
+                                egui::Label::new(
+                                    egui::RichText::new(&h.text)
+                                        .font(if h.level == 1 {
+                                            font_medium(12.5)
+                                        } else {
+                                            font_body(12.0)
+                                        })
+                                        .color(if h.level == 1 {
+                                            p.text_primary
+                                        } else {
+                                            p.text_secondary
+                                        }),
+                                )
+                                .wrap()
+                                .sense(Sense::click()),
                             )
-                            .wrap(),
-                        );
+                            .on_hover_cursor(CursorIcon::PointingHand);
+                        if resp.hovered() {
+                            let ul_y = resp.rect.bottom() - 1.0;
+                            ui.painter().line_segment(
+                                [pos2(resp.rect.left(), ul_y), pos2(resp.rect.right(), ul_y)],
+                                Stroke::new(1.0_f32, with_alpha(p.accent_text, 0.55)),
+                            );
+                        }
+                        if resp.clicked() {
+                            actions.push(UiAction::JumpToHeading {
+                                path: None,
+                                line: h.line,
+                                text: h.text.clone(),
+                            });
+                        }
                     });
                 }
             }
@@ -447,7 +464,10 @@ fn render_inspector_contents(
                     let g = ui
                         .painter()
                         .layout_no_wrap(out.target.clone(), font_medium(12.5), col);
-                    ui.painter().galley(
+                    let text_clip = rect
+                        .intersect(ui.clip_rect())
+                        .shrink2(vec2(4.0, 0.0));
+                    ui.painter().with_clip_rect(text_clip).galley(
                         pos2(rect.left() + 24.0, rect.center().y - g.size().y * 0.5),
                         g,
                         col,

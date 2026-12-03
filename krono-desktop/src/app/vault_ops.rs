@@ -968,6 +968,17 @@ impl KronoApp {
                 };
                 self.reload_index_caches();
                 self.close_tab_and_update_view(&target);
+                if let Some(key) = nav_target_key(&target) {
+                    let before_pins = self.config.pinned_tabs.len();
+                    let before_hist = self.config.recent_history.len();
+                    self.config.pinned_tabs.retain(|k| k != &key);
+                    self.config.recent_history.retain(|k| k != &key);
+                    if self.config.pinned_tabs.len() != before_pins
+                        || self.config.recent_history.len() != before_hist
+                    {
+                        let _ = self.config.save();
+                    }
+                }
                 self.nav_history.retain(|t| match t {
                     NavTarget::Note(p) | NavTarget::Collection(p) | NavTarget::Canvas(p) => {
                         p != rel_path

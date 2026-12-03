@@ -136,6 +136,148 @@ impl EditorUndoHistory {
 }
 
 #[derive(Clone, Copy)]
+pub struct ChunkContext {
+    pub doc_editor_id: egui::Id,
+    pub chunk_char_offset: usize,
+    pub is_chunked: bool,
+    pub chunk_idx: usize,
+    pub chunk_count: usize,
+}
+
+fn doc_undo_id(doc_editor_id: egui::Id) -> egui::Id {
+    doc_editor_id.with("doc_undo_history")
+}
+
+fn global_cursor_id(doc_editor_id: egui::Id) -> egui::Id {
+    doc_editor_id.with("global_cursor_char")
+}
+
+pub fn get_global_cursor_char(ctx: &egui::Context, doc_editor_id: egui::Id) -> Option<usize> {
+    ctx.data(|d| d.get_temp::<usize>(global_cursor_id(doc_editor_id)))
+}
+
+pub fn set_global_cursor_char(ctx: &egui::Context, doc_editor_id: egui::Id, char_pos: usize) {
+    ctx.data_mut(|d| d.insert_temp(global_cursor_id(doc_editor_id), char_pos));
+}
+
+pub fn sync_doc_undo_external(
+    ctx: &egui::Context,
+    doc_editor_id: egui::Id,
+    body: &str,
+    cursor_char: usize,
+) {
+    let uid = doc_undo_id(doc_editor_id);
+    let mut h = ctx
+        .data(|d| d.get_temp::<EditorUndoHistory>(uid))
+        .unwrap_or_default();
+    h.sync_external(body, cursor_char);
+    ctx.data_mut(|d| d.insert_temp(uid, h));
+}
+
+pub fn record_doc_undo_checkpoint(
+    ctx: &egui::Context,
+    doc_editor_id: egui::Id,
+    prev_body: &str,
+    prev_cursor_char: usize,
+) {
+    let uid = doc_undo_id(doc_editor_id);
+    let mut h = ctx
+        .data(|d| d.get_temp::<EditorUndoHistory>(uid))
+        .unwrap_or_default();
+    h.checkpoint(prev_body, prev_cursor_char);
+    ctx.data_mut(|d| d.insert_temp(uid, h));
+}
+
+pub fn sync_doc_undo_after_mutation(
+    ctx: &egui::Context,
+    doc_editor_id: egui::Id,
+    new_body: &str,
+    new_cursor_char: usize,
+) {
+    let uid = doc_undo_id(doc_editor_id);
+    let mut h = ctx
+        .data(|d| d.get_temp::<EditorUndoHistory>(uid))
+        .unwrap_or_default();
+    h.sync_after_mutation(new_body, new_cursor_char);
+    ctx.data_mut(|d| d.insert_temp(uid, h));
+}
+
+pub fn record_doc_typing(
+    ctx: &egui::Context,
+    doc_editor_id: egui::Id,
+    prev_body: &str,
+    new_body: &str,
+    prev_cursor_char: usize,
+    new_cursor_char: usize,
+) {
+    let uid = doc_undo_id(doc_editor_id);
+    let mut h = ctx
+        .data(|d| d.get_temp::<EditorUndoHistory>(uid))
+        .unwrap_or_default();
+    h.record_typing(
+        prev_body,
+        new_body,
+        prev_cursor_char,
+        new_cursor_char,
+        Instant::now(),
+    );
+    ctx.data_mut(|d| d.insert_temp(uid, h));
+}
+
+pub fn try_doc_undo_redo(
+    ctx: &egui::Context,
+    doc_editor_id: egui::Id,
+    body: &mut String,
+    current_cursor_char: usize,
+    redo: bool,
+) -> Option<usize> {
+    let uid = doc_undo_id(doc_editor_id);
+    let mut h = ctx
+        .data(|d| d.get_temp::<EditorUndoHistory>(uid))
+        .unwrap_or_default();
+    let res = if redo {
+        h.redo(body, current_cursor_char)
+    } else {
+        h.undo(body, current_cursor_char)
+    };
+    ctx.data_mut(|d| d.insert_temp(uid, h));
+    if let Some((next_text, next_cursor)) = res {
+        *body = next_text;
+        Some(next_cursor.min(body.chars().count()))
+    } else {
+        None
+    }
+}
+
+#[derive(Clone)]
+struct SpellAltPopupState {
+    pos: Pos2,
+    cs: usize,
+    ce: usize,
+    word: String,
+    sugs: Vec<String>,
+    selected: usize,
+}
+
+fn step_popup_selection(cur: usize, len: usize, delta: isize) -> usize {
+    if len == 0 {
+        return 0;
+    }
+    let len_i = len as isize;
+    ((cur as isize + delta).rem_euclid(len_i)) as usize
+}
+
+fn next_misspelled_span_index(spans: &[SpellWordSpan], caret: usize) -> Option<usize> {
+    if spans.is_empty() {
+        return None;
+    }
+    spans
+        .iter()
+        .position(|sp| sp.char_start > caret)
+        .or(Some(0))
+}
+
+#[derive(Clone, Copy)]
 enum InlineFmt {
     Heading1,
     Heading2,
@@ -202,24 +344,71 @@ pub fn render_markdown_editor_chunk(
     show_tail: bool,
     desired_rows: usize,
 ) -> (bool, Option<UiAction>) {
+    render_markdown_editor_chunk_ex(
+        ui,
+        p,
+        lang,
+        today,
+        body,
+        editor_id,
+        prefs,
+        custom_snippets,
+        all_notes,
+        resolved_titles,
+        focus_body,
+        spellchecker,
+        show_tail,
+        desired_rows,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn render_markdown_editor_chunk_ex(
+    ui: &mut Ui,
+    p: &ThemePalette,
+    lang: Lang,
+    today: SimpleDate,
+    body: &mut String,
+    editor_id: egui::Id,
+    prefs: EditorPrefs,
+    custom_snippets: &[CustomSlashSnippet],
+    all_notes: &[NoteMeta],
+    resolved_titles: &HashSet<String>,
+    focus_body: bool,
+    spellchecker: &mut SpellChecker,
+    show_tail: bool,
+    desired_rows: usize,
+    chunk_ctx: Option<ChunkContext>,
+) -> (bool, Option<UiAction>) {
     let s = strings(lang);
     let mut changed = false;
     let mut extra_action: Option<UiAction> = None;
+
+    let doc_editor_id = chunk_ctx.map(|c| c.doc_editor_id).unwrap_or(editor_id);
+    let chunk_char_offset = chunk_ctx.map(|c| c.chunk_char_offset).unwrap_or(0);
+    let is_chunked = chunk_ctx.is_some_and(|c| c.is_chunked);
 
     let popup_open_id = editor_id.with("assist_open");
     let popup_sel_id = editor_id.with("assist_sel");
     let dismissed_at_id = editor_id.with("assist_dismissed");
     let prev_body_id = editor_id.with("prev_body");
     let last_sel_id = editor_id.with("last_selection");
-    let undo_hist_id = editor_id.with("undo_history");
+    let undo_hist_id = doc_undo_id(doc_editor_id);
 
     let mut undo_hist = ui
         .data(|d| d.get_temp::<EditorUndoHistory>(undo_hist_id))
         .unwrap_or_default();
     let pre_cursor = raw_state_selection_range(ui, editor_id, body).0;
-    undo_hist.sync_external(body, pre_cursor);
+    if !is_chunked {
+        undo_hist.sync_external(body, pre_cursor);
+    }
 
     let was_popup_open = ui.data(|d| d.get_temp::<bool>(popup_open_id)).unwrap_or(false);
+    let spell_alt_id = editor_id.with("spell_alt_popup");
+    let was_spell_open = ui
+        .data(|d| d.get_temp::<SpellAltPopupState>(spell_alt_id))
+        .is_some();
     let had_focus = ui.ctx().memory(|m| m.has_focus(editor_id));
 
     let (mut pop_up, mut pop_down, mut pop_enter, mut pop_tab, mut pop_esc) =
@@ -231,6 +420,25 @@ pub fn render_markdown_editor_chunk(
             pop_enter = i.consume_key(egui::Modifiers::NONE, egui::Key::Enter);
             pop_tab = i.consume_key(egui::Modifiers::NONE, egui::Key::Tab);
             pop_esc = i.consume_key(egui::Modifiers::NONE, egui::Key::Escape);
+        });
+    }
+
+    let (mut sp_up, mut sp_down, mut sp_enter, mut sp_tab, mut sp_esc, mut sp_digit) =
+        (false, false, false, false, false, None::<usize>);
+    if was_spell_open && had_focus {
+        ui.input_mut(|i| {
+            sp_up = i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp);
+            sp_down = i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown);
+            sp_enter = i.consume_key(egui::Modifiers::NONE, egui::Key::Enter);
+            sp_tab = i.consume_key(egui::Modifiers::NONE, egui::Key::Tab);
+            sp_esc = i.consume_key(egui::Modifiers::NONE, egui::Key::Escape);
+            if i.consume_key(egui::Modifiers::NONE, egui::Key::Num1) {
+                sp_digit = Some(0);
+            } else if i.consume_key(egui::Modifiers::NONE, egui::Key::Num2) {
+                sp_digit = Some(1);
+            } else if i.consume_key(egui::Modifiers::NONE, egui::Key::Num3) {
+                sp_digit = Some(2);
+            }
         });
     }
 
@@ -265,8 +473,8 @@ pub fn render_markdown_editor_chunk(
                     let cmd = modifiers.ctrl || modifiers.command;
                     if cmd && !modifiers.alt && !modifiers.shift {
                         match eff {
-                            egui::Key::Z => has_undo = true,
-                            egui::Key::Y => has_redo = true,
+                            egui::Key::Z if !is_chunked => has_undo = true,
+                            egui::Key::Y if !is_chunked => has_redo = true,
                             egui::Key::Backspace => has_word_back = true,
                             egui::Key::Delete => has_word_fwd = true,
                             egui::Key::ArrowLeft => has_nav_left = true,
@@ -274,11 +482,12 @@ pub fn render_markdown_editor_chunk(
                             egui::Key::B => shortcut_fmt = Some(InlineFmt::Bold),
                             egui::Key::I => shortcut_fmt = Some(InlineFmt::Italic),
                             egui::Key::E => shortcut_fmt = Some(InlineFmt::Code),
+                            egui::Key::K => shortcut_fmt = Some(InlineFmt::WikiLink),
                             _ => {}
                         }
                     } else if cmd && modifiers.shift && !modifiers.alt {
                         match eff {
-                            egui::Key::Z => has_redo = true,
+                            egui::Key::Z if !is_chunked => has_redo = true,
                             egui::Key::ArrowLeft => {
                                 has_nav_left = true;
                                 nav_shift = true;
@@ -290,6 +499,7 @@ pub fn render_markdown_editor_chunk(
                             egui::Key::M => run_smart_cleanup = true,
                             egui::Key::V => run_clean_html_paste = true,
                             egui::Key::D => shortcut_fmt = Some(InlineFmt::TodayDate),
+                            egui::Key::L => shortcut_fmt = Some(InlineFmt::Task),
                             _ => {}
                         }
                     } else if modifiers.alt && !cmd && !modifiers.shift {
@@ -347,6 +557,8 @@ pub fn render_markdown_editor_chunk(
                     InlineFmt::Bold => egui::Key::B,
                     InlineFmt::Italic => egui::Key::I,
                     InlineFmt::Code => egui::Key::E,
+                    InlineFmt::WikiLink => egui::Key::K,
+                    InlineFmt::Task => egui::Key::L,
                     _ => egui::Key::B,
                 };
                 i.events.retain(|ev| !key_is(ev, target));
@@ -621,8 +833,8 @@ pub fn render_markdown_editor_chunk(
         let (a, b) = current_selection_char_range(ui, editor_id, body);
         if a < b {
             extra_action = Some(UiAction::ExtractSelectionToNote {
-                start_char: a,
-                end_char: b,
+                start_char: chunk_char_offset + a,
+                end_char: chunk_char_offset + b,
             });
         }
     }
@@ -756,6 +968,35 @@ pub fn render_markdown_editor_chunk(
     let prev_cursor_vis = ui.visuals().text_cursor.clone();
     ui.visuals_mut().text_cursor.stroke = Stroke::NONE;
     ui.visuals_mut().text_cursor.blink = false;
+    // Cross-chunk ArrowUp / ArrowDown navigation on top/bottom visual edge
+    if is_chunked && had_focus && !was_popup_open && !was_spell_open {
+        if let Some(cctx) = chunk_ctx {
+            let (at_top, at_bot) = ui
+                .data(|d| d.get_temp::<(bool, bool)>(editor_id.with("chunk_edges")))
+                .unwrap_or((false, false));
+            let nav_req_id = doc_editor_id.with("chunk_nav_req");
+            let mut move_dir: i8 = 0;
+            ui.input_mut(|i| {
+                let no_mods = !i.modifiers.ctrl && !i.modifiers.command && !i.modifiers.alt && !i.modifiers.shift;
+                if no_mods {
+                    if at_top && cctx.chunk_idx > 0 && i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp) {
+                        move_dir = -1;
+                    } else if at_bot
+                        && cctx.chunk_idx + 1 < cctx.chunk_count
+                        && i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown)
+                    {
+                        move_dir = 1;
+                    }
+                }
+            });
+            if move_dir < 0 {
+                ui.data_mut(|d| d.insert_temp(nav_req_id, (cctx.chunk_idx - 1, true)));
+            } else if move_dir > 0 {
+                ui.data_mut(|d| d.insert_temp(nav_req_id, (cctx.chunk_idx + 1, false)));
+            }
+        }
+    }
+
     let mut output = egui::TextEdit::multiline(body)
         .id(editor_id)
         .frame(egui::Frame::NONE)
@@ -920,6 +1161,22 @@ pub fn render_markdown_editor_chunk(
         .unwrap_or((0, 0));
 
     if output.response.has_focus() {
+        let caret_local = output
+            .state
+            .cursor
+            .char_range()
+            .map(|r| r.primary.index.0)
+            .unwrap_or(0);
+        set_global_cursor_char(ui.ctx(), doc_editor_id, chunk_char_offset + caret_local);
+        if is_chunked {
+            let line_h = (prefs.font_size * 1.4).max(14.0);
+            let total_h = output.galley.size().y.max(line_h);
+            let at_edges = output.state.cursor.char_range().map_or((false, false), |cr| {
+                let r = output.galley.pos_from_cursor(cr.primary);
+                (r.min.y <= line_h * 0.6, r.max.y >= total_h - line_h * 0.6)
+            });
+            ui.data_mut(|d| d.insert_temp(editor_id.with("chunk_edges"), at_edges));
+        }
         if sel_a_ctx < sel_b_ctx {
             ui.data_mut(|d| d.insert_temp(last_sel_id, (sel_a_ctx, sel_b_ctx)));
         } else if !ui.ctx().input(|i| i.pointer.any_down()) && !had_toolbar_action {
@@ -989,18 +1246,18 @@ pub fn render_markdown_editor_chunk(
                                     (InlineFmt::Italic, "I", "Курсив (Ctrl+I)"),
                                     (InlineFmt::Code, "</>", "Код (Ctrl+E)"),
                                     (InlineFmt::WikiLink, "[[]]", "Ссылка [[…]]"),
-                                    (InlineFmt::Task, "☐", "Задача"),
+                                    (InlineFmt::Task, "[ ]", "Задача"),
                                 ],
                                 Lang::En => [
                                     (InlineFmt::Bold, "B", "Bold (Ctrl+B)"),
                                     (InlineFmt::Italic, "I", "Italic (Ctrl+I)"),
                                     (InlineFmt::Code, "</>", "Code (Ctrl+E)"),
                                     (InlineFmt::WikiLink, "[[]]", "Wikilink [[…]]"),
-                                    (InlineFmt::Task, "☐", "Task"),
+                                    (InlineFmt::Task, "[ ]", "Task"),
                                 ],
                             };
                             for (fmt, label, tip) in items {
-                                let is_mono = matches!(fmt, InlineFmt::Code | InlineFmt::WikiLink);
+                                let is_mono = matches!(fmt, InlineFmt::Code | InlineFmt::WikiLink | InlineFmt::Task);
                                 let font = if is_mono {
                                     FontId::monospace(11.5)
                                 } else if matches!(fmt, InlineFmt::Bold) {
@@ -1048,8 +1305,8 @@ pub fn render_markdown_editor_chunk(
         .char_range()
         .map(|r| r.primary.index.0);
     let spell_ctx_id = editor_id.with("spell_ctx_word");
-    let spell_alt_id = editor_id.with("spell_alt_popup");
     let mut misspelled_rects: Vec<(SpellWordSpan, Vec<Rect>)> = Vec::new();
+    let mut all_misspelled: Option<std::sync::Arc<Vec<SpellWordSpan>>> = None;
     let editor_focused_now = output.response.has_focus() || ui.ctx().memory(|m| m.has_focus(editor_id));
 
     if !is_drag_selecting && prefs.spellcheck && spellchecker.is_ready() {
@@ -1116,6 +1373,7 @@ pub fn render_markdown_editor_chunk(
             }
             misspelled_rects.push((sp.clone(), rects));
         }
+        all_misspelled = Some(misspelled);
     }
 
     if !ui.ctx().input(|i| i.pointer.any_down()) {
@@ -1153,18 +1411,31 @@ pub fn render_markdown_editor_chunk(
         });
     }
 
-    let alt_enter = editor_focused_now
+    let jump_next_spell = editor_focused_now
         && ui.ctx().input_mut(|i| {
-            i.modifiers.alt
+            !i.modifiers.ctrl
                 && !i.modifiers.command
-                && i.consume_key(egui::Modifiers::ALT, egui::Key::Enter)
+                && !i.modifiers.alt
+                && !i.modifiers.shift
+                && i.consume_key(egui::Modifiers::NONE, egui::Key::F8)
         });
-    if alt_enter {
-        if let Some(c) = caret_char {
-            if let Some((sp, rects)) = misspelled_rects
-                .iter()
-                .find(|(sp, _)| c >= sp.char_start && c <= sp.char_end)
-            {
+    if jump_next_spell {
+        if let Some(ref list) = all_misspelled {
+            let cur = caret_char.unwrap_or(0);
+            if let Some(idx) = next_misspelled_span_index(list, cur) {
+                let sp = &list[idx];
+                let mut st = egui::TextEdit::load_state(ui.ctx(), editor_id).unwrap_or_default();
+                st.cursor.set_char_range(Some(egui::text::CCursorRange::two(
+                    egui::text::CCursor::new(sp.char_start),
+                    egui::text::CCursor::new(sp.char_end),
+                )));
+                st.store(ui.ctx(), editor_id);
+                ui.memory_mut(|m| m.request_focus(editor_id));
+                let rects =
+                    word_galley_rects(&output.galley, output.galley_pos, sp.char_start, sp.char_end);
+                if let Some(r) = rects.first() {
+                    ui.scroll_to_rect(r.expand(24.0), None);
+                }
                 let sugs = spellchecker.suggest(&sp.word, 3);
                 let pos = rects
                     .first()
@@ -1173,20 +1444,98 @@ pub fn render_markdown_editor_chunk(
                 ui.data_mut(|d| {
                     d.insert_temp(
                         spell_alt_id,
-                        (pos, sp.char_start, sp.char_end, sp.word.clone(), sugs),
+                        SpellAltPopupState {
+                            pos,
+                            cs: sp.char_start,
+                            ce: sp.char_end,
+                            word: sp.word.clone(),
+                            sugs,
+                            selected: 0,
+                        },
                     );
                 });
             }
         }
     }
 
-    if let Some((popup_pos, cs, ce, word, sugs)) =
-        ui.data(|d| d.get_temp::<(Pos2, usize, usize, String, Vec<String>)>(spell_alt_id))
-    {
-        let mut close_alt = ui.ctx().input(|i| i.key_pressed(egui::Key::Escape));
+    let alt_enter = editor_focused_now
+        && ui.ctx().input_mut(|i| {
+            i.modifiers.alt
+                && !i.modifiers.command
+                && i.consume_key(egui::Modifiers::ALT, egui::Key::Enter)
+        });
+    if alt_enter {
+        let hit = misspelled_rects
+            .iter()
+            .find(|(sp, _)| {
+                (sp.char_start <= sel_b_ctx && sp.char_end >= sel_a_ctx)
+                    || caret_char.is_some_and(|c| c >= sp.char_start && c <= sp.char_end)
+            });
+        if let Some((sp, rects)) = hit {
+            let sugs = spellchecker.suggest(&sp.word, 3);
+            let pos = rects
+                .first()
+                .map(|r| pos2(r.left(), r.bottom() + 4.0))
+                .unwrap_or_else(|| output.response.rect.left_top() + vec2(12.0, 24.0));
+            ui.data_mut(|d| {
+                d.insert_temp(
+                    spell_alt_id,
+                    SpellAltPopupState {
+                        pos,
+                        cs: sp.char_start,
+                        ce: sp.char_end,
+                        word: sp.word.clone(),
+                        sugs,
+                        selected: 0,
+                    },
+                );
+            });
+        }
+    }
+
+    if let Some(mut st) = ui.data(|d| d.get_temp::<SpellAltPopupState>(spell_alt_id)) {
+        let total_rows = st.sugs.len() + 1;
+        if sp_up {
+            st.selected = step_popup_selection(st.selected, total_rows, -1);
+            ui.data_mut(|d| d.insert_temp(spell_alt_id, st.clone()));
+        } else if sp_down {
+            st.selected = step_popup_selection(st.selected, total_rows, 1);
+            ui.data_mut(|d| d.insert_temp(spell_alt_id, st.clone()));
+        }
+
+        let mut close_alt = sp_esc || ui.ctx().input(|i| i.key_pressed(egui::Key::Escape));
+        if let Some(digit_idx) = sp_digit {
+            if let Some(sug) = st.sugs.get(digit_idx) {
+                let snap = body.clone();
+                replace_char_span_in_body(ui, editor_id, body, st.cs, st.ce, sug);
+                if !is_chunked {
+                    undo_hist.checkpoint(&snap, st.cs);
+                    let nc = raw_state_selection_range(ui, editor_id, body).0;
+                    undo_hist.sync_after_mutation(body, nc);
+                }
+                changed = true;
+                close_alt = true;
+            }
+        } else if sp_enter || sp_tab {
+            if let Some(sug) = st.sugs.get(st.selected) {
+                let snap = body.clone();
+                replace_char_span_in_body(ui, editor_id, body, st.cs, st.ce, sug);
+                if !is_chunked {
+                    undo_hist.checkpoint(&snap, st.cs);
+                    let nc = raw_state_selection_range(ui, editor_id, body).0;
+                    undo_hist.sync_after_mutation(body, nc);
+                }
+                changed = true;
+                close_alt = true;
+            } else {
+                extra_action = Some(UiAction::AddWordToDictionary(st.word.clone()));
+                close_alt = true;
+            }
+        }
+
         let area_resp = egui::Area::new(spell_alt_id)
             .order(egui::Order::Foreground)
-            .fixed_pos(popup_pos)
+            .fixed_pos(st.pos)
             .show(ui.ctx(), |ui| {
                 egui::Frame::NONE
                     .fill(p.bg_elevated)
@@ -1195,25 +1544,34 @@ pub fn render_markdown_editor_chunk(
                     .shadow(p.shadow_floating)
                     .inner_margin(egui::Margin::same(6))
                     .show(ui, |ui| {
-                        ui.set_width(190.0);
-                        if sugs.is_empty() {
+                        ui.set_width(210.0);
+                        if st.sugs.is_empty() {
                             ui.label(
                                 egui::RichText::new(s.spell_no_suggestions)
                                     .font(font_body(12.0))
                                     .color(p.text_muted),
                             );
                         } else {
-                            for sug in &sugs {
+                            for (idx, sug) in st.sugs.iter().enumerate() {
+                                let label = format!("{}. {sug}", idx + 1);
                                 if crate::ui::components::context_menu_row(
                                     ui,
                                     p,
                                     Icon::Check,
-                                    sug,
-                                    false,
+                                    &label,
+                                    st.selected == idx,
                                 )
                                 .clicked()
                                 {
-                                    replace_char_span_in_body(ui, editor_id, body, cs, ce, sug);
+                                    let snap = body.clone();
+                                    replace_char_span_in_body(
+                                        ui, editor_id, body, st.cs, st.ce, sug,
+                                    );
+                                    if !is_chunked {
+                                        undo_hist.checkpoint(&snap, st.cs);
+                                        let nc = raw_state_selection_range(ui, editor_id, body).0;
+                                        undo_hist.sync_after_mutation(body, nc);
+                                    }
                                     changed = true;
                                     close_alt = true;
                                 }
@@ -1225,11 +1583,11 @@ pub fn render_markdown_editor_chunk(
                             p,
                             Icon::Plus,
                             s.spell_add_to_dict,
-                            false,
+                            st.selected == st.sugs.len(),
                         )
                         .clicked()
                         {
-                            extra_action = Some(UiAction::AddWordToDictionary(word.clone()));
+                            extra_action = Some(UiAction::AddWordToDictionary(st.word.clone()));
                             close_alt = true;
                         }
                     });
@@ -1244,8 +1602,9 @@ pub fn render_markdown_editor_chunk(
         }
         if close_alt {
             ui.data_mut(|d| {
-                d.remove::<(Pos2, usize, usize, String, Vec<String>)>(spell_alt_id);
+                d.remove::<SpellAltPopupState>(spell_alt_id);
             });
+            ui.memory_mut(|m| m.request_focus(editor_id));
         }
     }
 
@@ -1264,7 +1623,13 @@ pub fn render_markdown_editor_chunk(
                     if crate::ui::components::context_menu_row(ui, p, Icon::Check, sug, false)
                         .clicked()
                     {
+                        let snap = body.clone();
                         replace_char_span_in_body(ui, editor_id, body, cs, ce, sug);
+                        if !is_chunked {
+                            undo_hist.checkpoint(&snap, cs);
+                            let nc = raw_state_selection_range(ui, editor_id, body).0;
+                            undo_hist.sync_after_mutation(body, nc);
+                        }
                         changed = true;
                         ui.close();
                     }
@@ -1310,8 +1675,8 @@ pub fn render_markdown_editor_chunk(
             .clicked()
         {
             extra_action = Some(UiAction::ExtractSelectionToNote {
-                start_char: sel_a_ctx,
-                end_char: sel_b_ctx,
+                start_char: chunk_char_offset + sel_a_ctx,
+                end_char: chunk_char_offset + sel_b_ctx,
             });
             ui.close();
         }
@@ -1492,7 +1857,9 @@ pub fn render_markdown_editor_chunk(
     ui.data_mut(|d| d.insert_temp(popup_open_id, next_popup_open));
     let _ = resolved_titles;
 
-    ui.data_mut(|d| d.insert_temp(undo_hist_id, undo_hist));
+    if !is_chunked {
+        ui.data_mut(|d| d.insert_temp(undo_hist_id, undo_hist));
+    }
     (changed, extra_action)
 }
 
@@ -2642,6 +3009,63 @@ mod tests {
         let (reverted, rc) = h.undo(&next, 11).unwrap();
         assert_eq!(reverted, "заметка");
         assert_eq!(rc, 0);
+    }
+
+    #[test]
+    fn undo_history_reverts_image_insert_and_delete() {
+        let mut h = EditorUndoHistory::default();
+        let initial = "Привет\n\nМир".to_string();
+        h.sync_external(&initial, 6);
+
+        // Вставка картинки в середину (6-й символ)
+        h.checkpoint(&initial, 6);
+        let with_img = "Привет\n![img](assets/p.png)\n\nМир".to_string();
+        h.sync_after_mutation(&with_img, 27);
+
+        // Откат вставки картинки
+        let (u1, c1) = h.undo(&with_img, 27).unwrap();
+        assert_eq!(u1, initial);
+        assert_eq!(c1, 6);
+
+        // Повтор вставки картинки (Redo)
+        let (r1, rc1) = h.redo(&u1, c1).unwrap();
+        assert_eq!(r1, with_img);
+        assert_eq!(rc1, 27);
+
+        // Удаление картинки и откат удаления
+        h.checkpoint(&with_img, 27);
+        let deleted = "Привет\n\nМир".to_string();
+        h.sync_after_mutation(&deleted, 6);
+        let (u2, _) = h.undo(&deleted, 6).unwrap();
+        assert_eq!(u2, with_img);
+    }
+
+    #[test]
+    fn spell_popup_selection_and_next_error_wrap() {
+        assert_eq!(step_popup_selection(0, 4, -1), 3);
+        assert_eq!(step_popup_selection(3, 4, 1), 0);
+        assert_eq!(step_popup_selection(0, 0, 1), 0);
+
+        let spans = vec![
+            SpellWordSpan {
+                word: "ошипка".into(),
+                byte_start: 5,
+                byte_end: 17,
+                char_start: 5,
+                char_end: 11,
+            },
+            SpellWordSpan {
+                word: "словоо".into(),
+                byte_start: 26,
+                byte_end: 38,
+                char_start: 20,
+                char_end: 26,
+            },
+        ];
+        assert_eq!(next_misspelled_span_index(&spans, 0), Some(0));
+        assert_eq!(next_misspelled_span_index(&spans, 7), Some(1));
+        assert_eq!(next_misspelled_span_index(&spans, 25), Some(0));
+        assert_eq!(next_misspelled_span_index(&[], 0), None);
     }
 
     #[test]

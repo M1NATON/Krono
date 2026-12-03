@@ -203,41 +203,62 @@ impl KronoApp {
             egui::Id::unique("krono_md_editor_main")
         };
         let char_count = self.current_doc.body.chars().count();
-        let mut inserted = false;
+        let cursor_from_state = egui::TextEdit::load_state(ctx, editor_id)
+            .and_then(|s| s.cursor.char_range())
+            .map(|r| r.primary.index.0);
+        let char_pos = crate::ui::markdown_editor::get_global_cursor_char(ctx, editor_id)
+            .or(cursor_from_state)
+            .map(|c| c.min(char_count));
 
-        if let Some(mut state) = egui::TextEdit::load_state(ctx, editor_id) {
-            if let Some(range) = state.cursor.char_range() {
-                let char_pos = range.primary.index.0.min(char_count);
-                let byte_pos = self
-                    .current_doc
-                    .body
-                    .char_indices()
-                    .nth(char_pos)
-                    .map(|(b, _)| b)
-                    .unwrap_or(self.current_doc.body.len());
-                let need_lead = byte_pos > 0 && !self.current_doc.body[..byte_pos].ends_with('\n');
-                let need_trail = byte_pos < self.current_doc.body.len()
-                    && !self.current_doc.body[byte_pos..].starts_with('\n');
-                let mut to_insert = String::new();
-                if need_lead {
-                    to_insert.push('\n');
-                }
-                to_insert.push_str(snippet);
-                if need_trail {
-                    to_insert.push('\n');
-                }
-                self.current_doc.body.insert_str(byte_pos, &to_insert);
-                let new_char = char_pos + to_insert.chars().count();
+        if let Some(char_pos) = char_pos {
+            crate::ui::markdown_editor::record_doc_undo_checkpoint(
+                ctx,
+                editor_id,
+                &self.current_doc.body,
+                char_pos,
+            );
+            let byte_pos = self
+                .current_doc
+                .body
+                .char_indices()
+                .nth(char_pos)
+                .map(|(b, _)| b)
+                .unwrap_or(self.current_doc.body.len());
+            let need_lead = byte_pos > 0 && !self.current_doc.body[..byte_pos].ends_with('\n');
+            let need_trail = byte_pos < self.current_doc.body.len()
+                && !self.current_doc.body[byte_pos..].starts_with('\n');
+            let mut to_insert = String::new();
+            if need_lead {
+                to_insert.push('\n');
+            }
+            to_insert.push_str(snippet);
+            if need_trail {
+                to_insert.push('\n');
+            }
+            self.current_doc.body.insert_str(byte_pos, &to_insert);
+            let new_char = char_pos + to_insert.chars().count();
+            if let Some(mut state) = egui::TextEdit::load_state(ctx, editor_id) {
                 let cc = egui::text::CCursor::new(new_char);
                 state
                     .cursor
                     .set_char_range(Some(egui::text::CCursorRange::one(cc)));
                 state.store(ctx, editor_id);
-                inserted = true;
             }
-        }
-
-        if !inserted {
+            crate::ui::markdown_editor::sync_doc_undo_after_mutation(
+                ctx,
+                editor_id,
+                &self.current_doc.body,
+                new_char,
+            );
+            crate::ui::markdown_editor::set_global_cursor_char(ctx, editor_id, new_char);
+            ctx.data_mut(|d| d.insert_temp(editor_id.with("pending_restore_cursor"), new_char));
+        } else {
+            crate::ui::markdown_editor::record_doc_undo_checkpoint(
+                ctx,
+                editor_id,
+                &self.current_doc.body,
+                char_count,
+            );
             if !self.current_doc.body.is_empty() && !self.current_doc.body.ends_with('\n') {
                 self.current_doc.body.push('\n');
             }
@@ -246,6 +267,15 @@ impl KronoApp {
             }
             self.current_doc.body.push_str(snippet);
             self.current_doc.body.push('\n');
+            let new_char = self.current_doc.body.chars().count();
+            crate::ui::markdown_editor::sync_doc_undo_after_mutation(
+                ctx,
+                editor_id,
+                &self.current_doc.body,
+                new_char,
+            );
+            crate::ui::markdown_editor::set_global_cursor_char(ctx, editor_id, new_char);
+            ctx.data_mut(|d| d.insert_temp(editor_id.with("pending_restore_cursor"), new_char));
         }
         self.save_current_note();
         ctx.request_repaint();

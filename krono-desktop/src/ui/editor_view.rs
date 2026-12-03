@@ -12,7 +12,11 @@ use crate::ui::live_table::{
     reassemble_chunk, remove_table_range, render_live_image, render_live_table, split_body_segments,
     strip_chunk_separators, BodySegment, LiveTableOutcome,
 };
-use crate::ui::markdown_editor::{render_markdown_editor, render_markdown_editor_chunk};
+use crate::ui::markdown_editor::{
+    get_global_cursor_char, record_doc_typing, record_doc_undo_checkpoint, render_markdown_editor,
+    render_markdown_editor_chunk_ex, set_global_cursor_char, sync_doc_undo_after_mutation,
+    sync_doc_undo_external, try_doc_undo_redo, ChunkContext,
+};
 use crate::ui::markdown_preview::{
     render_markdown_preview, resolve_embedded_board, EmbeddedNoteData, PreviewAction,
 };
@@ -290,11 +294,114 @@ pub fn render_editor_view(
                             };
                             let fb = *focus_body;
                             *focus_body = false;
+
+                            let cur_global_before = get_global_cursor_char(ui.ctx(), ed_id)
+                                .unwrap_or_else(|| doc.body.chars().count());
+                            sync_doc_undo_external(ui.ctx(), ed_id, doc.body, cur_global_before);
+
+                            let active_chunks_id = ed_id.with("active_chunk_ids");
+                            let restore_cursor_id = ed_id.with("pending_restore_cursor");
+                            let nav_req_id = ed_id.with("chunk_nav_req");
+
+                            let pre_segments = split_body_segments(doc.body);
+                            let pre_has_live = pre_segments
+                                .iter()
+                                .any(|seg| !matches!(seg, BodySegment::Text { .. }));
+                            if pre_has_live {
+                                let focused_id = ui.ctx().memory(|m| m.focused());
+                                let prev_chunk_ids = ui
+                                    .data(|d| d.get_temp::<Vec<egui::Id>>(active_chunks_id))
+                                    .unwrap_or_default();
+                                let allow_doc_undo = focused_id
+                                    .is_none_or(|fid| fid == ed_id || prev_chunk_ids.contains(&fid));
+                                if allow_doc_undo {
+                                    let mut doc_undo_dir: i8 = 0;
+                                    ui.input_mut(|i| {
+                                        let mut has_undo = false;
+                                        let mut has_redo = false;
+                                        for ev in &i.events {
+                                            if let egui::Event::Key {
+                                                key,
+                                                physical_key,
+                                                pressed: true,
+                                                modifiers,
+                                                ..
+                                            } = ev
+                                            {
+                                                let eff = physical_key.unwrap_or(*key);
+                                                let cmd = modifiers.ctrl || modifiers.command;
+                                                if cmd && !modifiers.alt && !modifiers.shift {
+                                                    if eff == egui::Key::Z {
+                                                        has_undo = true;
+                                                    } else if eff == egui::Key::Y {
+                                                        has_redo = true;
+                                                    }
+                                                } else if cmd
+                                                    && modifiers.shift
+                                                    && !modifiers.alt
+                                                    && eff == egui::Key::Z
+                                                {
+                                                    has_redo = true;
+                                                }
+                                            }
+                                        }
+                                        let key_is = |ev: &egui::Event, target: egui::Key| -> bool {
+                                            matches!(
+                                                ev,
+                                                egui::Event::Key { key, physical_key, pressed: true, .. }
+                                                    if *key == target || *physical_key == Some(target)
+                                            )
+                                        };
+                                        if has_undo {
+                                            i.events.retain(|ev| {
+                                                !key_is(ev, egui::Key::Z)
+                                                    && !matches!(ev, egui::Event::Text(t) if t == "\u{1a}")
+                                            });
+                                            doc_undo_dir = -1;
+                                        } else if has_redo {
+                                            i.events.retain(|ev| {
+                                                !key_is(ev, egui::Key::Z)
+                                                    && !key_is(ev, egui::Key::Y)
+                                                    && !matches!(ev, egui::Event::Text(t) if t == "\u{19}")
+                                            });
+                                            doc_undo_dir = 1;
+                                        }
+                                    });
+                                    if doc_undo_dir != 0 {
+                                        if let Some(restored_c) = try_doc_undo_redo(
+                                            ui.ctx(),
+                                            ed_id,
+                                            doc.body,
+                                            cur_global_before,
+                                            doc_undo_dir > 0,
+                                        ) {
+                                            actions.push(UiAction::MarkDirty);
+                                            set_global_cursor_char(ui.ctx(), ed_id, restored_c);
+                                            ui.data_mut(|d| d.insert_temp(restore_cursor_id, restored_c));
+                                            ui.ctx().request_repaint();
+                                        }
+                                    }
+                                }
+                            }
+
                             let segments = split_body_segments(doc.body);
                             let has_live_blocks = segments
                                 .iter()
                                 .any(|seg| !matches!(seg, BodySegment::Text { .. }));
                             if !has_live_blocks {
+                                if let Some(restored_c) =
+                                    ui.data(|d| d.get_temp::<usize>(restore_cursor_id))
+                                {
+                                    ui.data_mut(|d| d.remove::<usize>(restore_cursor_id));
+                                    let clamped = restored_c.min(doc.body.chars().count());
+                                    let mut st = egui::TextEdit::load_state(ui.ctx(), ed_id)
+                                        .unwrap_or_default();
+                                    st.cursor.set_char_range(Some(egui::text::CCursorRange::one(
+                                        egui::text::CCursor::new(clamped),
+                                    )));
+                                    st.store(ui.ctx(), ed_id);
+                                    ui.memory_mut(|m| m.request_focus(ed_id));
+                                }
                                 let (changed, extra) = render_markdown_editor(
                                     ui,
                                     p,
@@ -319,12 +426,19 @@ pub fn render_editor_view(
                                     actions.push(act);
                                 }
                             } else {
-                                let mut pending_body_patch: Option<(usize, usize, String)> = None;
+                                let mut pending_body_patch: Option<(usize, usize, String, bool)> = None;
                                 let mut pending_table_delete: Option<(usize, usize)> = None;
                                 let mut text_chunk_idx = 0usize;
                                 let mut table_idx = 0usize;
                                 let mut image_idx = 0usize;
                                 let total_segments = segments.len();
+                                let total_text_chunks = segments
+                                    .iter()
+                                    .filter(|s| matches!(s, BodySegment::Text { .. }))
+                                    .count();
+                                let mut chunk_ids_this_frame = Vec::with_capacity(total_text_chunks);
+                                let pending_restore = ui.data(|d| d.get_temp::<usize>(restore_cursor_id));
+                                let pending_nav = ui.data(|d| d.get_temp::<(usize, bool)>(nav_req_id));
                                 for (seg_idx, seg) in segments.into_iter().enumerate() {
                                     match seg {
                                         BodySegment::Text { start, end } => {
@@ -336,15 +450,67 @@ pub fn render_editor_view(
                                                     after_table,
                                                     before_table,
                                                 );
+                                            let chunk_char_offset = doc.body
+                                                [..start + leading_sep.len()]
+                                                .chars()
+                                                .count();
+                                            let editable_chars = editable.chars().count();
                                             let mut chunk = editable.to_string();
                                             let mut chunk_prefs = prefs;
                                             if text_chunk_idx > 0 {
                                                 chunk_prefs.md_show_toolbar = false;
                                             }
                                             let is_last_seg = seg_idx + 1 == total_segments;
+                                            let is_last_text_chunk =
+                                                text_chunk_idx + 1 == total_text_chunks;
                                             let chunk_ed_id = ed_id.with(("live_chunk", text_chunk_idx));
+                                            chunk_ids_this_frame.push(chunk_ed_id);
+                                            if let Some(rc) = pending_restore {
+                                                let in_range = rc >= chunk_char_offset
+                                                    && (rc <= chunk_char_offset + editable_chars
+                                                        || is_last_text_chunk);
+                                                if in_range {
+                                                    let local_c = rc
+                                                        .saturating_sub(chunk_char_offset)
+                                                        .min(editable_chars);
+                                                    let mut st = egui::TextEdit::load_state(
+                                                        ui.ctx(),
+                                                        chunk_ed_id,
+                                                    )
+                                                    .unwrap_or_default();
+                                                    st.cursor.set_char_range(Some(
+                                                        egui::text::CCursorRange::one(
+                                                            egui::text::CCursor::new(local_c),
+                                                        ),
+                                                    ));
+                                                    st.store(ui.ctx(), chunk_ed_id);
+                                                    ui.memory_mut(|m| m.request_focus(chunk_ed_id));
+                                                    ui.data_mut(|d| {
+                                                        d.remove::<usize>(restore_cursor_id)
+                                                    });
+                                                }
+                                            } else if let Some((target_idx, to_end)) = pending_nav {
+                                                if target_idx == text_chunk_idx {
+                                                    let local_c = if to_end { editable_chars } else { 0 };
+                                                    let mut st = egui::TextEdit::load_state(
+                                                        ui.ctx(),
+                                                        chunk_ed_id,
+                                                    )
+                                                    .unwrap_or_default();
+                                                    st.cursor.set_char_range(Some(
+                                                        egui::text::CCursorRange::one(
+                                                            egui::text::CCursor::new(local_c),
+                                                        ),
+                                                    ));
+                                                    st.store(ui.ctx(), chunk_ed_id);
+                                                    ui.memory_mut(|m| m.request_focus(chunk_ed_id));
+                                                    ui.data_mut(|d| {
+                                                        d.remove::<(usize, bool)>(nav_req_id)
+                                                    });
+                                                }
+                                            }
                                             let chunk_focus = fb && text_chunk_idx == 0;
-                                            let (changed, extra) = render_markdown_editor_chunk(
+                                            let (changed, extra) = render_markdown_editor_chunk_ex(
                                                 ui,
                                                 p,
                                                 lang,
@@ -359,6 +525,13 @@ pub fn render_editor_view(
                                                 spellchecker,
                                                 is_last_seg,
                                                 if is_last_seg { 4 } else { 1 },
+                                                Some(ChunkContext {
+                                                    doc_editor_id: ed_id,
+                                                    chunk_char_offset,
+                                                    is_chunked: true,
+                                                    chunk_idx: text_chunk_idx,
+                                                    chunk_count: total_text_chunks,
+                                                }),
                                             );
                                             if changed
                                                 && pending_body_patch.is_none()
@@ -371,7 +544,8 @@ pub fn render_editor_view(
                                                     after_table,
                                                     before_table,
                                                 );
-                                                pending_body_patch = Some((start, end, replacement));
+                                                pending_body_patch =
+                                                    Some((start, end, replacement, true));
                                             }
                                             if let Some(act) = extra {
                                                 actions.push(act);
@@ -400,7 +574,8 @@ pub fn render_editor_view(
                                                     if pending_body_patch.is_none()
                                                         && pending_table_delete.is_none() =>
                                                 {
-                                                    pending_body_patch = Some((start, end, new_md));
+                                                    pending_body_patch =
+                                                        Some((start, end, new_md, false));
                                                 }
                                                 Some(LiveTableOutcome::Delete)
                                                     if pending_body_patch.is_none()
@@ -445,7 +620,8 @@ pub fn render_editor_view(
                                                     if pending_body_patch.is_none()
                                                         && pending_table_delete.is_none() =>
                                                 {
-                                                    pending_body_patch = Some((start, end, new_md));
+                                                    pending_body_patch =
+                                                        Some((start, end, new_md, false));
                                                 }
                                                 Some(LiveTableOutcome::Delete)
                                                     if pending_body_patch.is_none()
@@ -464,13 +640,62 @@ pub fn render_editor_view(
                                         }
                                     }
                                 }
+                                ui.data_mut(|d| d.insert_temp(active_chunks_id, chunk_ids_this_frame));
                                 if let Some((start, end)) = pending_table_delete {
+                                    let prev_body = doc.body.clone();
+                                    record_doc_undo_checkpoint(
+                                        ui.ctx(),
+                                        ed_id,
+                                        &prev_body,
+                                        cur_global_before,
+                                    );
                                     *doc.body = remove_table_range(doc.body, start, end);
+                                    let next_cur = doc.body[..start.min(doc.body.len())]
+                                        .chars()
+                                        .count();
+                                    sync_doc_undo_after_mutation(
+                                        ui.ctx(),
+                                        ed_id,
+                                        doc.body,
+                                        next_cur,
+                                    );
+                                    set_global_cursor_char(ui.ctx(), ed_id, next_cur);
+                                    ui.data_mut(|d| d.insert_temp(restore_cursor_id, next_cur));
                                     actions.push(UiAction::MarkDirty);
                                     ui.ctx().request_repaint();
-                                } else if let Some((start, end, replacement)) = pending_body_patch {
+                                } else if let Some((start, end, replacement, is_text_chunk)) =
+                                    pending_body_patch
+                                {
                                     if start <= end && end <= doc.body.len() {
+                                        let prev_body = doc.body.clone();
+                                        let next_cur = get_global_cursor_char(ui.ctx(), ed_id)
+                                            .unwrap_or(cur_global_before);
+                                        if !is_text_chunk {
+                                            record_doc_undo_checkpoint(
+                                                ui.ctx(),
+                                                ed_id,
+                                                &prev_body,
+                                                cur_global_before,
+                                            );
+                                        }
                                         doc.body.replace_range(start..end, &replacement);
+                                        if is_text_chunk {
+                                            record_doc_typing(
+                                                ui.ctx(),
+                                                ed_id,
+                                                &prev_body,
+                                                doc.body,
+                                                cur_global_before,
+                                                next_cur,
+                                            );
+                                        } else {
+                                            sync_doc_undo_after_mutation(
+                                                ui.ctx(),
+                                                ed_id,
+                                                doc.body,
+                                                cur_global_before,
+                                            );
+                                        }
                                         actions.push(UiAction::MarkDirty);
                                         ui.ctx().request_repaint();
                                     }

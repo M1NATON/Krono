@@ -325,6 +325,19 @@ pub fn encode_rgba_to_png(width: usize, height: usize, rgba: &[u8]) -> Result<Ve
     Ok(buf.into_inner())
 }
 
+pub fn copy_image_to_clipboard(vault_dir: &Path, rel_path: &str) -> Result<(), String> {
+    let full_path = full_vault_path(vault_dir, rel_path)?;
+    let img = image::open(&full_path).map_err(|e| e.to_string())?.to_rgba8();
+    let (w, h) = img.dimensions();
+    let mut cb = arboard::Clipboard::new().map_err(|e| e.to_string())?;
+    cb.set_image(arboard::ImageData {
+        width: w as usize,
+        height: h as usize,
+        bytes: std::borrow::Cow::Owned(img.into_raw()),
+    })
+    .map_err(|e| e.to_string())
+}
+
 pub fn render_image_lightbox(
     ctx: &egui::Context,
     p: &ThemePalette,
@@ -346,7 +359,7 @@ pub fn render_image_lightbox(
     let tex_info = cache.get_or_load(ctx, vault_dir, &rel_path);
 
     egui::Area::new(egui::Id::unique("krono_image_lightbox_backdrop"))
-        .order(egui::Order::Foreground)
+        .order(egui::Order::Middle)
         .fixed_pos(screen.min)
         .show(ctx, |ui| {
             let resp = ui.allocate_response(screen.size(), Sense::click());
@@ -409,6 +422,27 @@ pub fn render_image_lightbox(
                             img_rect,
                             CornerRadius::same(6),
                             Stroke::new(1.0_f32, p.border_hairline), egui::StrokeKind::Inside);
+                        let is_ru = matches!(lang, Lang::Ru);
+                        img_resp.context_menu(|ui| {
+                            if ui
+                                .button(if is_ru {
+                                    "Скопировать изображение"
+                                } else {
+                                    "Copy image"
+                                })
+                                .clicked()
+                            {
+                                let _ = copy_image_to_clipboard(vault_dir, &rel_path);
+                                ui.close();
+                            }
+                            if ui
+                                .button(if is_ru { "Закрыть" } else { "Close" })
+                                .clicked()
+                            {
+                                *open_path = None;
+                                ui.close();
+                            }
+                        });
                         if img_resp.on_hover_cursor(CursorIcon::ZoomOut).clicked() {
                             *open_path = None;
                         }

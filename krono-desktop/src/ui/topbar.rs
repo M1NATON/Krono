@@ -72,39 +72,44 @@ pub fn render_topbar(
             let screen_w = ctx.viewport_rect().width();
             let compact = layout == LayoutClass::Compact;
             let show_sidebar_btn = !sidebar_open || compact;
-            let show_folder_crumb = !compact && screen_w >= 760.0;
             let active_dirty = match view_mode {
                 ViewMode::Collection => doc.collection_dirty && doc.active_collection_path.is_some(),
                 ViewMode::Canvas => doc.canvas_dirty && doc.active_canvas_path.is_some(),
                 ViewMode::Editor => doc.note_dirty && doc.selected_note_path.is_some(),
                 _ => false,
             };
-            let show_unsaved_pill = active_dirty && screen_w >= 760.0;
-
+            let compact_sync = compact || screen_w < 1180.0;
+            let sync_w = if compact_sync {
+                34.0
+            } else if sync.configured && sync.pending_changes > 0 {
+                128.0
+            } else {
+                104.0
+            };
             let right_reserve = match view_mode {
                 ViewMode::Editor => {
-                    let base = 28.0 + 110.0 + 24.0 + 64.0;
-                    let save_w = if active_dirty { 82.0 } else { 0.0 };
+                    let base = 104.0 + sync_w + 24.0;
+                    let save_w = if active_dirty { 92.0 } else { 0.0 };
                     let mode_w = if doc.selected_note_path.is_some() {
-                        if layout.is_desktop() { 228.0 } else { 148.0 }
+                        if layout.is_desktop() { 256.0 } else { 168.0 }
                     } else {
                         0.0
                     };
                     base + save_w + mode_w
                 }
                 ViewMode::Collection => {
-                    let base = 110.0 + 24.0 + 32.0;
-                    let save_w = if active_dirty { 82.0 } else { 0.0 };
-                    base + save_w + 158.0
+                    let base = 36.0 + sync_w + 24.0;
+                    let save_w = if active_dirty { 92.0 } else { 0.0 };
+                    base + save_w + 184.0
                 }
                 ViewMode::Canvas => {
-                    let base = 110.0 + 24.0;
-                    let save_w = if active_dirty { 82.0 } else { 0.0 };
-                    base + save_w
+                    let save_w = if active_dirty { 92.0 } else { 0.0 };
+                    sync_w + 24.0 + save_w
                 }
-                _ => 126.0,
+                _ => sync_w + 24.0,
             };
             let left_max_w = (ui.available_width() - right_reserve).max(90.0);
+            let show_folder_crumb = !compact && screen_w >= 840.0 && left_max_w >= 240.0;
 
             ui.horizontal_centered(|ui| {
                 ui.allocate_ui_with_layout(
@@ -112,6 +117,8 @@ pub fn render_topbar(
                     Layout::left_to_right(Align::Center),
                     |ui| {
                         ui.set_max_width(left_max_w);
+                        let clip = ui.max_rect().intersect(ui.clip_rect());
+                        ui.set_clip_rect(clip);
                         if show_sidebar_btn {
                             if icon_button(
                                 ui,
@@ -180,9 +187,11 @@ pub fn render_topbar(
                                         )
                                         .truncate(),
                                     );
-                                    if show_unsaved_pill {
-                                        ui.add_space(4.0);
-                                        render_unsaved_pill(ui, p, s.unsaved_label);
+                                    if active_dirty {
+                                        ui.add_space(6.0);
+                                        let (dr, dresp) = ui.allocate_exact_size(vec2(6.0, 12.0), Sense::hover());
+                                        paint_badge_dot(ui.painter(), dr.center(), p.warning);
+                                        dresp.on_hover_text(s.unsaved_label);
                                     }
                                 } else {
                                     ui.label(
@@ -226,9 +235,11 @@ pub fn render_topbar(
                                         )
                                         .truncate(),
                                     );
-                                    if show_unsaved_pill {
-                                        ui.add_space(4.0);
-                                        render_unsaved_pill(ui, p, s.unsaved_label);
+                                    if active_dirty {
+                                        ui.add_space(6.0);
+                                        let (dr, dresp) = ui.allocate_exact_size(vec2(6.0, 12.0), Sense::hover());
+                                        paint_badge_dot(ui.painter(), dr.center(), p.warning);
+                                        dresp.on_hover_text(s.unsaved_label);
                                     }
                                 }
                             }
@@ -305,9 +316,11 @@ pub fn render_topbar(
                                         )
                                         .truncate(),
                                     );
-                                    if show_unsaved_pill {
-                                        ui.add_space(4.0);
-                                        render_unsaved_pill(ui, p, s.unsaved_label);
+                                    if active_dirty {
+                                        ui.add_space(6.0);
+                                        let (dr, dresp) = ui.allocate_exact_size(vec2(6.0, 12.0), Sense::hover());
+                                        paint_badge_dot(ui.painter(), dr.center(), p.warning);
+                                        dresp.on_hover_text(s.unsaved_label);
                                     }
                                 }
                             }
@@ -334,7 +347,7 @@ pub fn render_topbar(
 
                 // Right: Inspector Toggle + Sync + Save + View Mode control
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
+                    ui.spacing_mut().item_spacing.x = 6.0;
 
                     if view_mode == ViewMode::Editor {
                         if icon_button(
@@ -368,16 +381,28 @@ pub fn render_topbar(
                     } else {
                         s.sync_btn
                     };
-                    if ghost_sync_button(
-                        ui,
-                        p,
-                        sync_label,
-                        sync.busy,
-                        sync.angle,
-                        sync.configured,
-                    )
-                    .clicked()
-                    {
+                    let sync_clicked = if compact_sync {
+                        compact_sync_icon_button(
+                            ui,
+                            p,
+                            sync_label,
+                            sync.busy,
+                            sync.angle,
+                            sync.configured,
+                        )
+                        .clicked()
+                    } else {
+                        ghost_sync_button(
+                            ui,
+                            p,
+                            sync_label,
+                            sync.busy,
+                            sync.angle,
+                            sync.configured,
+                        )
+                        .clicked()
+                    };
+                    if sync_clicked {
                         if sync.configured {
                             actions.push(UiAction::SyncNow);
                         } else {
@@ -980,25 +1005,6 @@ fn render_mobile_topbar(
             }
         });
     });
-}
-
-fn render_unsaved_pill(ui: &mut egui::Ui, p: &ThemePalette, label: &str) {
-    egui::Frame::NONE
-        .fill(p.warning_soft)
-        .corner_radius(CornerRadius::same(10))
-        .inner_margin(Margin::symmetric(8, 2))
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 5.0;
-                let (dot_r, _) = ui.allocate_exact_size(vec2(7.0, 12.0), Sense::hover());
-                paint_badge_dot(ui.painter(), dot_r.center(), p.warning);
-                ui.label(
-                    egui::RichText::new(label)
-                        .font(font_body(11.0))
-                        .color(p.warning),
-                );
-            });
-        });
 }
 
 fn compact_save_button(ui: &mut egui::Ui, p: &ThemePalette, label: &str) -> egui::Response {

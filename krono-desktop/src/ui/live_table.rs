@@ -577,55 +577,69 @@ pub fn render_live_table(
 
     let mut replacement: Option<LiveTableOutcome> = None;
 
-    // Top compact bar right-aligned: delete table + toggle raw markdown view
+    // Top compact bar left-aligned: toggle raw markdown + delete table icon
     let mut delete_clicked = false;
     ui.horizontal(|ui| {
-        ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
-            let toggle_lbl = if state.raw_mode {
-                if is_ru { "Таблица" } else { "Table view" }
-            } else {
-                "</> MD"
-            };
-            let btn = ui.add(
-                egui::Button::new(
-                    egui::RichText::new(toggle_lbl)
-                        .font(font_medium(11.0))
-                        .color(p.text_muted),
-                )
-                .fill(p.bg_input)
-                .stroke(Stroke::new(1.0_f32, p.border_hairline))
-                .corner_radius(CornerRadius::same(5)),
-            );
-            if btn.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                state.raw_mode = !state.raw_mode;
-                if state.raw_mode {
-                    state.raw_buf = raw_slice.to_string();
-                    state.last_raw_hash = raw_hash;
-                    state.editing_cell = None;
-                }
+        ui.spacing_mut().item_spacing.x = 4.0;
+        let toggle_lbl = if state.raw_mode {
+            if is_ru { "Таблица" } else { "Table" }
+        } else {
+            "MD"
+        };
+        let toggle_tip = if state.raw_mode {
+            if is_ru { "Показать таблицу" } else { "Show table" }
+        } else if is_ru {
+            "Редактировать Markdown"
+        } else {
+            "Edit Markdown"
+        };
+        let btn = ui.add(
+            egui::Button::new(
+                egui::RichText::new(toggle_lbl)
+                    .font(font_mono(10.5))
+                    .color(with_alpha(p.text_muted, 0.85)),
+            )
+            .fill(Color32::TRANSPARENT)
+            .stroke(Stroke::NONE)
+            .corner_radius(CornerRadius::same(4))
+            .min_size(vec2(0.0, 20.0)),
+        );
+        if btn
+            .on_hover_cursor(CursorIcon::PointingHand)
+            .on_hover_text(toggle_tip)
+            .clicked()
+        {
+            state.raw_mode = !state.raw_mode;
+            if state.raw_mode {
+                state.raw_buf = raw_slice.to_string();
+                state.last_raw_hash = raw_hash;
+                state.editing_cell = None;
             }
+        }
 
-            let del_lbl = if is_ru { "Удалить" } else { "Delete" };
-            let del_tip = if is_ru { "Удалить таблицу" } else { "Delete table" };
-            let del_btn = ui.add(
-                egui::Button::new(
-                    egui::RichText::new(del_lbl)
-                        .font(font_medium(11.0))
-                        .color(p.text_muted),
-                )
-                .fill(p.bg_input)
-                .stroke(Stroke::new(1.0_f32, p.border_hairline))
-                .corner_radius(CornerRadius::same(5)),
-            );
-            if del_btn
-                .on_hover_cursor(CursorIcon::PointingHand)
-                .on_hover_text(del_tip)
-                .clicked()
-            {
-                delete_clicked = true;
-            }
-        });
+        let del_tip = if is_ru { "Удалить таблицу" } else { "Delete table" };
+        let (del_rect, del_resp) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::click());
+        if del_resp.hovered() {
+            ui.painter()
+                .rect_filled(del_rect, CornerRadius::same(4), with_alpha(p.danger, 0.14));
+        }
+        draw_icon(
+            ui.painter(),
+            del_rect.shrink(3.5),
+            Icon::Trash,
+            if del_resp.hovered() {
+                p.danger
+            } else {
+                with_alpha(p.text_muted, 0.72)
+            },
+        );
+        if del_resp
+            .on_hover_cursor(CursorIcon::PointingHand)
+            .on_hover_text(del_tip)
+            .clicked()
+        {
+            delete_clicked = true;
+        }
     });
     if delete_clicked {
         ui.ctx().data_mut(|d| d.remove::<LiveTableUiState>(table_id));
@@ -1150,51 +1164,65 @@ pub fn render_live_image(
     let mut delete_clicked = false;
 
     ui.horizontal(|ui| {
-        ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
-            let toggle_lbl = if state.raw_mode {
-                if is_ru { "Фото" } else { "Image" }
-            } else {
-                "</> MD"
-            };
-            let btn = ui.add(
-                egui::Button::new(
-                    egui::RichText::new(toggle_lbl)
-                        .font(font_medium(11.0))
-                        .color(p.text_muted),
-                )
-                .fill(p.bg_input)
-                .stroke(Stroke::new(1.0_f32, p.border_hairline))
-                .corner_radius(CornerRadius::same(5)),
-            );
-            if btn.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                state.raw_mode = !state.raw_mode;
-                if state.raw_mode {
-                    state.raw_buf = raw_slice.to_string();
-                    state.last_raw_hash = raw_hash;
-                }
+        ui.spacing_mut().item_spacing.x = 4.0;
+        let toggle_lbl = if state.raw_mode {
+            if is_ru { "Фото" } else { "Image" }
+        } else {
+            "MD"
+        };
+        let toggle_tip = if state.raw_mode {
+            if is_ru { "Показать изображение" } else { "Show image" }
+        } else if is_ru {
+            "Редактировать Markdown"
+        } else {
+            "Edit Markdown"
+        };
+        let btn = ui.add(
+            egui::Button::new(
+                egui::RichText::new(toggle_lbl)
+                    .font(font_mono(10.5))
+                    .color(with_alpha(p.text_muted, 0.85)),
+            )
+            .fill(Color32::TRANSPARENT)
+            .stroke(Stroke::NONE)
+            .corner_radius(CornerRadius::same(4))
+            .min_size(vec2(0.0, 20.0)),
+        );
+        if btn
+            .on_hover_cursor(CursorIcon::PointingHand)
+            .on_hover_text(toggle_tip)
+            .clicked()
+        {
+            state.raw_mode = !state.raw_mode;
+            if state.raw_mode {
+                state.raw_buf = raw_slice.to_string();
+                state.last_raw_hash = raw_hash;
             }
+        }
 
-            let del_lbl = if is_ru { "Удалить" } else { "Delete" };
-            let del_tip = if is_ru { "Удалить изображение" } else { "Delete image" };
-            let del_btn = ui.add(
-                egui::Button::new(
-                    egui::RichText::new(del_lbl)
-                        .font(font_medium(11.0))
-                        .color(p.text_muted),
-                )
-                .fill(p.bg_input)
-                .stroke(Stroke::new(1.0_f32, p.border_hairline))
-                .corner_radius(CornerRadius::same(5)),
-            );
-            if del_btn
-                .on_hover_cursor(CursorIcon::PointingHand)
-                .on_hover_text(del_tip)
-                .clicked()
-            {
-                delete_clicked = true;
-            }
-        });
+        let del_tip = if is_ru { "Удалить изображение" } else { "Delete image" };
+        let (del_rect, del_resp) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::click());
+        if del_resp.hovered() {
+            ui.painter()
+                .rect_filled(del_rect, CornerRadius::same(4), with_alpha(p.danger, 0.14));
+        }
+        draw_icon(
+            ui.painter(),
+            del_rect.shrink(3.5),
+            Icon::Trash,
+            if del_resp.hovered() {
+                p.danger
+            } else {
+                with_alpha(p.text_muted, 0.72)
+            },
+        );
+        if del_resp
+            .on_hover_cursor(CursorIcon::PointingHand)
+            .on_hover_text(del_tip)
+            .clicked()
+        {
+            delete_clicked = true;
+        }
     });
     if delete_clicked {
         ui.ctx().data_mut(|d| d.remove::<LiveImageUiState>(image_id));
@@ -1262,6 +1290,17 @@ pub fn render_live_image(
                 .clicked()
             {
                 open_lightbox = Some(path.to_string());
+                ui.close();
+            }
+            if ui
+                .button(if is_ru {
+                    "Скопировать изображение"
+                } else {
+                    "Copy image"
+                })
+                .clicked()
+            {
+                let _ = crate::ui::image_cache::copy_image_to_clipboard(vault_dir, path);
                 ui.close();
             }
             if ui

@@ -395,17 +395,27 @@ fn render_markdown_preview_inner(
                             &mut action,
                         );
                         if is_folded && hidden_counts[b_idx] > 0 {
+                            let tip = if matches!(lang, Lang::Ru) {
+                                format!("Показать скрытые блоки ({})", hidden_counts[b_idx])
+                            } else {
+                                format!("Show {} hidden blocks", hidden_counts[b_idx])
+                            };
                             let badge = ui.add(
                                 egui::Button::new(
-                                    egui::RichText::new(format!("⋯ +{}", hidden_counts[b_idx]))
-                                        .font(font_mono(10.5))
-                                        .color(p.text_muted),
+                                    egui::RichText::new(format!("· {}", hidden_counts[b_idx]))
+                                        .font(font_body(11.0))
+                                        .color(with_alpha(p.text_muted, 0.72)),
                                 )
-                                .fill(p.bg_hover)
+                                .fill(Color32::TRANSPARENT)
+                                .stroke(Stroke::NONE)
                                 .corner_radius(CornerRadius::same(4))
-                                .min_size(vec2(0.0, 18.0)),
+                                .min_size(vec2(0.0, 16.0)),
                             );
-                            if badge.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                            if badge
+                                .on_hover_cursor(CursorIcon::PointingHand)
+                                .on_hover_text(tip)
+                                .clicked()
+                            {
                                 toggle_fold = true;
                             }
                         }
@@ -948,6 +958,31 @@ fn render_markdown_preview_inner(
                         rect,
                         CornerRadius::same(8),
                         Stroke::new(1.0_f32, p.border_hairline), egui::StrokeKind::Inside);
+                    let is_ru = matches!(lang, Lang::Ru);
+                    resp.context_menu(|ui| {
+                        if ui
+                            .button(if is_ru {
+                                "Открыть полностью"
+                            } else {
+                                "Open full size"
+                            })
+                            .clicked()
+                        {
+                            action = Some(PreviewAction::OpenImage(path.clone()));
+                            ui.close();
+                        }
+                        if ui
+                            .button(if is_ru {
+                                "Скопировать изображение"
+                            } else {
+                                "Copy image"
+                            })
+                            .clicked()
+                        {
+                            let _ = crate::ui::image_cache::copy_image_to_clipboard(vault_dir, path);
+                            ui.close();
+                        }
+                    });
                     if resp.on_hover_cursor(CursorIcon::ZoomIn).clicked() {
                         action = Some(PreviewAction::OpenImage(path.clone()));
                     }
@@ -1934,6 +1969,7 @@ fn parse_blocks(body: &str) -> Vec<Block> {
     let mut task_counter = 0usize;
 
     let mut in_code_block = false;
+    let mut item_depth: usize = 0;
     let mut code_lang = String::new();
     let mut code_buf = String::new();
 
@@ -1978,9 +2014,21 @@ fn parse_blocks(body: &str) -> Vec<Block> {
                     current_spans.clear();
                 }
                 Tag::List(first) => {
+                    if in_item && (!current_spans.is_empty() || item_task.is_some()) {
+                        while matches!(current_spans.last(), Some(Span::LineBreak)) {
+                            current_spans.pop();
+                        }
+                        blocks.push(Block::ListItem {
+                            ordered_num: item_ordered_num.take(),
+                            task: item_task.take(),
+                            depth: list_stack.len().saturating_sub(1),
+                            spans: split_wikilink_spans(std::mem::take(&mut current_spans)),
+                        });
+                    }
                     list_stack.push(first);
                 }
                 Tag::Item => {
+                    item_depth += 1;
                     in_item = true;
                     item_task = None;
                     current_spans.clear();
@@ -2085,13 +2133,19 @@ fn parse_blocks(body: &str) -> Vec<Block> {
                     while matches!(current_spans.last(), Some(Span::LineBreak)) {
                         current_spans.pop();
                     }
-                    blocks.push(Block::ListItem {
-                        ordered_num: item_ordered_num.take(),
-                        task: item_task.take(),
-                        depth: list_stack.len().saturating_sub(1),
-                        spans: split_wikilink_spans(std::mem::take(&mut current_spans)),
-                    });
-                    in_item = false;
+                    if !current_spans.is_empty() || item_task.is_some() {
+                        blocks.push(Block::ListItem {
+                            ordered_num: item_ordered_num.take(),
+                            task: item_task.take(),
+                            depth: list_stack.len().saturating_sub(1),
+                            spans: split_wikilink_spans(std::mem::take(&mut current_spans)),
+                        });
+                    } else {
+                        item_ordered_num = None;
+                        item_task = None;
+                    }
+                    item_depth = item_depth.saturating_sub(1);
+                    in_item = item_depth > 0;
                 }
                 TagEnd::CodeBlock => {
                     in_code_block = false;
@@ -2483,5 +2537,40 @@ mod tests {
         let (hidden, counts) = compute_folded_block_mask(&levels, &folded);
         assert_eq!(hidden, vec![false, true, true, true, false, false]);
         assert_eq!(counts[0], 3);
+    }
+
+    #[test]
+    fn parses_nested_task_list_without_dropping_parent_item() {
+        type ListItemSummary = (Option<(usize, bool)>, usize, String);
+        let md = "- [ ] **Авторазметка** — родительский пункт\n  - Подпункт 1\n  - Подпункт 2\n- [x] Следующая задача\n";
+        let blocks = parse_blocks(md);
+        let items: Vec<ListItemSummary> = blocks
+            .iter()
+            .filter_map(|b| match b {
+                Block::ListItem {
+                    task, depth, spans, ..
+                } => {
+                    let txt: String = spans
+                        .iter()
+                        .filter_map(|sp| match sp {
+                            Span::Text { text, .. } => Some(text.as_str()),
+                            _ => None,
+                        })
+                        .collect();
+                    Some((*task, *depth, txt))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(items.len(), 4, "all 4 list items must be preserved: {items:?}");
+        assert_eq!(items[0].0, Some((0, false)));
+        assert_eq!(items[0].1, 0);
+        assert!(items[0].2.contains("Авторазметка"));
+        assert_eq!(items[1].0, None);
+        assert_eq!(items[1].1, 1);
+        assert!(items[1].2.contains("Подпункт 1"));
+        assert_eq!(items[2].1, 1);
+        assert_eq!(items[3].0, Some((1, true)));
+        assert_eq!(items[3].1, 0);
     }
 }

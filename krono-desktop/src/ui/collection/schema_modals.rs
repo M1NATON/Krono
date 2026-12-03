@@ -1,6 +1,6 @@
 use crate::i18n::{column_type_label, strings, Lang};
 use crate::ui::components::{
-    focus_once, hairline_h, icon_button, primary_button, reset_focus_gate,
+    focus_on_modal_open, hairline_h, icon_button, primary_button, reset_focus_gate,
     secondary_button, styled_text_input,
 };
 use crate::ui::icons::{draw_icon, Icon};
@@ -306,7 +306,7 @@ pub(super) fn render_add_field_modal(
                 false,
                 f32::INFINITY,
             );
-            focus_once(ui.ctx(), gate_id, true, r.id);
+            focus_on_modal_open(ui.ctx(), gate_id, r.id);
             ui.add_space(10.0);
             render_column_type_picker(ui, p, lang, 114.0, &mut state.new_field_type);
 

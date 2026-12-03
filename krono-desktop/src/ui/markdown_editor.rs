@@ -148,6 +148,59 @@ fn doc_undo_id(doc_editor_id: egui::Id) -> egui::Id {
     doc_editor_id.with("doc_undo_history")
 }
 
+#[derive(Clone, Default)]
+struct UndoHistRef(std::sync::Arc<std::sync::Mutex<EditorUndoHistory>>);
+
+impl UndoHistRef {
+    fn get_or_init(ctx: &egui::Context, id: egui::Id) -> Self {
+        if let Some(existing) = ctx.data(|d| d.get_temp::<Self>(id)) {
+            return existing;
+        }
+        let fresh = Self::default();
+        ctx.data_mut(|d| d.insert_temp(id, fresh.clone()));
+        fresh
+    }
+
+    fn sync_external(&self, body: &str, cursor: usize) {
+        if let Ok(mut h) = self.0.lock() {
+            h.sync_external(body, cursor);
+        }
+    }
+
+    fn checkpoint(&self, body: &str, cursor: usize) {
+        if let Ok(mut h) = self.0.lock() {
+            h.checkpoint(body, cursor);
+        }
+    }
+
+    fn sync_after_mutation(&self, body: &str, cursor: usize) {
+        if let Ok(mut h) = self.0.lock() {
+            h.sync_after_mutation(body, cursor);
+        }
+    }
+
+    fn record_typing(
+        &self,
+        prev_body: &str,
+        new_body: &str,
+        prev_cursor: usize,
+        new_cursor: usize,
+        now: Instant,
+    ) {
+        if let Ok(mut h) = self.0.lock() {
+            h.record_typing(prev_body, new_body, prev_cursor, new_cursor, now);
+        }
+    }
+
+    fn undo(&self, current_body: &str, current_cursor: usize) -> Option<(String, usize)> {
+        self.0.lock().ok()?.undo(current_body, current_cursor)
+    }
+
+    fn redo(&self, current_body: &str, current_cursor: usize) -> Option<(String, usize)> {
+        self.0.lock().ok()?.redo(current_body, current_cursor)
+    }
+}
+
 fn global_cursor_id(doc_editor_id: egui::Id) -> egui::Id {
     doc_editor_id.with("global_cursor_char")
 }
@@ -166,12 +219,7 @@ pub fn sync_doc_undo_external(
     body: &str,
     cursor_char: usize,
 ) {
-    let uid = doc_undo_id(doc_editor_id);
-    let mut h = ctx
-        .data(|d| d.get_temp::<EditorUndoHistory>(uid))
-        .unwrap_or_default();
-    h.sync_external(body, cursor_char);
-    ctx.data_mut(|d| d.insert_temp(uid, h));
+    UndoHistRef::get_or_init(ctx, doc_undo_id(doc_editor_id)).sync_external(body, cursor_char);
 }
 
 pub fn record_doc_undo_checkpoint(
@@ -180,12 +228,8 @@ pub fn record_doc_undo_checkpoint(
     prev_body: &str,
     prev_cursor_char: usize,
 ) {
-    let uid = doc_undo_id(doc_editor_id);
-    let mut h = ctx
-        .data(|d| d.get_temp::<EditorUndoHistory>(uid))
-        .unwrap_or_default();
-    h.checkpoint(prev_body, prev_cursor_char);
-    ctx.data_mut(|d| d.insert_temp(uid, h));
+    UndoHistRef::get_or_init(ctx, doc_undo_id(doc_editor_id))
+        .checkpoint(prev_body, prev_cursor_char);
 }
 
 pub fn sync_doc_undo_after_mutation(
@@ -194,12 +238,8 @@ pub fn sync_doc_undo_after_mutation(
     new_body: &str,
     new_cursor_char: usize,
 ) {
-    let uid = doc_undo_id(doc_editor_id);
-    let mut h = ctx
-        .data(|d| d.get_temp::<EditorUndoHistory>(uid))
-        .unwrap_or_default();
-    h.sync_after_mutation(new_body, new_cursor_char);
-    ctx.data_mut(|d| d.insert_temp(uid, h));
+    UndoHistRef::get_or_init(ctx, doc_undo_id(doc_editor_id))
+        .sync_after_mutation(new_body, new_cursor_char);
 }
 
 pub fn record_doc_typing(
@@ -210,18 +250,13 @@ pub fn record_doc_typing(
     prev_cursor_char: usize,
     new_cursor_char: usize,
 ) {
-    let uid = doc_undo_id(doc_editor_id);
-    let mut h = ctx
-        .data(|d| d.get_temp::<EditorUndoHistory>(uid))
-        .unwrap_or_default();
-    h.record_typing(
+    UndoHistRef::get_or_init(ctx, doc_undo_id(doc_editor_id)).record_typing(
         prev_body,
         new_body,
         prev_cursor_char,
         new_cursor_char,
         Instant::now(),
     );
-    ctx.data_mut(|d| d.insert_temp(uid, h));
 }
 
 pub fn try_doc_undo_redo(
@@ -231,16 +266,12 @@ pub fn try_doc_undo_redo(
     current_cursor_char: usize,
     redo: bool,
 ) -> Option<usize> {
-    let uid = doc_undo_id(doc_editor_id);
-    let mut h = ctx
-        .data(|d| d.get_temp::<EditorUndoHistory>(uid))
-        .unwrap_or_default();
+    let h = UndoHistRef::get_or_init(ctx, doc_undo_id(doc_editor_id));
     let res = if redo {
         h.redo(body, current_cursor_char)
     } else {
         h.undo(body, current_cursor_char)
     };
-    ctx.data_mut(|d| d.insert_temp(uid, h));
     if let Some((next_text, next_cursor)) = res {
         *body = next_text;
         Some(next_cursor.min(body.chars().count()))
@@ -277,6 +308,16 @@ fn next_misspelled_span_index(spans: &[SpellWordSpan], caret: usize) -> Option<u
         .or(Some(0))
 }
 
+fn prev_misspelled_span_index(spans: &[SpellWordSpan], caret: usize) -> Option<usize> {
+    if spans.is_empty() {
+        return None;
+    }
+    spans
+        .iter()
+        .rposition(|sp| sp.char_end < caret)
+        .or_else(|| Some(spans.len() - 1))
+}
+
 #[derive(Clone, Copy)]
 enum InlineFmt {
     Heading1,
@@ -292,6 +333,13 @@ enum InlineFmt {
     Table,
     WikiLink,
     TodayDate,
+}
+
+#[derive(Clone, Copy)]
+enum DeferredToolbarCmd {
+    Fmt(InlineFmt),
+    SmartCleanup,
+    ExtractSelection,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -396,9 +444,7 @@ pub fn render_markdown_editor_chunk_ex(
     let last_sel_id = editor_id.with("last_selection");
     let undo_hist_id = doc_undo_id(doc_editor_id);
 
-    let mut undo_hist = ui
-        .data(|d| d.get_temp::<EditorUndoHistory>(undo_hist_id))
-        .unwrap_or_default();
+    let undo_hist = UndoHistRef::get_or_init(ui.ctx(), undo_hist_id);
     let pre_cursor = raw_state_selection_range(ui, editor_id, body).0;
     if !is_chunked {
         undo_hist.sync_external(body, pre_cursor);
@@ -482,7 +528,7 @@ pub fn render_markdown_editor_chunk_ex(
                             egui::Key::B => shortcut_fmt = Some(InlineFmt::Bold),
                             egui::Key::I => shortcut_fmt = Some(InlineFmt::Italic),
                             egui::Key::E => shortcut_fmt = Some(InlineFmt::Code),
-                            egui::Key::K => shortcut_fmt = Some(InlineFmt::WikiLink),
+                            egui::Key::L => shortcut_fmt = Some(InlineFmt::WikiLink),
                             _ => {}
                         }
                     } else if cmd && modifiers.shift && !modifiers.alt {
@@ -557,7 +603,7 @@ pub fn render_markdown_editor_chunk_ex(
                     InlineFmt::Bold => egui::Key::B,
                     InlineFmt::Italic => egui::Key::I,
                     InlineFmt::Code => egui::Key::E,
-                    InlineFmt::WikiLink => egui::Key::K,
+                    InlineFmt::WikiLink => egui::Key::L,
                     InlineFmt::Task => egui::Key::L,
                     _ => egui::Key::B,
                 };
@@ -728,6 +774,7 @@ pub fn render_markdown_editor_chunk_ex(
 
     // Optional formatting toolbar
     let mut pending_fmt: Option<InlineFmt> = shortcut_fmt;
+    let mut toolbar_clicked = false;
     let mut request_extract_selection = false;
     if prefs.md_show_toolbar {
         ui.horizontal_wrapped(|ui| {
@@ -748,6 +795,7 @@ pub fn render_markdown_editor_chunk_ex(
             for &(icon, tip, fmt) in items {
                 if toolbar_icon_chip(ui, p, icon, None, tip, false).clicked() {
                     pending_fmt = Some(fmt);
+                    toolbar_clicked = true;
                 }
             }
             ui.add_space(4.0);
@@ -762,6 +810,7 @@ pub fn render_markdown_editor_chunk_ex(
             .clicked()
             {
                 pending_fmt = Some(InlineFmt::WikiLink);
+                toolbar_clicked = true;
             }
             if toolbar_icon_chip(
                 ui,
@@ -786,6 +835,7 @@ pub fn render_markdown_editor_chunk_ex(
             .clicked()
             {
                 pending_fmt = Some(InlineFmt::TodayDate);
+                toolbar_clicked = true;
             }
             if toolbar_icon_chip(
                 ui,
@@ -798,6 +848,7 @@ pub fn render_markdown_editor_chunk_ex(
             .clicked()
             {
                 run_smart_cleanup = true;
+                toolbar_clicked = true;
             }
             if toolbar_icon_chip(
                 ui,
@@ -810,6 +861,7 @@ pub fn render_markdown_editor_chunk_ex(
             .clicked()
             {
                 request_extract_selection = true;
+                toolbar_clicked = true;
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if icon_button(ui, p, Icon::CircleHelp, s.md_toolbar_help, false).clicked() {
@@ -818,6 +870,49 @@ pub fn render_markdown_editor_chunk_ex(
             });
         });
         ui.add_space(8.0);
+    }
+
+    let deferred_cmd_id = doc_editor_id.with("deferred_chunk_toolbar_cmd");
+    let active_chunk_idx_id = doc_editor_id.with("last_active_chunk_idx");
+    if is_chunked {
+        if let Some(cctx) = chunk_ctx {
+            if cctx.chunk_idx == 0 && toolbar_clicked {
+                let target_chunk = ui
+                    .data(|d| d.get_temp::<usize>(active_chunk_idx_id))
+                    .unwrap_or(0);
+                if target_chunk > 0 && target_chunk < cctx.chunk_count {
+                    let cmd = if let Some(fmt) = pending_fmt.take() {
+                        Some(DeferredToolbarCmd::Fmt(fmt))
+                    } else if run_smart_cleanup {
+                        run_smart_cleanup = false;
+                        Some(DeferredToolbarCmd::SmartCleanup)
+                    } else if request_extract_selection {
+                        request_extract_selection = false;
+                        Some(DeferredToolbarCmd::ExtractSelection)
+                    } else {
+                        None
+                    };
+                    if let Some(cmd) = cmd {
+                        ui.data_mut(|d| d.insert_temp(deferred_cmd_id, (target_chunk, cmd)));
+                    }
+                }
+            } else if cctx.chunk_idx > 0 {
+                if let Some((target_chunk, cmd)) =
+                    ui.data(|d| d.get_temp::<(usize, DeferredToolbarCmd)>(deferred_cmd_id))
+                {
+                    if target_chunk == cctx.chunk_idx {
+                        ui.data_mut(|d| {
+                            d.remove::<(usize, DeferredToolbarCmd)>(deferred_cmd_id)
+                        });
+                        match cmd {
+                            DeferredToolbarCmd::Fmt(fmt) => pending_fmt = Some(fmt),
+                            DeferredToolbarCmd::SmartCleanup => run_smart_cleanup = true,
+                            DeferredToolbarCmd::ExtractSelection => request_extract_selection = true,
+                        }
+                    }
+                }
+            }
+        }
     }
 
     if !did_undo_redo && run_smart_cleanup {
@@ -1007,7 +1102,14 @@ pub fn render_markdown_editor_chunk_ex(
         .show(ui);
     ui.visuals_mut().text_cursor = prev_cursor_vis;
 
-    if did_undo_redo || did_swap_lines || word_nav_dir != 0 || word_del_dir != 0 {
+    let scroll_to_caret = ui
+        .data(|d| d.get_temp::<bool>(editor_id.with("scroll_to_caret")))
+        .unwrap_or(false);
+    if scroll_to_caret {
+        ui.data_mut(|d| d.remove::<bool>(editor_id.with("scroll_to_caret")));
+    }
+    if did_undo_redo || did_swap_lines || word_nav_dir != 0 || word_del_dir != 0 || scroll_to_caret
+    {
         if let Some(cr) = output.state.cursor.char_range() {
             let caret_rect = output
                 .galley
@@ -1169,6 +1271,9 @@ pub fn render_markdown_editor_chunk_ex(
             .unwrap_or(0);
         set_global_cursor_char(ui.ctx(), doc_editor_id, chunk_char_offset + caret_local);
         if is_chunked {
+            if let Some(cctx) = chunk_ctx {
+                ui.data_mut(|d| d.insert_temp(active_chunk_idx_id, cctx.chunk_idx));
+            }
             let line_h = (prefs.font_size * 1.4).max(14.0);
             let total_h = output.galley.size().y.max(line_h);
             let at_edges = output.state.cursor.char_range().map_or((false, false), |cr| {
@@ -1184,13 +1289,35 @@ pub fn render_markdown_editor_chunk_ex(
         }
     }
 
-    // Floating Selection Mini-Toolbar (especially helpful in Zen Mode)
+    // Floating Selection Mini-Toolbar (mouse selection only, so keyboard Shift+Arrows stays unobstructed)
+    let sel_mouse_id = editor_id.with("sel_from_mouse");
+    let mut sel_from_mouse = ui
+        .data(|d| d.get_temp::<bool>(sel_mouse_id))
+        .unwrap_or(false);
+    if is_drag_selecting || output.response.double_clicked() || output.response.triple_clicked() {
+        sel_from_mouse = true;
+    } else if sel_a_ctx == sel_b_ctx
+        || output.response.changed()
+        || (output.response.has_focus()
+            && ui.ctx().input(|i| {
+                i.key_pressed(egui::Key::ArrowLeft)
+                    || i.key_pressed(egui::Key::ArrowRight)
+                    || i.key_pressed(egui::Key::ArrowUp)
+                    || i.key_pressed(egui::Key::ArrowDown)
+                    || ((i.modifiers.ctrl || i.modifiers.command) && i.key_pressed(egui::Key::A))
+            }))
+    {
+        sel_from_mouse = false;
+    }
+    ui.data_mut(|d| d.insert_temp(sel_mouse_id, sel_from_mouse));
+
     let mini_bar_rect_id = editor_id.with("sel_mini_toolbar_rect");
     let hovering_mini_bar = ui.ctx().pointer_hover_pos().is_some_and(|mp| {
         ui.data(|d| d.get_temp::<Rect>(mini_bar_rect_id))
             .is_some_and(|r| r.expand(8.0).contains(mp))
     });
     let active_sel = if (output.response.has_focus() || hovering_mini_bar)
+        && (sel_from_mouse || hovering_mini_bar)
         && !is_drag_selecting
         && !was_popup_open
     {
@@ -1376,6 +1503,68 @@ pub fn render_markdown_editor_chunk_ex(
         all_misspelled = Some(misspelled);
     }
 
+    if let Some((find_matches, active_find_idx, find_scroll_pending)) =
+        crate::ui::editor_view::active_in_note_find_matches(ui.ctx())
+    {
+        let find_clip = ui.clip_rect().intersect(output.response.rect);
+        let find_painter = ui.painter().with_clip_rect(find_clip);
+        let chunk_char_len = body.chars().count();
+        let chunk_end = chunk_char_offset + chunk_char_len;
+        let top_cc = output
+            .galley
+            .cursor_from_pos(vec2(0.0, (find_clip.top() - output.galley_pos.y - 24.0).max(0.0)));
+        let bot_cc = output.galley.cursor_from_pos(vec2(
+            output.galley.size().x,
+            (find_clip.bottom() - output.galley_pos.y + 24.0).max(0.0),
+        ));
+        let vis_start = top_cc.index.0;
+        let vis_end = bot_cc.index.0;
+
+        for (m_idx, &(ms, me)) in find_matches.iter().enumerate() {
+            if me <= chunk_char_offset || ms >= chunk_end {
+                continue;
+            }
+            let ls = ms.saturating_sub(chunk_char_offset);
+            let le = me.saturating_sub(chunk_char_offset).min(chunk_char_len);
+            if ls >= le {
+                continue;
+            }
+            let is_active = m_idx == active_find_idx;
+            if !is_active && (le < vis_start || ls > vis_end) {
+                continue;
+            }
+            let rects = word_galley_rects(&output.galley, output.galley_pos, ls, le);
+            for r in &rects {
+                let hl = r.expand2(vec2(1.5, 0.5));
+                if is_active {
+                    find_painter.rect_filled(
+                        hl,
+                        CornerRadius::same(3),
+                        with_alpha(p.warning, 0.34),
+                    );
+                    find_painter.rect_stroke(
+                        hl,
+                        CornerRadius::same(3),
+                        Stroke::new(1.2_f32, with_alpha(p.warning, 0.85)),
+                        egui::StrokeKind::Inside,
+                    );
+                } else {
+                    find_painter.rect_filled(
+                        hl,
+                        CornerRadius::same(3),
+                        with_alpha(p.accent, 0.22),
+                    );
+                }
+            }
+            if is_active && find_scroll_pending {
+                if let Some(first_r) = rects.first() {
+                    ui.scroll_to_rect(first_r.expand2(vec2(16.0, 48.0)), None);
+                }
+                crate::ui::editor_view::clear_in_note_find_scroll(ui.ctx());
+            }
+        }
+    }
+
     if !ui.ctx().input(|i| i.pointer.any_down()) {
         if let Some(hp) = output.response.hover_pos() {
             let cc = output.galley.cursor_from_pos(hp - output.galley_pos);
@@ -1411,85 +1600,102 @@ pub fn render_markdown_editor_chunk_ex(
         });
     }
 
-    let jump_next_spell = editor_focused_now
+    let quick_fix_next = editor_focused_now
         && ui.ctx().input_mut(|i| {
-            !i.modifiers.ctrl
-                && !i.modifiers.command
-                && !i.modifiers.alt
+            let cmd = i.modifiers.ctrl || i.modifiers.command;
+            cmd && !i.modifiers.alt
                 && !i.modifiers.shift
-                && i.consume_key(egui::Modifiers::NONE, egui::Key::F8)
+                && i.consume_key(
+                    egui::Modifiers {
+                        ctrl: i.modifiers.ctrl,
+                        command: i.modifiers.command,
+                        ..egui::Modifiers::NONE
+                    },
+                    egui::Key::Period,
+                )
         });
-    if jump_next_spell {
-        if let Some(ref list) = all_misspelled {
-            let cur = caret_char.unwrap_or(0);
-            if let Some(idx) = next_misspelled_span_index(list, cur) {
-                let sp = &list[idx];
-                let mut st = egui::TextEdit::load_state(ui.ctx(), editor_id).unwrap_or_default();
-                st.cursor.set_char_range(Some(egui::text::CCursorRange::two(
-                    egui::text::CCursor::new(sp.char_start),
-                    egui::text::CCursor::new(sp.char_end),
-                )));
-                st.store(ui.ctx(), editor_id);
-                ui.memory_mut(|m| m.request_focus(editor_id));
-                let rects =
-                    word_galley_rects(&output.galley, output.galley_pos, sp.char_start, sp.char_end);
-                if let Some(r) = rects.first() {
-                    ui.scroll_to_rect(r.expand(24.0), None);
-                }
-                let sugs = spellchecker.suggest(&sp.word, 3);
-                let pos = rects
-                    .first()
-                    .map(|r| pos2(r.left(), r.bottom() + 4.0))
-                    .unwrap_or_else(|| output.response.rect.left_top() + vec2(12.0, 24.0));
-                ui.data_mut(|d| {
-                    d.insert_temp(
-                        spell_alt_id,
-                        SpellAltPopupState {
-                            pos,
-                            cs: sp.char_start,
-                            ce: sp.char_end,
-                            word: sp.word.clone(),
-                            sugs,
-                            selected: 0,
-                        },
-                    );
-                });
-            }
-        }
-    }
-
+    let quick_fix_prev = editor_focused_now
+        && ui.ctx().input_mut(|i| {
+            let cmd = i.modifiers.ctrl || i.modifiers.command;
+            cmd && !i.modifiers.alt
+                && i.modifiers.shift
+                && i.consume_key(
+                    egui::Modifiers {
+                        ctrl: i.modifiers.ctrl,
+                        command: i.modifiers.command,
+                        shift: true,
+                        ..egui::Modifiers::NONE
+                    },
+                    egui::Key::Period,
+                )
+        });
     let alt_enter = editor_focused_now
         && ui.ctx().input_mut(|i| {
             i.modifiers.alt
                 && !i.modifiers.command
                 && i.consume_key(egui::Modifiers::ALT, egui::Key::Enter)
         });
-    if alt_enter {
+
+    let open_spell_popup_for = |ui: &mut Ui, sp: &SpellWordSpan, spellchecker: &mut SpellChecker, select_word: bool| {
+        if select_word {
+            let mut st = egui::TextEdit::load_state(ui.ctx(), editor_id).unwrap_or_default();
+            st.cursor.set_char_range(Some(egui::text::CCursorRange::two(
+                egui::text::CCursor::new(sp.char_start),
+                egui::text::CCursor::new(sp.char_end),
+            )));
+            st.store(ui.ctx(), editor_id);
+            ui.memory_mut(|m| m.request_focus(editor_id));
+        }
+        let rects = word_galley_rects(&output.galley, output.galley_pos, sp.char_start, sp.char_end);
+        if select_word {
+            if let Some(r) = rects.first() {
+                ui.scroll_to_rect(r.expand(24.0), None);
+            }
+        }
+        let sugs = spellchecker.suggest(&sp.word, 3);
+        let pos = rects
+            .first()
+            .map(|r| pos2(r.left(), r.bottom() + 4.0))
+            .unwrap_or_else(|| output.response.rect.left_top() + vec2(12.0, 24.0));
+        ui.data_mut(|d| {
+            d.insert_temp(
+                spell_alt_id,
+                SpellAltPopupState {
+                    pos,
+                    cs: sp.char_start,
+                    ce: sp.char_end,
+                    word: sp.word.clone(),
+                    sugs,
+                    selected: 0,
+                },
+            );
+        });
+    };
+
+    if quick_fix_prev {
+        if let Some(ref list) = all_misspelled {
+            let cur = caret_char.unwrap_or(0);
+            if let Some(idx) = prev_misspelled_span_index(list, cur) {
+                open_spell_popup_for(ui, &list[idx], spellchecker, true);
+            }
+        }
+    } else if quick_fix_next || alt_enter {
         let hit = misspelled_rects
             .iter()
             .find(|(sp, _)| {
                 (sp.char_start <= sel_b_ctx && sp.char_end >= sel_a_ctx)
                     || caret_char.is_some_and(|c| c >= sp.char_start && c <= sp.char_end)
-            });
-        if let Some((sp, rects)) = hit {
-            let sugs = spellchecker.suggest(&sp.word, 3);
-            let pos = rects
-                .first()
-                .map(|r| pos2(r.left(), r.bottom() + 4.0))
-                .unwrap_or_else(|| output.response.rect.left_top() + vec2(12.0, 24.0));
-            ui.data_mut(|d| {
-                d.insert_temp(
-                    spell_alt_id,
-                    SpellAltPopupState {
-                        pos,
-                        cs: sp.char_start,
-                        ce: sp.char_end,
-                        word: sp.word.clone(),
-                        sugs,
-                        selected: 0,
-                    },
-                );
-            });
+            })
+            .map(|(sp, _)| sp.clone());
+        if let Some(sp) = hit {
+            open_spell_popup_for(ui, &sp, spellchecker, false);
+        } else if quick_fix_next {
+            if let Some(ref list) = all_misspelled {
+                let cur = caret_char.unwrap_or(0);
+                if let Some(idx) = next_misspelled_span_index(list, cur) {
+                    open_spell_popup_for(ui, &list[idx], spellchecker, true);
+                }
+            }
         }
     }
 
@@ -1856,10 +2062,7 @@ pub fn render_markdown_editor_chunk_ex(
 
     ui.data_mut(|d| d.insert_temp(popup_open_id, next_popup_open));
     let _ = resolved_titles;
-
-    if !is_chunked {
-        ui.data_mut(|d| d.insert_temp(undo_hist_id, undo_hist));
-    }
+    let _ = is_chunked;
     (changed, extra_action)
 }
 
@@ -2639,9 +2842,7 @@ pub fn handle_unicode_text_shortcuts(
     let undo_hist_id = editor_id.with("undo_history");
     let aux_prev_id = editor_id.with("aux_prev");
 
-    let mut undo_hist = ui
-        .data(|d| d.get_temp::<EditorUndoHistory>(undo_hist_id))
-        .unwrap_or_default();
+    let undo_hist = UndoHistRef::get_or_init(ui.ctx(), undo_hist_id);
     let pre_cursor = raw_state_selection_range(ui, editor_id, text).0;
     undo_hist.sync_external(text, pre_cursor);
 
@@ -2805,7 +3006,6 @@ pub fn handle_unicode_text_shortcuts(
     }
 
     ui.data_mut(|d| {
-        d.insert_temp(undo_hist_id, undo_hist);
         d.insert_temp(aux_prev_id, (text.clone(), pre_cursor));
     });
     (mutated, did_undo_redo)
@@ -2827,12 +3027,9 @@ pub fn finish_unicode_text_shortcuts(
     else {
         return;
     };
-    let mut undo_hist = ui
-        .data(|d| d.get_temp::<EditorUndoHistory>(undo_hist_id))
-        .unwrap_or_default();
+    let undo_hist = UndoHistRef::get_or_init(ui.ctx(), undo_hist_id);
     let cur_idx = raw_state_selection_range(ui, editor_id, text).0;
     undo_hist.record_typing(&prev_text, text, pre_cursor, cur_idx, Instant::now());
-    ui.data_mut(|d| d.insert_temp(undo_hist_id, undo_hist));
 }
 
 #[derive(Clone, Copy)]
@@ -3066,6 +3263,10 @@ mod tests {
         assert_eq!(next_misspelled_span_index(&spans, 7), Some(1));
         assert_eq!(next_misspelled_span_index(&spans, 25), Some(0));
         assert_eq!(next_misspelled_span_index(&[], 0), None);
+
+        assert_eq!(prev_misspelled_span_index(&spans, 25), Some(0));
+        assert_eq!(prev_misspelled_span_index(&spans, 5), Some(1));
+        assert_eq!(prev_misspelled_span_index(&[], 0), None);
     }
 
     #[test]
@@ -3128,6 +3329,7 @@ mod tests {
             md_auto_pairs: false,
             spellcheck: false,
             md_show_toolbar: false,
+            md_show_minimap: false,
             md_slash_trigger: crate::config::SlashTrigger::Slash,
             zen_mode: false,
             pane_salt: "",

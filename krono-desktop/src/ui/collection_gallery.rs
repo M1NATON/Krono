@@ -3,7 +3,8 @@ use crate::storage::cover_cache::{CoverCache, CoverLookup};
 use crate::sync::tmdb::{BookSearchItem, TmdbMediaKind, TmdbSearchItem, TMDB_GENRES};
 use crate::ui::collection_view::{CollectionEditorState, CollectionSort, CollectionSortDir};
 use crate::ui::components::{
-    hairline_h, primary_button, secondary_button, segmented_control, styled_text_input,
+    focus_on_modal_open, hairline_h, primary_button, secondary_button, segmented_control,
+    styled_text_input,
 };
 use crate::ui::icons::{draw_icon, paint_star, Icon};
 use crate::ui::motion::{lerp_color, with_alpha};
@@ -1402,6 +1403,7 @@ fn render_spotlight_search_input(
                         .text_color(p.text_primary)
                         .desired_width(ed_w),
                 );
+                focus_on_modal_open(ui.ctx(), frame_id.with("modal_focus_gate"), r.id);
                 if has_q {
                     let (cr, cresp) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::click());
                     if cresp.hovered() {

@@ -2,8 +2,8 @@ use crate::config::CustomSlashSnippet;
 use crate::i18n::{format_relative_time, strings, Lang};
 use crate::spellcheck::SpellChecker;
 use crate::ui::components::{
-    focus_once, icon_button, optional_status_pill_picker, primary_button, reset_focus_gate,
-    secondary_button, tag_chip,
+    focus_on_modal_open, focus_once, icon_button, optional_status_pill_picker, primary_button,
+    reset_focus_gate, secondary_button, tag_chip,
 };
 use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::embedded_board::render_embedded_board_widget;
@@ -37,6 +37,620 @@ use std::{
     collections::{HashMap, HashSet},
     path::Path,
 };
+
+fn body_fast_hash(s: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    s.hash(&mut h);
+    h.finish()
+}
+
+fn cached_body_segments(
+    ctx: &egui::Context,
+    cache_id: egui::Id,
+    body: &str,
+) -> std::sync::Arc<Vec<BodySegment>> {
+    let key = (body_fast_hash(body), body.len());
+    if let Some((k, cached)) =
+        ctx.data(|d| d.get_temp::<((u64, usize), std::sync::Arc<Vec<BodySegment>>)>(cache_id))
+    {
+        if k == key {
+            return cached;
+        }
+    }
+    let parsed = std::sync::Arc::new(split_body_segments(body));
+    ctx.data_mut(|d| d.insert_temp(cache_id, (key, parsed.clone())));
+    parsed
+}
+
+#[derive(Clone, Default)]
+pub struct InNoteFindState {
+    pub open: bool,
+    pub query: String,
+    pub match_idx: usize,
+    pub scroll_pending: bool,
+    cached_key: (u64, usize, String),
+    cached_matches: std::sync::Arc<Vec<(usize, usize)>>,
+}
+
+pub type FindMatchesSnapshot = (std::sync::Arc<Vec<(usize, usize)>>, usize, bool);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MinimapLineKind {
+    Blank,
+    Heading1,
+    Heading2,
+    Text,
+    Code,
+    Image,
+    TableRow,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct MinimapLine {
+    pub kind: MinimapLineKind,
+    pub weight: f32,
+    /// Word/token spans `(start_pct, len_pct)` in `0..=100` for realistic text silhouette.
+    pub segments: Vec<(u8, u8)>,
+}
+
+fn line_word_segments(raw: &str, max_cols: usize) -> Vec<(u8, u8)> {
+    let mut segs = Vec::new();
+    let mut col = 0usize;
+    let mut word_start: Option<usize> = None;
+    for ch in raw.chars().take(max_cols) {
+        if ch.is_whitespace() {
+            if let Some(s) = word_start.take() {
+                let s_pct = ((s * 100) / max_cols).min(98) as u8;
+                let len_pct = (((col - s) * 100) / max_cols).clamp(2, 100 - s_pct as usize) as u8;
+                segs.push((s_pct, len_pct));
+            }
+            col += if ch == '\t' { 2 } else { 1 };
+        } else {
+            if word_start.is_none() {
+                word_start = Some(col);
+            }
+            col += 1;
+        }
+    }
+    if let Some(s) = word_start {
+        let s_pct = ((s * 100) / max_cols).min(98) as u8;
+        let len_pct = (((col - s) * 100) / max_cols).clamp(2, 100 - s_pct as usize) as u8;
+        segs.push((s_pct, len_pct));
+    }
+    segs
+}
+
+pub fn build_minimap_lines(body: &str) -> Vec<MinimapLine> {
+    let mut lines = Vec::new();
+    let mut in_code = false;
+    for raw in body.lines() {
+        let trimmed = raw.trim_start();
+        if trimmed.starts_with("```") {
+            in_code = !in_code;
+            lines.push(MinimapLine {
+                kind: MinimapLineKind::Code,
+                weight: 1.0,
+                segments: line_word_segments(raw, 72),
+            });
+            continue;
+        }
+        if trimmed.is_empty() {
+            lines.push(MinimapLine {
+                kind: MinimapLineKind::Blank,
+                weight: 0.65,
+                segments: Vec::new(),
+            });
+            continue;
+        }
+        let char_len = raw.chars().count();
+        let wrapped = char_len.div_ceil(70).max(1) as f32;
+        if !in_code && (trimmed.starts_with("![") || trimmed.starts_with("![[")) {
+            lines.push(MinimapLine {
+                kind: MinimapLineKind::Image,
+                weight: 11.0,
+                segments: Vec::new(),
+            });
+            continue;
+        }
+        let (kind, weight) = if in_code {
+            (MinimapLineKind::Code, wrapped)
+        } else if trimmed.starts_with("# ") {
+            (MinimapLineKind::Heading1, 1.8 * wrapped.min(2.0))
+        } else if trimmed.starts_with("## ") || trimmed.starts_with("### ") {
+            (MinimapLineKind::Heading2, 1.4 * wrapped.min(2.0))
+        } else if trimmed.starts_with('|') {
+            (MinimapLineKind::TableRow, 1.2)
+        } else {
+            (MinimapLineKind::Text, wrapped)
+        };
+        lines.push(MinimapLine {
+            kind,
+            weight,
+            segments: line_word_segments(raw, 72),
+        });
+    }
+    lines
+}
+
+fn cached_minimap_lines(
+    ctx: &egui::Context,
+    cache_id: egui::Id,
+    body: &str,
+) -> std::sync::Arc<Vec<MinimapLine>> {
+    let key = (body_fast_hash(body), body.len());
+    if let Some((k, cached)) =
+        ctx.data(|d| d.get_temp::<((u64, usize), std::sync::Arc<Vec<MinimapLine>>)>(cache_id))
+    {
+        if k == key {
+            return cached;
+        }
+    }
+    let built = std::sync::Arc::new(build_minimap_lines(body));
+    ctx.data_mut(|d| d.insert_temp(cache_id, (key, built.clone())));
+    built
+}
+
+pub fn minimap_pointer_to_scroll_y(
+    pointer_y: f32,
+    map_top: f32,
+    map_h: f32,
+    content_h: f32,
+    view_h: f32,
+) -> f32 {
+    let max_scroll = (content_h - view_h).max(0.0);
+    if max_scroll <= 0.0 || map_h <= 1.0 || content_h <= 1.0 {
+        return 0.0;
+    }
+    let ratio = ((pointer_y - map_top) / map_h).clamp(0.0, 1.0);
+    let target_center = ratio * content_h;
+    (target_center - view_h * 0.5).clamp(0.0, max_scroll)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_editor_minimap(
+    ui: &mut Ui,
+    p: &ThemePalette,
+    body: &str,
+    pane_anchor: Rect,
+    scroll_y: f32,
+    content_h: f32,
+    view_h: f32,
+    pending_scroll_id: egui::Id,
+    cache_id: egui::Id,
+) {
+    let lines = cached_minimap_lines(ui.ctx(), cache_id, body);
+    if content_h <= view_h + 24.0 && lines.len() < 12 {
+        return;
+    }
+    let find_open = ui
+        .ctx()
+        .data(|d| d.get_temp::<InNoteFindState>(egui::Id::unique("krono_in_note_find")))
+        .is_some_and(|st| st.open);
+    let top_inset = if find_open { 54.0 } else { 10.0 };
+    let map_w = 84.0_f32;
+    let max_map_h = (pane_anchor.height() - top_inset - 12.0).max(64.0);
+    let total_weight: f32 = lines.iter().map(|l| l.weight).sum::<f32>().max(1.0);
+    let unit_px = (max_map_h / total_weight).clamp(1.2, 3.0);
+    let rendered_h = (total_weight * unit_px).clamp(44.0, max_map_h);
+
+    let map_rect = Rect::from_min_size(
+        pos2(pane_anchor.right() - map_w - 8.0, pane_anchor.top() + top_inset),
+        vec2(map_w, rendered_h),
+    );
+    if map_rect.height() < 40.0 {
+        return;
+    }
+
+    let resp = ui.interact(map_rect, cache_id.with("interact"), Sense::click_and_drag());
+    let active = resp.hovered() || resp.dragged();
+    let vis_t = crate::ui::motion::anim_bool_eased(
+        ui.ctx(),
+        cache_id.with("hover_anim"),
+        active,
+        0.12,
+    );
+
+    let painter = ui.painter().with_clip_rect(map_rect);
+    if vis_t > 0.01 {
+        painter.rect_filled(
+            map_rect,
+            CornerRadius::same(6),
+            crate::ui::motion::with_alpha(p.bg_elevated, 0.72 * vis_t),
+        );
+        painter.line_segment(
+            [map_rect.left_top(), map_rect.left_bottom()],
+            Stroke::new(
+                1.0_f32,
+                crate::ui::motion::with_alpha(p.border_hairline, 0.80 * vis_t),
+            ),
+        );
+    }
+
+    let inner_top = map_rect.top() + 4.0;
+    let inner_h = (map_rect.height() - 8.0).max(16.0);
+    let inner_left = map_rect.left() + 6.0;
+    let inner_w = (map_rect.width() - 12.0).max(20.0);
+    let scale_y = inner_h / total_weight;
+    let base_alpha = 0.52 + 0.42 * vis_t;
+
+    let mut y = inner_top;
+    for line in lines.iter() {
+        let block_h = line.weight * scale_y;
+        if y > map_rect.bottom() - 2.0 {
+            break;
+        }
+        match line.kind {
+            MinimapLineKind::Blank => {}
+            MinimapLineKind::Image => {
+                let card_h = (block_h - 2.5).max(5.0);
+                let card_r = Rect::from_min_size(
+                    pos2(inner_left, y + 1.0),
+                    vec2(inner_w * 0.86, card_h),
+                );
+                painter.rect_filled(
+                    card_r,
+                    CornerRadius::same(2),
+                    crate::ui::motion::with_alpha(p.bg_elevated, 0.72 * base_alpha),
+                );
+                painter.rect_stroke(
+                    card_r,
+                    CornerRadius::same(2),
+                    Stroke::new(
+                        0.8_f32,
+                        crate::ui::motion::with_alpha(p.accent, 0.45 * base_alpha),
+                    ),
+                    egui::StrokeKind::Inside,
+                );
+            }
+            _ => {
+                let (seg_h, col) = match line.kind {
+                    MinimapLineKind::Heading1 => (
+                        2.1_f32,
+                        crate::ui::motion::with_alpha(p.accent_text, 0.85 * base_alpha),
+                    ),
+                    MinimapLineKind::Heading2 => (
+                        1.7_f32,
+                        crate::ui::motion::with_alpha(p.accent_text, 0.65 * base_alpha),
+                    ),
+                    MinimapLineKind::Code | MinimapLineKind::TableRow => (
+                        1.3_f32,
+                        crate::ui::motion::with_alpha(p.accent, 0.48 * base_alpha),
+                    ),
+                    MinimapLineKind::Text | MinimapLineKind::Blank | MinimapLineKind::Image => (
+                        1.2_f32,
+                        crate::ui::motion::with_alpha(p.text_secondary, 0.52 * base_alpha),
+                    ),
+                };
+                for &(s_pct, len_pct) in &line.segments {
+                    let sx = inner_left + inner_w * (s_pct as f32 / 100.0);
+                    let sw = (inner_w * (len_pct as f32 / 100.0)).max(1.8);
+                    painter.rect_filled(
+                        Rect::from_min_size(pos2(sx, y), vec2(sw, seg_h)),
+                        CornerRadius::same(1),
+                        col,
+                    );
+                }
+            }
+        }
+        y += block_h;
+    }
+
+    let eff_content_h = content_h.max(view_h).max(1.0);
+    let slider_h = ((view_h / eff_content_h) * rendered_h).clamp(22.0, rendered_h);
+    let max_scroll = (eff_content_h - view_h).max(0.0);
+    let scroll_frac = if max_scroll > 0.0 {
+        (scroll_y / max_scroll).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let slider_y = map_rect.top() + scroll_frac * (rendered_h - slider_h);
+    let slider_rect = Rect::from_min_size(
+        pos2(map_rect.left() + 1.0, slider_y),
+        vec2(map_rect.width() - 2.0, slider_h),
+    );
+    painter.rect_filled(
+        slider_rect,
+        CornerRadius::same(4),
+        crate::ui::motion::with_alpha(p.text_secondary, 0.14 + 0.14 * vis_t),
+    );
+    painter.rect_stroke(
+        slider_rect,
+        CornerRadius::same(4),
+        Stroke::new(
+            1.0_f32,
+            crate::ui::motion::with_alpha(p.border_subtle, 0.35 + 0.45 * vis_t),
+        ),
+        egui::StrokeKind::Inside,
+    );
+
+    if (resp.clicked() || resp.dragged()) && resp.interact_pointer_pos().is_some() {
+        if let Some(pt) = resp.interact_pointer_pos() {
+            let target_y = minimap_pointer_to_scroll_y(
+                pt.y,
+                map_rect.top(),
+                map_rect.height(),
+                eff_content_h,
+                view_h,
+            );
+            ui.ctx()
+                .data_mut(|d| d.insert_temp(pending_scroll_id, target_y));
+            ui.ctx().request_repaint();
+        }
+    }
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+    }
+}
+
+pub fn active_in_note_find_matches(ctx: &egui::Context) -> Option<FindMatchesSnapshot> {
+    let find_id = egui::Id::unique("krono_in_note_find");
+    let st = ctx.data(|d| d.get_temp::<InNoteFindState>(find_id))?;
+    if !st.open || st.cached_matches.is_empty() {
+        return None;
+    }
+    let idx = st.match_idx.min(st.cached_matches.len() - 1);
+    Some((st.cached_matches, idx, st.scroll_pending))
+}
+
+pub fn clear_in_note_find_scroll(ctx: &egui::Context) {
+    let find_id = egui::Id::unique("krono_in_note_find");
+    ctx.data_mut(|d| {
+        if let Some(mut st) = d.get_temp::<InNoteFindState>(find_id) {
+            st.scroll_pending = false;
+            d.insert_temp(find_id, st);
+        }
+    });
+}
+
+pub fn find_note_matches_char_ranges(body: &str, query: &str) -> Vec<(usize, usize)> {
+    let q = query.trim();
+    if q.is_empty() {
+        return Vec::new();
+    }
+    let q_low: Vec<char> = q.chars().flat_map(|c| c.to_lowercase()).collect();
+    let b_chars: Vec<(usize, char)> = body
+        .chars()
+        .enumerate()
+        .flat_map(|(idx, ch)| ch.to_lowercase().map(move |lc| (idx, lc)))
+        .collect();
+    if q_low.is_empty() || b_chars.len() < q_low.len() {
+        return Vec::new();
+    }
+    let total_chars = body.chars().count();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i + q_low.len() <= b_chars.len() {
+        let matched = b_chars[i..i + q_low.len()]
+            .iter()
+            .zip(q_low.iter())
+            .all(|((_, bc), qc)| bc == qc);
+        if matched {
+            let start_c = b_chars[i].0;
+            let end_c = if i + q_low.len() < b_chars.len() {
+                b_chars[i + q_low.len()].0
+            } else {
+                total_chars
+            };
+            out.push((start_c, end_c));
+            i += q_low.len();
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
+fn render_in_note_find_bar(
+    ui: &mut Ui,
+    p: &ThemePalette,
+    lang: Lang,
+    body: &str,
+    ed_id: egui::Id,
+    anchor_rect: Rect,
+) {
+    let find_id = egui::Id::unique("krono_in_note_find");
+    let mut st = ui
+        .ctx()
+        .data(|d| d.get_temp::<InNoteFindState>(find_id))
+        .unwrap_or_default();
+    if !st.open {
+        return;
+    }
+
+    let is_ru = matches!(lang, Lang::Ru);
+    let b_key = (body_fast_hash(body), body.len(), st.query.clone());
+    let matches = if st.cached_key == b_key {
+        st.cached_matches.clone()
+    } else {
+        let computed = std::sync::Arc::new(find_note_matches_char_ranges(body, &st.query));
+        st.cached_key = b_key;
+        st.cached_matches = computed.clone();
+        computed
+    };
+    if !matches.is_empty() {
+        st.match_idx = st.match_idx.min(matches.len() - 1);
+    } else {
+        st.match_idx = 0;
+    }
+
+    let mut close_bar = ui.ctx().input(|i| i.key_pressed(egui::Key::Escape));
+    let input_id = find_id.with("input");
+    let input_focused = ui.ctx().memory(|m| m.has_focus(input_id));
+    let bar_w = 344.0_f32.min((anchor_rect.width() - 24.0).max(220.0));
+    let bar_pos = pos2(
+        (anchor_rect.right() - bar_w - 16.0).max(anchor_rect.left() + 8.0),
+        anchor_rect.top() + 8.0,
+    );
+
+    egui::Area::new(find_id.with("floating_bar"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(bar_pos)
+        .show(ui.ctx(), |ui| {
+            let stroke_col = if input_focused {
+                crate::ui::motion::with_alpha(p.accent, 0.55)
+            } else {
+                p.border_subtle
+            };
+            egui::Frame::NONE
+                .fill(crate::ui::motion::with_alpha(p.bg_elevated, 0.96))
+                .stroke(Stroke::new(1.0_f32, stroke_col))
+                .corner_radius(CornerRadius::same(10))
+                .shadow(p.shadow_floating)
+                .inner_margin(Margin::symmetric(10, 6))
+                .show(ui, |ui| {
+                    ui.set_width(bar_w - 20.0);
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 5.0;
+                        let (ir, _) = ui.allocate_exact_size(vec2(13.0, 13.0), Sense::hover());
+                        draw_icon(
+                            ui.painter(),
+                            ir,
+                            Icon::Search,
+                            if input_focused { p.accent_text } else { p.text_muted },
+                        );
+
+                        let hint = if is_ru {
+                            "Найти в заметке…"
+                        } else {
+                            "Find in note…"
+                        };
+                        let has_q = !st.query.is_empty();
+                        let counter_reserve = if has_q { 132.0 } else { 88.0 };
+                        let input_w = (ui.available_width() - counter_reserve).max(80.0);
+                        let resp = ui.add(
+                            egui::TextEdit::singleline(&mut st.query)
+                                .id(input_id)
+                                .frame(egui::Frame::NONE)
+                                .hint_text(
+                                    egui::RichText::new(hint)
+                                        .font(font_body(12.5))
+                                        .color(p.text_muted),
+                                )
+                                .font(font_body(12.5))
+                                .text_color(p.text_primary)
+                                .desired_width(input_w),
+                        );
+                        focus_on_modal_open(ui.ctx(), find_id.with("focus_gate"), resp.id);
+
+                        if resp.changed() {
+                            st.match_idx = 0;
+                            st.scroll_pending = true;
+                        }
+                        if resp.has_focus() && ui.ctx().input(|i| i.key_pressed(egui::Key::Enter)) {
+                            let shift = ui.ctx().input(|i| i.modifiers.shift);
+                            if !matches.is_empty() {
+                                st.match_idx = if shift {
+                                    (st.match_idx + matches.len() - 1) % matches.len()
+                                } else {
+                                    (st.match_idx + 1) % matches.len()
+                                };
+                                st.scroll_pending = true;
+                            }
+                        }
+
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.spacing_mut().item_spacing.x = 3.0;
+                            if icon_button(
+                                ui,
+                                p,
+                                Icon::Close,
+                                if is_ru { "Закрыть (Esc)" } else { "Close (Esc)" },
+                                false,
+                            )
+                            .clicked()
+                            {
+                                close_bar = true;
+                            }
+                            if icon_button(
+                                ui,
+                                p,
+                                Icon::ChevronRight,
+                                if is_ru {
+                                    "Следующее (Enter)"
+                                } else {
+                                    "Next (Enter)"
+                                },
+                                false,
+                            )
+                            .clicked()
+                                && !matches.is_empty()
+                            {
+                                st.match_idx = (st.match_idx + 1) % matches.len();
+                                st.scroll_pending = true;
+                            }
+                            if icon_button(
+                                ui,
+                                p,
+                                Icon::ChevronLeft,
+                                if is_ru {
+                                    "Предыдущее (Shift+Enter)"
+                                } else {
+                                    "Previous (Shift+Enter)"
+                                },
+                                false,
+                            )
+                            .clicked()
+                                && !matches.is_empty()
+                            {
+                                st.match_idx = (st.match_idx + matches.len() - 1) % matches.len();
+                                st.scroll_pending = true;
+                            }
+
+                            let (div_r, _) =
+                                ui.allocate_exact_size(vec2(1.0, 14.0), Sense::hover());
+                            ui.painter().line_segment(
+                                [
+                                    pos2(div_r.center().x, div_r.top()),
+                                    pos2(div_r.center().x, div_r.bottom()),
+                                ],
+                                Stroke::new(1.0_f32, p.border_hairline),
+                            );
+
+                            if has_q {
+                                let no_hits = matches.is_empty();
+                                let counter = if no_hits {
+                                    "0/0".to_string()
+                                } else {
+                                    format!("{}/{}", st.match_idx + 1, matches.len())
+                                };
+                                let fg = if no_hits { p.danger } else { p.text_muted };
+                                if no_hits {
+                                    egui::Frame::NONE
+                                        .fill(p.danger_soft)
+                                        .corner_radius(CornerRadius::same(4))
+                                        .inner_margin(Margin::symmetric(5, 1))
+                                        .show(ui, |ui| {
+                                            ui.label(
+                                                egui::RichText::new(counter)
+                                                    .font(font_mono(11.0))
+                                                    .color(fg),
+                                            );
+                                        });
+                                } else {
+                                    ui.label(
+                                        egui::RichText::new(counter)
+                                            .font(font_mono(11.0))
+                                            .color(fg),
+                                    );
+                                }
+                            }
+                        });
+                    });
+                });
+        });
+
+    if close_bar {
+        st.open = false;
+        st.scroll_pending = false;
+        if let Some(&(s_c, e_c)) = matches.get(st.match_idx) {
+            ui.ctx()
+                .data_mut(|d| d.insert_temp(ed_id.with("pending_restore_range"), (s_c, e_c)));
+        }
+        ui.memory_mut(|m| m.request_focus(ed_id));
+    }
+    ui.ctx().data_mut(|d| d.insert_temp(find_id, st));
+}
 
 #[allow(clippy::too_many_arguments)]
 pub fn render_editor_view(
@@ -82,19 +696,38 @@ pub fn render_editor_view(
         editor_mode
     };
 
+    let find_ed_id = if effective_mode == EditorMode::Split {
+        if prefs.pane_salt.is_empty() {
+            egui::Id::unique("krono_md_editor_split")
+        } else {
+            egui::Id::unique("krono_md_editor_right_split")
+        }
+    } else if prefs.pane_salt.is_empty() {
+        egui::Id::unique("krono_md_editor_main")
+    } else {
+        egui::Id::unique("krono_md_editor_right_main")
+    };
+    let pane_anchor = ui.available_rect_before_wrap();
+    render_in_note_find_bar(ui, p, lang, doc.body, find_ed_id, pane_anchor);
+
     if effective_mode == EditorMode::Split {
         let scroll_salt = if prefs.pane_salt.is_empty() {
             "editor_split_scroll"
         } else {
             "editor_split_scroll_right"
         };
-        egui::ScrollArea::vertical()
+        let pending_scroll_id = egui::Id::unique(("minimap_scroll_y", scroll_salt));
+        let mut sa = egui::ScrollArea::vertical()
             .id_salt(scroll_salt)
             .scroll_source(egui::scroll_area::ScrollSource {
                 drag: egui::scroll_area::DragScroll::Never,
                 ..Default::default()
-            })
-            .show(ui, |ui| {
+            });
+        if let Some(target_y) = ui.ctx().data(|d| d.get_temp::<f32>(pending_scroll_id)) {
+            ui.ctx().data_mut(|d| d.remove::<f32>(pending_scroll_id));
+            sa = sa.vertical_scroll_offset(target_y);
+        }
+        let scroll_out = sa.show(ui, |ui| {
                 ui.add_space(6.0 + (1.0 - entrance_t) * 6.0);
                 if doc.external_conflict {
                     render_external_conflict_banner(ui, p, lang, &mut actions);
@@ -140,6 +773,22 @@ pub fn render_editor_view(
                         };
                         let fb = *focus_body;
                         *focus_body = false;
+                        if let Some((rs, re)) =
+                            ui.data(|d| d.get_temp::<(usize, usize)>(ed_id.with("pending_restore_range")))
+                        {
+                            ui.data_mut(|d| {
+                                d.remove::<(usize, usize)>(ed_id.with("pending_restore_range"));
+                                d.insert_temp(ed_id.with("scroll_to_caret"), true);
+                            });
+                            let len = doc.body.chars().count();
+                            let mut st = egui::TextEdit::load_state(ui.ctx(), ed_id)
+                                .unwrap_or_default();
+                            st.cursor.set_char_range(Some(egui::text::CCursorRange::two(
+                                egui::text::CCursor::new(rs.min(len)),
+                                egui::text::CCursor::new(re.min(len)),
+                            )));
+                            st.store(ui.ctx(), ed_id);
+                        }
                         let (changed, extra) = render_markdown_editor(
                             ui,
                             p,
@@ -204,6 +853,19 @@ pub fn render_editor_view(
                     render_editor_footer(ui, p, lang, layout, rel_path, doc.body, effective_mode);
                 }
             });
+        if prefs.md_show_minimap && !layout.is_mobile() && pane_anchor.width() >= 540.0 {
+            render_editor_minimap(
+                ui,
+                p,
+                doc.body,
+                pane_anchor,
+                scroll_out.state.clamped_offset().y,
+                scroll_out.content_size.y,
+                scroll_out.inner_rect.height(),
+                pending_scroll_id,
+                find_ed_id.with("minimap_lines_cache"),
+            );
+        }
         return actions;
     }
 
@@ -213,13 +875,18 @@ pub fn render_editor_view(
     } else {
         "editor_main_scroll_right"
     };
-    egui::ScrollArea::vertical()
+    let pending_scroll_id = egui::Id::unique(("minimap_scroll_y", main_scroll_salt));
+    let mut sa = egui::ScrollArea::vertical()
         .id_salt(main_scroll_salt)
         .scroll_source(egui::scroll_area::ScrollSource {
             drag: egui::scroll_area::DragScroll::Never,
             ..Default::default()
-        })
-        .show(ui, |ui| {
+        });
+    if let Some(target_y) = ui.ctx().data(|d| d.get_temp::<f32>(pending_scroll_id)) {
+        ui.ctx().data_mut(|d| d.remove::<f32>(pending_scroll_id));
+        sa = sa.vertical_scroll_offset(target_y);
+    }
+    let scroll_out = sa.show(ui, |ui| {
             let avail = ui.available_width();
             let edge = if layout.is_mobile() { 4.0 } else { 24.0 };
             let max_w = if prefs.zen_mode {
@@ -301,10 +968,12 @@ pub fn render_editor_view(
 
                             let active_chunks_id = ed_id.with("active_chunk_ids");
                             let restore_cursor_id = ed_id.with("pending_restore_cursor");
+                            let restore_range_id = ed_id.with("pending_restore_range");
                             let nav_req_id = ed_id.with("chunk_nav_req");
 
-                            let pre_segments = split_body_segments(doc.body);
-                            let pre_has_live = pre_segments
+                            let seg_cache_id = ed_id.with("body_segments_cache");
+                            let mut segments = cached_body_segments(ui.ctx(), seg_cache_id, doc.body);
+                            let pre_has_live = segments
                                 .iter()
                                 .any(|seg| !matches!(seg, BodySegment::Text { .. }));
                             if pre_has_live {
@@ -378,17 +1047,37 @@ pub fn render_editor_view(
                                             actions.push(UiAction::MarkDirty);
                                             set_global_cursor_char(ui.ctx(), ed_id, restored_c);
                                             ui.data_mut(|d| d.insert_temp(restore_cursor_id, restored_c));
+                                            segments = cached_body_segments(
+                                                ui.ctx(),
+                                                seg_cache_id,
+                                                doc.body,
+                                            );
                                             ui.ctx().request_repaint();
                                         }
                                     }
                                 }
                             }
 
-                            let segments = split_body_segments(doc.body);
                             let has_live_blocks = segments
                                 .iter()
                                 .any(|seg| !matches!(seg, BodySegment::Text { .. }));
                             if !has_live_blocks {
+                                if let Some((rs, re)) =
+                                    ui.data(|d| d.get_temp::<(usize, usize)>(restore_range_id))
+                                {
+                                    ui.data_mut(|d| {
+                                        d.remove::<(usize, usize)>(restore_range_id);
+                                        d.insert_temp(ed_id.with("scroll_to_caret"), true);
+                                    });
+                                    let len = doc.body.chars().count();
+                                    let mut st = egui::TextEdit::load_state(ui.ctx(), ed_id)
+                                        .unwrap_or_default();
+                                    st.cursor.set_char_range(Some(egui::text::CCursorRange::two(
+                                        egui::text::CCursor::new(rs.min(len)),
+                                        egui::text::CCursor::new(re.min(len)),
+                                    )));
+                                    st.store(ui.ctx(), ed_id);
+                                }
                                 if let Some(restored_c) =
                                     ui.data(|d| d.get_temp::<usize>(restore_cursor_id))
                                 {
@@ -438,9 +1127,11 @@ pub fn render_editor_view(
                                     .count();
                                 let mut chunk_ids_this_frame = Vec::with_capacity(total_text_chunks);
                                 let pending_restore = ui.data(|d| d.get_temp::<usize>(restore_cursor_id));
+                                let pending_range =
+                                    ui.data(|d| d.get_temp::<(usize, usize)>(restore_range_id));
                                 let pending_nav = ui.data(|d| d.get_temp::<(usize, bool)>(nav_req_id));
-                                for (seg_idx, seg) in segments.into_iter().enumerate() {
-                                    match seg {
+                                for (seg_idx, seg) in segments.iter().enumerate() {
+                                    match *seg {
                                         BodySegment::Text { start, end } => {
                                             let after_table = seg_idx > 0;
                                             let before_table = seg_idx + 1 < total_segments;
@@ -465,7 +1156,38 @@ pub fn render_editor_view(
                                                 text_chunk_idx + 1 == total_text_chunks;
                                             let chunk_ed_id = ed_id.with(("live_chunk", text_chunk_idx));
                                             chunk_ids_this_frame.push(chunk_ed_id);
-                                            if let Some(rc) = pending_restore {
+                                            if let Some((rs, re)) = pending_range {
+                                                let in_range = rs >= chunk_char_offset
+                                                    && (rs <= chunk_char_offset + editable_chars
+                                                        || is_last_text_chunk);
+                                                if in_range {
+                                                    let la = rs
+                                                        .saturating_sub(chunk_char_offset)
+                                                        .min(editable_chars);
+                                                    let lb = re
+                                                        .saturating_sub(chunk_char_offset)
+                                                        .min(editable_chars);
+                                                    let mut st = egui::TextEdit::load_state(
+                                                        ui.ctx(),
+                                                        chunk_ed_id,
+                                                    )
+                                                    .unwrap_or_default();
+                                                    st.cursor.set_char_range(Some(
+                                                        egui::text::CCursorRange::two(
+                                                            egui::text::CCursor::new(la),
+                                                            egui::text::CCursor::new(lb),
+                                                        ),
+                                                    ));
+                                                    st.store(ui.ctx(), chunk_ed_id);
+                                                    ui.data_mut(|d| {
+                                                        d.remove::<(usize, usize)>(restore_range_id);
+                                                        d.insert_temp(
+                                                            chunk_ed_id.with("scroll_to_caret"),
+                                                            true,
+                                                        );
+                                                    });
+                                                }
+                                            } else if let Some(rc) = pending_restore {
                                                 let in_range = rc >= chunk_char_offset
                                                     && (rc <= chunk_char_offset + editable_chars
                                                         || is_last_text_chunk);
@@ -555,8 +1277,9 @@ pub fn render_editor_view(
                                         BodySegment::Table {
                                             start,
                                             end,
-                                            mut table,
+                                            ref table,
                                         } => {
+                                            let mut table_owned = table.clone();
                                             ui.add_space(4.0);
                                             let tbl_id = ed_id.with(("live_table", rel_path, table_idx));
                                             match render_live_table(
@@ -565,7 +1288,7 @@ pub fn render_editor_view(
                                                 lang,
                                                 tbl_id,
                                                 &doc.body[start..end],
-                                                &mut table,
+                                                &mut table_owned,
                                                 prefs.font_size,
                                                 prefs.heading_serif,
                                                 resolved_titles,
@@ -595,8 +1318,8 @@ pub fn render_editor_view(
                                         BodySegment::Image {
                                             start,
                                             end,
-                                            path,
-                                            alt,
+                                            ref path,
+                                            ref alt,
                                         } => {
                                             ui.add_space(4.0);
                                             let img_id = ed_id.with(("live_image", rel_path, image_idx));
@@ -606,8 +1329,8 @@ pub fn render_editor_view(
                                                 lang,
                                                 img_id,
                                                 &doc.body[start..end],
-                                                &path,
-                                                &alt,
+                                                path,
+                                                alt,
                                                 prefs.font_size,
                                                 vault_dir,
                                                 image_cache,
@@ -701,7 +1424,11 @@ pub fn render_editor_view(
                                     }
                                 }
                             }
-                            let board_refs = extract_embedded_boards(doc.body);
+                            let board_refs = if doc.body.contains("![[") {
+                                extract_embedded_boards(doc.body)
+                            } else {
+                                Vec::new()
+                            };
                             if !board_refs.is_empty() {
                                 ui.add_space(12.0);
                                 ui.label(
@@ -759,6 +1486,20 @@ pub fn render_editor_view(
                 });
             });
         });
+
+    if prefs.md_show_minimap && !layout.is_mobile() && pane_anchor.width() >= 540.0 {
+        render_editor_minimap(
+            ui,
+            p,
+            doc.body,
+            pane_anchor,
+            scroll_out.state.clamped_offset().y,
+            scroll_out.content_size.y,
+            scroll_out.inner_rect.height(),
+            pending_scroll_id,
+            find_ed_id.with("minimap_lines_cache"),
+        );
+    }
 
     let _ = s;
     actions
@@ -1008,11 +1749,6 @@ fn render_document_header(
             if resp.hovered() {
                 ui.painter()
                     .rect_filled(rect, CornerRadius::same(5), p.bg_hover);
-            } else {
-                ui.painter().rect_stroke(
-                    rect,
-                    CornerRadius::same(5),
-                    Stroke::new(1.0_f32, p.border_hairline), egui::StrokeKind::Inside);
             }
             ui.painter().galley(
                 pos2(
@@ -1023,7 +1759,7 @@ fn render_document_header(
                 if resp.hovered() {
                     p.text_primary
                 } else {
-                    p.text_muted
+                    crate::ui::motion::with_alpha(p.text_muted, 0.72)
                 },
             );
             if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
@@ -1102,11 +1838,6 @@ fn render_document_header(
             if resp.hovered() {
                 ui.painter()
                     .rect_filled(rect, CornerRadius::same(5), p.bg_hover);
-            } else {
-                ui.painter().rect_stroke(
-                    rect,
-                    CornerRadius::same(5),
-                    Stroke::new(1.0_f32, p.border_hairline), egui::StrokeKind::Inside);
             }
             ui.painter().galley(
                 pos2(
@@ -1117,7 +1848,7 @@ fn render_document_header(
                 if resp.hovered() {
                     p.text_primary
                 } else {
-                    p.text_muted
+                    crate::ui::motion::with_alpha(p.text_muted, 0.72)
                 },
             );
             if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
@@ -1132,22 +1863,20 @@ fn render_document_header(
         );
         let (brect, bresp) =
             ui.allocate_exact_size(vec2(bg_g.size().x + 14.0, 21.0), Sense::click());
-        ui.painter().rect_filled(
-            brect,
-            CornerRadius::same(5),
-            if bresp.hovered() {
-                p.bg_hover
-            } else {
-                p.accent_soft
-            },
-        );
+        if bresp.hovered() {
+            ui.painter().rect_filled(brect, CornerRadius::same(5), p.bg_hover);
+        }
         ui.painter().galley(
             pos2(
                 brect.center().x - bg_g.size().x * 0.5,
                 brect.center().y - bg_g.size().y * 0.5,
             ),
             bg_g,
-            p.accent_text,
+            if bresp.hovered() {
+                p.accent_text
+            } else {
+                crate::ui::motion::with_alpha(p.accent_text, 0.78)
+            },
         );
         if bresp
             .on_hover_cursor(CursorIcon::PointingHand)
@@ -1356,5 +2085,41 @@ fn handle_preview_action(act: PreviewAction, actions: &mut Vec<UiAction>) {
                 move_task,
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn find_note_matches_handles_cyrillic_case_and_empty() {
+        assert!(find_note_matches_char_ranges("Привет мир", "").is_empty());
+        assert!(find_note_matches_char_ranges("Привет мир", "   ").is_empty());
+        let m = find_note_matches_char_ranges("Привет Мир и мир!", "мир");
+        assert_eq!(m, vec![(7, 10), (13, 16)]);
+    }
+
+    #[test]
+    fn minimap_classifies_headings_code_media_and_scroll_bounds() {
+        let long_line = "word ".repeat(20);
+        let md = format!("# Title\n\nSome text here\n{long_line}\n```rust\nlet x = 1;\n```\n![img](a.png)\n");
+        let lines = build_minimap_lines(&md);
+        assert_eq!(lines[0].kind, MinimapLineKind::Heading1);
+        assert!(!lines[0].segments.is_empty());
+        assert_eq!(lines[1].kind, MinimapLineKind::Blank);
+        assert_eq!(lines[2].kind, MinimapLineKind::Text);
+        assert!(lines[2].segments.len() >= 3);
+        assert!(lines[3].weight >= 2.0);
+        assert_eq!(lines[4].kind, MinimapLineKind::Code);
+        assert_eq!(lines[5].kind, MinimapLineKind::Code);
+        assert_eq!(lines[6].kind, MinimapLineKind::Code);
+        assert_eq!(lines[7].kind, MinimapLineKind::Image);
+        assert!(lines[7].weight > 5.0);
+
+        assert_eq!(minimap_pointer_to_scroll_y(100.0, 0.0, 200.0, 500.0, 600.0), 0.0);
+        assert_eq!(minimap_pointer_to_scroll_y(0.0, 0.0, 200.0, 1000.0, 400.0), 0.0);
+        assert_eq!(minimap_pointer_to_scroll_y(200.0, 0.0, 200.0, 1000.0, 400.0), 600.0);
+        assert_eq!(minimap_pointer_to_scroll_y(100.0, 0.0, 200.0, 1000.0, 400.0), 300.0);
     }
 }

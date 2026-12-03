@@ -279,6 +279,22 @@ pub(super) fn render_editor_tab(
                         setting_row(
                             ui,
                             p,
+                            s.md_show_minimap,
+                            s.md_show_minimap_desc,
+                            56.0,
+                            |ui| {
+                                if toggle_switch(ui, p, "sw_md_minimap", &mut cfg.md_show_minimap) {
+                                    actions.push(UiAction::ConfigChanged);
+                                }
+                            },
+                        );
+                        ui.add_space(12.0);
+                        hairline_h(ui, p);
+                        ui.add_space(12.0);
+
+                        setting_row(
+                            ui,
+                            p,
                             s.md_slash_trigger,
                             s.md_slash_trigger_desc,
                             120.0,

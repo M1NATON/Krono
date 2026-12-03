@@ -1,6 +1,6 @@
 use crate::app::vault_crypto::{CryptoModalKind, VaultCryptoState};
 use crate::i18n::{strings, Lang};
-use crate::ui::components::{primary_button, secondary_button};
+use crate::ui::components::{focus_on_modal_open, primary_button, secondary_button};
 use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::motion::with_alpha;
 use crate::ui::theme::{font_body, font_medium, font_semibold, font_serif_bold, ThemePalette};
@@ -116,6 +116,11 @@ pub fn render_vault_crypto_modal(
                                 .desired_width(f32::INFINITY)
                                 .font(font_body(13.5)),
                         );
+                        focus_on_modal_open(
+                            ui.ctx(),
+                            egui::Id::unique("vault_crypto_title_focus_gate"),
+                            title_resp.id,
+                        );
                         if !needs_password_inputs
                             && title_resp.lost_focus()
                             && ui.input(|i| i.key_pressed(egui::Key::Enter))
@@ -138,6 +143,13 @@ pub fn render_vault_crypto_modal(
                                 .desired_width(f32::INFINITY)
                                 .font(font_body(13.5)),
                         );
+                        if !matches!(kind, CryptoModalKind::CreateEncrypted) {
+                            focus_on_modal_open(
+                                ui.ctx(),
+                                egui::Id::unique("vault_crypto_pw_focus_gate"),
+                                pw_resp.id,
+                            );
+                        }
                         if matches!(kind, CryptoModalKind::Unlock { .. })
                             && pw_resp.lost_focus()
                             && ui.input(|i| i.key_pressed(egui::Key::Enter))

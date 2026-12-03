@@ -279,6 +279,7 @@ pub struct EditorPrefs {
     pub md_auto_pairs: bool,
     pub spellcheck: bool,
     pub md_show_toolbar: bool,
+    pub md_show_minimap: bool,
     pub md_slash_trigger: SlashTrigger,
     pub zen_mode: bool,
     pub pane_salt: &'static str,

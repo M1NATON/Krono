@@ -464,6 +464,8 @@ pub struct Strings {
     pub titlebar_close: &'static str,
     pub md_show_toolbar: &'static str,
     pub md_show_toolbar_desc: &'static str,
+    pub md_show_minimap: &'static str,
+    pub md_show_minimap_desc: &'static str,
     pub md_slash_trigger: &'static str,
     pub md_slash_trigger_desc: &'static str,
 
@@ -1208,6 +1210,8 @@ pub static RU: Strings = Strings {
     titlebar_close: "Закрыть",
     md_show_toolbar: "Панель форматирования",
     md_show_toolbar_desc: "Показывать строку быстрых кнопок над текстом заметки.",
+    md_show_minimap: "Миникарта документа",
+    md_show_minimap_desc: "Показывать компактную карту текста справа для быстрой прокрутки.",
     md_slash_trigger: "Триггер меню команд",
     md_slash_trigger_desc: "Клавиша для вызова меню вставки блоков рядом с курсором.",
 
@@ -1945,6 +1949,8 @@ pub static EN: Strings = Strings {
     titlebar_close: "Close",
     md_show_toolbar: "Formatting Toolbar",
     md_show_toolbar_desc: "Show quick formatting controls above the note editor.",
+    md_show_minimap: "Document Minimap",
+    md_show_minimap_desc: "Show a compact document overview on the right edge for fast scrolling.",
     md_slash_trigger: "Command Trigger Key",
     md_slash_trigger_desc: "Character used to open the block insertion menu.",
 

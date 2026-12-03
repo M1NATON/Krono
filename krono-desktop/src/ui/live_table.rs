@@ -2,7 +2,7 @@ use crate::i18n::{strings, Lang};
 use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::image_cache::ImageTextureCache;
 use crate::ui::markdown_preview::{hash_str, render_inline_markdown_cell};
-use crate::ui::motion::with_alpha;
+use crate::ui::motion::{anim_bool_eased, with_alpha};
 use crate::ui::theme::{font_body, font_medium, font_mono, font_semibold, ThemePalette};
 use eframe::egui::{
     self, pos2, vec2, Align, Color32, CornerRadius, CursorIcon, Margin, Rect, Sense, Stroke, Ui,
@@ -577,10 +577,27 @@ pub fn render_live_table(
 
     let mut replacement: Option<LiveTableOutcome> = None;
 
-    // Top compact bar left-aligned: toggle raw markdown + delete table icon
+    // Top compact bar left-aligned (hover-reveal): toggle raw markdown + delete table icon
+    let block_rect_id = table_id.with("block_rect");
+    let block_top = ui.cursor().min;
+    let block_hovered = ui.ctx().pointer_hover_pos().is_some_and(|pt| {
+        ui.ctx()
+            .data(|d| d.get_temp::<Rect>(block_rect_id))
+            .is_some_and(|r| r.expand(6.0).contains(pt))
+    });
+    let ctrl_alpha = anim_bool_eased(
+        ui.ctx(),
+        table_id.with("ctrl_vis"),
+        block_hovered || state.raw_mode,
+        0.12,
+    );
     let mut delete_clicked = false;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
+        if ctrl_alpha <= 0.02 {
+            ui.allocate_exact_size(vec2(52.0, 20.0), Sense::hover());
+            return;
+        }
         let toggle_lbl = if state.raw_mode {
             if is_ru { "Таблица" } else { "Table" }
         } else {
@@ -597,7 +614,7 @@ pub fn render_live_table(
             egui::Button::new(
                 egui::RichText::new(toggle_lbl)
                     .font(font_mono(10.5))
-                    .color(with_alpha(p.text_muted, 0.85)),
+                    .color(with_alpha(p.text_muted, 0.85 * ctrl_alpha)),
             )
             .fill(Color32::TRANSPARENT)
             .stroke(Stroke::NONE)
@@ -621,16 +638,16 @@ pub fn render_live_table(
         let (del_rect, del_resp) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::click());
         if del_resp.hovered() {
             ui.painter()
-                .rect_filled(del_rect, CornerRadius::same(4), with_alpha(p.danger, 0.14));
+                .rect_filled(del_rect, CornerRadius::same(4), with_alpha(p.danger, 0.14 * ctrl_alpha));
         }
         draw_icon(
             ui.painter(),
             del_rect.shrink(3.5),
             Icon::Trash,
             if del_resp.hovered() {
-                p.danger
+                with_alpha(p.danger, ctrl_alpha)
             } else {
-                with_alpha(p.text_muted, 0.72)
+                with_alpha(p.text_muted, 0.72 * ctrl_alpha)
             },
         );
         if del_resp
@@ -1113,7 +1130,11 @@ pub fn render_live_table(
         replacement = Some(LiveTableOutcome::Replace(md));
     }
 
-    ui.ctx().data_mut(|d| d.insert_temp(table_id, state));
+    let block_rect = Rect::from_min_max(block_top, ui.min_rect().max);
+    ui.ctx().data_mut(|d| {
+        d.insert_temp(block_rect_id, block_rect);
+        d.insert_temp(table_id, state);
+    });
     replacement
 }
 
@@ -1163,8 +1184,26 @@ pub fn render_live_image(
     let mut open_lightbox: Option<String> = None;
     let mut delete_clicked = false;
 
+    let block_rect_id = image_id.with("block_rect");
+    let block_top = ui.cursor().min;
+    let block_hovered = ui.ctx().pointer_hover_pos().is_some_and(|pt| {
+        ui.ctx()
+            .data(|d| d.get_temp::<Rect>(block_rect_id))
+            .is_some_and(|r| r.expand(6.0).contains(pt))
+    });
+    let ctrl_alpha = anim_bool_eased(
+        ui.ctx(),
+        image_id.with("ctrl_vis"),
+        block_hovered || state.raw_mode,
+        0.12,
+    );
+
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
+        if ctrl_alpha <= 0.02 {
+            ui.allocate_exact_size(vec2(52.0, 20.0), Sense::hover());
+            return;
+        }
         let toggle_lbl = if state.raw_mode {
             if is_ru { "Фото" } else { "Image" }
         } else {
@@ -1181,7 +1220,7 @@ pub fn render_live_image(
             egui::Button::new(
                 egui::RichText::new(toggle_lbl)
                     .font(font_mono(10.5))
-                    .color(with_alpha(p.text_muted, 0.85)),
+                    .color(with_alpha(p.text_muted, 0.85 * ctrl_alpha)),
             )
             .fill(Color32::TRANSPARENT)
             .stroke(Stroke::NONE)
@@ -1204,16 +1243,16 @@ pub fn render_live_image(
         let (del_rect, del_resp) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::click());
         if del_resp.hovered() {
             ui.painter()
-                .rect_filled(del_rect, CornerRadius::same(4), with_alpha(p.danger, 0.14));
+                .rect_filled(del_rect, CornerRadius::same(4), with_alpha(p.danger, 0.14 * ctrl_alpha));
         }
         draw_icon(
             ui.painter(),
             del_rect.shrink(3.5),
             Icon::Trash,
             if del_resp.hovered() {
-                p.danger
+                with_alpha(p.danger, ctrl_alpha)
             } else {
-                with_alpha(p.text_muted, 0.72)
+                with_alpha(p.text_muted, 0.72 * ctrl_alpha)
             },
         );
         if del_resp
@@ -1359,6 +1398,8 @@ pub fn render_live_image(
             });
     }
 
+    let block_rect = Rect::from_min_max(block_top, ui.min_rect().max);
+    ui.ctx().data_mut(|d| d.insert_temp(block_rect_id, block_rect));
     if matches!(outcome, Some(LiveTableOutcome::Delete)) {
         ui.ctx().data_mut(|d| d.remove::<LiveImageUiState>(image_id));
     } else {

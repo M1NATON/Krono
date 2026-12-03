@@ -188,6 +188,8 @@ pub struct AppConfig {
     #[serde(default = "default_true")]
     pub editor_spellcheck: bool,
     pub md_show_toolbar: bool,
+    #[serde(default = "default_true")]
+    pub md_show_minimap: bool,
     pub md_slash_trigger: SlashTrigger,
     pub custom_slash_snippets: Vec<CustomSlashSnippet>,
     pub calendar_open: bool,
@@ -369,6 +371,7 @@ impl Default for AppConfig {
             md_auto_pairs: true,
             editor_spellcheck: true,
             md_show_toolbar: true,
+            md_show_minimap: true,
             md_slash_trigger: SlashTrigger::Slash,
             custom_slash_snippets: Vec::new(),
             calendar_open: false,

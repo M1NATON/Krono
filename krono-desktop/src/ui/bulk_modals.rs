@@ -1,5 +1,5 @@
 use crate::i18n::{strings, Lang};
-use crate::ui::components::{hairline_h, primary_button, secondary_button};
+use crate::ui::components::{focus_on_modal_open, hairline_h, primary_button, secondary_button};
 use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::theme::{font_body, font_medium, font_mono, ThemePalette};
 use eframe::egui::{
@@ -124,6 +124,11 @@ pub fn render_global_replace_modal(
                     .hint_text(s.bulk_find_hint)
                     .font(font_body(13.0))
                     .desired_width(half_w),
+            );
+            focus_on_modal_open(
+                ui.ctx(),
+                egui::Id::unique("bulk_replace_focus_gate"),
+                r1.id,
             );
             let r2 = ui.add(
                 egui::TextEdit::singleline(&mut state.replace)
@@ -267,6 +272,7 @@ pub fn render_tag_rename_modal(
                     .font(font_body(13.0))
                     .desired_width(field_w),
             );
+            focus_on_modal_open(ui.ctx(), egui::Id::unique("tag_rename_focus_gate"), r1.id);
             ui.label(egui::RichText::new("→").color(p.text_muted));
             let r2 = ui.add(
                 egui::TextEdit::singleline(&mut state.new_tag)

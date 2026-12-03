@@ -19,6 +19,7 @@ impl KronoApp {
             && !self.active_canvas.file_picker_open
             && !ctx.egui_wants_keyboard_input();
         let mut paste_image_requested = false;
+        let mut open_find_in_note = false;
         let mut tab_delta: Option<isize> = None;
         let mut tab_index: Option<usize> = None;
         let mut close_tab = false;
@@ -189,6 +190,17 @@ impl KronoApp {
             if fires(ShortcutAction::ToggleSplitView) {
                 actions.push(UiAction::ToggleSplitRight);
             }
+            if self.view_mode == ViewMode::Editor && self.selected_path.is_some() {
+                if fires(ShortcutAction::ModeEdit) {
+                    actions.push(UiAction::SetEditorMode(crate::ui::EditorMode::Edit));
+                } else if fires(ShortcutAction::ModeSplit) {
+                    actions.push(UiAction::SetEditorMode(crate::ui::EditorMode::Split));
+                } else if fires(ShortcutAction::ModeRead) {
+                    actions.push(UiAction::SetEditorMode(crate::ui::EditorMode::Read));
+                } else if fires(ShortcutAction::FindInNote) {
+                    open_find_in_note = true;
+                }
+            }
             if fires(ShortcutAction::NewItem) {
                 actions.push(UiAction::OpenCreateModal(None));
             }
@@ -280,6 +292,17 @@ impl KronoApp {
                 }
             }
         });
+        if open_find_in_note {
+            let find_id = egui::Id::unique("krono_in_note_find");
+            let mut st = ctx
+                .data(|d| d.get_temp::<crate::ui::editor_view::InNoteFindState>(find_id))
+                .unwrap_or_default();
+            st.open = true;
+            ctx.data_mut(|d| {
+                d.insert_temp(find_id, st);
+                d.remove::<u64>(find_id.with("focus_gate"));
+            });
+        }
         if let Some(delta) = tab_delta {
             if self.config.keybindings.combo_for(ShortcutAction::NextTab).key == KeyCode::Tab
                 || self.config.keybindings.combo_for(ShortcutAction::PrevTab).key == KeyCode::Tab

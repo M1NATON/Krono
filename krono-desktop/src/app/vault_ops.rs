@@ -48,11 +48,58 @@ impl KronoApp {
         nav_target_key(t).is_some_and(|k| self.config.pinned_tabs.contains(&k))
     }
 
+    pub(super) fn nav_target_exists(&self, t: &NavTarget) -> bool {
+        match t {
+            NavTarget::Note(p) => self.notes.iter().any(|n| n.path == *p),
+            NavTarget::Collection(p) | NavTarget::Canvas(p) => {
+                self.collections.iter().any(|c| c.path == *p)
+            }
+            _ => true,
+        }
+    }
+
+    pub(super) fn remap_nav_path(&mut self, old_path: &str, new_path: &str) {
+        if old_path == new_path {
+            return;
+        }
+        let remap_target = |t: &mut NavTarget| {
+            if let NavTarget::Note(p) | NavTarget::Collection(p) | NavTarget::Canvas(p) = t {
+                if p == old_path {
+                    *p = new_path.to_string();
+                }
+            }
+        };
+        for item in &mut self.nav_history {
+            remap_target(item);
+        }
+        for item in &mut self.recent_tabs {
+            remap_target(item);
+        }
+        let mut pinned_changed = false;
+        for key in &mut self.config.pinned_tabs {
+            if let Some(mut t) = nav_target_from_key(key) {
+                remap_target(&mut t);
+                if let Some(next_key) = nav_target_key(&t) {
+                    if next_key != *key {
+                        *key = next_key;
+                        pinned_changed = true;
+                    }
+                }
+            }
+        }
+        if pinned_changed {
+            let _ = self.config.save();
+        }
+    }
+
     pub(super) fn sync_pinned_tabs_into_recent(&mut self) {
+        let index_loaded = !self.notes.is_empty() || !self.collections.is_empty();
         let mut pinned_targets = Vec::new();
         for key in &self.config.pinned_tabs {
             if let Some(t) = nav_target_from_key(key) {
-                pinned_targets.push(t);
+                if !index_loaded || self.nav_target_exists(&t) {
+                    pinned_targets.push(t);
+                }
             }
         }
         let unpinned: Vec<NavTarget> = self
@@ -634,6 +681,7 @@ impl KronoApp {
                         self.active_canvas.dirty = false;
                     }
                     self.reload_index_caches();
+                    self.remap_nav_path(old_path, &new_path);
                     self.expand_parents(&new_path);
                     self.refresh_document_derivations();
                     self.refresh_embedded_boards();
@@ -665,6 +713,7 @@ impl KronoApp {
                         self.active_collection.dirty = false;
                     }
                     self.reload_index_caches();
+                    self.remap_nav_path(old_path, &new_path);
                     self.expand_parents(&new_path);
                     self.refresh_document_derivations();
                     self.refresh_embedded_boards();
@@ -767,20 +816,7 @@ impl KronoApp {
                     self.current_modified = modified;
                     self.dirty = false;
                 }
-                for item in &mut self.nav_history {
-                    if let NavTarget::Note(p) = item {
-                        if p == old_path {
-                            *p = new_path.clone();
-                        }
-                    }
-                }
-                for item in &mut self.recent_tabs {
-                    if let NavTarget::Note(p) = item {
-                        if p == old_path {
-                            *p = new_path.clone();
-                        }
-                    }
-                }
+                self.remap_nav_path(old_path, &new_path);
                 self.expand_parents(&new_path);
                 self.refresh_document_derivations();
                 self.refresh_embedded_boards();
@@ -1160,16 +1196,7 @@ impl KronoApp {
         if self.active_canvas.path.as_deref() == Some(old_path) {
             self.active_canvas.path = Some(new_path.clone());
         }
-        for tab in &mut self.recent_tabs {
-            match tab {
-                NavTarget::Note(p) | NavTarget::Collection(p) | NavTarget::Canvas(p)
-                    if p == old_path =>
-                {
-                    *p = new_path.clone();
-                }
-                _ => {}
-            }
-        }
+        self.remap_nav_path(old_path, &new_path);
         if let Some(split_right) = &mut self.split.right {
             match split_right {
                 SplitContent::Note(st) if st.path == old_path => st.path = new_path.clone(),

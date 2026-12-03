@@ -337,6 +337,7 @@ impl KronoApp {
             md_auto_pairs: self.config.md_auto_pairs,
             spellcheck: self.config.editor_spellcheck,
             md_show_toolbar: self.config.md_show_toolbar && !self.zen_mode,
+            md_show_minimap: self.config.md_show_minimap && !self.zen_mode,
             md_slash_trigger: self.config.md_slash_trigger,
             zen_mode: self.zen_mode,
             pane_salt: "",

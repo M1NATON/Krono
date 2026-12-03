@@ -4,7 +4,7 @@ use crate::ui::collection_gallery::{
     has_media_columns, media_creator_label, render_poster_box,
 };
 use crate::ui::components::{
-    hairline_h, icon_button, normalize_tag_input, primary_button,
+    focus_on_modal_open, hairline_h, icon_button, normalize_tag_input, primary_button,
     secondary_button, styled_text_input, tag_autocomplete_input, tag_chip,
 };
 use crate::ui::icons::{draw_icon, paint_star, Icon};
@@ -110,6 +110,11 @@ pub(super) fn render_record_detail_modal(
                                 .text_color(p.text_primary)
                                 .hint_text(s.col_card_title_hint)
                                 .desired_width((modal_w - 72.0).max(140.0)),
+                        );
+                        focus_on_modal_open(
+                            ui.ctx(),
+                            egui::Id::unique("record_modal_title_focus_gate"),
+                            r.id,
                         );
                         if r.changed() {
                             dirty = true;

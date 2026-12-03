@@ -60,6 +60,7 @@ pub enum KeyCode {
     Delete,
     Backslash,
     Comma,
+    Period,
     Minus,
     Equals,
     Plus,
@@ -131,6 +132,7 @@ impl KeyCode {
             egui::Key::Delete => Self::Delete,
             egui::Key::Backslash => Self::Backslash,
             egui::Key::Comma => Self::Comma,
+            egui::Key::Period => Self::Period,
             egui::Key::Minus => Self::Minus,
             egui::Key::Equals => Self::Equals,
             egui::Key::Plus => Self::Plus,
@@ -203,6 +205,7 @@ impl KeyCode {
             Self::Delete => egui::Key::Delete,
             Self::Backslash => egui::Key::Backslash,
             Self::Comma => egui::Key::Comma,
+            Self::Period => egui::Key::Period,
             Self::Minus => egui::Key::Minus,
             Self::Equals => egui::Key::Equals,
             Self::Plus => egui::Key::Plus,
@@ -292,6 +295,7 @@ impl KeyCode {
             Self::Delete => "Delete",
             Self::Backslash => "\\",
             Self::Comma => ",",
+            Self::Period => ".",
             Self::Minus => "-",
             Self::Equals => "=",
             Self::Plus => "+",
@@ -345,8 +349,21 @@ impl KeyCombo {
         if cmd != self.ctrl || i.modifiers.shift != self.shift || i.modifiers.alt != self.alt {
             return false;
         }
-        i.key_pressed(self.key.to_egui())
-            || (self.key == KeyCode::Equals && i.key_pressed(egui::Key::Plus))
+        let target = self.key.to_egui();
+        i.events.iter().any(|ev| {
+            matches!(
+                ev,
+                egui::Event::Key {
+                    key,
+                    physical_key,
+                    pressed: true,
+                    ..
+                } if *key == target
+                    || *physical_key == Some(target)
+                    || (self.key == KeyCode::Equals
+                        && (*key == egui::Key::Plus || *physical_key == Some(egui::Key::Plus)))
+            )
+        })
     }
 
     pub fn is_safe_when_typing(self) -> bool {
@@ -384,6 +401,7 @@ pub enum ShortcutAction {
     CommandPalette,
     NewItem,
     DailyNote,
+    FindInNote,
     GlobalReplace,
     QuickScratchpad,
     SaveDocument,
@@ -392,6 +410,9 @@ pub enum ShortcutAction {
     ToggleInspector,
     ToggleGraph,
     ToggleSplitView,
+    ModeEdit,
+    ModeSplit,
+    ModeRead,
     ToggleZenMode,
     OpenSettings,
     ZoomIn,
@@ -412,6 +433,7 @@ impl ShortcutAction {
         Self::CommandPalette,
         Self::NewItem,
         Self::DailyNote,
+        Self::FindInNote,
         Self::GlobalReplace,
         Self::QuickScratchpad,
         Self::SaveDocument,
@@ -420,6 +442,9 @@ impl ShortcutAction {
         Self::ToggleInspector,
         Self::ToggleGraph,
         Self::ToggleSplitView,
+        Self::ModeEdit,
+        Self::ModeSplit,
+        Self::ModeRead,
         Self::ToggleZenMode,
         Self::OpenSettings,
         Self::ZoomIn,
@@ -438,6 +463,7 @@ impl ShortcutAction {
             Self::CommandPalette
             | Self::NewItem
             | Self::DailyNote
+            | Self::FindInNote
             | Self::GlobalReplace
             | Self::QuickScratchpad => ShortcutCategory::SearchCreate,
             Self::SaveDocument
@@ -446,6 +472,9 @@ impl ShortcutAction {
             | Self::ToggleInspector
             | Self::ToggleGraph
             | Self::ToggleSplitView
+            | Self::ModeEdit
+            | Self::ModeSplit
+            | Self::ModeRead
             | Self::ToggleZenMode
             | Self::OpenSettings
             | Self::ZoomIn
@@ -461,12 +490,13 @@ impl ShortcutAction {
             Self::CloseTab => KeyCombo::new(true, false, false, KeyCode::W),
             Self::NavBack => KeyCombo::new(false, false, true, KeyCode::ArrowLeft),
             Self::NavForward => KeyCombo::new(false, false, true, KeyCode::ArrowRight),
-            Self::FocusSidebar => KeyCombo::new(true, true, false, KeyCode::E),
+            Self::FocusSidebar => KeyCombo::new(false, false, true, KeyCode::Num1),
             Self::FocusEditor => KeyCombo::new(false, false, true, KeyCode::Num2),
             Self::FocusInspector => KeyCombo::new(false, false, true, KeyCode::Num3),
             Self::CommandPalette => KeyCombo::new(true, false, false, KeyCode::K),
             Self::NewItem => KeyCombo::new(true, false, false, KeyCode::N),
             Self::DailyNote => KeyCombo::new(true, false, false, KeyCode::D),
+            Self::FindInNote => KeyCombo::new(true, false, false, KeyCode::F),
             Self::GlobalReplace => KeyCombo::new(true, true, false, KeyCode::H),
             Self::QuickScratchpad => KeyCombo::new(false, false, true, KeyCode::N),
             Self::SaveDocument => KeyCombo::new(true, false, false, KeyCode::S),
@@ -475,6 +505,9 @@ impl ShortcutAction {
             Self::ToggleInspector => KeyCombo::new(true, true, false, KeyCode::I),
             Self::ToggleGraph => KeyCombo::new(true, false, false, KeyCode::G),
             Self::ToggleSplitView => KeyCombo::new(true, true, false, KeyCode::Backslash),
+            Self::ModeEdit => KeyCombo::new(true, true, false, KeyCode::Num1),
+            Self::ModeSplit => KeyCombo::new(true, true, false, KeyCode::Num2),
+            Self::ModeRead => KeyCombo::new(true, true, false, KeyCode::Num3),
             Self::ToggleZenMode => KeyCombo::new(false, false, false, KeyCode::F11),
             Self::OpenSettings => KeyCombo::new(true, false, false, KeyCode::Comma),
             Self::ZoomIn => KeyCombo::new(true, false, false, KeyCode::Equals),
@@ -507,6 +540,8 @@ impl ShortcutAction {
             (Self::NewItem, Lang::En) => "New note / item",
             (Self::DailyNote, Lang::Ru) => "Заметка дня",
             (Self::DailyNote, Lang::En) => "Today's daily note",
+            (Self::FindInNote, Lang::Ru) => "Поиск в текущей заметке",
+            (Self::FindInNote, Lang::En) => "Find in current note",
             (Self::GlobalReplace, Lang::Ru) => "Глобальный поиск и замена",
             (Self::GlobalReplace, Lang::En) => "Global find & replace",
             (Self::QuickScratchpad, Lang::Ru) => "Быстрый черновик (Scratchpad)",
@@ -523,6 +558,12 @@ impl ShortcutAction {
             (Self::ToggleGraph, Lang::En) => "Knowledge graph",
             (Self::ToggleSplitView, Lang::Ru) => "Split View (вторая панель)",
             (Self::ToggleSplitView, Lang::En) => "Toggle Split View",
+            (Self::ModeEdit, Lang::Ru) => "Режим: Редактор",
+            (Self::ModeEdit, Lang::En) => "Mode: Editor",
+            (Self::ModeSplit, Lang::Ru) => "Режим: Сплит",
+            (Self::ModeSplit, Lang::En) => "Mode: Split",
+            (Self::ModeRead, Lang::Ru) => "Режим: Чтение",
+            (Self::ModeRead, Lang::En) => "Mode: Read",
             (Self::ToggleZenMode, Lang::Ru) => "Режим фокуса (Zen Mode)",
             (Self::ToggleZenMode, Lang::En) => "Toggle Zen Mode",
             (Self::OpenSettings, Lang::Ru) => "Открыть / закрыть настройки",

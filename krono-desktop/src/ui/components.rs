@@ -943,6 +943,20 @@ pub fn toggle_switch(
     }
 }
 
+fn should_focus_on_frame(last_seen: Option<u64>, current_frame: u64) -> bool {
+    last_seen.is_none_or(|prev| prev + 1 < current_frame)
+}
+
+/// Requests focus for `target_id` whenever a modal/panel re-opens after at least one unrendered frame.
+pub fn focus_on_modal_open(ctx: &egui::Context, gate_id: egui::Id, target_id: egui::Id) {
+    let last_seen = ctx.data(|d| d.get_temp::<u64>(gate_id));
+    let now = ctx.cumulative_frame_nr();
+    if should_focus_on_frame(last_seen, now) {
+        ctx.memory_mut(|m| m.request_focus(target_id));
+    }
+    ctx.data_mut(|d| d.insert_temp(gate_id, now));
+}
+
 /// Requests focus for `target_id` once when `active` transitions from `false` to `true`.
 pub fn focus_once(ctx: &egui::Context, gate_id: egui::Id, active: bool, target_id: egui::Id) {
     let was_active = ctx.data(|d| d.get_temp::<bool>(gate_id)).unwrap_or(false);
@@ -1472,5 +1486,15 @@ mod tests {
         let (m3, create3) = filter_tag_suggestions("  Новый   Тег ", &existing, &already);
         assert!(m3.is_empty());
         assert_eq!(create3, Some("новый тег".to_string()));
+    }
+
+    #[test]
+    fn modal_open_focus_triggers_on_first_and_reopened_frames() {
+        assert!(should_focus_on_frame(None, 0));
+        assert!(should_focus_on_frame(None, 10));
+        assert!(!should_focus_on_frame(Some(5), 6));
+        assert!(!should_focus_on_frame(Some(5), 5));
+        assert!(should_focus_on_frame(Some(5), 7));
+        assert!(should_focus_on_frame(Some(5), 42));
     }
 }

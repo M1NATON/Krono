@@ -1,7 +1,8 @@
 use crate::i18n::{strings, Lang};
 use crate::storage::vault::CustomTemplateInfo;
 use crate::ui::components::{
-    focus_once, hairline_h, icon_button, primary_button, reset_focus_gate, secondary_button,
+    focus_on_modal_open, hairline_h, icon_button, primary_button, reset_focus_gate,
+    secondary_button,
     styled_text_input,
 };
 use crate::ui::icons::{draw_icon, Icon};
@@ -369,7 +370,7 @@ pub fn render_create_item_modal(
                                 false,
                                 f32::INFINITY,
                             );
-                            focus_once(ui.ctx(), gate_id, true, t_resp.id);
+                            focus_on_modal_open(ui.ctx(), gate_id, t_resp.id);
                             ui.add_space(10.0);
 
                             // 3. Optional Folder Input + Quick-Pick Chips
@@ -644,7 +645,7 @@ pub fn render_rename_modal(
             );
             ui.add_space(6.0);
             let resp = styled_text_input(ui, p, rename_draft, "", false, f32::INFINITY);
-            focus_once(ui.ctx(), gate_id, true, resp.id);
+            focus_on_modal_open(ui.ctx(), gate_id, resp.id);
             let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
 
             ui.add_space(14.0);
@@ -1119,7 +1120,7 @@ pub fn render_create_subfolder_modal(
                 false,
                 f32::INFINITY,
             );
-            focus_once(ctx, egui::Id::unique("krono_subf_focus_gate"), true, resp.id);
+            focus_on_modal_open(ctx, egui::Id::unique("krono_subf_focus_gate"), resp.id);
             let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
             ui.add_space(14.0);
             ui.horizontal(|ui| {

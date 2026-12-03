@@ -163,6 +163,20 @@ pub fn resolve_embedded_board<'a>(
     })
 }
 
+#[derive(Clone, Debug)]
+struct PreviewFindCtx {
+    query: String,
+    active_idx: usize,
+    scroll_pending: bool,
+    cur_idx: usize,
+    scrolled: bool,
+}
+
+std::thread_local! {
+    static PREVIEW_FIND_CTX: std::cell::RefCell<Option<PreviewFindCtx>> =
+        const { std::cell::RefCell::new(None) };
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn render_markdown_preview(
     ui: &mut Ui,
@@ -185,7 +199,18 @@ pub fn render_markdown_preview(
     if let Some(rp) = root_note_path {
         visited.insert(rp.to_lowercase());
     }
-    render_markdown_preview_inner(
+    let find_ctx = root_note_path
+        .and_then(|rp| crate::ui::editor_view::active_in_note_find_query_for_path(ui.ctx(), rp))
+        .map(|(query, active_idx, scroll_pending)| PreviewFindCtx {
+            query,
+            active_idx,
+            scroll_pending,
+            cur_idx: 0,
+            scrolled: false,
+        });
+    let has_find = find_ctx.is_some();
+    PREVIEW_FIND_CTX.with(|cell| *cell.borrow_mut() = find_ctx);
+    let out = render_markdown_preview_inner(
         ui,
         p,
         lang,
@@ -202,7 +227,18 @@ pub fn render_markdown_preview(
         embedded_notes,
         &mut visited,
         0,
-    )
+    );
+    let did_scroll = PREVIEW_FIND_CTX.with(|cell| {
+        cell.borrow_mut()
+            .take()
+            .is_some_and(|st| st.scrolled)
+    });
+    if has_find && did_scroll {
+        if let Some(rp) = root_note_path {
+            crate::ui::editor_view::clear_in_note_find_scroll_for_path(ui.ctx(), rp);
+        }
+    }
+    out
 }
 
 /// Computes block visibility and folded child counts for `H1..=H3` heading folding.
@@ -1538,7 +1574,7 @@ fn render_spans(
         let has_url = spans
             .iter()
             .any(|s| matches!(s, Span::Text { url: Some(_), .. }));
-        let job = build_spans_job(
+        let (job, hit_active) = build_spans_job(
             spans,
             font_size,
             heading_level,
@@ -1548,7 +1584,7 @@ fn render_spans(
             wrap_w,
             p,
         );
-        if has_url {
+        let resp = if has_url {
             let resp = ui.add(egui::Label::new(job).wrap().sense(Sense::click()));
             if resp.clicked() {
                 if let Some(url) = spans.iter().find_map(|s| match s {
@@ -1558,8 +1594,24 @@ fn render_spans(
                     ui.ctx().open_url(egui::OpenUrl::new_tab(url));
                 }
             }
+            resp
         } else {
-            ui.add(egui::Label::new(job).wrap().selectable(true));
+            ui.add(egui::Label::new(job).wrap().selectable(true))
+        };
+        if hit_active {
+            let should_scroll = PREVIEW_FIND_CTX.with(|cell| {
+                cell.borrow_mut().as_mut().is_some_and(|st| {
+                    if st.scroll_pending && !st.scrolled {
+                        st.scrolled = true;
+                        true
+                    } else {
+                        false
+                    }
+                })
+            });
+            if should_scroll {
+                resp.scroll_to_me(Some(egui::Align::Center));
+            }
         }
         return;
     }
@@ -1623,7 +1675,7 @@ fn render_spans(
                             code: *code,
                             url: url.clone(),
                         };
-                        let job = build_spans_job(
+                        let (job, hit_active) = build_spans_job(
                             &[piece],
                             font_size,
                             heading_level,
@@ -1633,13 +1685,31 @@ fn render_spans(
                             wrap_w,
                             p,
                         );
-                        if let Some(u) = url {
-                            let resp = ui.add(egui::Label::new(job).wrap().sense(Sense::click()));
-                            if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                        let resp = if let Some(u) = url {
+                            let resp = ui
+                                .add(egui::Label::new(job).wrap().sense(Sense::click()))
+                                .on_hover_cursor(CursorIcon::PointingHand);
+                            if resp.clicked() {
                                 ui.ctx().open_url(egui::OpenUrl::new_tab(u.clone()));
                             }
+                            resp
                         } else {
-                            ui.add(egui::Label::new(job).wrap().selectable(true));
+                            ui.add(egui::Label::new(job).wrap().selectable(true))
+                        };
+                        if hit_active {
+                            let should_scroll = PREVIEW_FIND_CTX.with(|cell| {
+                                cell.borrow_mut().as_mut().is_some_and(|st| {
+                                    if st.scroll_pending && !st.scrolled {
+                                        st.scrolled = true;
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                })
+                            });
+                            if should_scroll {
+                                resp.scroll_to_me(Some(egui::Align::Center));
+                            }
                         }
                     }
                 }
@@ -1684,10 +1754,11 @@ fn build_spans_job(
     default_color: Color32,
     wrap_width: f32,
     p: &ThemePalette,
-) -> LayoutJob {
+) -> (LayoutJob, bool) {
     let mut job = LayoutJob::default();
     job.wrap.max_width = wrap_width;
     let lh = Some((font_size * 1.56).round());
+    let mut hit_active = false;
 
     for sp in spans {
         match sp {
@@ -1740,20 +1811,59 @@ fn build_spans_job(
                 } else {
                     Stroke::NONE
                 };
-                job.append(
-                    text,
-                    0.0,
-                    TextFormat {
-                        font_id,
-                        color,
-                        background,
-                        italics: *italic || force_italic,
-                        underline,
-                        strikethrough,
-                        line_height: lh,
-                        ..Default::default()
-                    },
-                );
+                let fmt = TextFormat {
+                    font_id,
+                    color,
+                    background,
+                    italics: *italic || force_italic,
+                    underline,
+                    strikethrough,
+                    line_height: lh,
+                    ..Default::default()
+                };
+                let find_query = PREVIEW_FIND_CTX.with(|cell| {
+                    cell.borrow().as_ref().map(|st| st.query.clone())
+                });
+                if let Some(q) = find_query {
+                    let ranges = crate::ui::editor_view::find_note_matches_char_ranges(text, &q);
+                    if ranges.is_empty() {
+                        job.append(text, 0.0, fmt);
+                    } else {
+                        let char_bytes: Vec<usize> =
+                            text.char_indices().map(|(b, _)| b).collect();
+                        let mut prev_b = 0usize;
+                        for (cs, ce) in ranges {
+                            let bs = char_bytes.get(cs).copied().unwrap_or(text.len());
+                            let be = char_bytes.get(ce).copied().unwrap_or(text.len());
+                            if bs > prev_b {
+                                job.append(&text[prev_b..bs], 0.0, fmt.clone());
+                            }
+                            let is_active = PREVIEW_FIND_CTX.with(|cell| {
+                                cell.borrow_mut().as_mut().is_some_and(|st| {
+                                    let act = st.cur_idx == st.active_idx;
+                                    st.cur_idx += 1;
+                                    act
+                                })
+                            });
+                            if is_active {
+                                hit_active = true;
+                            }
+                            let mut hl_fmt = fmt.clone();
+                            hl_fmt.background = if is_active {
+                                with_alpha(p.warning, 0.42)
+                            } else {
+                                with_alpha(p.warning, 0.22)
+                            };
+                            job.append(&text[bs..be], 0.0, hl_fmt);
+                            prev_b = be;
+                        }
+                        if prev_b < text.len() {
+                            job.append(&text[prev_b..], 0.0, fmt);
+                        }
+                    }
+                } else {
+                    job.append(text, 0.0, fmt);
+                }
             }
             Span::LineBreak => {
                 job.append(
@@ -1770,7 +1880,7 @@ fn build_spans_job(
             Span::WikiLink { .. } => {}
         }
     }
-    job
+    (job, hit_active)
 }
 
 fn split_wikilink_spans(raw_spans: Vec<Span>) -> Vec<Span> {

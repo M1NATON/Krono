@@ -11,6 +11,7 @@ impl KronoApp {
         }
         let title_focused = ctx.memory(|m| m.has_focus(egui::Id::unique("krono_doc_title_input")));
         let wants_text = ctx.egui_wants_keyboard_input();
+        let in_note_find_open = crate::ui::editor_view::is_any_in_note_find_open(ctx);
         let kb = self.config.keybindings.clone();
         let canvas_paste_ready = self.view_mode == ViewMode::Canvas
             && self.active_canvas.path.is_some()
@@ -280,6 +281,9 @@ impl KronoApp {
                 && !self.tag_rename.open
                 && self.rename_target.is_none()
                 && self.delete_target.is_none()
+                && self.vault_crypto.modal.is_none()
+                && self.create_subfolder_parent.is_none()
+                && !in_note_find_open
                 && i.key_pressed(egui::Key::Escape)
             {
                 if self.zen_mode {
@@ -293,7 +297,14 @@ impl KronoApp {
             }
         });
         if open_find_in_note {
-            let find_id = egui::Id::unique("krono_in_note_find");
+            let pane_salt = if self.split.right.is_some()
+                && self.split.active_pane == super::split::SplitPane::Right
+            {
+                "right"
+            } else {
+                ""
+            };
+            let find_id = crate::ui::editor_view::in_note_find_id(pane_salt);
             let mut st = ctx
                 .data(|d| d.get_temp::<crate::ui::editor_view::InNoteFindState>(find_id))
                 .unwrap_or_default();

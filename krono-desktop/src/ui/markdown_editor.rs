@@ -1520,7 +1520,7 @@ pub fn render_markdown_editor_chunk_ex(
     }
 
     if let Some((find_matches, active_find_idx, find_scroll_pending)) =
-        crate::ui::editor_view::active_in_note_find_matches(ui.ctx())
+        crate::ui::editor_view::active_in_note_find_matches(ui.ctx(), prefs.pane_salt)
     {
         let find_clip = ui.clip_rect().intersect(output.response.rect);
         let find_painter = ui.painter().with_clip_rect(find_clip);
@@ -1576,7 +1576,7 @@ pub fn render_markdown_editor_chunk_ex(
                 if let Some(first_r) = rects.first() {
                     ui.scroll_to_rect(first_r.expand2(vec2(16.0, 48.0)), None);
                 }
-                crate::ui::editor_view::clear_in_note_find_scroll(ui.ctx());
+                crate::ui::editor_view::clear_in_note_find_scroll(ui.ctx(), prefs.pane_salt);
             }
         }
     }

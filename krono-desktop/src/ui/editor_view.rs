@@ -66,11 +66,27 @@ fn cached_body_segments(
 #[derive(Clone, Default)]
 pub struct InNoteFindState {
     pub open: bool,
+    pub rel_path: String,
     pub query: String,
     pub match_idx: usize,
     pub scroll_pending: bool,
     cached_key: (u64, usize, String),
     cached_matches: std::sync::Arc<Vec<(usize, usize)>>,
+}
+
+pub fn in_note_find_id(pane_salt: &str) -> egui::Id {
+    if pane_salt.is_empty() {
+        egui::Id::unique("krono_in_note_find")
+    } else {
+        egui::Id::unique(("krono_in_note_find", pane_salt))
+    }
+}
+
+pub fn is_any_in_note_find_open(ctx: &egui::Context) -> bool {
+    ["", "right"].iter().any(|salt| {
+        ctx.data(|d| d.get_temp::<InNoteFindState>(in_note_find_id(salt)))
+            .is_some_and(|st| st.open)
+    })
 }
 
 pub type FindMatchesSnapshot = (std::sync::Arc<Vec<(usize, usize)>>, usize, bool);
@@ -218,6 +234,7 @@ fn render_editor_minimap(
     view_h: f32,
     pending_scroll_id: egui::Id,
     cache_id: egui::Id,
+    pane_salt: &str,
 ) {
     let lines = cached_minimap_lines(ui.ctx(), cache_id, body);
     if content_h <= view_h + 24.0 && lines.len() < 12 {
@@ -225,9 +242,9 @@ fn render_editor_minimap(
     }
     let find_open = ui
         .ctx()
-        .data(|d| d.get_temp::<InNoteFindState>(egui::Id::unique("krono_in_note_find")))
+        .data(|d| d.get_temp::<InNoteFindState>(in_note_find_id(pane_salt)))
         .is_some_and(|st| st.open);
-    let top_inset = if find_open { 54.0 } else { 10.0 };
+    let top_inset = if find_open { 68.0 } else { 52.0 };
     let map_w = 84.0_f32;
     let max_map_h = (pane_anchor.height() - top_inset - 12.0).max(64.0);
     let total_weight: f32 = lines.iter().map(|l| l.weight).sum::<f32>().max(1.0);
@@ -275,14 +292,28 @@ fn render_editor_minimap(
     let base_alpha = 0.52 + 0.42 * vis_t;
 
     let mut y = inner_top;
+    let mut last_painted_y = f32::NEG_INFINITY;
+    let min_step_px = 1.5_f32;
     for line in lines.iter() {
         let block_h = line.weight * scale_y;
         if y > map_rect.bottom() - 2.0 {
             break;
         }
+        let is_priority = matches!(
+            line.kind,
+            MinimapLineKind::Heading1 | MinimapLineKind::Heading2 | MinimapLineKind::Image
+        );
+        if !matches!(line.kind, MinimapLineKind::Blank)
+            && !is_priority
+            && (y - last_painted_y) < min_step_px
+        {
+            y += block_h;
+            continue;
+        }
         match line.kind {
             MinimapLineKind::Blank => {}
             MinimapLineKind::Image => {
+                last_painted_y = y;
                 let card_h = (block_h - 2.5).max(5.0);
                 let card_r = Rect::from_min_size(
                     pos2(inner_left, y + 1.0),
@@ -304,6 +335,7 @@ fn render_editor_minimap(
                 );
             }
             _ => {
+                last_painted_y = y;
                 let (seg_h, col) = match line.kind {
                     MinimapLineKind::Heading1 => (
                         2.1_f32,
@@ -383,8 +415,11 @@ fn render_editor_minimap(
     }
 }
 
-pub fn active_in_note_find_matches(ctx: &egui::Context) -> Option<FindMatchesSnapshot> {
-    let find_id = egui::Id::unique("krono_in_note_find");
+pub fn active_in_note_find_matches(
+    ctx: &egui::Context,
+    pane_salt: &str,
+) -> Option<FindMatchesSnapshot> {
+    let find_id = in_note_find_id(pane_salt);
     let st = ctx.data(|d| d.get_temp::<InNoteFindState>(find_id))?;
     if !st.open || st.cached_matches.is_empty() {
         return None;
@@ -393,14 +428,47 @@ pub fn active_in_note_find_matches(ctx: &egui::Context) -> Option<FindMatchesSna
     Some((st.cached_matches, idx, st.scroll_pending))
 }
 
-pub fn clear_in_note_find_scroll(ctx: &egui::Context) {
-    let find_id = egui::Id::unique("krono_in_note_find");
+pub fn clear_in_note_find_scroll(ctx: &egui::Context, pane_salt: &str) {
+    let find_id = in_note_find_id(pane_salt);
     ctx.data_mut(|d| {
         if let Some(mut st) = d.get_temp::<InNoteFindState>(find_id) {
             st.scroll_pending = false;
             d.insert_temp(find_id, st);
         }
     });
+}
+
+pub fn active_in_note_find_query_for_path(
+    ctx: &egui::Context,
+    rel_path: &str,
+) -> Option<(String, usize, bool)> {
+    for salt in ["", "right"] {
+        if let Some(st) = ctx.data(|d| d.get_temp::<InNoteFindState>(in_note_find_id(salt))) {
+            if st.open && st.rel_path == rel_path && !st.query.trim().is_empty() {
+                let idx = if st.cached_matches.is_empty() {
+                    0
+                } else {
+                    st.match_idx.min(st.cached_matches.len() - 1)
+                };
+                return Some((st.query, idx, st.scroll_pending));
+            }
+        }
+    }
+    None
+}
+
+pub fn clear_in_note_find_scroll_for_path(ctx: &egui::Context, rel_path: &str) {
+    for salt in ["", "right"] {
+        let find_id = in_note_find_id(salt);
+        ctx.data_mut(|d| {
+            if let Some(mut st) = d.get_temp::<InNoteFindState>(find_id) {
+                if st.open && st.rel_path == rel_path {
+                    st.scroll_pending = false;
+                    d.insert_temp(find_id, st);
+                }
+            }
+        });
+    }
 }
 
 pub fn find_note_matches_char_ranges(body: &str, query: &str) -> Vec<(usize, usize)> {
@@ -441,21 +509,31 @@ pub fn find_note_matches_char_ranges(body: &str, query: &str) -> Vec<(usize, usi
     out
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_in_note_find_bar(
     ui: &mut Ui,
     p: &ThemePalette,
     lang: Lang,
     body: &str,
+    rel_path: &str,
+    pane_salt: &str,
     ed_id: egui::Id,
     anchor_rect: Rect,
 ) {
-    let find_id = egui::Id::unique("krono_in_note_find");
+    let find_id = in_note_find_id(pane_salt);
     let mut st = ui
         .ctx()
         .data(|d| d.get_temp::<InNoteFindState>(find_id))
         .unwrap_or_default();
     if !st.open {
         return;
+    }
+    if st.rel_path != rel_path {
+        st.rel_path = rel_path.to_string();
+        st.match_idx = 0;
+        st.scroll_pending = false;
+        st.cached_key = Default::default();
+        st.cached_matches = Default::default();
     }
 
     let is_ru = matches!(lang, Lang::Ru);
@@ -474,7 +552,9 @@ fn render_in_note_find_bar(
         st.match_idx = 0;
     }
 
-    let mut close_bar = ui.ctx().input(|i| i.key_pressed(egui::Key::Escape));
+    let mut close_bar = ui
+        .ctx()
+        .input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
     let input_id = find_id.with("input");
     let input_focused = ui.ctx().memory(|m| m.has_focus(input_id));
     let bar_w = 344.0_f32.min((anchor_rect.width() - 24.0).max(220.0));
@@ -708,7 +788,16 @@ pub fn render_editor_view(
         egui::Id::unique("krono_md_editor_right_main")
     };
     let pane_anchor = ui.available_rect_before_wrap();
-    render_in_note_find_bar(ui, p, lang, doc.body, find_ed_id, pane_anchor);
+    render_in_note_find_bar(
+        ui,
+        p,
+        lang,
+        doc.body,
+        rel_path,
+        prefs.pane_salt,
+        find_ed_id,
+        pane_anchor,
+    );
 
     if effective_mode == EditorMode::Split {
         let scroll_salt = if prefs.pane_salt.is_empty() {
@@ -760,8 +849,11 @@ pub fn render_editor_view(
                 );
                 ui.add_space(14.0);
 
-                let avail_w = ui.available_width().max(400.0);
-                let col_w = ((avail_w - 28.0) * 0.5).max(180.0);
+                let show_split_minimap =
+                    prefs.md_show_minimap && !layout.is_mobile() && pane_anchor.width() >= 660.0;
+                let minimap_reserve = if show_split_minimap { 96.0 } else { 0.0 };
+                let avail_w = (ui.available_width() - minimap_reserve).max(360.0);
+                let col_w = ((avail_w - 28.0) * 0.5).max(160.0);
 
                 ui.horizontal_top(|ui| {
                     ui.vertical(|ui| {
@@ -853,7 +945,7 @@ pub fn render_editor_view(
                     render_editor_footer(ui, p, lang, layout, rel_path, doc.body, effective_mode);
                 }
             });
-        if prefs.md_show_minimap && !layout.is_mobile() && pane_anchor.width() >= 540.0 {
+        if prefs.md_show_minimap && !layout.is_mobile() && pane_anchor.width() >= 660.0 {
             render_editor_minimap(
                 ui,
                 p,
@@ -864,6 +956,7 @@ pub fn render_editor_view(
                 scroll_out.inner_rect.height(),
                 pending_scroll_id,
                 find_ed_id.with("minimap_lines_cache"),
+                prefs.pane_salt,
             );
         }
         return actions;
@@ -1179,6 +1272,7 @@ pub fn render_editor_view(
                                                         ),
                                                     ));
                                                     st.store(ui.ctx(), chunk_ed_id);
+                                                    ui.memory_mut(|m| m.request_focus(chunk_ed_id));
                                                     ui.data_mut(|d| {
                                                         d.remove::<(usize, usize)>(restore_range_id);
                                                         d.insert_temp(
@@ -1498,6 +1592,7 @@ pub fn render_editor_view(
             scroll_out.inner_rect.height(),
             pending_scroll_id,
             find_ed_id.with("minimap_lines_cache"),
+            prefs.pane_salt,
         );
     }
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.6 (2026-12-03)
+
+### Highlights
+- **Editor & Preview Polish**: added `Ctrl+F` find-in-note with pane-scoped preview highlights, minimap overlap fixes, chunked `Ctrl+Z` undo, Escape priority order, lightbox loading state, spellcheck popup clamping, debounced live-table undo, and modal autofocus.
+- **Storage, Sync & Data Integrity**: hardened `.trash` soft-delete and atomic writes (`fsync` / `MoveFileExW`), guarded GitHub Sync against local edit races and dirty docs, synced split panes, added folder delete confirmation, and upgraded YAML frontmatter to lossless preservation (comments & nested blocks).
+- **Collections, Canvas, Graph & UI**: fixed decimal input, board filters, TMDB search race, Canvas single-select and `Ctrl+F`, graph dragging, clickable inspector outline, sidebar drawer pins, tab scrolling, RU storage plurals, and vault map layout.
+- **Performance & Dependencies**: switched `VaultWatcher` to event-driven `notify` (180 ms debounce + 60 s fallback), added hybrid sleep+spin frame pacing, upgraded `rusqlite` to `0.43`, `url` to `2.5.9`, migrated `printpdf` `0.7 -> 0.13`, and added CI `fmt` / `clippy` / `cargo-audit` checks (`249` passing workspace tests).
+
 ## 0.3.5 (2026-12-02)
 
 ### Highlights

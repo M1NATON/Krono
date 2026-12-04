@@ -1,6 +1,6 @@
 # Krono — Architecture (карта для быстрой навигации)
 
-Rust workspace (`v0.3.6`), **117 `.rs`-файлов (~80.2k строк)**, **249 тестов** (`0` предупреждений `clippy`). Нативный клиент на `eframe / egui 0.37` (OpenGL/glow, `144/240Hz+` реактивный фрейм-пейсер, Unified Liquid Glass), хранилище — папка Markdown/JSON-файлов + SQLite FTS5-кэш, синхронизация — GitHub Git Data API (без локального `git`), локальный MCP-сервер для ИИ-агентов (`krono-mcp`).
+Rust workspace (`v0.4.0`), **120 `.rs`-файлов (~92.0k строк)**, **253 теста** (`0` предупреждений `clippy`). Нативный клиент на `eframe / egui 0.37` (OpenGL/glow, `144/240Hz+` реактивный фрейм-пейсер, Unified Liquid Glass), хранилище — папка Markdown/JSON-файлов + SQLite FTS5-кэш, синхронизация — GitHub Git Data API (без локального `git`), локальный MCP-сервер для ИИ-агентов (`krono-mcp`).
 
 ```text
 krono-core      чистая доменная логика (serde, pulldown-cmark, sha1, argon2, chacha20poly1305) — НЕ зависит от UI/диска/сети

@@ -146,7 +146,7 @@ pub struct SecretBlock {
 
 fn is_sensitive_key(label: &str) -> bool {
     let l = label.trim().to_lowercase();
-    if matches!(
+    !matches!(
         l.as_str(),
         "сервис"
             | "service"
@@ -161,10 +161,7 @@ fn is_sensitive_key(label: &str) -> bool {
             | "почта"
             | "заметка"
             | "note"
-    ) {
-        return false;
-    }
-    true
+    )
 }
 
 /// Parses a fenced ```` ```secret ```` block into structured key/value pairs.

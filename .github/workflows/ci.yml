@@ -13,6 +13,12 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
 
+# `rustsec/audit-check` publishes its report as a check run, which the default read-only token
+# is not allowed to create.
+permissions:
+  contents: read
+  checks: write
+
 jobs:
   build-and-test:
     name: ${{ matrix.name }}

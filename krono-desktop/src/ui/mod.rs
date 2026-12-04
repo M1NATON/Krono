@@ -489,6 +489,7 @@ pub enum UiAction {
     ClearTagFilters,
     ToggleFolder(String),
     MarkDirty,
+    ToastInfo(String),
     ToggleTask(usize),
     ToggleVaultTask {
         path: String,
@@ -614,6 +615,8 @@ pub enum UiAction {
     CopySecretToClipboard(String),
     ExportNoteHtml,
     ExportNotePdf,
+    ExportNoteAsPdf(String),
+    ExportNoteAsMarkdown(String),
     QuickAddDailyTask(String),
     JumpToHeading {
         path: Option<String>,

@@ -7,6 +7,8 @@ mod export_pdf;
 mod i18n;
 mod keybindings;
 mod notifications;
+#[cfg(test)]
+mod perf_probe;
 #[cfg(debug_assertions)]
 mod shot_runner;
 mod spellcheck;

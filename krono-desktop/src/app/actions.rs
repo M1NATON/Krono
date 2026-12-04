@@ -429,12 +429,25 @@ impl KronoApp {
                         self.expanded_folders.insert(folder);
                     }
                 }
+                UiAction::ToastInfo(msg) => {
+                    self.push_toast(msg, ToastKind::Info);
+                }
                 UiAction::MarkDirty => {
                     self.dirty = true;
                     self.last_edit_at = Some(Instant::now());
-                    self.cached_headings = extract_headings(&self.current_doc.body);
-                    let refs = extract_embedded_boards(&self.current_doc.body);
-                    if refs.len() != self.embedded_boards.len() {
+                    // Both derivations scan the whole note, so on every keystroke they are only
+                    // worth running when the markers they look for can actually have changed.
+                    if self.current_doc.body.contains('#') {
+                        self.cached_headings = extract_headings(&self.current_doc.body);
+                    } else if !self.cached_headings.is_empty() {
+                        self.cached_headings.clear();
+                    }
+                    if self.current_doc.body.contains("![[") {
+                        let refs = extract_embedded_boards(&self.current_doc.body);
+                        if refs.len() != self.embedded_boards.len() {
+                            self.refresh_embedded_boards();
+                        }
+                    } else if !self.embedded_boards.is_empty() {
                         self.refresh_embedded_boards();
                     }
                 }
@@ -844,6 +857,8 @@ impl KronoApp {
                 UiAction::ExportNotePdf => {
                     self.export_current_note_pdf();
                 }
+                UiAction::ExportNoteAsPdf(path) => self.export_note_pdf(&path),
+                UiAction::ExportNoteAsMarkdown(path) => self.export_note_markdown(&path),
                 UiAction::QuickAddDailyTask(text) => {
                     self.quick_add_daily_task(&text);
                 }

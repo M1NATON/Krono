@@ -72,6 +72,45 @@ impl PdfCursor {
     }
 }
 
+/// JPEG can be decoded straight into a reduced image, which skips both the full-size RGB buffer
+/// and most of the IDCT work; every other format goes through `image`.
+fn decode_image_for_pdf(bytes: &[u8], max_px_w: u32) -> Option<image::RgbImage> {
+    if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        if let Some(rgb) = decode_scaled_jpeg(bytes, max_px_w) {
+            return Some(rgb);
+        }
+    }
+    image::load_from_memory(bytes).ok().map(|img| img.to_rgb8())
+}
+
+fn decode_scaled_jpeg(bytes: &[u8], max_px_w: u32) -> Option<image::RgbImage> {
+    let mut dec = jpeg_decoder::Decoder::new(std::io::Cursor::new(bytes));
+    dec.read_info().ok()?;
+    let info = dec.info()?;
+    let (src_w, src_h) = (info.width as u32, info.height as u32);
+    if src_w > max_px_w {
+        let target_h = ((max_px_w as f64 * src_h as f64 / src_w as f64).round() as u32).max(1);
+        let target_w = max_px_w.min(u16::MAX as u32) as u16;
+        dec.scale(target_w, target_h.min(u16::MAX as u32) as u16)
+            .ok()?;
+    }
+    let pixels = dec.decode().ok()?;
+    let done = dec.info()?;
+    let (w, h) = (done.width as u32, done.height as u32);
+    match done.pixel_format {
+        jpeg_decoder::PixelFormat::RGB24 => image::RgbImage::from_raw(w, h, pixels),
+        jpeg_decoder::PixelFormat::L8 => {
+            let mut out = image::RgbImage::new(w, h);
+            for (px, v) in out.pixels_mut().zip(pixels) {
+                *px = image::Rgb([v, v, v]);
+            }
+            Some(out)
+        }
+        // CMYK and friends go back through `image`, which converts them for us.
+        _ => None,
+    }
+}
+
 pub fn render_markdown_to_pdf_bytes<F, I>(
     title: &str,
     body_md: &str,
@@ -298,8 +337,8 @@ where
             }
             ExportBlock::Image { path, .. } => {
                 if let Some(raw_bytes) = resolve_image(&path) {
-                    if let Ok(dyn_img) = image::load_from_memory(&raw_bytes) {
-                        let rgb = dyn_img.to_rgb8();
+                    let max_px_w = ((USABLE_W_MM * 150.0 / 25.4).round() as u32).max(1);
+                    if let Some(rgb) = decode_image_for_pdf(&raw_bytes, max_px_w) {
                         let (w, h) = rgb.dimensions();
                         if w > 0 && h > 0 {
                             let target_w_mm = (w as f32 * 0.264583).min(USABLE_W_MM);
@@ -311,6 +350,20 @@ where
                                 target_h_mm = max_h;
                                 final_w_mm *= ratio;
                             }
+                            // The page cannot show more than ~150 dpi, so a 12 Mpx photo only
+                            // made the PDF big and the export slow.
+                            let target_px_w = ((final_w_mm * 150.0 / 25.4).round() as u32).max(1);
+                            let rgb = if rgb.width() > target_px_w {
+                                let target_px_h = ((target_px_w as f32
+                                    * (rgb.height() as f32 / rgb.width() as f32))
+                                    .round()
+                                    as u32)
+                                    .max(1);
+                                image::imageops::thumbnail(&rgb, target_px_w, target_px_h)
+                            } else {
+                                rgb
+                            };
+                            let (w, h) = rgb.dimensions();
                             cur.ensure_space(target_h_mm + 2.0);
                             let dpi_x = (w as f32) / (final_w_mm / 25.4);
                             let raw_img = RawImage {

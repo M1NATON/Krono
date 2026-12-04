@@ -12,6 +12,9 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # Incremental state is uploaded and restored with the cache but barely used across jobs, where
+  # it only makes the cache larger and slower to move.
+  CARGO_INCREMENTAL: 0
 
 # `rustsec/audit-check` publishes its report as a check run, which the default read-only token
 # is not allowed to create.
@@ -92,9 +95,6 @@ jobs:
           else
             cargo test --workspace --locked --target "${{ matrix.target }}"
           fi
-
-      - name: Check workspace
-        run: cargo check --workspace --locked --target "${{ matrix.target }}"
 
   lint-and-audit:
     name: Format, Clippy & Security Audit

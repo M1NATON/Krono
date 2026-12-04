@@ -2,6 +2,9 @@ use crate::i18n::Lang;
 use eframe::egui;
 use std::sync::mpsc;
 
+// The tray and hotkey backends only exist on Windows and macOS, so on Linux nothing constructs
+// these variants and `-D warnings` would fail the build.
+#[cfg_attr(not(any(target_os = "windows", target_os = "macos")), allow(dead_code))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TrayCommand {
     OpenScratchpad,

@@ -365,10 +365,7 @@ fn is_checkable_word(word: &str) -> bool {
     // Skip camelCase identifiers (e.g., fooBar)
     let mut chars = word.chars();
     let first_lower = chars.next().is_some_and(|c| c.is_lowercase());
-    if first_lower && chars.any(|c| c.is_uppercase()) {
-        return false;
-    }
-    true
+    !(first_lower && chars.any(|c| c.is_uppercase()))
 }
 
 #[cfg(test)]

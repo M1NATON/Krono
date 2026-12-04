@@ -55,6 +55,35 @@ struct LiveTableUiState {
     last_raw_hash: u64,
 }
 
+impl BodySegment {
+    /// The `(start, end)` byte range this segment occupies in the body.
+    pub fn range(&self) -> (usize, usize) {
+        match *self {
+            BodySegment::Text { start, end }
+            | BodySegment::Table { start, end, .. }
+            | BodySegment::Image { start, end, .. } => (start, end),
+        }
+    }
+}
+
+/// Char offset of every segment start, computed in a single pass over the body. Counting chars
+/// per segment instead made every frame O(chunks × body), which is seconds on table-heavy notes.
+pub fn segment_char_starts(body: &str, segments: &[BodySegment]) -> Vec<usize> {
+    let mut starts = Vec::with_capacity(segments.len());
+    let mut chars = 0usize;
+    let mut cursor = 0usize;
+    for seg in segments {
+        let (start, end) = seg.range();
+        chars += body.get(cursor..start).map_or(0, |gap| gap.chars().count());
+        starts.push(chars);
+        chars += body
+            .get(start..end)
+            .map_or(0, |slice| slice.chars().count());
+        cursor = end.max(cursor);
+    }
+    starts
+}
+
 pub fn split_body_segments(body: &str) -> Vec<BodySegment> {
     let mut opts = Options::empty();
     opts.insert(Options::ENABLE_TABLES);
@@ -327,17 +356,100 @@ pub fn reassemble_chunk(
     format!("{lead}{edited}{trail}")
 }
 
-pub fn remove_table_range(body: &str, start: usize, end: usize) -> String {
-    let s = start.min(body.len());
-    let e = end.min(body.len()).max(s);
-    let before = body[..s].trim_end_matches(['\r', '\n']);
-    let after = body[e..].trim_start_matches(['\r', '\n']);
-    match (before.is_empty(), after.is_empty()) {
-        (true, true) => String::new(),
-        (false, true) => before.to_string(),
-        (true, false) => after.to_string(),
-        (false, false) => format!("{before}\n\n{after}"),
+/// Snaps `i` down to the nearest char boundary so byte slicing can never panic.
+fn snap_boundary(body: &str, i: usize) -> usize {
+    let mut i = i.min(body.len());
+    while i > 0 && !body.is_char_boundary(i) {
+        i -= 1;
     }
+    i
+}
+
+/// Number of line breaks at the very end of `s` (`\r\n` counts once).
+fn trailing_line_breaks(s: &str) -> usize {
+    let bytes = s.as_bytes();
+    let mut start = bytes.len();
+    while start > 0 && matches!(bytes[start - 1], b'\n' | b'\r') {
+        start -= 1;
+    }
+    line_break_ends(&s[start..]).len()
+}
+
+/// Byte offsets right after every line break of the leading `\r`/`\n` run.
+fn line_break_ends(run: &str) -> Vec<usize> {
+    let mut ends = Vec::new();
+    let mut chars = run.char_indices().peekable();
+    while let Some((idx, ch)) = chars.next() {
+        match ch {
+            '\n' => ends.push(idx + 1),
+            '\r' if !matches!(chars.peek(), Some((_, '\n'))) => ends.push(idx + 1),
+            _ => {}
+        }
+    }
+    ends
+}
+
+/// Removes `start..end` verbatim and collapses only the blank lines the cut leaves *after*
+/// `start`. The prefix `body[..start]` is never touched, so callers keep their own byte offset
+/// and the caret stays where it was instead of jumping to the deleted block.
+pub fn remove_table_range(body: &str, start: usize, end: usize) -> String {
+    let s = snap_boundary(body, start);
+    let e = snap_boundary(body, end).max(s);
+    let prefix = &body[..s];
+    let rest = &body[e..];
+
+    let run_len = rest.len() - rest.trim_start_matches(['\r', '\n']).len();
+    let (run, tail) = rest.split_at(run_len);
+    let keep = if prefix.is_empty() {
+        0
+    } else {
+        2usize.saturating_sub(trailing_line_breaks(prefix))
+    };
+    let kept_run = if keep == 0 {
+        ""
+    } else {
+        let ends = line_break_ends(run);
+        &run[..ends.get(keep - 1).copied().unwrap_or(run.len())]
+    };
+
+    let mut out = String::with_capacity(prefix.len() + kept_run.len() + tail.len());
+    out.push_str(prefix);
+    out.push_str(kept_run);
+    out.push_str(tail);
+    // Nothing followed the block, so the separator that used to sit in front of it would linger
+    // at the end of the note as stray blank lines.
+    if tail.is_empty() {
+        out.truncate(out.trim_end_matches(['\r', '\n']).len());
+    }
+    out
+}
+
+/// Where the caret goes after `start..end` was cut out of `prev` into `next`: it stays exactly
+/// where it was, and only slides by the removed length when the cut was before it.
+pub fn caret_after_block_removal(
+    prev: &str,
+    next: &str,
+    caret_char: usize,
+    start: usize,
+    end: usize,
+) -> usize {
+    let prev_chars = prev.chars().count();
+    let next_chars = next.chars().count();
+    let caret = caret_char.min(prev_chars);
+    let start_char = prev
+        .get(..start.min(prev.len()))
+        .map_or(0, |s| s.chars().count());
+    let end_char = prev
+        .get(..end.min(prev.len()))
+        .map_or(prev_chars, |s| s.chars().count());
+    let moved = if caret <= start_char {
+        caret
+    } else if caret >= end_char {
+        next_chars.saturating_sub(prev_chars - caret)
+    } else {
+        start_char
+    };
+    moved.min(next_chars)
 }
 
 impl EditableMdTable {
@@ -575,6 +687,7 @@ pub fn render_live_table(
     body_sz: f32,
     heading_serif: bool,
     resolved_titles: &HashSet<String>,
+    caret_inside: bool,
 ) -> Option<LiveTableOutcome> {
     let is_ru = matches!(lang, Lang::Ru);
     let raw_hash = hash_str(raw_slice);
@@ -603,7 +716,7 @@ pub fn render_live_table(
     let ctrl_alpha = anim_bool_eased(
         ui.ctx(),
         table_id.with("ctrl_vis"),
-        block_hovered || state.raw_mode,
+        block_hovered || state.raw_mode || caret_inside,
         0.12,
     );
     let mut delete_clicked = false;
@@ -1211,6 +1324,7 @@ pub fn render_live_image(
     body_sz: f32,
     vault_dir: &Path,
     image_cache: &mut ImageTextureCache,
+    caret_inside: bool,
 ) -> (Option<LiveTableOutcome>, Option<String>) {
     let is_ru = matches!(lang, Lang::Ru);
     let raw_hash = hash_str(raw_slice);
@@ -1239,7 +1353,7 @@ pub fn render_live_image(
     let ctrl_alpha = anim_bool_eased(
         ui.ctx(),
         image_id.with("ctrl_vis"),
-        block_hovered || state.raw_mode,
+        block_hovered || state.raw_mode || caret_inside,
         0.12,
     );
 
@@ -1575,9 +1689,21 @@ mod tests {
     }
 
     #[test]
+    fn segment_char_starts_matches_counting_each_segment_from_zero() {
+        let body = "## Заголовок\n\nТекст с кириллицей.\n\n| Поле | Значение |\n| --- | --- |\n| Статус | Готово |\n\n![фото](assets/ф.jpg)\n\nХвост.\n";
+        let segments = split_body_segments(body);
+        let starts = segment_char_starts(body, &segments);
+        assert_eq!(starts.len(), segments.len());
+        for (seg, start) in segments.iter().zip(&starts) {
+            let (s, _) = seg.range();
+            assert_eq!(*start, body.get(..s).map_or(0, |p| p.chars().count()));
+        }
+    }
+
+    #[test]
     fn remove_table_range_cleans_surrounding_blank_lines() {
         let only = "| A | B |\n| --- | --- |\n| 1 | 2 |";
-        assert_eq!(remove_table_range(only, 0, only.len()), "");
+        assert_eq!(remove_table_range(only, 0, only.len()), String::new());
 
         let between = "Intro\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\nOutro";
         let tbl_start = between.find('|').unwrap();
@@ -1590,6 +1716,64 @@ mod tests {
         let leading = "| A | B |\n| --- | --- |\n| 1 | 2 |\n\nOutro";
         let l_end = leading.rfind('|').unwrap() + 1;
         assert_eq!(remove_table_range(leading, 0, l_end), "Outro");
+
+        // A block at the very end takes its separator with it, so no stray blank lines stay.
+        let trailing = "Intro\n\n| A | B |\n| --- | --- |\n| 1 | 2 |";
+        let t_start = trailing.find('|').unwrap();
+        assert_eq!(
+            remove_table_range(trailing, t_start, trailing.len()),
+            "Intro"
+        );
+        let trailing_image = "Текст\n\n![photo](assets/a.png)\n";
+        let i_start = trailing_image.find("![photo]").unwrap();
+        let i_end = trailing_image.find(".png)").unwrap() + ".png)".len();
+        assert_eq!(remove_table_range(trailing_image, i_start, i_end), "Текст");
+    }
+
+    #[test]
+    fn remove_table_range_keeps_the_prefix_byte_for_byte() {
+        let body = "Заголовок\n\n![photo](assets/a.png)\n\nЕщё текст";
+        let start = body.find("![photo]").unwrap();
+        let end = body.find(".png)").unwrap() + ".png)".len();
+
+        let new_body = remove_table_range(body, start, end);
+
+        assert_eq!(new_body, "Заголовок\n\nЕщё текст");
+        assert!(new_body.is_char_boundary(start));
+        assert_eq!(&new_body[..start], "Заголовок\n\n");
+    }
+
+    #[test]
+    fn remove_table_range_snaps_offsets_that_are_not_char_boundaries() {
+        // Offsets inside a multi-byte char must not panic, they snap to the nearest boundary.
+        // `end` inside 'Ж' snaps back to 0, so nothing is cut and the char survives.
+        assert_eq!(remove_table_range("ЖX", 0, 1), "ЖX");
+        // `start` inside 'Ж' snaps back to 0, so the whole char goes.
+        assert_eq!(remove_table_range("ЖX", 1, 2), "X");
+    }
+
+    #[test]
+    fn caret_stays_put_when_the_block_is_removed_below_it() {
+        let prev = "Абзац\n\n![photo](a.png)\n\nЕщё";
+        let start = prev.find("![photo]").unwrap();
+        let end = prev.find("\n\nЕщё").unwrap();
+        let next = remove_table_range(prev, start, end);
+
+        // Caret in the first paragraph (char 3) must not move.
+        assert_eq!(caret_after_block_removal(prev, &next, 3, start, end), 3);
+        // Caret in the block itself collapses to the join point.
+        let inside = prev[..start].chars().count() + 2;
+        assert_eq!(
+            caret_after_block_removal(prev, &next, inside, start, end),
+            prev[..start].chars().count()
+        );
+        // Caret after the block slides by the removed content only.
+        let tail_chars = 3;
+        let caret_end = prev.chars().count() - tail_chars;
+        assert_eq!(
+            caret_after_block_removal(prev, &next, caret_end, start, end),
+            next.chars().count() - tail_chars
+        );
     }
 
     #[test]

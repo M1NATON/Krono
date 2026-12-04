@@ -9,9 +9,11 @@ use crate::ui::embedded_board::render_embedded_board_widget;
 use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::image_cache::ImageTextureCache;
 use crate::ui::live_table::{
-    reassemble_chunk, remove_table_range, render_live_image, render_live_table,
-    split_body_segments, strip_chunk_separators, BodySegment, LiveTableOutcome,
+    caret_after_block_removal, reassemble_chunk, remove_table_range, render_live_image,
+    render_live_table, segment_char_starts, split_body_segments, strip_chunk_separators,
+    BodySegment, LiveTableOutcome,
 };
+use crate::ui::markdown_assist::char_to_byte;
 use crate::ui::markdown_editor::{
     get_global_cursor_char, has_doc_undo_history, record_doc_typing, record_doc_undo_checkpoint,
     render_markdown_editor, render_markdown_editor_chunk_ex, set_global_cursor_char,
@@ -1212,7 +1214,9 @@ pub fn render_editor_view(
                                 }
                             } else {
                                 let mut pending_body_patch: Option<(usize, usize, String, bool)> = None;
-                                let mut pending_table_delete: Option<(usize, usize)> = None;
+                                // (start, end, is_image)
+                                let mut pending_table_delete: Option<(usize, usize, bool)> = None;
+                                let caret_byte = char_to_byte(doc.body, cur_global_before);
                                 let mut text_chunk_idx = 0usize;
                                 let mut table_idx = 0usize;
                                 let mut image_idx = 0usize;
@@ -1226,21 +1230,138 @@ pub fn render_editor_view(
                                 let pending_range =
                                     ui.data(|d| d.get_temp::<(usize, usize)>(restore_range_id));
                                 let pending_nav = ui.data(|d| d.get_temp::<(usize, bool)>(nav_req_id));
+
+                                // A drag can never span live blocks (images/tables are widgets), so
+                                // Ctrl+A claims the whole note at once and Ctrl+C copies its raw
+                                // markdown. The key never reaches the focused chunk, otherwise egui
+                                // selects just that chunk's text and scroll-jumps to its end.
+                                let select_all_id = ed_id.with("doc_select_all");
+                                let mut doc_select_all =
+                                    ui.data(|d| d.get_temp::<bool>(select_all_id)).unwrap_or(false);
+                                let editor_focused = {
+                                    let active = ui
+                                        .data(|d| d.get_temp::<Vec<egui::Id>>(active_chunks_id))
+                                        .unwrap_or_default();
+                                    ui.ctx()
+                                        .memory(|m| m.focused())
+                                        .is_some_and(|fid| fid == ed_id || active.contains(&fid))
+                                };
+                                let mut select_all_pressed = false;
+                                let mut copy_all_pressed = false;
+                                let mut cut_all_pressed = false;
+                                if editor_focused {
+                                    ui.input_mut(|i| {
+                                        if !(i.modifiers.ctrl || i.modifiers.command) {
+                                            return;
+                                        }
+                                        let mut kept = Vec::with_capacity(i.events.len());
+                                        for ev in i.events.drain(..) {
+                                            let mut drop_ev = false;
+                                            if let egui::Event::Key {
+                                                key,
+                                                physical_key,
+                                                pressed: true,
+                                                modifiers,
+                                                ..
+                                            } = &ev
+                                            {
+                                                let eff = physical_key.unwrap_or(*key);
+                                                let plain = !modifiers.alt && !modifiers.shift;
+                                                if plain && eff == egui::Key::A {
+                                                    select_all_pressed = true;
+                                                    drop_ev = true;
+                                                } else if plain
+                                                    && eff == egui::Key::C
+                                                    && doc_select_all
+                                                {
+                                                    copy_all_pressed = true;
+                                                    drop_ev = true;
+                                                } else if plain
+                                                    && eff == egui::Key::X
+                                                    && doc_select_all
+                                                {
+                                                    cut_all_pressed = true;
+                                                    drop_ev = true;
+                                                }
+                                            }
+                                            if !drop_ev {
+                                                kept.push(ev);
+                                            }
+                                        }
+                                        i.events = kept;
+                                    });
+                                }
+                                let pointer_pressed = ui.input(|i| i.pointer.any_pressed());
+                                if select_all_pressed && !doc_select_all {
+                                    doc_select_all = true;
+                                    ui.data_mut(|d| d.insert_temp(select_all_id, true));
+                                    actions.push(UiAction::ToastInfo(
+                                        strings(lang).toast_doc_selected.to_string(),
+                                    ));
+                                }
+                                if copy_all_pressed {
+                                    ui.ctx().copy_text(doc.body.clone());
+                                }
+                                if cut_all_pressed && !doc.body.is_empty() {
+                                    let prev_body = doc.body.clone();
+                                    record_doc_undo_checkpoint(
+                                        ui.ctx(),
+                                        ed_id,
+                                        &prev_body,
+                                        cur_global_before,
+                                    );
+                                    ui.ctx().copy_text(prev_body);
+                                    *doc.body = String::new();
+                                    sync_doc_undo_after_mutation(ui.ctx(), ed_id, doc.body, 0);
+                                    set_global_cursor_char(ui.ctx(), ed_id, 0);
+                                    ui.data_mut(|d| {
+                                        d.insert_temp(restore_cursor_id, 0usize);
+                                        d.remove::<bool>(select_all_id);
+                                    });
+                                    doc_select_all = false;
+                                    actions.push(UiAction::MarkDirty);
+                                    actions.push(UiAction::ToastInfo(
+                                        strings(lang).toast_doc_cut.to_string(),
+                                    ));
+                                    ui.ctx().request_repaint();
+                                }
+                                if doc_select_all && !select_all_pressed {
+                                    let reset = pointer_pressed
+                                        || ui.input(|i| {
+                                            i.events.iter().any(|ev| match ev {
+                                                egui::Event::Text(_) | egui::Event::Paste(_) => true,
+                                                egui::Event::Key { key, pressed: true, .. } => {
+                                                    !matches!(key, egui::Key::A | egui::Key::C)
+                                                }
+                                                _ => false,
+                                            })
+                                        });
+                                    if reset {
+                                        ui.data_mut(|d| d.remove::<bool>(select_all_id));
+                                    }
+                                }
+
+                                let seg_char_starts = segment_char_starts(doc.body, &segments);
+
                                 for (seg_idx, seg) in segments.iter().enumerate() {
                                     match *seg {
                                         BodySegment::Text { start, end } => {
+                                            let Some(raw_seg) = doc.body.get(start..end) else {
+                                                continue;
+                                            };
                                             let after_table = seg_idx > 0;
                                             let before_table = seg_idx + 1 < total_segments;
                                             let (leading_sep, editable, trailing_sep) =
                                                 strip_chunk_separators(
-                                                    &doc.body[start..end],
+                                                    raw_seg,
                                                     after_table,
                                                     before_table,
                                                 );
-                                            let chunk_char_offset = doc.body
-                                                [..start + leading_sep.len()]
-                                                .chars()
-                                                .count();
+                                            let chunk_char_offset = seg_char_starts
+                                                .get(seg_idx)
+                                                .copied()
+                                                .unwrap_or(0)
+                                                + leading_sep.chars().count();
                                             let editable_chars = editable.chars().count();
                                             let mut chunk = editable.to_string();
                                             let mut chunk_prefs = prefs;
@@ -1376,6 +1497,13 @@ pub fn render_editor_view(
                                             end,
                                             ref table,
                                         } => {
+                                            let Some(raw_slice) = doc.body.get(start..end) else {
+                                                continue;
+                                            };
+                                            // The caret can only sit in the "\n\n" around the block,
+                                            // so a 2-byte margin is what "caret is at the block" means.
+                                            let caret_inside =
+                                                caret_byte + 2 >= start && caret_byte <= end + 2;
                                             let mut table_owned = table.clone();
                                             ui.add_space(4.0);
                                             let tbl_id = ed_id.with(("live_table", rel_path, table_idx));
@@ -1384,11 +1512,12 @@ pub fn render_editor_view(
                                                 p,
                                                 lang,
                                                 tbl_id,
-                                                &doc.body[start..end],
+                                                raw_slice,
                                                 &mut table_owned,
                                                 prefs.font_size,
                                                 prefs.heading_serif,
                                                 resolved_titles,
+                                                caret_inside,
                                             ) {
                                                 Some(LiveTableOutcome::Replace(new_md))
                                                     if pending_body_patch.is_none()
@@ -1408,7 +1537,8 @@ pub fn render_editor_view(
                                                     if pending_body_patch.is_none()
                                                         && pending_table_delete.is_none() =>
                                                 {
-                                                    pending_table_delete = Some((start, end));
+                                                    pending_table_delete =
+                                                        Some((start, end, false));
                                                 }
                                                 Some(
                                                     LiveTableOutcome::Replace(_)
@@ -1426,6 +1556,11 @@ pub fn render_editor_view(
                                             ref path,
                                             ref alt,
                                         } => {
+                                            let Some(raw_slice) = doc.body.get(start..end) else {
+                                                continue;
+                                            };
+                                            let caret_inside =
+                                                caret_byte + 2 >= start && caret_byte <= end + 2;
                                             ui.add_space(4.0);
                                             let img_id = ed_id.with(("live_image", rel_path, image_idx));
                                             let (img_outcome, open_lb) = render_live_image(
@@ -1433,12 +1568,13 @@ pub fn render_editor_view(
                                                 p,
                                                 lang,
                                                 img_id,
-                                                &doc.body[start..end],
+                                                raw_slice,
                                                 path,
                                                 alt,
                                                 prefs.font_size,
                                                 vault_dir,
                                                 image_cache,
+                                                caret_inside,
                                             );
                                             if let Some(lb_path) = open_lb {
                                                 actions.push(UiAction::OpenImageLightbox(lb_path));
@@ -1462,7 +1598,8 @@ pub fn render_editor_view(
                                                     if pending_body_patch.is_none()
                                                         && pending_table_delete.is_none() =>
                                                 {
-                                                    pending_table_delete = Some((start, end));
+                                                    pending_table_delete =
+                                                        Some((start, end, true));
                                                 }
                                                 Some(
                                                     LiveTableOutcome::Replace(_)
@@ -1476,8 +1613,18 @@ pub fn render_editor_view(
                                         }
                                     }
                                 }
+                                if doc_select_all {
+                                    // Live blocks are widgets, not editable text, so a light tint over
+                                    // the note body is the only selection cue we can paint.
+                                    let tint = ui.visuals().selection.bg_fill.gamma_multiply(0.22);
+                                    ui.painter().rect_filled(
+                                        ui.min_rect(),
+                                        egui::CornerRadius::same(4),
+                                        tint,
+                                    );
+                                }
                                 ui.data_mut(|d| d.insert_temp(active_chunks_id, chunk_ids_this_frame));
-                                if let Some((start, end)) = pending_table_delete {
+                                if let Some((start, end, is_image)) = pending_table_delete {
                                     let prev_body = doc.body.clone();
                                     record_doc_undo_checkpoint(
                                         ui.ctx(),
@@ -1485,10 +1632,16 @@ pub fn render_editor_view(
                                         &prev_body,
                                         cur_global_before,
                                     );
-                                    *doc.body = remove_table_range(doc.body, start, end);
-                                    let next_cur = doc.body[..start.min(doc.body.len())]
-                                        .chars()
-                                        .count();
+                                    *doc.body = remove_table_range(&prev_body, start, end);
+                                    // The caret keeps its own position: it only slides by the
+                                    // removed length when the block was above it.
+                                    let next_cur = caret_after_block_removal(
+                                        &prev_body,
+                                        doc.body,
+                                        cur_global_before,
+                                        start,
+                                        end,
+                                    );
                                     sync_doc_undo_after_mutation(
                                         ui.ctx(),
                                         ed_id,
@@ -1498,6 +1651,15 @@ pub fn render_editor_view(
                                     set_global_cursor_char(ui.ctx(), ed_id, next_cur);
                                     ui.data_mut(|d| d.insert_temp(restore_cursor_id, next_cur));
                                     actions.push(UiAction::MarkDirty);
+                                    let s = strings(lang);
+                                    actions.push(UiAction::ToastInfo(
+                                        if is_image {
+                                            s.toast_image_removed
+                                        } else {
+                                            s.toast_table_removed
+                                        }
+                                        .to_string(),
+                                    ));
                                     ui.ctx().request_repaint();
                                 } else if let Some((start, end, replacement, is_text_chunk)) =
                                     pending_body_patch

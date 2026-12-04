@@ -2947,6 +2947,20 @@ fn render_entry_row_with_menu_kb(
             actions.push(UiAction::DuplicateNote(entry.path().to_string()));
             ui.close();
         }
+        if matches!(entry, TreeEntry::Note(_)) {
+            ui.add_space(2.0);
+            hairline_h(ui, p);
+            ui.add_space(2.0);
+            let export_path = entry.path().to_string();
+            if context_menu_row(ui, p, Icon::FileOutput, s.action_export_pdf, false).clicked() {
+                actions.push(UiAction::ExportNoteAsPdf(export_path.clone()));
+                ui.close();
+            }
+            if context_menu_row(ui, p, Icon::FileOutput, s.action_export_md, false).clicked() {
+                actions.push(UiAction::ExportNoteAsMarkdown(export_path));
+                ui.close();
+            }
+        }
         ui.add_space(2.0);
         hairline_h(ui, p);
         ui.add_space(2.0);

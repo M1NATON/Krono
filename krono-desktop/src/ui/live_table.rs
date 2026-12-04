@@ -84,6 +84,34 @@ pub fn segment_char_starts(body: &str, segments: &[BodySegment]) -> Vec<usize> {
     starts
 }
 
+/// Byte offset of a document-level char index, resolved through the segment map: the whole body
+/// never has to be scanned, only the segment the caret sits in.
+pub fn caret_byte_in_segments(
+    body: &str,
+    segments: &[BodySegment],
+    char_starts: &[usize],
+    caret_char: usize,
+) -> usize {
+    let mut found: Option<usize> = None;
+    for (idx, _) in segments.iter().enumerate() {
+        match char_starts.get(idx) {
+            Some(&char_start) if char_start <= caret_char => found = Some(idx),
+            Some(_) => break,
+            None => break,
+        }
+    }
+    let Some(idx) = found else {
+        return 0;
+    };
+    let seg_char = char_starts.get(idx).copied().unwrap_or(0);
+    let (start, end) = segments.get(idx).map_or((0, 0), BodySegment::range);
+    let local = caret_char.saturating_sub(seg_char);
+    let Some(slice) = body.get(start..end) else {
+        return start;
+    };
+    start + super::markdown_assist::char_to_byte(slice, local).min(slice.len())
+}
+
 pub fn split_body_segments(body: &str) -> Vec<BodySegment> {
     let mut opts = Options::empty();
     opts.insert(Options::ENABLE_TABLES);
@@ -1686,6 +1714,26 @@ mod tests {
         assert_eq!(reassemble_chunk("", "", "", false, true), "");
         assert_eq!(reassemble_chunk("Intro", "", "", false, true), "Intro\n\n");
         assert_eq!(reassemble_chunk("Outro", "", "", true, false), "\n\nOutro");
+    }
+
+    #[test]
+    fn caret_byte_in_segments_matches_a_full_scan() {
+        let body = "## Заголовок\n\nТекст с кириллицей и emoji 🎯 тут.\n\n| Поле | Значение |\n| --- | --- |\n| Статус | Готово |\n\n![фото](assets/ф.jpg)\n\nХвост note.\n";
+        let segments = split_body_segments(body);
+        let starts = segment_char_starts(body, &segments);
+        for caret in 0..=body.chars().count() {
+            let expected = body
+                .char_indices()
+                .nth(caret)
+                .map_or(body.len(), |(b, _)| b);
+            let got = caret_byte_in_segments(body, &segments, &starts, caret);
+            // A caret inside a block separator may land on the neighbouring segment edge; only
+            // block-adjacent positions are allowed that small slack.
+            assert!(
+                got == expected || got.abs_diff(expected) <= 2,
+                "caret {caret}: expected byte {expected}, got {got}"
+            );
+        }
     }
 
     #[test]

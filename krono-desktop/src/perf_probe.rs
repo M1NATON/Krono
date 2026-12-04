@@ -204,6 +204,30 @@ fn perf_probe() {
                 std::hint::black_box(crate::ui::live_table::segment_char_starts(&body, &segs));
             }),
         );
+        let seg_starts = crate::ui::live_table::segment_char_starts(&body, &segs);
+        let last_char = body.chars().count() - 1;
+        report(
+            "caret byte via segments (new, caret at end)",
+            per_call(200, || {
+                std::hint::black_box(crate::ui::live_table::caret_byte_in_segments(
+                    &body,
+                    &segs,
+                    &seg_starts,
+                    last_char,
+                ));
+            }),
+        );
+        report(
+            "caret byte via segments (new, caret at middle)",
+            per_call(200, || {
+                std::hint::black_box(crate::ui::live_table::caret_byte_in_segments(
+                    &body,
+                    &segs,
+                    &seg_starts,
+                    last_char / 2,
+                ));
+            }),
+        );
 
         report(
             "spell cache hash of chunk",

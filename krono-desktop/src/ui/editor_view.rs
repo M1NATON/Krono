@@ -9,11 +9,10 @@ use crate::ui::embedded_board::render_embedded_board_widget;
 use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::image_cache::ImageTextureCache;
 use crate::ui::live_table::{
-    caret_after_block_removal, reassemble_chunk, remove_table_range, render_live_image,
-    render_live_table, segment_char_starts, split_body_segments, strip_chunk_separators,
-    BodySegment, LiveTableOutcome,
+    caret_after_block_removal, caret_byte_in_segments, reassemble_chunk, remove_table_range,
+    render_live_image, render_live_table, segment_char_starts, split_body_segments,
+    strip_chunk_separators, BodySegment, LiveTableOutcome,
 };
-use crate::ui::markdown_assist::char_to_byte;
 use crate::ui::markdown_editor::{
     get_global_cursor_char, has_doc_undo_history, record_doc_typing, record_doc_undo_checkpoint,
     render_markdown_editor, render_markdown_editor_chunk_ex, set_global_cursor_char,
@@ -1216,7 +1215,6 @@ pub fn render_editor_view(
                                 let mut pending_body_patch: Option<(usize, usize, String, bool)> = None;
                                 // (start, end, is_image)
                                 let mut pending_table_delete: Option<(usize, usize, bool)> = None;
-                                let caret_byte = char_to_byte(doc.body, cur_global_before);
                                 let mut text_chunk_idx = 0usize;
                                 let mut table_idx = 0usize;
                                 let mut image_idx = 0usize;
@@ -1225,6 +1223,13 @@ pub fn render_editor_view(
                                     .iter()
                                     .filter(|s| matches!(s, BodySegment::Text { .. }))
                                     .count();
+                                let seg_char_starts = segment_char_starts(doc.body, &segments);
+                                let caret_byte = caret_byte_in_segments(
+                                    doc.body,
+                                    &segments,
+                                    &seg_char_starts,
+                                    cur_global_before,
+                                );
                                 let mut chunk_ids_this_frame = Vec::with_capacity(total_text_chunks);
                                 let pending_restore = ui.data(|d| d.get_temp::<usize>(restore_cursor_id));
                                 let pending_range =
@@ -1340,8 +1345,6 @@ pub fn render_editor_view(
                                         ui.data_mut(|d| d.remove::<bool>(select_all_id));
                                     }
                                 }
-
-                                let seg_char_starts = segment_char_starts(doc.body, &segments);
 
                                 for (seg_idx, seg) in segments.iter().enumerate() {
                                     match *seg {

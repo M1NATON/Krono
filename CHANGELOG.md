@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0 (2026-12-04)
+
+### Highlights
+- **Whole-note selection, copy & cut**: `Ctrl+A` now selects the entire note without yanking the caret to the bottom, `Ctrl+C` copies its raw Markdown (tables as `| … |` and photos as `![]()` instead of being skipped as widgets), and `Ctrl+X` cuts the whole note into the clipboard with a `Ctrl+Z` restore point. A light tint marks the active document selection; deleting a block no longer moves the caret.
+- **Export straight from the sidebar**: right-click a note → **Export to PDF…** / **Export to Markdown…**, using the live buffer for the open note or the file on disk otherwise, atomic writes and a path toast.
+- **Block removal cleanup**: deleting the last table/image in a note takes its `\n\n` separator with it instead of leaving stray blank lines at the end.
+- **Performance**: PDF export downscales embedded photos to ~150 dpi and decodes JPEGs straight into the reduced size (`251 ms / 2071 KB → ~141 ms / 514 KB` for one 12 Mpx photo; JPEG decode `93 ms → 38 ms`), `MarkDirty` skips the outline/board rescans when their markers are absent (`606 µs → ~0` per keystroke on a 256 KB note), and per-chunk char offsets are computed in a single pass instead of once per chunk (`2 757 µs → 19 µs` per frame on a 256 KB note). A test-only `perf_probe` harness keeps these numbers reproducible (`cargo test --release -p krono-desktop perf_probe -- --ignored --nocapture`).
+
 ## 0.3.6 (2026-12-03)
 
 ### Highlights

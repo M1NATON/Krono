@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.1 (2026-12-04)
+
+### Highlights
+- **Frame-time hot path**: the caret's byte offset is now resolved through the segment map instead of scanning the whole document every frame (`144 µs → 0.55 µs` on a 256 KB table-heavy note, `254` workspace tests). A test walks every caret position and matches the result against a full scan.
+- **Smaller CI cache**: dropped the `cargo check` step that ran after `cargo test` (the test build already compiles the workspace) and disabled incremental compilation on CI, which only inflates the cached `target` directory there.
+- 0.4.0's single-pass per-chunk char offsets (`2 757 µs → 19 µs` per frame) ship in this release's binaries as well.
+
 ## 0.4.0 (2026-12-04)
 
 ### Highlights

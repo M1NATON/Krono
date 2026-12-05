@@ -1,0 +1,698 @@
+use super::folder::render_folder_node;
+use super::rows::render_entry_row_with_menu;
+use super::search::{entry_matches_filter, is_system_root_folder};
+use super::tree::{
+    ensure_folder_path, insert_into_tree, FolderNode, ItemDragState, SidebarKbRow, TreeEntry,
+};
+use crate::i18n::{strings, Lang};
+use crate::storage::index::CollectionMeta;
+use crate::ui::components::{context_menu_row, section_heading, tag_chip};
+use crate::ui::icons::{draw_icon, Icon};
+use crate::ui::motion::with_alpha;
+use crate::ui::theme::{font_medium, font_mono, ThemePalette};
+use crate::ui::{
+    note_matches_tag_filters, CanvasAction, CollectionAction, CreateItemKind, FocusZone,
+    NoteAction, PagesKindFilter, PagesSortOrder, PagesTreeUiState, ShellAction,
+    SidebarModulesState, UiAction, VaultAction, ViewMode,
+};
+use eframe::egui;
+use eframe::egui::{pos2, vec2, Color32, CornerRadius, CursorIcon, Rect, Sense, Stroke, Ui};
+use krono_core::note::NoteMeta;
+use krono_core::path::VaultFileKind;
+use std::collections::HashSet;
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn render_pages_and_tags_tree_inner(
+    ui: &mut Ui,
+    p: &ThemePalette,
+    lang: Lang,
+    notes: &[NoteMeta],
+    collections: &[CollectionMeta],
+    vault_folders: &[String],
+    tag_counts: &[(String, usize)],
+    selected_path: Option<&str>,
+    selected_collection_path: Option<&str>,
+    selected_canvas_path: Option<&str>,
+    active_tags: &[String],
+    expanded_folders: &HashSet<String>,
+    pinned_folders: &[String],
+    folder_order: &[String],
+    view_mode: ViewMode,
+    show_tags_cloud: bool,
+    compact_touch: bool,
+    show_inline_header: bool,
+    modules: Option<&SidebarModulesState>,
+    pages_ui: &mut PagesTreeUiState<'_>,
+    actions: &mut Vec<UiAction>,
+) {
+    let s = strings(lang);
+
+    let mut pinned_entries: Vec<TreeEntry<'_>> = Vec::new();
+    for n in notes {
+        if n.pinned
+            && entry_matches_filter(TreeEntry::Note(n), *pages_ui.filter)
+            && note_matches_tag_filters(&n.tags, active_tags, *pages_ui.tag_mode)
+        {
+            pinned_entries.push(TreeEntry::Note(n));
+        }
+    }
+    if active_tags.is_empty() {
+        for c in collections {
+            if c.pinned && entry_matches_filter(TreeEntry::Collection(c), *pages_ui.filter) {
+                pinned_entries.push(TreeEntry::Collection(c));
+            }
+        }
+    }
+    pinned_entries.sort_by_key(|a| a.title().to_lowercase());
+
+    if !pinned_entries.is_empty() {
+        ui.horizontal(|ui| {
+            section_heading(ui, p, s.pinned_section);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.add_space(6.0);
+                ui.label(
+                    egui::RichText::new(pinned_entries.len().to_string())
+                        .font(font_mono(11.0))
+                        .color(p.text_muted),
+                );
+            });
+        });
+        ui.add_space(4.0);
+        for entry in pinned_entries {
+            render_entry_row_with_menu(
+                ui,
+                p,
+                lang,
+                entry,
+                ("pin_row", entry.path()),
+                true,
+                entry.is_selected(
+                    view_mode,
+                    selected_path,
+                    selected_collection_path,
+                    selected_canvas_path,
+                ),
+                0.0,
+                compact_touch,
+                actions,
+            );
+        }
+        ui.add_space(12.0);
+    }
+
+    let mut root = FolderNode::default();
+    let mut notes_n = 0usize;
+    let mut boards_n = 0usize;
+    let mut tables_n = 0usize;
+    let mut canvases_n = 0usize;
+    let mut filtered_count = 0usize;
+    let hide_system = !*pages_ui.show_system_folders && active_tags.is_empty();
+    for note in notes {
+        if !note_matches_tag_filters(&note.tags, active_tags, *pages_ui.tag_mode) {
+            continue;
+        }
+        if hide_system {
+            if let (Some(m), Some((top, _))) = (modules, note.path.split_once('/')) {
+                if is_system_root_folder(top, m) {
+                    continue;
+                }
+            }
+        }
+        notes_n += 1;
+        let entry = TreeEntry::Note(note);
+        if !entry_matches_filter(entry, *pages_ui.filter) {
+            continue;
+        }
+        let parts: Vec<&str> = note.path.split('/').collect();
+        insert_into_tree(&mut root, &parts, entry);
+        filtered_count += 1;
+    }
+    if active_tags.is_empty() {
+        for col in collections {
+            if hide_system {
+                if let (Some(m), Some((top, _))) = (modules, col.path.split_once('/')) {
+                    if is_system_root_folder(top, m) {
+                        continue;
+                    }
+                }
+            }
+            match col.kind {
+                VaultFileKind::Board => boards_n += 1,
+                VaultFileKind::Table => tables_n += 1,
+                VaultFileKind::Canvas => canvases_n += 1,
+                _ => {}
+            }
+            let entry = TreeEntry::Collection(col);
+            if !entry_matches_filter(entry, *pages_ui.filter) {
+                continue;
+            }
+            let parts: Vec<&str> = col.path.split('/').collect();
+            insert_into_tree(&mut root, &parts, entry);
+            filtered_count += 1;
+        }
+        for folder in vault_folders {
+            let top = folder.split('/').next().unwrap_or(folder.as_str());
+            if hide_system && modules.is_some_and(|m| is_system_root_folder(top, m)) {
+                continue;
+            }
+            ensure_folder_path(&mut root, folder);
+        }
+    }
+    let total_all = notes_n + boards_n + tables_n + canvases_n;
+    let counts_breakdown = format!(
+        "{}: {notes_n} · {}: {boards_n} · {}: {tables_n} · {}: {canvases_n}",
+        s.stat_notes_count, s.stat_boards_count, s.stat_tables_count, s.stat_canvases_count,
+    );
+
+    if show_inline_header {
+        ui.horizontal(|ui| {
+            section_heading(ui, p, s.pages_section);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                ui.add_space(4.0);
+
+                let filter_active =
+                    *pages_ui.filter_open || *pages_ui.filter != PagesKindFilter::All;
+                let (fr, fresp) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::click());
+                if filter_active || fresp.hovered() {
+                    ui.painter().rect_filled(
+                        fr,
+                        CornerRadius::same(5),
+                        if *pages_ui.filter != PagesKindFilter::All {
+                            p.accent_soft
+                        } else {
+                            p.bg_hover
+                        },
+                    );
+                }
+                draw_icon(
+                    ui.painter(),
+                    Rect::from_center_size(fr.center(), vec2(12.0, 12.0)),
+                    Icon::Filter,
+                    if filter_active {
+                        p.accent_text
+                    } else {
+                        p.text_muted
+                    },
+                );
+                if fresp
+                    .on_hover_cursor(CursorIcon::PointingHand)
+                    .on_hover_text(s.pages_filter_tooltip)
+                    .clicked()
+                {
+                    *pages_ui.filter_open = !*pages_ui.filter_open;
+                }
+
+                let sort_lbl = match *pages_ui.sort {
+                    PagesSortOrder::NameAsc => s.sort_az_short,
+                    PagesSortOrder::ModifiedDesc => s.sort_recent_short,
+                    PagesSortOrder::NameDesc => s.sort_za_short,
+                };
+                let sort_fg = if *pages_ui.sort != PagesSortOrder::NameAsc {
+                    p.accent_text
+                } else {
+                    p.text_muted
+                };
+                let sg =
+                    ui.painter()
+                        .layout_no_wrap(sort_lbl.to_string(), font_mono(10.0), sort_fg);
+                let (sr, sresp) =
+                    ui.allocate_exact_size(vec2(sg.size().x + 22.0, 19.0), Sense::click());
+                if sresp.hovered() || *pages_ui.sort != PagesSortOrder::NameAsc {
+                    ui.painter().rect_filled(
+                        sr,
+                        CornerRadius::same(5),
+                        if *pages_ui.sort != PagesSortOrder::NameAsc {
+                            p.accent_soft
+                        } else {
+                            p.bg_hover
+                        },
+                    );
+                }
+                draw_icon(
+                    ui.painter(),
+                    Rect::from_center_size(pos2(sr.left() + 9.0, sr.center().y), vec2(11.0, 11.0)),
+                    Icon::Sort,
+                    sort_fg,
+                );
+                ui.painter().galley(
+                    pos2(sr.left() + 17.0, sr.center().y - sg.size().y * 0.5),
+                    sg,
+                    sort_fg,
+                );
+                if sresp
+                    .on_hover_cursor(CursorIcon::PointingHand)
+                    .on_hover_text(s.pages_sort_tooltip)
+                    .clicked()
+                {
+                    *pages_ui.sort = match *pages_ui.sort {
+                        PagesSortOrder::NameAsc => PagesSortOrder::ModifiedDesc,
+                        PagesSortOrder::ModifiedDesc => PagesSortOrder::NameDesc,
+                        PagesSortOrder::NameDesc => PagesSortOrder::NameAsc,
+                    };
+                }
+
+                if !expanded_folders.is_empty() {
+                    let (cr, cresp) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::click());
+                    if cresp.hovered() {
+                        ui.painter()
+                            .rect_filled(cr, CornerRadius::same(4), p.bg_hover);
+                    }
+                    let cc = cr.center();
+                    let col = if cresp.hovered() {
+                        p.text_primary
+                    } else {
+                        p.text_muted
+                    };
+                    ui.painter().line_segment(
+                        [pos2(cc.x - 3.5, cc.y - 3.5), pos2(cc.x, cc.y - 0.8)],
+                        Stroke::new(1.3_f32, col),
+                    );
+                    ui.painter().line_segment(
+                        [pos2(cc.x + 3.5, cc.y - 3.5), pos2(cc.x, cc.y - 0.8)],
+                        Stroke::new(1.3_f32, col),
+                    );
+                    ui.painter().line_segment(
+                        [pos2(cc.x - 3.5, cc.y + 3.5), pos2(cc.x, cc.y + 0.8)],
+                        Stroke::new(1.3_f32, col),
+                    );
+                    ui.painter().line_segment(
+                        [pos2(cc.x + 3.5, cc.y + 3.5), pos2(cc.x, cc.y + 0.8)],
+                        Stroke::new(1.3_f32, col),
+                    );
+                    let col_tip = if lang == Lang::Ru {
+                        "Свернуть все папки"
+                    } else {
+                        "Collapse all folders"
+                    };
+                    if cresp
+                        .on_hover_cursor(CursorIcon::PointingHand)
+                        .on_hover_text(col_tip)
+                        .clicked()
+                    {
+                        actions.push(VaultAction::CollapseAllFolders.into());
+                    }
+                }
+
+                ui.label(
+                    egui::RichText::new(filtered_count.to_string())
+                        .font(font_mono(11.0))
+                        .color(p.text_muted),
+                )
+                .on_hover_text(&counts_breakdown);
+
+                let (pr, presp) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::click());
+                if presp.hovered() {
+                    ui.painter()
+                        .rect_filled(pr, CornerRadius::same(4), p.bg_hover);
+                }
+                draw_icon(
+                    ui.painter(),
+                    Rect::from_center_size(pr.center(), vec2(12.0, 12.0)),
+                    Icon::Plus,
+                    if presp.hovered() {
+                        p.accent_text
+                    } else {
+                        p.text_secondary
+                    },
+                );
+                if presp
+                    .on_hover_cursor(CursorIcon::PointingHand)
+                    .on_hover_text(s.action_new_note)
+                    .clicked()
+                {
+                    actions.push(ShellAction::OpenCreateModal(Some(CreateItemKind::Note)).into());
+                }
+            });
+        });
+    }
+
+    if *pages_ui.filter_open || *pages_ui.filter != PagesKindFilter::All {
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+            for (kind, lbl, cnt) in [
+                (PagesKindFilter::All, s.filter_all, total_all),
+                (PagesKindFilter::Notes, s.filter_notes, notes_n),
+                (PagesKindFilter::Boards, s.filter_boards, boards_n),
+                (PagesKindFilter::Tables, s.filter_tables, tables_n),
+                (PagesKindFilter::Canvases, s.filter_canvases, canvases_n),
+            ] {
+                let sel = *pages_ui.filter == kind;
+                let fg = if sel { p.accent_text } else { p.text_secondary };
+                let g = ui
+                    .painter()
+                    .layout_no_wrap(format!("{lbl} {cnt}"), font_medium(10.5), fg);
+                let (r, resp) =
+                    ui.allocate_exact_size(vec2(g.size().x + 11.0, 19.0), Sense::click());
+                ui.painter().rect_filled(
+                    r,
+                    CornerRadius::same(5),
+                    if sel {
+                        p.accent_soft
+                    } else if resp.hovered() {
+                        p.bg_hover
+                    } else {
+                        p.bg_elevated
+                    },
+                );
+                if sel {
+                    ui.painter().rect_stroke(
+                        r,
+                        CornerRadius::same(5),
+                        Stroke::new(1.0_f32, p.accent),
+                        egui::StrokeKind::Inside,
+                    );
+                }
+                ui.painter().galley(
+                    pos2(
+                        r.center().x - g.size().x * 0.5,
+                        r.center().y - g.size().y * 0.5,
+                    ),
+                    g,
+                    fg,
+                );
+                if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                    *pages_ui.filter = kind;
+                }
+            }
+        });
+    }
+    ui.add_space(4.0);
+
+    let item_drag_id = egui::Id::unique("krono_item_drag");
+    let mut item_drag = ui.ctx().data(|d| d.get_temp::<ItemDragState>(item_drag_id));
+    let ptr_pos = ui
+        .ctx()
+        .pointer_interact_pos()
+        .or_else(|| ui.ctx().pointer_hover_pos());
+    let primary_down = ui.input(|i| i.pointer.primary_down());
+    if let Some(st) = item_drag.as_mut() {
+        if primary_down {
+            if let Some(pos) = ptr_pos {
+                if !st.active && (pos - st.start_pos).length() >= 5.0 {
+                    st.active = true;
+                }
+            }
+        }
+    }
+    let active_item_drag = item_drag.as_ref().filter(|st| st.active).cloned();
+    let mut drop_target: Option<String> = None;
+
+    let mut kb_moved = false;
+    let kb_active = !compact_touch
+        && pages_ui.kb_nav.focus_zone == FocusZone::Sidebar
+        && !ui.ctx().egui_wants_keyboard_input();
+    let kb_rows_id = egui::Id::unique("krono_sidebar_kb_rows");
+    if kb_active {
+        let prev_rows: Vec<SidebarKbRow> = ui
+            .ctx()
+            .data(|d| d.get_temp(kb_rows_id))
+            .unwrap_or_default();
+        if !prev_rows.is_empty() {
+            let mut cur_idx = pages_ui
+                .kb_nav
+                .sidebar_selected_key
+                .as_deref()
+                .and_then(|k| prev_rows.iter().position(|r| r.key() == k))
+                .or_else(|| {
+                    let active_file = match view_mode {
+                        ViewMode::Collection => selected_collection_path,
+                        ViewMode::Canvas => selected_canvas_path,
+                        _ => selected_path,
+                    };
+                    active_file.and_then(|af| prev_rows.iter().position(|r| r.key() == af))
+                })
+                .unwrap_or(0);
+
+            if ui.input(|i| i.key_pressed(egui::Key::ArrowDown)) {
+                cur_idx = (cur_idx + 1).min(prev_rows.len() - 1);
+                kb_moved = true;
+            } else if ui.input(|i| i.key_pressed(egui::Key::ArrowUp)) {
+                cur_idx = cur_idx.saturating_sub(1);
+                kb_moved = true;
+            }
+            pages_ui.kb_nav.sidebar_selected_key = Some(prev_rows[cur_idx].key().to_string());
+
+            let cur_row = &prev_rows[cur_idx];
+            if ui.input(|i| i.key_pressed(egui::Key::ArrowRight)) {
+                if let SidebarKbRow::Folder { path, is_open } = cur_row {
+                    if !*is_open {
+                        actions.push(VaultAction::ToggleFolder(path.clone()).into());
+                    }
+                }
+            } else if ui.input(|i| i.key_pressed(egui::Key::ArrowLeft)) {
+                match cur_row {
+                    SidebarKbRow::Folder { path, is_open } if *is_open => {
+                        actions.push(VaultAction::ToggleFolder(path.clone()).into());
+                    }
+                    _ => {
+                        if let Some((parent, _)) = cur_row.key().rsplit_once('/') {
+                            pages_ui.kb_nav.sidebar_selected_key = Some(parent.to_string());
+                            kb_moved = true;
+                        }
+                    }
+                }
+            } else if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                match cur_row {
+                    SidebarKbRow::Folder { path, .. } => {
+                        actions.push(VaultAction::ToggleFolder(path.clone()).into());
+                    }
+                    SidebarKbRow::Note(p) => {
+                        actions.push(NoteAction::OpenNote(p.clone()).into());
+                        pages_ui.kb_nav.focus_zone = FocusZone::Editor;
+                    }
+                    SidebarKbRow::Collection(p) => {
+                        actions.push(CollectionAction::OpenCollection(p.clone()).into());
+                        pages_ui.kb_nav.focus_zone = FocusZone::Editor;
+                    }
+                    SidebarKbRow::Canvas(p) => {
+                        actions.push(CanvasAction::OpenCanvas(p.clone()).into());
+                        pages_ui.kb_nav.focus_zone = FocusZone::Editor;
+                    }
+                }
+            }
+        }
+    }
+
+    let kb_sel_key = if kb_active {
+        pages_ui.kb_nav.sidebar_selected_key.as_deref()
+    } else {
+        None
+    };
+    let mut visible_kb_rows: Vec<SidebarKbRow> = Vec::new();
+
+    render_folder_node(
+        ui,
+        p,
+        lang,
+        "",
+        &root,
+        0,
+        selected_path,
+        selected_collection_path,
+        selected_canvas_path,
+        view_mode,
+        expanded_folders,
+        pinned_folders,
+        folder_order,
+        *pages_ui.sort,
+        compact_touch,
+        active_item_drag.as_ref(),
+        &mut drop_target,
+        kb_sel_key.map(|k| (k, kb_moved)),
+        &mut visible_kb_rows,
+        actions,
+    );
+    if !compact_touch {
+        ui.ctx()
+            .data_mut(|d| d.insert_temp(kb_rows_id, visible_kb_rows));
+    }
+
+    if let Some(st) = item_drag {
+        if st.active && st.path.contains('/') {
+            let root_w = ui.available_width().max(80.0);
+            let (root_rect, _) = ui.allocate_exact_size(vec2(root_w, 26.0), Sense::hover());
+            let root_hovered = ptr_pos.is_some_and(|pos| root_rect.contains(pos));
+            if root_hovered {
+                drop_target = Some(String::new());
+            }
+            ui.painter().rect_filled(
+                root_rect,
+                CornerRadius::same(6),
+                if root_hovered {
+                    with_alpha(p.accent, 0.16)
+                } else {
+                    with_alpha(p.bg_elevated, 0.65)
+                },
+            );
+            ui.painter().rect_stroke(
+                root_rect,
+                CornerRadius::same(6),
+                Stroke::new(
+                    if root_hovered { 1.4_f32 } else { 1.0_f32 },
+                    if root_hovered {
+                        p.accent
+                    } else {
+                        p.border_hairline
+                    },
+                ),
+                egui::StrokeKind::Inside,
+            );
+            let root_lbl = if lang == Lang::Ru {
+                "В корень хранилища"
+            } else {
+                "Move to vault root"
+            };
+            let rg = ui.painter().layout_no_wrap(
+                root_lbl.to_string(),
+                font_medium(11.5),
+                if root_hovered {
+                    p.accent_text
+                } else {
+                    p.text_muted
+                },
+            );
+            ui.painter().galley(
+                pos2(
+                    root_rect.center().x - rg.size().x * 0.5,
+                    root_rect.center().y - rg.size().y * 0.5,
+                ),
+                rg,
+                if root_hovered {
+                    p.accent_text
+                } else {
+                    p.text_muted
+                },
+            );
+        }
+        if primary_down {
+            if st.active {
+                ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
+                ui.ctx().request_repaint();
+                crate::ui::set_active_workspace_drag(
+                    ui.ctx(),
+                    crate::ui::WorkspaceDragPayload {
+                        path: st.path.clone(),
+                        kind: VaultFileKind::from_path(&st.path).unwrap_or(VaultFileKind::Markdown),
+                    },
+                );
+                if let Some(pos) = ptr_pos {
+                    let gp = ui.ctx().layer_painter(egui::LayerId::new(
+                        egui::Order::Tooltip,
+                        egui::Id::unique("krono_item_drag_ghost"),
+                    ));
+                    let gg = ui.ctx().fonts_mut(|f| {
+                        f.layout_no_wrap(st.label.clone(), font_medium(12.0), p.text_primary)
+                    });
+                    let ghost_w = (gg.size().x + 36.0).clamp(100.0, 220.0);
+                    let ghost_r = Rect::from_min_size(pos + vec2(10.0, -12.0), vec2(ghost_w, 26.0));
+                    gp.rect_filled(
+                        ghost_r.translate(vec2(0.0, 3.0)),
+                        CornerRadius::same(7),
+                        Color32::from_rgba_unmultiplied(0, 0, 0, 55),
+                    );
+                    gp.rect_filled(ghost_r, CornerRadius::same(6), p.bg_elevated);
+                    gp.rect_stroke(
+                        ghost_r,
+                        CornerRadius::same(6),
+                        Stroke::new(1.2_f32, p.accent),
+                        egui::StrokeKind::Inside,
+                    );
+                    draw_icon(
+                        &gp,
+                        Rect::from_center_size(
+                            pos2(ghost_r.left() + 14.0, ghost_r.center().y),
+                            vec2(13.0, 13.0),
+                        ),
+                        st.icon,
+                        p.accent_text,
+                    );
+                    gp.galley(
+                        pos2(
+                            ghost_r.left() + 26.0,
+                            ghost_r.center().y - gg.size().y * 0.5,
+                        ),
+                        gg,
+                        p.text_primary,
+                    );
+                }
+            }
+            ui.ctx().data_mut(|d| d.insert_temp(item_drag_id, st));
+        } else {
+            if st.active {
+                if let Some(target_folder) = drop_target {
+                    actions.push(
+                        VaultAction::MoveItemToFolder {
+                            path: st.path,
+                            target_folder,
+                        }
+                        .into(),
+                    );
+                } else if let Some(pos) = ptr_pos {
+                    let kind =
+                        VaultFileKind::from_path(&st.path).unwrap_or(VaultFileKind::Markdown);
+                    crate::ui::publish_workspace_drop(
+                        ui.ctx(),
+                        crate::ui::WorkspaceDragPayload {
+                            path: st.path,
+                            kind,
+                        },
+                        pos,
+                    );
+                }
+            }
+            ui.ctx()
+                .data_mut(|d| d.remove::<ItemDragState>(item_drag_id));
+        }
+    }
+
+    if show_tags_cloud && !tag_counts.is_empty() {
+        ui.add_space(16.0);
+        ui.horizontal(|ui| {
+            section_heading(ui, p, s.tags_section);
+            if !active_tags.is_empty() {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.add_space(6.0);
+                    let resp = ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(s.all_tags_clear)
+                                .font(font_medium(11.5))
+                                .color(p.accent_text),
+                        )
+                        .sense(Sense::click()),
+                    );
+                    if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                        actions.push(NoteAction::ClearTagFilters.into());
+                    }
+                });
+            }
+        });
+        ui.add_space(6.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(5.0, 5.0);
+            for (tag, _count) in tag_counts {
+                let selected = active_tags.iter().any(|at| at.eq_ignore_ascii_case(tag));
+                let (resp, _) = tag_chip(ui, p, tag, false);
+                if selected {
+                    ui.painter().rect_stroke(
+                        resp.rect,
+                        CornerRadius::same(5),
+                        Stroke::new(1.5_f32, p.accent),
+                        egui::StrokeKind::Inside,
+                    );
+                }
+                if resp.clicked() {
+                    actions.push(NoteAction::ToggleTagFilter(tag.clone()).into());
+                }
+                let tag_ctx = tag.clone();
+                resp.context_menu(|ui| {
+                    if context_menu_row(ui, p, Icon::Sparkles, s.tag_rename_ctx, false).clicked() {
+                        actions.push(VaultAction::OpenTagRename(Some(tag_ctx)).into());
+                        ui.close();
+                    }
+                });
+            }
+        });
+    }
+}

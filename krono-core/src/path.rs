@@ -80,6 +80,47 @@ pub fn is_vault_file(path: &str) -> bool {
     VaultFileKind::from_path(path).is_some()
 }
 
+/// Directory names owned by Krono/Git internals rather than user content.
+pub const SYSTEM_DIR_NAMES: [&str; 3] = [".krono", ".git", ".trash"];
+
+/// A path segment/name is hidden when it starts with `.` (covers `.krono`, `.git`, `.trash`
+/// and dotfiles). Walkdir entries never yield `.`/`..`, so no exceptions are needed here.
+pub fn is_hidden_name(name: &str) -> bool {
+    name.starts_with('.')
+}
+
+/// True when any `/`- or `\`-separated segment is hidden.
+/// Allocation-free, so watchers can use it on every filesystem event.
+pub fn has_hidden_segment(path: &str) -> bool {
+    path.split(['/', '\\']).any(is_hidden_name)
+}
+
+/// True when the path is a vault file that may be mirrored into `.krono/index.db`.
+/// Delegates to [`validate_vault_path`], so hidden/system dirs, traversal, drive prefixes
+/// and unsupported extensions are rejected by the same rule as write paths.
+pub fn is_indexable(path: &str) -> bool {
+    validate_vault_path(path).is_ok()
+}
+
+/// True when the path may be pushed/pulled by GitHub sync. Encrypted notes and binary
+/// assets are synced on purpose; hidden/system dirs are not.
+pub fn is_syncable(path: &str) -> bool {
+    is_indexable(path)
+}
+
+/// True when MCP tools may read/append this path: plain `.md` only, never `.md.enc`,
+/// never hidden/system locations.
+pub fn is_mcp_accessible(path: &str) -> bool {
+    matches!(validate_vault_path(path), Ok((_, VaultFileKind::Markdown)))
+}
+
+/// True when `rel_path` sits directly under `dir` (`dir/...`), never a sibling prefix
+/// such as `notes-secret` for `notes`. Equality is not included; callers that allow the
+/// directory itself must check it separately.
+pub fn path_in_dir(rel_path: &str, dir: &str) -> bool {
+    rel_path.starts_with(dir) && rel_path.as_bytes().get(dir.len()) == Some(&b'/')
+}
+
 /// Validates and normalizes any vault-relative content file (`.md`, `.board.json`,
 /// `.table.json`, `.canvas`), rejecting traversal, hidden `.krono`/`.git`/.trash dirs, and drive prefixes.
 pub fn validate_vault_path(raw: &str) -> Result<(String, VaultFileKind), String> {
@@ -409,6 +450,55 @@ mod tests {
         assert_eq!(cols.len(), 1);
         assert_eq!(cols[0].0, "note.md");
         assert_eq!(cols[0].1, vec!["Note.md", "note.md"]);
+    }
+
+    #[test]
+    fn classifies_visibility_for_index_sync_and_mcp() {
+        for p in [
+            "note.md",
+            "folder/NOTE.MD",
+            "notes/secret.md.enc",
+            "boards/x.board.json",
+            "tables/x.table.json",
+            "canvas/x.canvas",
+            "assets/pic.PNG",
+        ] {
+            assert!(is_indexable(p), "{p}");
+        }
+        for p in [
+            ".krono/index.md",
+            ".git/config.md",
+            ".trash/old.md",
+            "folder/.hidden/a.md",
+            ".hidden.md",
+            "../escape.md",
+            "folder/./note.md",
+            "/abs.md",
+            "C:/note.md",
+            "archive.zip",
+            "",
+        ] {
+            assert!(!is_indexable(p), "{p}");
+            assert!(!is_syncable(p), "{p}");
+            assert!(!is_mcp_accessible(p), "{p}");
+        }
+
+        assert!(is_mcp_accessible("folder/note.md"));
+        assert!(!is_mcp_accessible("notes/secret.md.enc"));
+        assert!(!is_mcp_accessible("notes/secret.MD.ENC"));
+        assert!(!is_mcp_accessible("boards/x.board.json"));
+
+        assert!(has_hidden_segment(".krono/x.md"));
+        assert!(has_hidden_segment("a/.b/c.md"));
+        assert!(!has_hidden_segment("a/b.md"));
+        for name in SYSTEM_DIR_NAMES {
+            assert!(is_hidden_name(name));
+            assert!(!is_indexable(&format!("{name}/x.md")));
+        }
+
+        assert!(path_in_dir("notes/a.md", "notes"));
+        assert!(!path_in_dir("notes-secret/a.md", "notes"));
+        assert!(!path_in_dir("notes", "notes"));
     }
 
     #[test]

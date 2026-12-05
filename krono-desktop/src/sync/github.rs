@@ -4,7 +4,7 @@ use crate::storage::vault::{delete_note, list_vault_files, write_note_bytes_atom
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use krono_core::{
     hash::{git_blob_sha1, normalize_lf_bytes},
-    path::{conflict_path, encode_url_path, validate_vault_path, VaultFileKind},
+    path::{conflict_path, encode_url_path, is_syncable, validate_vault_path, VaultFileKind},
     sync_plan::{plan_sync, SyncOp},
 };
 use serde::{Deserialize, Serialize};
@@ -500,7 +500,7 @@ pub fn sync_with_github(
 
         let mut remote_hashes: HashMap<String, String> = HashMap::new();
         for entry in tree_resp.tree {
-            if entry.entry_type == "blob" {
+            if entry.entry_type == "blob" && is_syncable(&entry.path) {
                 if let Ok((clean_path, _kind)) = validate_vault_path(&entry.path) {
                     remote_hashes.insert(clean_path, entry.sha);
                 }

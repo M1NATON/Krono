@@ -1,6 +1,8 @@
 use std::collections::HashSet;
 
-use crate::path::VaultFileKind;
+use crate::path::{
+    is_hidden_name, is_mcp_accessible, path_in_dir, validate_vault_path, VaultFileKind,
+};
 
 /// Domain-level access policy for the local `stdio` MCP server.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -112,10 +114,6 @@ impl McpPolicy {
     }
 }
 
-fn path_in_dir(rel_path: &str, dir: &str) -> bool {
-    rel_path.starts_with(dir) && rel_path.as_bytes().get(dir.len()) == Some(&b'/')
-}
-
 /// Normalizes a relative directory path, rejecting traversal, absolute paths, drive letters, and hidden segments.
 pub fn normalize_rel_dir(raw: &str) -> Result<String, String> {
     let replaced = raw.trim().replace('\\', "/");
@@ -132,7 +130,7 @@ pub fn normalize_rel_dir(raw: &str) -> Result<String, String> {
 
     let mut segments = Vec::new();
     for seg in trimmed.split('/') {
-        if seg.is_empty() || seg == "." || seg == ".." || seg.starts_with('.') {
+        if seg.is_empty() || is_hidden_name(seg) {
             return Err(format!("disallowed directory segment '{seg}' in '{raw}'"));
         }
         segments.push(seg);
@@ -143,9 +141,9 @@ pub fn normalize_rel_dir(raw: &str) -> Result<String, String> {
 /// Validates a vault-relative note path for MCP access.
 /// Rejects traversal, hidden dirs (`.krono`, `.git`), encrypted notes (`.md.enc`), and non-markdown files.
 pub fn validate_mcp_note_path(raw: &str) -> Result<String, String> {
-    let (normalized, kind) = crate::path::validate_vault_path(raw)?;
+    let (normalized, kind) = validate_vault_path(raw)?;
     match kind {
-        VaultFileKind::Markdown => Ok(normalized),
+        VaultFileKind::Markdown if is_mcp_accessible(&normalized) => Ok(normalized),
         VaultFileKind::EncryptedMarkdown => Err(format!(
             "encrypted notes (.md.enc) are forbidden via MCP: {raw}"
         )),

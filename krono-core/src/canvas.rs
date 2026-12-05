@@ -781,14 +781,17 @@ impl CanvasDoc {
                 .copied()
                 .filter(|id| indegree.get(id).copied().unwrap_or(0) == 0)
                 .min_by_key(|id| spatial_key(node_by_id[id]))
-                .unwrap_or_else(|| {
+                .or_else(|| {
                     // Break cycle deterministically using spatial reading order.
                     remaining
                         .iter()
                         .copied()
                         .min_by_key(|id| spatial_key(node_by_id[id]))
-                        .expect("remaining is non-empty")
                 });
+            let Some(next_id) = next_id else {
+                // `remaining` is non-empty by the loop condition; keep the guard explicit.
+                break;
+            };
             remaining.remove(next_id);
             ordered.push(node_by_id[next_id]);
             if let Some(neighbors) = adj.get(next_id) {

@@ -40,7 +40,7 @@ fn is_hidden(entry: &DirEntry) -> bool {
     entry
         .file_name()
         .to_str()
-        .map(|s| s.starts_with('.'))
+        .map(krono_core::path::is_hidden_name)
         .unwrap_or(false)
 }
 

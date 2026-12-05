@@ -5,9 +5,10 @@ use krono_core::{
     collection::{CollectionDoc, CollectionViewKind},
     daily::{parse_daily_note_path, SimpleDate},
     hash::{git_blob_sha1, normalize_lf_bytes},
+    index_schema::{NOTES_DDL, NOTES_FTS_DDL, SCHEMA_REV, SQLITE_BUSY_TIMEOUT_MS},
     markdown::{card_preview_excerpt, count_words, extract_wikilinks, TaskPriority},
     note::{parse_tags_value, NoteDocument, NoteMeta, NoteStatus},
-    path::{vault_file_stem, VaultFileKind},
+    path::{is_indexable, vault_file_stem, VaultFileKind},
     search::{
         build_fts5_match_expr, matches_path_filters, matches_status_filters, matches_tag_filters,
     },
@@ -19,6 +20,7 @@ use std::{
     collections::{BTreeMap, HashMap, HashSet},
     fs,
     path::Path,
+    time::Duration,
 };
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -127,6 +129,7 @@ impl VaultIndex {
             return (idx, true);
         }
         let conn = Connection::open_in_memory().expect("in-memory sqlite");
+        let _ = conn.busy_timeout(Duration::from_millis(SQLITE_BUSY_TIMEOUT_MS));
         let idx = Self { conn };
         let _ = idx.init_schema();
         (idx, true)
@@ -143,6 +146,7 @@ impl VaultIndex {
             Connection::open_in_memory().map_err(|e| format!("open in-memory sqlite: {e}"))?
         };
 
+        let _ = conn.busy_timeout(Duration::from_millis(SQLITE_BUSY_TIMEOUT_MS));
         let idx = Self { conn };
         idx.init_schema()?;
         Ok(idx)
@@ -151,6 +155,7 @@ impl VaultIndex {
     pub fn open_in_memory_checked() -> Result<Self, String> {
         let conn =
             Connection::open_in_memory().map_err(|e| format!("open in-memory sqlite: {e}"))?;
+        let _ = conn.busy_timeout(Duration::from_millis(SQLITE_BUSY_TIMEOUT_MS));
         let idx = Self { conn };
         idx.init_schema()?;
         Ok(idx)
@@ -166,30 +171,11 @@ impl VaultIndex {
 
     fn init_schema(&self) -> Result<(), String> {
         self.conn
-            .execute_batch(
+            .execute_batch(&format!(
                 "PRAGMA journal_mode = WAL;
                  PRAGMA synchronous = NORMAL;
-                 CREATE TABLE IF NOT EXISTS notes (
-                     path TEXT PRIMARY KEY,
-                     title TEXT NOT NULL,
-                     status TEXT NOT NULL,
-                     tags TEXT NOT NULL,
-                     excerpt TEXT NOT NULL,
-                     modified INTEGER NOT NULL,
-                     size INTEGER NOT NULL,
-                     word_count INTEGER NOT NULL,
-                     pinned INTEGER NOT NULL DEFAULT 0,
-                     board_order INTEGER NOT NULL DEFAULT 0,
-                     blob_sha TEXT NOT NULL DEFAULT '',
-                     encrypted INTEGER NOT NULL DEFAULT 0
-                 );
-                 CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(
-                     path UNINDEXED,
-                     title,
-                     tags,
-                     body,
-                     tokenize='unicode61'
-                 );
+                 {NOTES_DDL}
+                 {NOTES_FTS_DDL}
                  CREATE TABLE IF NOT EXISTS fts_map (
                      path TEXT PRIMARY KEY,
                      fts_rowid INTEGER NOT NULL
@@ -241,8 +227,8 @@ impl VaultIndex {
                      tags TEXT NOT NULL DEFAULT '',
                      PRIMARY KEY (path, task_idx)
                  );
-                 CREATE INDEX IF NOT EXISTS idx_tasks_due ON tasks(done, due_date);",
-            )
+                 CREATE INDEX IF NOT EXISTS idx_tasks_due ON tasks(done, due_date);"
+            ))
             .map_err(|e| format!("init sqlite schema: {e}"))?;
 
         let cols: HashSet<String> = {
@@ -404,7 +390,7 @@ impl VaultIndex {
         let mut assets_to_upsert = Vec::new();
 
         let needs_schema_refresh =
-            self.get_meta("schema_rev").ok().flatten().as_deref() != Some("3");
+            self.get_meta("schema_rev").ok().flatten().as_deref() != Some(SCHEMA_REV);
 
         for f in disk_files {
             match f.kind {
@@ -576,8 +562,10 @@ impl VaultIndex {
         }
         if needs_schema_refresh {
             tx.execute(
-                "INSERT INTO meta (key, value) VALUES ('schema_rev', '3')
-                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                &format!(
+                    "INSERT INTO meta (key, value) VALUES ('schema_rev', '{SCHEMA_REV}')
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+                ),
                 [],
             )
             .map_err(|e| e.to_string())?;
@@ -594,6 +582,9 @@ impl VaultIndex {
         size: u64,
         blob_sha: &str,
     ) -> Result<(), String> {
+        if !is_indexable(rel_path) {
+            return Err(format!("refusing to index non-vault path: {rel_path}"));
+        }
         let tx = self.conn.transaction().map_err(|e| e.to_string())?;
         Self::upsert_encrypted_rows_tx(&tx, rel_path, title, modified, size, blob_sha)?;
         tx.commit().map_err(|e| e.to_string())
@@ -2340,5 +2331,53 @@ mod tests {
         let hash_hits = idx.search("#ЛИТ").unwrap();
         assert_eq!(hash_hits.len(), 1);
         assert_eq!(hash_hits[0].path, "books.md");
+    }
+
+    #[test]
+    fn shared_index_contract_select_and_dir_scope_match_mcp() {
+        use krono_core::index_schema::{DirScope, NOTES_FTS_SELECT, NOTES_TABLE};
+
+        let idx = VaultIndex::open_in_memory_checked().unwrap();
+        for path in ["notes/plan.md", "notes-secret/private.md"] {
+            idx.conn
+                .execute(
+                    &format!(
+                        "INSERT INTO {NOTES_TABLE} (path, title, status, tags, excerpt, modified, size, word_count, pinned, board_order, blob_sha, encrypted)
+                         VALUES (?1, ?2, 'todo', '[\"work\"]', 'snippet', 100, 40, 3, 0, 0, '', 0)"
+                    ),
+                    params![path, "План"],
+                )
+                .unwrap();
+            idx.conn
+                .execute(
+                    "INSERT INTO notes_fts (path, title, tags, body) VALUES (?1, ?2, ?3, ?4)",
+                    params![path, "План", "work", "Локальный MCP stdio"],
+                )
+                .unwrap();
+        }
+
+        let scope = DirScope::for_dirs(&["notes"]);
+        let sql = format!("{NOTES_FTS_SELECT}{}", scope.clause);
+        let mut values: Vec<rusqlite::types::Value> =
+            vec![rusqlite::types::Value::Text("stdio".to_string())];
+        values.extend(
+            scope
+                .params
+                .iter()
+                .cloned()
+                .map(rusqlite::types::Value::Text),
+        );
+
+        let mut stmt = idx.conn.prepare(&sql).unwrap();
+        let rows: Vec<(String, String)> = stmt
+            .query_map(rusqlite::params_from_iter(values.iter()), |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .unwrap()
+            .flatten()
+            .collect();
+
+        assert_eq!(rows.len(), 1, "sibling prefix must be excluded");
+        assert_eq!(rows[0].0, "notes/plan.md");
     }
 }

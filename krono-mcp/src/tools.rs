@@ -3,11 +3,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
+use krono_core::index_schema::{DirScope, NOTES_FTS_SELECT, NOTES_TABLE, SQLITE_BUSY_TIMEOUT_MS};
 use krono_core::mcp_policy::{
     append_to_markdown, extract_search_snippet, slice_markdown_for_read, McpPolicy,
 };
 use krono_core::note::NoteDocument;
-use krono_core::path::vault_file_stem;
+use krono_core::path::{path_in_dir, vault_file_stem};
 use krono_core::search::{
     build_fts5_match_expr, matches_path_filters, matches_status_filters, matches_tag_filters,
     parse_search_query, ParsedSearchQuery,
@@ -393,7 +394,7 @@ impl VaultSandbox {
     ) -> HashMap<String, (i64, Option<u64>)> {
         let mut map = HashMap::new();
         let sql_with_size = format!(
-            "SELECT n.path, n.modified, n.size FROM notes n WHERE n.encrypted = 0{dir_clause}"
+            "SELECT n.path, n.modified, n.size FROM {NOTES_TABLE} n WHERE n.encrypted = 0{dir_clause}"
         );
         if let Ok(mut stmt) = conn.prepare(&sql_with_size) {
             if let Ok(mut rows) = stmt.query(rusqlite::params_from_iter(dir_params.iter())) {
@@ -409,8 +410,9 @@ impl VaultSandbox {
                 return map;
             }
         }
-        let sql_no_size =
-            format!("SELECT n.path, n.modified FROM notes n WHERE n.encrypted = 0{dir_clause}");
+        let sql_no_size = format!(
+            "SELECT n.path, n.modified FROM {NOTES_TABLE} n WHERE n.encrypted = 0{dir_clause}"
+        );
         if let Ok(mut stmt) = conn.prepare(&sql_no_size) {
             if let Ok(mut rows) = stmt.query(rusqlite::params_from_iter(dir_params.iter())) {
                 while let Ok(Some(row)) = rows.next() {
@@ -438,13 +440,30 @@ impl VaultSandbox {
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )
         .ok()?;
-        let _ = conn.busy_timeout(Duration::from_millis(500));
+        let _ = conn.busy_timeout(Duration::from_millis(SQLITE_BUSY_TIMEOUT_MS));
 
-        let mut dir_params: Vec<rusqlite::types::Value> = Vec::new();
-        let dir_clause = build_dir_scope_sql(folder_filter, &self.policy, &mut dir_params);
+        let dir_scope = match folder_filter {
+            Some(dir) => DirScope::for_dirs(&[dir]),
+            None if self.policy.allow_all() => DirScope::unrestricted(),
+            None => {
+                let allowed: Vec<&str> = self
+                    .policy
+                    .allowed_dirs()
+                    .iter()
+                    .map(String::as_str)
+                    .collect();
+                DirScope::for_dirs(&allowed)
+            }
+        };
+        let dir_params: Vec<rusqlite::types::Value> = dir_scope
+            .params
+            .iter()
+            .cloned()
+            .map(rusqlite::types::Value::Text)
+            .collect();
 
         let disk_stamps = self.collect_allowed_file_stamps(folder_filter).ok()?;
-        let db_stamps = Self::load_db_note_stamps(&conn, &dir_clause, &dir_params);
+        let db_stamps = Self::load_db_note_stamps(&conn, &dir_scope.clause, &dir_params);
 
         let mut stale_paths = HashSet::new();
         let mut hits = Vec::new();
@@ -476,25 +495,23 @@ impl VaultSandbox {
         let mut query_params: Vec<rusqlite::types::Value> = Vec::new();
         let mut sql = if let Some(expr) = fts_expr {
             query_params.push(rusqlite::types::Value::Text(expr));
-            String::from(
-                "SELECT n.path, n.title, n.status, n.tags, n.excerpt
-                 FROM notes_fts
-                 JOIN notes n ON n.path = notes_fts.path
-                 WHERE n.encrypted = 0 AND notes_fts MATCH ?",
-            )
+            String::from(NOTES_FTS_SELECT)
         } else {
-            String::from(
+            format!(
                 "SELECT n.path, n.title, n.status, n.tags, n.excerpt
-                 FROM notes n
-                 WHERE n.encrypted = 0",
+                 FROM {NOTES_TABLE} n
+                 WHERE n.encrypted = 0"
             )
         };
 
-        sql.push_str(&build_dir_scope_sql(
-            folder_filter,
-            &self.policy,
-            &mut query_params,
-        ));
+        sql.push_str(&dir_scope.clause);
+        query_params.extend(
+            dir_scope
+                .params
+                .iter()
+                .cloned()
+                .map(rusqlite::types::Value::Text),
+        );
 
         if !parsed.statuses.is_empty() {
             let placeholders = vec!["?"; parsed.statuses.len()].join(", ");
@@ -531,7 +548,7 @@ impl VaultSandbox {
                 continue;
             }
             if let Some(dir) = folder_filter {
-                if !path_starts_with_dir(&path, dir) {
+                if !path_in_dir(&path, dir) {
                     continue;
                 }
             }
@@ -596,34 +613,6 @@ impl VaultSandbox {
 
         Ok(hits)
     }
-}
-
-fn build_dir_scope_sql(
-    folder_filter: Option<&str>,
-    policy: &McpPolicy,
-    params: &mut Vec<rusqlite::types::Value>,
-) -> String {
-    let dirs: Vec<&str> = if let Some(dir) = folder_filter {
-        vec![dir]
-    } else if !policy.allow_all() {
-        policy.allowed_dirs().iter().map(String::as_str).collect()
-    } else {
-        return String::new();
-    };
-    if dirs.is_empty() {
-        return String::from(" AND 1 = 0");
-    }
-    let mut clauses = Vec::with_capacity(dirs.len());
-    for dir in dirs {
-        clauses.push("(n.path >= ? AND n.path < ?)");
-        params.push(rusqlite::types::Value::Text(format!("{dir}/")));
-        params.push(rusqlite::types::Value::Text(format!("{dir}0")));
-    }
-    format!(" AND ({})", clauses.join(" OR "))
-}
-
-fn path_starts_with_dir(path: &str, dir: &str) -> bool {
-    path.starts_with(dir) && path.as_bytes().get(dir.len()) == Some(&b'/')
 }
 
 fn write_file_atomic(target: &Path, bytes: &[u8]) -> Result<(), String> {
@@ -917,6 +906,61 @@ mod tests {
         let hits = res["hits"].as_array().unwrap();
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0]["path"], "work/roadmap.md");
+
+        let _ = fs::remove_dir_all(&vault);
+    }
+
+    #[test]
+    fn reads_index_built_with_shared_contract_without_disk_fallback() {
+        use krono_core::index_schema::{NOTES_DDL, NOTES_FTS_DDL};
+
+        let vault = temp_vault();
+        let db_path = vault.join(".krono").join("index.db");
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute_batch(NOTES_DDL).unwrap();
+        conn.execute_batch(NOTES_FTS_DDL).unwrap();
+
+        // Fresh stamp (same mtime+size) so the hit must come from SQL, not the disk walk.
+        let meta = fs::metadata(vault.join("notes/plan.md")).unwrap();
+        let modified = meta
+            .modified()
+            .unwrap()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as i64;
+        conn.execute(
+            &format!(
+                "INSERT INTO {NOTES_TABLE} (path, title, status, tags, excerpt, modified, size, word_count, pinned, board_order, blob_sha, encrypted)
+                 VALUES (?1, ?2, 'todo', '[\"work\"]', '', ?3, ?4, 3, 0, 0, '', 0)"
+            ),
+            rusqlite::params!["notes/plan.md", "План", modified, meta.len() as i64],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO notes_fts (path, title, tags, body) VALUES (?1, ?2, ?3, ?4)",
+            rusqlite::params![
+                "notes/plan.md",
+                "План",
+                "work",
+                "Локальный MCP сервер на stdio"
+            ],
+        )
+        .unwrap();
+        drop(conn);
+
+        let policy = McpPolicy::new(&["notes".to_string()], false, false).unwrap();
+        let sb = VaultSandbox::new(vault.clone(), policy).unwrap();
+
+        let res = sb.search("stdio", None, None).unwrap();
+        assert_eq!(res["source"], "index.db", "{res}");
+        let hits = res["hits"].as_array().unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0]["path"], "notes/plan.md");
+
+        // Folder filter exercises the shared dir scope end-to-end.
+        let filtered = sb.search("stdio", None, Some("notes")).unwrap();
+        assert_eq!(filtered["source"], "index.db");
+        assert_eq!(filtered["hits"].as_array().unwrap().len(), 1);
 
         let _ = fs::remove_dir_all(&vault);
     }

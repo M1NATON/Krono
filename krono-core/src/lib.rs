@@ -1,3 +1,5 @@
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used))]
+
 pub mod bulk_edit;
 pub mod canvas;
 pub mod capture;
@@ -7,6 +9,7 @@ pub mod daily;
 pub mod diff;
 pub mod export;
 pub mod hash;
+pub mod index_schema;
 pub mod markdown;
 pub mod mcp_policy;
 pub mod note;

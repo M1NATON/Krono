@@ -186,8 +186,11 @@ fn is_relevant_fs_event(ev: &notify::Event, vault_root: &Path) -> bool {
     }
     ev.paths.iter().any(|p| {
         let rel = p.strip_prefix(vault_root).unwrap_or(p);
-        !rel.components()
-            .any(|c| c.as_os_str().to_str().is_some_and(|s| s.starts_with('.')))
+        !rel.components().any(|c| {
+            c.as_os_str()
+                .to_str()
+                .is_some_and(krono_core::path::is_hidden_name)
+        })
     })
 }
 

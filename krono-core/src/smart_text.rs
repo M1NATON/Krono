@@ -96,7 +96,9 @@ pub fn smart_markdown_cleanup(input: &str, lang: CleanupLang) -> String {
                     // Re-apply typography on joined paragraph so quotes spanning lines pair cleanly.
                     *prev_line = apply_prose_typography(prev_line, lang);
                     if has_hard_break {
-                        out_lines.last_mut().expect("non-empty").1 = false;
+                        if let Some(last) = out_lines.last_mut() {
+                            last.1 = false;
+                        }
                     }
                 } else {
                     out_lines.push((clean_part, !has_hard_break));

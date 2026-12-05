@@ -3,6 +3,10 @@ use crate::path::vault_file_stem;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
+fn is_zero_scroll(v: &f32) -> bool {
+    *v == 0.0
+}
+
 fn is_false(v: &bool) -> bool {
     !*v
 }
@@ -44,6 +48,9 @@ pub struct CanvasNode {
     pub y: f32,
     pub width: f32,
     pub height: f32,
+    /// Vertical scroll of the embedded note body; `0.0` stays out of the JSON.
+    #[serde(default, skip_serializing_if = "is_zero_scroll")]
+    pub scroll_y: f32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -67,6 +74,7 @@ impl Default for CanvasNode {
             y: 0.0,
             width: 240.0,
             height: 120.0,
+            scroll_y: 0.0,
             color: None,
             text: None,
             file: None,
@@ -964,6 +972,7 @@ mod tests {
         let parsed = CanvasDoc::parse(external, "Video Storyboard").unwrap();
         assert_eq!(parsed.title, "Video Storyboard");
         assert_eq!(parsed.nodes.len(), 2);
+        assert_eq!(parsed.nodes[0].scroll_y, 0.0);
         assert_eq!(parsed.edges.len(), 1);
         assert_eq!(parsed.edges[0].from_side, Some(CanvasSide::Right));
         assert_eq!(parsed.edges[0].label.as_deref(), Some("details"));
@@ -972,6 +981,22 @@ mod tests {
         assert!(!saved.contains("\r\n"));
         let reparsed = CanvasDoc::parse(&saved, "Ignored").unwrap();
         assert_eq!(parsed, reparsed);
+    }
+
+    #[test]
+    fn note_scroll_y_is_optional_and_roundtrips() {
+        // Legacy file without the field reads as "top of the note".
+        let legacy = r#"{ "nodes": [ { "id": "f1", "type": "file", "x": 0, "y": 0, "width": 220, "height": 100, "file": "a.md" } ] }"#;
+        let parsed = CanvasDoc::parse(legacy, "C").unwrap();
+        assert_eq!(parsed.nodes[0].scroll_y, 0.0);
+        // Zero stays out of the JSON entirely.
+        assert!(!parsed.serialize_pretty().unwrap().contains("scroll_y"));
+
+        let mut doc = parsed;
+        doc.nodes[0].scroll_y = 42.5;
+        let saved = doc.serialize_pretty().unwrap();
+        assert!(saved.contains("scroll_y"));
+        assert_eq!(CanvasDoc::parse(&saved, "Ignored").unwrap(), doc);
     }
 
     #[test]

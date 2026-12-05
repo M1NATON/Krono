@@ -4,7 +4,7 @@ use crate::ui::components::{context_menu_row, hairline_h, sidebar_row};
 use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::motion::{anim_bool_eased, with_alpha};
 use crate::ui::theme::{font_medium, font_mono, ThemePalette};
-use crate::ui::{ShellAction, UiAction, VaultAction};
+use crate::ui::{NoteAction, ShellAction, UiAction, VaultAction};
 use eframe::egui;
 use eframe::egui::{pos2, vec2, Color32, CornerRadius, CursorIcon, Rect, Sense, Stroke, Ui};
 use krono_core::path::VaultFileKind;
@@ -125,6 +125,13 @@ pub(super) fn render_entry_row_with_menu_kb(
                 actions.push(ShellAction::OpenInSplit(st).into());
                 ui.close();
             }
+        }
+        if matches!(entry, TreeEntry::Note(_))
+            && context_menu_row(ui, p, Icon::ExternalLink, s.sidebar_ctx_open_float, false)
+                .clicked()
+        {
+            actions.push(NoteAction::OpenFloatingNote(entry.path().to_string()).into());
+            ui.close();
         }
         let pinned = entry.pinned();
         if context_menu_row(

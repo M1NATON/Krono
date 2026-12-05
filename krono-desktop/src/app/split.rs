@@ -13,6 +13,14 @@ use krono_core::{
 };
 use std::time::Instant;
 
+/// Views that can host the left side of a split: canvas keeps drawing on the left.
+pub(crate) fn split_capable(view: ViewMode) -> bool {
+    matches!(
+        view,
+        ViewMode::Editor | ViewMode::Collection | ViewMode::Canvas
+    )
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SplitPane {
     Left,
@@ -90,6 +98,7 @@ impl KronoApp {
         match self.view_mode {
             ViewMode::Editor => self.selected_path.as_deref(),
             ViewMode::Collection => self.active_collection.path.as_deref(),
+            ViewMode::Canvas => self.active_canvas.path.as_deref(),
             _ => self.selected_path.as_deref(),
         }
     }
@@ -119,7 +128,7 @@ impl KronoApp {
                             focus_body_next: false,
                         }));
                         self.split.active_pane = SplitPane::Right;
-                        if !matches!(self.view_mode, ViewMode::Editor | ViewMode::Collection) {
+                        if !split_capable(self.view_mode) {
                             self.view_mode = ViewMode::Editor;
                         }
                     }
@@ -143,7 +152,7 @@ impl KronoApp {
                         };
                         self.split.right = Some(SplitContent::Collection(Box::new(st)));
                         self.split.active_pane = SplitPane::Right;
-                        if !matches!(self.view_mode, ViewMode::Editor | ViewMode::Collection) {
+                        if !split_capable(self.view_mode) {
                             self.view_mode = ViewMode::Editor;
                         }
                     }
@@ -165,9 +174,7 @@ impl KronoApp {
             .iter()
             .rev()
             .find(|t| match t {
-                NavTarget::Note(p) | NavTarget::Collection(p) => {
-                    primary.as_deref() != Some(p.as_str())
-                }
+                NavTarget::Note(p) => primary.as_deref() != Some(p.as_str()),
                 _ => false,
             })
             .cloned()
@@ -493,5 +500,19 @@ impl KronoApp {
         if !forward.is_empty() {
             self.handle_actions(ctx, forward);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn canvas_can_host_the_left_split_pane() {
+        assert!(split_capable(ViewMode::Canvas));
+        assert!(split_capable(ViewMode::Editor));
+        assert!(split_capable(ViewMode::Collection));
+        assert!(!split_capable(ViewMode::Graph));
+        assert!(!split_capable(ViewMode::Settings));
     }
 }

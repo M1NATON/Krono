@@ -22,6 +22,7 @@ use super::state::CanvasEditorState;
 
 use crate::ui::CanvasAction;
 use crate::ui::NoteAction;
+use crate::ui::ShellAction;
 
 pub(super) fn render_text_card_body(
     painter: &egui::Painter,
@@ -265,6 +266,40 @@ pub(super) fn render_canvas_context_menu(
                             .iter()
                             .find(|n| n.id == nid)
                             .is_some_and(|n| n.kind == CanvasNodeKind::Text);
+                        let md_file = state
+                            .doc
+                            .nodes
+                            .iter()
+                            .find(|n| n.id == nid)
+                            .and_then(|n| n.file.clone())
+                            .filter(|fp| {
+                                VaultFileKind::from_path(fp) == Some(VaultFileKind::Markdown)
+                            });
+                        if let Some(fp) = md_file {
+                            if context_menu_row(ui, p, Icon::Split, s.sidebar_ctx_open_right, false)
+                                .clicked()
+                            {
+                                actions.push(
+                                    ShellAction::OpenInSplit(crate::ui::NavTarget::Note(
+                                        fp.clone(),
+                                    ))
+                                    .into(),
+                                );
+                                close = true;
+                            }
+                            if context_menu_row(
+                                ui,
+                                p,
+                                Icon::ExternalLink,
+                                s.sidebar_ctx_open_float,
+                                false,
+                            )
+                            .clicked()
+                            {
+                                actions.push(NoteAction::OpenFloatingNote(fp).into());
+                                close = true;
+                            }
+                        }
                         if is_editable
                             && context_menu_row(ui, p, Icon::Edit, s.canvas_edit_card, false)
                                 .clicked()

@@ -301,6 +301,7 @@ pub struct KronoApp {
 
     // Quick capture (Scratchpad + Tray)
     pub(crate) scratchpad: ScratchpadState,
+    pub(crate) floating_note: crate::ui::floating_note::FloatingNoteState,
     tray: SystemTrayHandle,
 
     // Stage 5.1 bulk edit modals
@@ -568,6 +569,7 @@ impl KronoApp {
             available_update: None,
             update_status_msg: None,
             scratchpad: ScratchpadState::default(),
+            floating_note: Default::default(),
             tray,
             global_replace: GlobalReplaceState::default(),
             tag_rename: TagRenameState::default(),

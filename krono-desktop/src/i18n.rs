@@ -366,6 +366,10 @@ pub struct Strings {
     pub tabs_title: &'static str,
     pub tabs_hint: &'static str,
     pub kind_collection: &'static str,
+    pub sidebar_ctx_open_float: &'static str,
+    pub floating_open_main: &'static str,
+    pub floating_mode_preview: &'static str,
+    pub floating_mode_raw: &'static str,
 
     pub rename_dialog_title: &'static str,
     pub rename_dialog_label: &'static str,
@@ -1121,6 +1125,10 @@ pub static RU: Strings = Strings {
     tabs_title: "Вкладки",
     tabs_hint: "Tab / ↑↓ — выбор · Enter — открыть · Esc — отмена",
     kind_collection: "Коллекция",
+    sidebar_ctx_open_float: "Открыть в плавающем окне",
+    floating_open_main: "Открыть в основном окне",
+    floating_mode_preview: "Чтение",
+    floating_mode_raw: "Текст",
 
     rename_dialog_title: "Переименовать заметку",
     rename_dialog_label: "Новое название:",
@@ -1869,6 +1877,10 @@ pub static EN: Strings = Strings {
     tabs_title: "Tabs",
     tabs_hint: "Tab / ↑↓ — select · Enter — open · Esc — cancel",
     kind_collection: "Collection",
+    sidebar_ctx_open_float: "Open in floating window",
+    floating_open_main: "Open in main window",
+    floating_mode_preview: "Read",
+    floating_mode_raw: "Text",
 
     rename_dialog_title: "Rename Note",
     rename_dialog_label: "New title:",

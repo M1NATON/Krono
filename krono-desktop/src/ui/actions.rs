@@ -14,6 +14,8 @@ use super::{
 #[derive(Clone, Debug)]
 pub enum NoteAction {
     OpenNote(String),
+    /// Opens a read-only preview in the floating window above any view.
+    OpenFloatingNote(String),
     CreateNote {
         title: String,
         status: Option<NoteStatus>,

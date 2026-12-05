@@ -52,7 +52,7 @@ krono-mcp       локальный MCP-сервер (stdio JSON-RPC 2.0, McpPoli
 | Область | Файлы |
 |---|---|
 | Каркас и Liquid Glass | `empty_state.rs` (`paint_chrome_glass_overlay`, 4-слотный GPU кэш блюра), `titlebar.rs`, `sidebar/`, `topbar.rs`, `mobile_nav.rs`, `inspector.rs`, `command_palette.rs`, `dialogs.rs`, `scratchpad.rs`, `bulk_modals.rs`, `vault_modals.rs`, `history_view.rs` |
-| Заметки и редактор | `editor_view.rs`, `markdown_editor/` (кэш `Arc<Galley>` + орфография), `live_table.rs` (визуальные таблицы в Edit), `markdown_assist.rs`, `markdown_preview.rs` (LRU AST/подсветки), `code_highlight.rs`, `calendar_widget.rs` |
+| Заметки и редактор | `editor_view.rs`, `markdown_editor/` (кэш `Arc<Galley>` + орфография), `live_table.rs` (визуальные таблицы в Edit), `markdown_assist.rs`, `markdown_preview/` (LRU AST/подсветки), `code_highlight.rs`, `calendar_widget.rs` |
 | Обзоры и задачи | `table_view.rs` (`show_rows`), `board_view.rs`, `board_dnd.rs`, `tasks_view.rs` (`show_viewport`) |
 | Коллекции (`ui/collection/`) | `mod.rs`, `header.rs`, `table.rs` (`show_rows`), `widgets.rs`, `record_modal.rs`, `schema_modals.rs`; а также `collection_board.rs`, `collection_gallery.rs`, `embedded_board.rs` |
 | Холст (`ui/canvas/`) и графика | `mod.rs`, `state.rs`, `geometry.rs`, `panels.rs`, `overlays.rs`; а также `viewport_2d.rs` (`unstable_dt`), `graph_view.rs` (`dt`-независимая физика + LOD), `vault_map_view.rs`, `image_cache.rs` (2-поточный `DecodePool`, `Thumb`/`Full`, 192 МБ LRU VRAM) |
@@ -85,4 +85,4 @@ Sync:  SyncWorker(SyncRequest) → github::sync_with_github (sync_checkpoint.jso
 `unwrap/panic` только в тестах · параметризованный SQL · атомарные записи · LF для хэшируемого контента · все пути `/`-нормализованы · `core` без UI/IO · тексты через `Lang` · `0% CPU` в покое · сохранение Unified Liquid Glass.
 
 ## Известные слабые места
-Крупные UI-файлы (`collection_gallery.rs` ~2.6k, `markdown_editor/render_chunk.rs` ~1.7k, `markdown_preview.rs` ~2.3k строк) · широкие сигнатуры рендера (`render_settings_view`, `render_canvas_view`) · 2.2-секундный поллинг `VaultWatcher` на больших хранилищах (>5 000 файлов).
+Крупные UI-файлы (`collection_gallery.rs` ~2.6k, `markdown_editor/render_chunk.rs` ~1.7k, `markdown_preview/render_inner.rs` ~1k строк) · широкие сигнатуры рендера (`render_settings_view`, `render_canvas_view`) · 2.2-секундный поллинг `VaultWatcher` на больших хранилищах (>5 000 файлов).

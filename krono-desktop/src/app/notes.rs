@@ -9,7 +9,7 @@ use crate::ui::{
     components::ToastKind,
     graph_view::{build_local_graph, LocalGraphData},
     inspector::OutgoingLinkInfo,
-    CreateItemKind, EditorMode, NavTarget, ViewMode,
+    CreateItemKind, EditorMode, NavTarget, NoteAction, ViewMode,
 };
 use krono_core::{
     collection::CollectionViewKind,
@@ -22,6 +22,11 @@ use std::{
     collections::{BTreeSet, HashSet},
     time::Instant,
 };
+
+use super::today_local;
+use super::ImagePickTarget;
+use eframe::egui;
+use krono_core::path::VaultFileKind;
 
 impl KronoApp {
     pub(crate) fn refresh_document_derivations(&mut self) {
@@ -886,6 +891,148 @@ impl KronoApp {
                 self.reload_index_caches();
             }
             Err(e) => self.push_toast(e, ToastKind::Error),
+        }
+    }
+}
+
+impl KronoApp {
+    pub(super) fn handle_note_action(&mut self, ctx: &egui::Context, action: NoteAction) {
+        match action {
+            NoteAction::OpenNote(path) => {
+                if self.split.right.as_ref().and_then(|r| r.path()) == Some(path.as_str()) {
+                    self.close_split();
+                }
+                match VaultFileKind::from_path(&path) {
+                    Some(VaultFileKind::Board | VaultFileKind::Table) => {
+                        self.open_collection(&path);
+                    }
+                    Some(VaultFileKind::Canvas) => {
+                        self.open_canvas(&path);
+                    }
+                    _ => {
+                        self.open_note(&path);
+                        if self.view_mode != ViewMode::Editor {
+                            self.view_anim_at = Some(Instant::now());
+                        }
+                        self.view_mode = ViewMode::Editor;
+                        self.previous_view_mode = ViewMode::Editor;
+                        self.responsive.last_notes_tab_mode = ViewMode::Editor;
+                    }
+                }
+                self.responsive.mobile_showing_list = false;
+                self.responsive.last_notes_showing_list = false;
+                self.responsive.drawer_sidebar_open = false;
+            }
+            NoteAction::CreateNote {
+                title,
+                status,
+                tags,
+            } => {
+                self.create_and_open_note_with_tags(&title, status, tags, "");
+                self.focus_title_next = true;
+                self.responsive.mobile_showing_list = false;
+                self.responsive.last_notes_showing_list = false;
+                self.responsive.drawer_sidebar_open = false;
+                self.view_mode = ViewMode::Editor;
+                self.responsive.last_notes_tab_mode = ViewMode::Editor;
+            }
+            NoteAction::OpenOrCreateWikilink(target) => {
+                self.responsive.mobile_showing_list = false;
+                self.responsive.drawer_inspector_open = false;
+                if let Some(path) = self.find_note_by_wikilink(&target) {
+                    self.open_note(&path);
+                    self.view_mode = ViewMode::Editor;
+                } else {
+                    self.create_and_open_note(&target, None, "");
+                    let msg = match self.config.language {
+                        Lang::Ru => format!("Создана заметка «{target}»"),
+                        Lang::En => format!("Created note \"{target}\""),
+                    };
+                    self.push_toast(msg, ToastKind::Info);
+                }
+            }
+            NoteAction::SaveCurrentNote => self.save_current_note_inner(true),
+            NoteAction::CommitCurrentNoteTitle => self.save_current_note_inner(true),
+            NoteAction::UpdateNoteStatus { path, status } => {
+                self.update_note_status(&path, status);
+            }
+            NoteAction::MoveNoteInBoard {
+                path,
+                status,
+                insert_before,
+            } => {
+                self.move_note_in_board(&path, status, insert_before.as_deref());
+            }
+            NoteAction::ShiftNoteInBoard { path, delta } => {
+                self.shift_note_in_board(&path, delta);
+            }
+            NoteAction::SetTagFilter(tag) => {
+                self.active_tag_filters = tag.into_iter().collect();
+            }
+            NoteAction::ToggleTagFilter(tag) => {
+                if let Some(pos) = self
+                    .active_tag_filters
+                    .iter()
+                    .position(|t| t.eq_ignore_ascii_case(&tag))
+                {
+                    self.active_tag_filters.remove(pos);
+                } else {
+                    self.active_tag_filters.push(tag);
+                }
+            }
+            NoteAction::SetTagFilterMode(mode) => {
+                self.tag_filter_mode = mode;
+            }
+            NoteAction::ClearTagFilters => {
+                self.active_tag_filters.clear();
+            }
+            NoteAction::CreateNextEnglishLesson { open_note } => {
+                self.create_next_english_lesson(open_note);
+            }
+            NoteAction::OpenEnglishVocabulary => {
+                self.open_english_vocabulary();
+            }
+            NoteAction::OpenOrCreateDailyNote(date) => {
+                self.open_or_create_daily_note(date);
+                self.responsive.mobile_showing_list = false;
+                self.responsive.drawer_sidebar_open = false;
+                self.view_mode = ViewMode::Editor;
+            }
+            NoteAction::OpenTodayNote => {
+                let today = today_local();
+                self.calendar_year = today.year;
+                self.calendar_month = today.month;
+                self.open_or_create_daily_note(today);
+                self.responsive.mobile_showing_list = false;
+                self.responsive.drawer_sidebar_open = false;
+                self.view_mode = ViewMode::Editor;
+            }
+            NoteAction::ToggleCalendar => {
+                self.config.calendar_open = !self.config.calendar_open;
+                let _ = self.config.save();
+            }
+            NoteAction::PickImageForEditor => {
+                self.spawn_image_picker(ctx, ImagePickTarget::Editor);
+            }
+            NoteAction::PasteClipboardImage => {
+                self.try_paste_image_from_clipboard(ctx, true);
+            }
+            NoteAction::ExtractSelectionToNote {
+                start_char,
+                end_char,
+            } => {
+                self.extract_selection_to_note(start_char, end_char);
+            }
+            NoteAction::JumpToHeading { path, line, text } => {
+                if let Some(p) = path {
+                    if self.selected_path.as_deref() != Some(p.as_str()) {
+                        self.open_note(&p);
+                    }
+                }
+                self.view_mode = ViewMode::Editor;
+                crate::ui::command_palette::request_heading_jump(ctx, line, text);
+                ctx.request_repaint();
+            }
         }
     }
 }

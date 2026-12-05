@@ -8,7 +8,7 @@ use crate::ui::motion::{anim_bool_eased, with_alpha};
 use crate::ui::theme::{
     font_body, font_medium, font_mono, font_semibold, font_serif_bold, ThemePalette,
 };
-use crate::ui::{LayoutClass, UiAction, ViewMode};
+use crate::ui::{LayoutClass, NoteAction, ShellAction, TaskAction, UiAction, ViewMode};
 use eframe::egui::{
     self, pos2, vec2, Align, Color32, CornerRadius, CursorIcon, Layout, Margin, Rect, Sense,
     Stroke, Ui,
@@ -58,11 +58,11 @@ pub fn render_tasks_view(
                 if secondary_button(ui, p, Some(Icon::CalendarDays), s.tasks_carry_over_btn)
                     .clicked()
                 {
-                    actions.push(UiAction::CarryOverDailyTasks);
+                    actions.push(TaskAction::CarryOverDailyTasks.into());
                 }
                 ui.add_space(6.0);
                 if secondary_button(ui, p, Some(Icon::Notes), s.weekly_review_btn).clicked() {
-                    actions.push(UiAction::GenerateWeeklyReview);
+                    actions.push(TaskAction::GenerateWeeklyReview.into());
                 }
             });
         });
@@ -90,7 +90,7 @@ pub fn render_tasks_view(
         .clicked();
         if (enter_submit || btn_submit) && !state.quick_add_draft.trim().is_empty() {
             let txt = std::mem::take(&mut state.quick_add_draft);
-            actions.push(UiAction::QuickAddDailyTask(txt));
+            actions.push(TaskAction::QuickAddDailyTask(txt).into());
         }
     });
     ui.add_space(10.0);
@@ -138,7 +138,7 @@ pub fn render_tasks_view(
         if is_mobile
             && secondary_button(ui, p, Some(Icon::CalendarDays), s.tasks_carry_over_btn).clicked()
         {
-            actions.push(UiAction::CarryOverDailyTasks);
+            actions.push(TaskAction::CarryOverDailyTasks.into());
         }
     });
     ui.add_space(12.0);
@@ -618,10 +618,13 @@ fn render_task_row(
             cb_resp
         };
         if cb_resp.clicked() {
-            actions.push(UiAction::ToggleVaultTask {
-                path: task.path.clone(),
-                task_idx: task.task_idx,
-            });
+            actions.push(
+                TaskAction::ToggleVaultTask {
+                    path: task.path.clone(),
+                    task_idx: task.task_idx,
+                }
+                .into(),
+            );
         }
 
         // Main text + metadata
@@ -700,8 +703,8 @@ fn render_task_row(
                     },
                 );
                 if nresp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                    actions.push(UiAction::OpenNote(task.path.clone()));
-                    actions.push(UiAction::SetViewMode(ViewMode::Editor));
+                    actions.push(NoteAction::OpenNote(task.path.clone()).into());
+                    actions.push(ShellAction::SetViewMode(ViewMode::Editor).into());
                 }
             });
             ui.add_space(4.0);
@@ -709,10 +712,13 @@ fn render_task_row(
 
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if icon_button(ui, p, Icon::FilePlus, s.tasks_convert_to_note, false).clicked() {
-                actions.push(UiAction::ConvertTaskToNote {
-                    source_path: task.path.clone(),
-                    task_idx: task.task_idx,
-                });
+                actions.push(
+                    TaskAction::ConvertTaskToNote {
+                        source_path: task.path.clone(),
+                        task_idx: task.task_idx,
+                    }
+                    .into(),
+                );
             }
         });
     });

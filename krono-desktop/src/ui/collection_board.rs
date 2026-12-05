@@ -10,7 +10,7 @@ use crate::ui::components::{
 use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::motion::{anim_bool_eased, lerp_color, with_alpha};
 use crate::ui::theme::{font_body, font_medium, font_mono, font_semibold, ThemePalette};
-use crate::ui::{LayoutClass, UiAction};
+use crate::ui::{CollectionAction, LayoutClass, NoteAction, UiAction};
 use eframe::egui::{
     self, pos2, vec2, Color32, CornerRadius, CursorIcon, Margin, Order, PopupCloseBehavior, Rect,
     Sense, Stroke, Ui,
@@ -89,7 +89,7 @@ pub fn render_custom_board(
                 &drop_ev.to_col,
                 drop_ev.insert_before_id.as_deref(),
             );
-            actions.push(UiAction::MarkCollectionDirty);
+            actions.push(CollectionAction::MarkCollectionDirty.into());
         }
         Some(st)
     } else {
@@ -868,24 +868,24 @@ pub fn render_custom_board(
     dnd.store(ui.ctx(), dnd_id);
 
     if let Some(target) = clicked_note_link {
-        actions.push(UiAction::OpenOrCreateWikilink(target));
+        actions.push(NoteAction::OpenOrCreateWikilink(target).into());
     }
     if let Some(rec_id) = convert_record_id {
-        actions.push(UiAction::ConvertRecordToNote { record_id: rec_id });
+        actions.push(CollectionAction::ConvertRecordToNote { record_id: rec_id }.into());
     }
     if let Some((rec_id, delta)) = pending_reorder {
         if state
             .doc
             .shift_record_in_group(&rec_id, &group_col_id, delta)
         {
-            actions.push(UiAction::MarkCollectionDirty);
+            actions.push(CollectionAction::MarkCollectionDirty.into());
         }
     }
     if let Some((opt_id, new_lbl)) = rename_opt {
         if let Some(col) = state.doc.columns.iter_mut().find(|c| c.id == group_col_id) {
             if let Some(o) = col.options.iter_mut().find(|o| o.id == opt_id) {
                 o.label = new_lbl;
-                actions.push(UiAction::MarkCollectionDirty);
+                actions.push(CollectionAction::MarkCollectionDirty.into());
             }
         }
     }
@@ -893,17 +893,17 @@ pub fn render_custom_board(
         if let Some(col) = state.doc.columns.iter_mut().find(|c| c.id == group_col_id) {
             if let Some(o) = col.options.iter_mut().find(|o| o.id == opt_id) {
                 o.color = color;
-                actions.push(UiAction::MarkCollectionDirty);
+                actions.push(CollectionAction::MarkCollectionDirty.into());
             }
         }
     }
     if let Some((opt_id, delta)) = move_opt_dir {
         state.doc.move_select_option(&group_col_id, &opt_id, delta);
-        actions.push(UiAction::MarkCollectionDirty);
+        actions.push(CollectionAction::MarkCollectionDirty.into());
     }
     if let Some(opt_id) = delete_opt_id {
         state.doc.remove_select_option(&group_col_id, &opt_id);
-        actions.push(UiAction::MarkCollectionDirty);
+        actions.push(CollectionAction::MarkCollectionDirty.into());
     }
     let _ = is_ru;
 }
@@ -932,7 +932,7 @@ fn render_missing_select_state(
         ui.add_space(16.0);
         if primary_button(ui, p, Some(Icon::Plus), s.col_add_status_col, false).clicked() {
             state.doc.ensure_group_column(lang == Lang::Ru);
-            actions.push(UiAction::MarkCollectionDirty);
+            actions.push(CollectionAction::MarkCollectionDirty.into());
         }
     });
 }
@@ -1057,11 +1057,14 @@ fn render_mobile_custom_board(
                     &mut conv_hit,
                 );
                 if conv_hit {
-                    actions.push(UiAction::ConvertRecordToNote {
-                        record_id: rec.id.clone(),
-                    });
+                    actions.push(
+                        CollectionAction::ConvertRecordToNote {
+                            record_id: rec.id.clone(),
+                        }
+                        .into(),
+                    );
                 } else if let Some(target) = dummy_link {
-                    actions.push(UiAction::OpenOrCreateWikilink(target));
+                    actions.push(NoteAction::OpenOrCreateWikilink(target).into());
                 } else if let Some(delta) = reord_hit {
                     mob_reorder = Some((rec.id.clone(), delta));
                 } else if resp
@@ -1076,7 +1079,7 @@ fn render_mobile_custom_board(
             }
             if let Some((rid, delta)) = mob_reorder {
                 if state.doc.shift_record_in_group(&rid, &group_col.id, delta) {
-                    actions.push(UiAction::MarkCollectionDirty);
+                    actions.push(CollectionAction::MarkCollectionDirty.into());
                 }
             }
             if !active_opt.is_empty() {
@@ -1621,7 +1624,7 @@ fn render_column_quick_add(
                     state.quick_add_tag_input.clear();
                     state.quick_add_col_opt = None;
                     state.quick_add_at_top = false;
-                    actions.push(UiAction::MarkCollectionDirty);
+                    actions.push(CollectionAction::MarkCollectionDirty.into());
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if icon_button(ui, p, Icon::Close, s.cancel_btn, false).clicked() || esc {
@@ -1728,7 +1731,7 @@ fn render_add_stage_column(
                             .add_select_option(group_col_id, &name, state.new_stage_color);
                         state.new_stage_name.clear();
                         state.adding_board_stage = false;
-                        actions.push(UiAction::MarkCollectionDirty);
+                        actions.push(CollectionAction::MarkCollectionDirty.into());
                     }
                     if secondary_button(ui, p, None, s.cancel_btn).clicked() || esc {
                         state.adding_board_stage = false;

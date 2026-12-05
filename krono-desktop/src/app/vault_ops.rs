@@ -14,14 +14,17 @@ use crate::storage::{
     },
 };
 use crate::ui::{
-    components::ToastKind, empty_state::EmptyRecentEntry, icons::Icon, NavTarget, RecentTabItem,
-    ViewMode,
+    components::ToastKind, empty_state::EmptyRecentEntry, icons::Icon, CreateItemKind, NavTarget,
+    RecentTabItem, VaultAction, ViewMode,
 };
 use krono_core::{
     note::NoteDocument,
     path::{vault_file_stem, VaultFileKind},
 };
 use std::{path::PathBuf, time::Instant};
+
+use crate::config::open_in_file_manager;
+use eframe::egui;
 
 pub(super) fn nav_target_key(t: &NavTarget) -> Option<String> {
     match t {
@@ -1234,5 +1237,149 @@ impl KronoApp {
         self.refresh_embedded_boards();
         self.last_local_save_at = Some(Instant::now());
         self.push_toast(format!("→ {new_path}"), ToastKind::Success);
+    }
+}
+
+impl KronoApp {
+    pub(super) fn handle_vault_action(&mut self, _ctx: &egui::Context, action: VaultAction) {
+        match action {
+            VaultAction::MoveItemToFolder {
+                path,
+                target_folder,
+            } => {
+                self.move_item_to_folder(&path, &target_folder);
+            }
+            VaultAction::DeleteFolder(folder) => {
+                let clean = folder.trim_end_matches('/');
+                if !clean.is_empty() {
+                    self.delete_target = Some(format!("{clean}/"));
+                }
+            }
+            VaultAction::OpenCreateModalInFolder(folder) => {
+                self.create_modal.open_with(CreateItemKind::Note);
+                self.create_modal.folder = folder;
+                self.responsive.drawer_sidebar_open = false;
+                self.responsive.drawer_inspector_open = false;
+            }
+            VaultAction::CreateInFolder { folder, kind } => {
+                if !folder.is_empty() {
+                    self.expand_parents(&format!("{folder}/_"));
+                }
+                self.create_modal.open_with(kind);
+                self.create_modal.folder = folder;
+                self.responsive.drawer_sidebar_open = false;
+                self.responsive.drawer_inspector_open = false;
+            }
+            VaultAction::StartCreateSubfolder(parent) => {
+                self.create_subfolder_parent = Some(parent);
+                self.create_subfolder_draft.clear();
+                self.responsive.drawer_sidebar_open = false;
+                self.responsive.drawer_inspector_open = false;
+            }
+            VaultAction::RefreshAssetAudit => {
+                self.refresh_asset_audit();
+            }
+            VaultAction::DeleteUnusedAssets => {
+                self.delete_unused_assets();
+            }
+            VaultAction::DeleteSingleAsset(rel) => {
+                self.delete_single_asset(&rel);
+            }
+            VaultAction::StartRename(path) => {
+                let current_title = self
+                    .notes
+                    .iter()
+                    .find(|n| n.path == path)
+                    .map(|n| n.title.clone())
+                    .or_else(|| {
+                        self.collections
+                            .iter()
+                            .find(|c| c.path == path)
+                            .map(|c| c.title.clone())
+                    })
+                    .unwrap_or_else(|| path.clone());
+                self.rename_draft = current_title;
+                self.rename_target = Some(path);
+            }
+            VaultAction::DuplicateNote(path) => self.perform_duplicate(&path),
+            VaultAction::RequestDelete(path) => self.delete_target = Some(path),
+            VaultAction::ToggleFolder(folder) => {
+                if !self.expanded_folders.remove(&folder) {
+                    self.expanded_folders.insert(folder);
+                }
+            }
+            VaultAction::ApplyVaultDir(dir) => self.switch_vault(&dir),
+            VaultAction::OpenVaultFolder => {
+                if let Err(e) = open_in_file_manager(&self.config.vault_dir) {
+                    self.push_toast(e, ToastKind::Error);
+                }
+            }
+            VaultAction::RebuildIndex => {
+                match self.index.rebuild_from_disk(&self.config.vault_dir) {
+                    Ok(()) => {
+                        self.reload_index_caches();
+                        self.refresh_document_derivations();
+                        self.refresh_embedded_boards();
+                        let s = strings(self.config.language);
+                        self.push_toast(s.toast_index_rebuilt, ToastKind::Success);
+                    }
+                    Err(e) => self.push_toast(e, ToastKind::Error),
+                }
+            }
+            VaultAction::TogglePin(path) => {
+                self.toggle_pin(&path);
+            }
+            VaultAction::ExternalReloadFromDisk => {
+                if let Some(path) = self.selected_path.clone() {
+                    self.dirty = false;
+                    self.external_conflict_open_note = false;
+                    self.open_note(&path);
+                }
+            }
+            VaultAction::ExternalKeepMine => {
+                self.external_conflict_open_note = false;
+                self.save_current_note();
+            }
+            VaultAction::ExternalSaveConflictCopy => {
+                self.save_external_conflict_copy();
+            }
+            VaultAction::OpenGlobalReplace => {
+                self.open_global_replace_modal();
+            }
+            VaultAction::OpenTagRename(tag_opt) => {
+                self.open_tag_rename_modal(tag_opt);
+            }
+            VaultAction::TogglePinFolder(folder_path) => {
+                if let Some(pos) = self
+                    .config
+                    .pinned_folders
+                    .iter()
+                    .position(|f| f == &folder_path)
+                {
+                    self.config.pinned_folders.remove(pos);
+                } else {
+                    self.config.pinned_folders.push(folder_path);
+                }
+                let _ = self.config.save();
+            }
+            VaultAction::CollapseAllFolders => {
+                self.expanded_folders.clear();
+            }
+            VaultAction::ReorderFolder {
+                parent_prefix,
+                folder_path,
+                to_index,
+            } => {
+                self.reorder_folder_in_config(&parent_prefix, &folder_path, to_index);
+            }
+            VaultAction::ExportNoteHtml => {
+                self.export_current_note_html();
+            }
+            VaultAction::ExportNotePdf => {
+                self.export_current_note_pdf();
+            }
+            VaultAction::ExportNoteAsPdf(path) => self.export_note_pdf(&path),
+            VaultAction::ExportNoteAsMarkdown(path) => self.export_note_markdown(&path),
+        }
     }
 }

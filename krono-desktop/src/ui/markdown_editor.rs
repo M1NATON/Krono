@@ -14,7 +14,7 @@ use crate::ui::theme::{
     font_body, font_bold, font_medium, font_mono, font_semibold, font_serif_bold,
     font_serif_semibold, ThemePalette,
 };
-use crate::ui::{EditorPrefs, SettingsTab, UiAction};
+use crate::ui::{CollectionAction, EditorPrefs, NoteAction, SettingsTab, ShellAction, UiAction};
 use eframe::egui::{
     self, pos2, vec2, Color32, CornerRadius, CursorIcon, FontId, Pos2, Rect, Sense, Stroke,
     TextFormat, Ui,
@@ -837,7 +837,7 @@ pub fn render_markdown_editor_chunk_ex(
             }
             if toolbar_icon_chip(ui, p, Icon::Image, None, s.toolbar_insert_image, false).clicked()
             {
-                extra_action = Some(UiAction::PickImageForEditor);
+                extra_action = Some(NoteAction::PickImageForEditor.into());
             }
             if toolbar_icon_chip(
                 ui,
@@ -866,7 +866,8 @@ pub fn render_markdown_editor_chunk_ex(
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if icon_button(ui, p, Icon::CircleHelp, s.md_toolbar_help, false).clicked() {
-                    extra_action = Some(UiAction::OpenSettings(SettingsTab::MarkdownHelp));
+                    extra_action =
+                        Some(ShellAction::OpenSettings(SettingsTab::MarkdownHelp).into());
                 }
             });
         });
@@ -928,10 +929,13 @@ pub fn render_markdown_editor_chunk_ex(
     if request_extract_selection {
         let (a, b) = current_selection_char_range(ui, editor_id, body);
         if a < b {
-            extra_action = Some(UiAction::ExtractSelectionToNote {
-                start_char: chunk_char_offset + a,
-                end_char: chunk_char_offset + b,
-            });
+            extra_action = Some(
+                NoteAction::ExtractSelectionToNote {
+                    start_char: chunk_char_offset + a,
+                    end_char: chunk_char_offset + b,
+                }
+                .into(),
+            );
         }
     }
 
@@ -1788,7 +1792,7 @@ pub fn render_markdown_editor_chunk_ex(
                 changed = true;
                 close_alt = true;
             } else {
-                extra_action = Some(UiAction::AddWordToDictionary(st.word.clone()));
+                extra_action = Some(ShellAction::AddWordToDictionary(st.word.clone()).into());
                 close_alt = true;
             }
         }
@@ -1847,7 +1851,8 @@ pub fn render_markdown_editor_chunk_ex(
                         )
                         .clicked()
                         {
-                            extra_action = Some(UiAction::AddWordToDictionary(st.word.clone()));
+                            extra_action =
+                                Some(ShellAction::AddWordToDictionary(st.word.clone()).into());
                             close_alt = true;
                         }
                     });
@@ -1904,7 +1909,7 @@ pub fn render_markdown_editor_chunk_ex(
             )
             .clicked()
             {
-                extra_action = Some(UiAction::AddWordToDictionary(word));
+                extra_action = Some(ShellAction::AddWordToDictionary(word).into());
                 ui.close();
             }
             crate::ui::components::hairline_h(ui, p);
@@ -1934,10 +1939,13 @@ pub fn render_markdown_editor_chunk_ex(
             )
             .clicked()
         {
-            extra_action = Some(UiAction::ExtractSelectionToNote {
-                start_char: chunk_char_offset + sel_a_ctx,
-                end_char: chunk_char_offset + sel_b_ctx,
-            });
+            extra_action = Some(
+                NoteAction::ExtractSelectionToNote {
+                    start_char: chunk_char_offset + sel_a_ctx,
+                    end_char: chunk_char_offset + sel_b_ctx,
+                }
+                .into(),
+            );
             ui.close();
         }
     });
@@ -2072,9 +2080,10 @@ pub fn render_markdown_editor_chunk_ex(
                             ui.memory_mut(|m| m.request_focus(editor_id));
                             changed = true;
                             if cmd.id == "image" {
-                                extra_action = Some(UiAction::PickImageForEditor);
+                                extra_action = Some(NoteAction::PickImageForEditor.into());
                             } else if cmd.id == "kanban" {
-                                extra_action = Some(UiAction::CreateLinkedBoardForCurrentNote);
+                                extra_action =
+                                    Some(CollectionAction::CreateLinkedBoardForCurrentNote.into());
                             }
                         }
                         Some(AssistPopupAction::AcceptWikiLink { target_title }) => {

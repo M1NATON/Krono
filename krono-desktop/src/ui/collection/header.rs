@@ -8,7 +8,7 @@ use crate::ui::components::{
 };
 use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::theme::{font_body, font_medium, font_mono, font_semibold, ThemePalette};
-use crate::ui::{LayoutClass, UiAction};
+use crate::ui::{CollectionAction, LayoutClass, UiAction, VaultAction};
 use eframe::egui::{
     self, pos2, vec2, Align, CornerRadius, CursorIcon, Layout, Margin, PopupCloseBehavior, Rect,
     Sense, Stroke, Ui,
@@ -70,7 +70,7 @@ pub(super) fn render_collection_header(
         );
         if resp.changed() {
             state.doc.title = title;
-            actions.push(UiAction::MarkCollectionDirty);
+            actions.push(CollectionAction::MarkCollectionDirty.into());
         }
 
         if icon_button(
@@ -86,7 +86,7 @@ pub(super) fn render_collection_header(
         )
         .clicked()
         {
-            actions.push(UiAction::TogglePin(rel_path.to_string()));
+            actions.push(VaultAction::TogglePin(rel_path.to_string()).into());
         }
 
         ui.add_space(2.0);
@@ -220,7 +220,7 @@ pub(super) fn render_collection_header(
                     });
                 if let Some(cid) = chosen_gid {
                     state.doc.group_by_column = Some(cid);
-                    actions.push(UiAction::MarkCollectionDirty);
+                    actions.push(CollectionAction::MarkCollectionDirty.into());
                 }
             }
 
@@ -399,7 +399,7 @@ pub(super) fn render_collection_header(
             if state.active_saved_view_id.as_deref() == Some(rm_id.as_str()) {
                 state.active_saved_view_id = None;
             }
-            actions.push(UiAction::MarkCollectionDirty);
+            actions.push(CollectionAction::MarkCollectionDirty.into());
         }
     }
 
@@ -552,7 +552,7 @@ pub(super) fn render_collection_header(
                             });
                             state.active_saved_view_id = Some(vid);
                             state.new_view_name.clear();
-                            actions.push(UiAction::MarkCollectionDirty);
+                            actions.push(CollectionAction::MarkCollectionDirty.into());
                         }
                     });
                 });
@@ -633,7 +633,7 @@ pub(super) fn render_media_collection_header(
             .changed()
         {
             state.doc.title = title;
-            actions.push(UiAction::MarkCollectionDirty);
+            actions.push(CollectionAction::MarkCollectionDirty.into());
         }
 
         if icon_button(
@@ -649,7 +649,7 @@ pub(super) fn render_media_collection_header(
         )
         .clicked()
         {
-            actions.push(UiAction::TogglePin(rel_path.to_string()));
+            actions.push(VaultAction::TogglePin(rel_path.to_string()).into());
         }
 
         egui::Frame::NONE
@@ -688,12 +688,12 @@ pub(super) fn render_media_collection_header(
                     state.editing_record_id = Some(pick_id);
                     state.modal_editing_cover_url = false;
                 } else {
-                    actions.push(UiAction::RequestTmdbRecommendations);
+                    actions.push(CollectionAction::RequestTmdbRecommendations.into());
                 }
             }
 
             if primary_button(ui, p, Some(Icon::Plus), s.media_add_btn, false).clicked() {
-                actions.push(UiAction::OpenTmdbSearch);
+                actions.push(CollectionAction::OpenTmdbSearch.into());
             }
         });
     });

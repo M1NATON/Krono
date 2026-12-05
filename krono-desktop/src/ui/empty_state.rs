@@ -3,7 +3,7 @@ use crate::i18n::{strings, Lang};
 use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::motion::{anim_bool_eased, lerp_color, with_alpha};
 use crate::ui::theme::{font_body, font_medium, font_mono, font_semibold, ThemePalette};
-use crate::ui::{CreateItemKind, NavTarget, UiAction};
+use crate::ui::{CreateItemKind, NavTarget, NoteAction, ShellAction, UiAction};
 use eframe::egui::{
     self,
     epaint::{Mesh, RectShape, Vertex},
@@ -850,25 +850,25 @@ pub fn render_empty_state(
             Icon::Plus,
             s.empty_action_new_note,
             Some("Ctrl+N"),
-            UiAction::OpenCreateModal(Some(CreateItemKind::Note)),
+            ShellAction::OpenCreateModal(Some(CreateItemKind::Note)).into(),
         ),
         (
             Icon::Search,
             s.empty_action_search,
             Some("Ctrl+K"),
-            UiAction::OpenPalette,
+            ShellAction::OpenPalette.into(),
         ),
         (
             Icon::CalendarDays,
             s.empty_action_today,
             None,
-            UiAction::OpenTodayNote,
+            NoteAction::OpenTodayNote.into(),
         ),
         (
             Icon::Canvas,
             s.empty_action_canvas,
             None,
-            UiAction::OpenCreateModal(Some(CreateItemKind::Canvas)),
+            ShellAction::OpenCreateModal(Some(CreateItemKind::Canvas)).into(),
         ),
     ];
 
@@ -1071,7 +1071,7 @@ pub fn render_empty_state(
                         );
 
                         if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                            actions.push(UiAction::OpenNavTarget(item.target.clone()));
+                            actions.push(ShellAction::OpenNavTarget(item.target.clone()).into());
                         }
                         ui.add_space(1.0);
                     }

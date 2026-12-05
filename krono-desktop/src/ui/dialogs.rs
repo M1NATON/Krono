@@ -7,7 +7,7 @@ use crate::ui::components::{
 use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::motion::{anim_bool_eased, lerp_color, with_alpha};
 use crate::ui::theme::{font_body, font_medium, font_semibold, ThemePalette};
-use crate::ui::{CreateItemKind, UiAction};
+use crate::ui::{CreateItemKind, ShellAction, UiAction};
 use eframe::egui::{
     self, pos2, vec2, Align2, Color32, CornerRadius, CursorIcon, Margin, Rect, Sense, Stroke,
 };
@@ -638,12 +638,15 @@ pub fn render_create_item_modal(
                             } else {
                                 raw_title.to_string()
                             };
-                            created = Some(UiAction::CreateFromModal {
-                                kind: state.kind,
-                                title,
-                                folder: state.folder.trim().to_string(),
-                                preset_id: state.preset_id.clone(),
-                            });
+                            created = Some(
+                                ShellAction::CreateFromModal {
+                                    kind: state.kind,
+                                    title,
+                                    folder: state.folder.trim().to_string(),
+                                    preset_id: state.preset_id.clone(),
+                                }
+                                .into(),
+                            );
                             state.open = false;
                         }
                         if secondary_button(ui, p, None, s.cancel_btn).clicked() {

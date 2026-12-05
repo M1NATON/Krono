@@ -7,8 +7,8 @@ use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::motion::{anim_bool_eased, lerp_color, with_alpha};
 use crate::ui::theme::{font_body, font_medium, font_mono, font_serif_bold, ThemePalette};
 use crate::ui::{
-    note_matches_tag_filters, LayoutClass, TableColumnWidths, TableSort, TagFilterMode, UiAction,
-    ViewMode,
+    note_matches_tag_filters, CollectionAction, LayoutClass, NoteAction, ShellAction,
+    TableColumnWidths, TableSort, TagFilterMode, UiAction, VaultAction, ViewMode,
 };
 use eframe::egui::{
     self, pos2, vec2, Align, CornerRadius, CursorIcon, Layout, Margin, Rect, Sense, Stroke, Ui,
@@ -53,21 +53,27 @@ pub fn render_table_view(
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 if primary_button(ui, p, Some(Icon::Plus), s.new_note, false).clicked() {
-                    actions.push(UiAction::CreateNote {
-                        title: default_new_note_title(lang),
-                        status: *status_filter,
-                        tags: Vec::new(),
-                    });
+                    actions.push(
+                        NoteAction::CreateNote {
+                            title: default_new_note_title(lang),
+                            status: *status_filter,
+                            tags: Vec::new(),
+                        }
+                        .into(),
+                    );
                 }
                 if secondary_button(ui, p, Some(Icon::Table), s.new_custom_table_btn).clicked() {
-                    actions.push(UiAction::CreateCollection {
-                        title: if lang == Lang::Ru {
-                            "Новая таблица".into()
-                        } else {
-                            "New Table".into()
-                        },
-                        kind: CollectionViewKind::Table,
-                    });
+                    actions.push(
+                        CollectionAction::CreateCollection {
+                            title: if lang == Lang::Ru {
+                                "Новая таблица".into()
+                            } else {
+                                "New Table".into()
+                            },
+                            kind: CollectionViewKind::Table,
+                        }
+                        .into(),
+                    );
                 }
             });
         });
@@ -300,7 +306,7 @@ fn render_status_chips(
     for tag in active_tags {
         let (resp, rm) = tag_chip(ui, p, tag, true);
         if rm || resp.clicked() {
-            actions.push(UiAction::ToggleTagFilter(tag.clone()));
+            actions.push(NoteAction::ToggleTagFilter(tag.clone()).into());
         }
     }
 }
@@ -519,14 +525,18 @@ fn render_mobile_cards(
                                         .sense(Sense::click()),
                                     );
                                     if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                                        actions.push(UiAction::OpenNote(note.path.clone()));
-                                        actions.push(UiAction::SetViewMode(ViewMode::Editor));
+                                        actions
+                                            .push(NoteAction::OpenNote(note.path.clone()).into());
+                                        actions.push(
+                                            ShellAction::SetViewMode(ViewMode::Editor).into(),
+                                        );
                                     }
                                 },
                             );
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 if icon_button(ui, p, Icon::Trash, s.delete_btn, false).clicked() {
-                                    actions.push(UiAction::RequestDelete(note.path.clone()));
+                                    actions
+                                        .push(VaultAction::RequestDelete(note.path.clone()).into());
                                 }
                             });
                         });
@@ -543,8 +553,8 @@ fn render_mobile_cards(
                                 .sense(Sense::click()),
                             );
                             if ex.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                                actions.push(UiAction::OpenNote(note.path.clone()));
-                                actions.push(UiAction::SetViewMode(ViewMode::Editor));
+                                actions.push(NoteAction::OpenNote(note.path.clone()).into());
+                                actions.push(ShellAction::SetViewMode(ViewMode::Editor).into());
                             }
                         }
 
@@ -559,16 +569,19 @@ fn render_mobile_cards(
                                 note.status,
                             ) {
                                 if new_st != note.status {
-                                    actions.push(UiAction::UpdateNoteStatus {
-                                        path: note.path.clone(),
-                                        status: new_st,
-                                    });
+                                    actions.push(
+                                        NoteAction::UpdateNoteStatus {
+                                            path: note.path.clone(),
+                                            status: new_st,
+                                        }
+                                        .into(),
+                                    );
                                 }
                             }
                             for t in note.tags.iter().take(2) {
                                 let (resp, _) = tag_chip(ui, p, t, false);
                                 if resp.clicked() {
-                                    actions.push(UiAction::SetTagFilter(Some(t.clone())));
+                                    actions.push(NoteAction::SetTagFilter(Some(t.clone())).into());
                                 }
                             }
                             ui.label(
@@ -763,8 +776,12 @@ fn render_desktop_table(
                                             .on_hover_cursor(CursorIcon::PointingHand)
                                             .clicked()
                                         {
-                                            actions.push(UiAction::OpenNote(note.path.clone()));
-                                            actions.push(UiAction::SetViewMode(ViewMode::Editor));
+                                            actions.push(
+                                                NoteAction::OpenNote(note.path.clone()).into(),
+                                            );
+                                            actions.push(
+                                                ShellAction::SetViewMode(ViewMode::Editor).into(),
+                                            );
                                         }
                                     });
 
@@ -777,10 +794,13 @@ fn render_desktop_table(
                                             note.status,
                                         ) {
                                             if new_st != note.status {
-                                                actions.push(UiAction::UpdateNoteStatus {
-                                                    path: note.path.clone(),
-                                                    status: new_st,
-                                                });
+                                                actions.push(
+                                                    NoteAction::UpdateNoteStatus {
+                                                        path: note.path.clone(),
+                                                        status: new_st,
+                                                    }
+                                                    .into(),
+                                                );
                                             }
                                         }
                                     });
@@ -796,9 +816,10 @@ fn render_desktop_table(
                                             for t in note.tags.iter().take(2) {
                                                 let (resp, _) = tag_chip(ui, p, t, false);
                                                 if resp.clicked() {
-                                                    actions.push(UiAction::SetTagFilter(Some(
-                                                        t.clone(),
-                                                    )));
+                                                    actions.push(
+                                                        NoteAction::SetTagFilter(Some(t.clone()))
+                                                            .into(),
+                                                    );
                                                 }
                                             }
                                         }
@@ -832,8 +853,10 @@ fn render_desktop_table(
                                         if icon_button(ui, p, Icon::Trash, s.delete_btn, false)
                                             .clicked()
                                         {
-                                            actions
-                                                .push(UiAction::RequestDelete(note.path.clone()));
+                                            actions.push(
+                                                VaultAction::RequestDelete(note.path.clone())
+                                                    .into(),
+                                            );
                                         }
                                     });
                                 });

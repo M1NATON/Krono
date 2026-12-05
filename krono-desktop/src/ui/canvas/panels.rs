@@ -5,7 +5,7 @@ use crate::ui::components::{
 };
 use crate::ui::icons::Icon;
 use crate::ui::theme::{font_medium, font_mono, font_semibold, ThemePalette};
-use crate::ui::{LayoutClass, UiAction};
+use crate::ui::{CanvasAction, LayoutClass, NoteAction, UiAction};
 use eframe::egui::{
     self, pos2, vec2, Align, Align2, CornerRadius, CursorIcon, Layout, Margin, Pos2, Rect, Sense,
     Stroke, Ui, Vec2,
@@ -52,13 +52,13 @@ pub(super) fn render_canvas_hud_panels(
                             .color(p.text_primary),
                     );
                     if secondary_button(ui, p, None, s.ext_conflict_reload).clicked() {
-                        actions.push(UiAction::CanvasExternalReload);
+                        actions.push(CanvasAction::CanvasExternalReload.into());
                     }
                     if secondary_button(ui, p, None, s.ext_conflict_keep).clicked() {
-                        actions.push(UiAction::CanvasExternalKeepMine);
+                        actions.push(CanvasAction::CanvasExternalKeepMine.into());
                     }
                     if secondary_button(ui, p, None, s.ext_conflict_copy).clicked() {
-                        actions.push(UiAction::CanvasExternalSaveConflictCopy);
+                        actions.push(CanvasAction::CanvasExternalSaveConflictCopy.into());
                     }
                 });
             });
@@ -117,7 +117,7 @@ pub(super) fn render_canvas_hud_panels(
                         state.file_picker_query.clear();
                     }
                     if icon_button(ui, p, Icon::Image, s.canvas_add_image, false).clicked() {
-                        actions.push(UiAction::PickImageForCanvas);
+                        actions.push(CanvasAction::PickImageForCanvas.into());
                     }
                     if icon_button(ui, p, Icon::Group, s.canvas_add_group, false).clicked() {
                         state.push_undo();
@@ -160,7 +160,7 @@ pub(super) fn render_canvas_hud_panels(
                         state.file_picker_query.clear();
                     }
                     if secondary_button(ui, p, Some(Icon::Image), s.canvas_add_image).clicked() {
-                        actions.push(UiAction::PickImageForCanvas);
+                        actions.push(CanvasAction::PickImageForCanvas.into());
                     }
                     if secondary_button(ui, p, Some(Icon::Group), s.canvas_add_group).clicked() {
                         state.push_undo();
@@ -205,10 +205,11 @@ pub(super) fn render_canvas_hud_panels(
                     if primary_button(ui, p, Some(Icon::Plus), s.eng_new_lesson_btn, false)
                         .clicked()
                     {
-                        actions.push(UiAction::CreateNextEnglishLesson { open_note: false });
+                        actions
+                            .push(NoteAction::CreateNextEnglishLesson { open_note: false }.into());
                     }
                     if secondary_button(ui, p, Some(Icon::Table), s.eng_vocab_btn).clicked() {
-                        actions.push(UiAction::OpenEnglishVocabulary);
+                        actions.push(NoteAction::OpenEnglishVocabulary.into());
                     }
                 }
                 if icon_button(ui, p, Icon::Magnet, s.canvas_snap_grid, state.snap_to_grid)
@@ -302,12 +303,12 @@ pub(super) fn render_canvas_hud_panels(
 
                 if compact_tb {
                     if icon_button(ui, p, Icon::FileOutput, s.canvas_export_md, false).clicked() {
-                        actions.push(UiAction::ExportCanvasToMarkdown);
+                        actions.push(CanvasAction::ExportCanvasToMarkdown.into());
                     }
                 } else if primary_button(ui, p, Some(Icon::FileOutput), s.canvas_export_md, false)
                     .clicked()
                 {
-                    actions.push(UiAction::ExportCanvasToMarkdown);
+                    actions.push(CanvasAction::ExportCanvasToMarkdown.into());
                 }
             });
         });
@@ -845,10 +846,13 @@ pub(super) fn render_convert_to_note_modal(
                 });
             });
         if confirm {
-            actions.push(UiAction::ConvertCanvasCardToNote {
-                node_id,
-                custom_title: title_draft,
-            });
+            actions.push(
+                CanvasAction::ConvertCanvasCardToNote {
+                    node_id,
+                    custom_title: title_draft,
+                }
+                .into(),
+            );
             state.convert_card_modal = None;
         } else if keep_open {
             state.convert_card_modal = Some((node_id, title_draft));

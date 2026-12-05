@@ -2,7 +2,7 @@ use super::{today_local, KronoApp};
 use crate::i18n::strings;
 use crate::notifications::send_task_notification;
 use crate::storage::vault::{create_note_with_tags, read_note, save_note};
-use crate::ui::{components::ToastKind, ViewMode};
+use crate::ui::{components::ToastKind, TaskAction, ViewMode};
 use krono_core::{
     daily::{daily_note_rel_path, parse_daily_note_path, SimpleDate},
     path::vault_file_stem,
@@ -13,6 +13,8 @@ use krono_core::{
 };
 use std::collections::HashSet;
 use std::time::Instant;
+
+use eframe::egui;
 
 impl KronoApp {
     pub(super) fn quick_add_daily_task(&mut self, raw_text: &str) {
@@ -282,6 +284,55 @@ impl KronoApp {
                 self.push_toast(s.tasks_converted_toast, ToastKind::Success);
             }
             Err(e) => self.push_toast(e, ToastKind::Error),
+        }
+    }
+}
+
+impl KronoApp {
+    pub(super) fn handle_task_action(&mut self, _ctx: &egui::Context, action: TaskAction) {
+        match action {
+            TaskAction::SendTaskToBoard {
+                task_idx,
+                board_path,
+                move_task,
+            } => {
+                self.handle_send_task_to_board(task_idx, &board_path, move_task);
+            }
+            TaskAction::ToggleTask(task_idx) => {
+                let ref_date = self
+                    .selected_path
+                    .as_deref()
+                    .and_then(krono_core::daily::parse_daily_note_path)
+                    .unwrap_or_else(super::today_local);
+                if let Some(updated) = krono_core::tasks::toggle_task_in_markdown(
+                    &self.current_doc.body,
+                    task_idx,
+                    ref_date,
+                ) {
+                    self.current_doc.body = updated;
+                    self.dirty = true;
+                    self.last_edit_at = Some(Instant::now());
+                    self.save_current_note();
+                }
+            }
+            TaskAction::ToggleVaultTask { path, task_idx } => {
+                self.toggle_vault_task(&path, task_idx);
+            }
+            TaskAction::CarryOverDailyTasks => {
+                self.carry_over_daily_tasks();
+            }
+            TaskAction::GenerateWeeklyReview => {
+                self.generate_weekly_review();
+            }
+            TaskAction::ConvertTaskToNote {
+                source_path,
+                task_idx,
+            } => {
+                self.convert_task_to_note(&source_path, task_idx);
+            }
+            TaskAction::QuickAddDailyTask(text) => {
+                self.quick_add_daily_task(&text);
+            }
         }
     }
 }

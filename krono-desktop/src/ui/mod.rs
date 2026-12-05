@@ -1,14 +1,24 @@
+use crate::config::SlashTrigger;
+pub use actions::*;
+pub use canvas as canvas_view;
+pub use collection as collection_view;
+use krono_core::collection::CollectionViewKind;
+use krono_core::daily::SimpleDate;
+use krono_core::note::NoteStatus;
+use serde::Deserialize;
+use serde::Serialize;
+use std::collections::HashSet;
+
+pub mod actions;
 pub mod board_dnd;
 pub mod board_view;
 pub mod bulk_modals;
 pub mod calendar_widget;
 pub mod canvas;
-pub use canvas as canvas_view;
 pub mod code_highlight;
 pub mod collection;
 pub mod collection_board;
 pub mod collection_gallery;
-pub use collection as collection_view;
 pub mod command_palette;
 pub mod components;
 pub mod dialogs;
@@ -38,11 +48,6 @@ pub mod vault_map_view;
 pub mod vault_modals;
 pub mod viewport_2d;
 pub mod wikilink_peek;
-
-use crate::config::SlashTrigger;
-use krono_core::{collection::CollectionViewKind, daily::SimpleDate, note::NoteStatus};
-use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LayoutClass {
@@ -406,223 +411,6 @@ pub fn clear_workspace_drag_frame(ctx: &eframe::egui::Context) {
             d.remove::<PendingWorkspaceDrop>(workspace_drop_id());
         });
     }
-}
-
-#[derive(Clone, Debug)]
-pub enum UiAction {
-    OpenNote(String),
-    CreateNote {
-        title: String,
-        status: Option<NoteStatus>,
-        tags: Vec<String>,
-    },
-    OpenOrCreateWikilink(String),
-    SaveCurrentNote,
-    CommitCurrentNoteTitle,
-    UpdateNoteStatus {
-        path: String,
-        status: Option<NoteStatus>,
-    },
-    MoveNoteInBoard {
-        path: String,
-        status: NoteStatus,
-        insert_before: Option<String>,
-    },
-    ShiftNoteInBoard {
-        path: String,
-        delta: isize,
-    },
-    NavBack,
-    NavForward,
-    OpenNavTarget(NavTarget),
-    CloseRecentTab(NavTarget),
-    OpenCreateModalInFolder(String),
-    CreateInFolder {
-        folder: String,
-        kind: CreateItemKind,
-    },
-    StartCreateSubfolder(String),
-    DeleteFolder(String),
-    SendTaskToBoard {
-        task_idx: usize,
-        board_path: String,
-        move_task: bool,
-    },
-    RefreshAssetAudit,
-    DeleteUnusedAssets,
-    DeleteSingleAsset(String),
-    StartRename(String),
-    DuplicateNote(String),
-    RequestDelete(String),
-    TogglePin(String),
-    OpenOrCreateDailyNote(SimpleDate),
-    OpenTodayNote,
-    ToggleCalendar,
-    SetViewMode(ViewMode),
-    ReturnToNotesTab,
-    SetEditorMode(EditorMode),
-    MobileShowNotesList,
-    OpenCreateModal(Option<CreateItemKind>),
-    CreateFromModal {
-        kind: CreateItemKind,
-        title: String,
-        folder: String,
-        preset_id: String,
-    },
-    ToggleSidebar,
-    ToggleInspector,
-    ToggleTheme,
-    ToggleLang,
-    OpenPalette,
-    OpenScratchpad,
-    OpenSettings(SettingsTab),
-    CloseSettings,
-    SyncNow,
-    TestGitHubConnection,
-    SaveGitHubToken,
-    DeleteGitHubToken,
-    SaveTmdbToken,
-    DeleteTmdbToken,
-    SetTagFilter(Option<String>),
-    ToggleTagFilter(String),
-    SetTagFilterMode(TagFilterMode),
-    ClearTagFilters,
-    ToggleFolder(String),
-    MarkDirty,
-    ToastInfo(String),
-    ToggleTask(usize),
-    ToggleVaultTask {
-        path: String,
-        task_idx: usize,
-    },
-    CarryOverDailyTasks,
-    GenerateWeeklyReview,
-    ConvertTaskToNote {
-        source_path: String,
-        task_idx: usize,
-    },
-    ConvertRecordToNote {
-        record_id: String,
-    },
-    CreateMediaReviewNote(String),
-    OpenTmdbSearch,
-    RequestTmdbRecommendations,
-    RequestTmdbSimilar {
-        kind: crate::sync::tmdb::TmdbMediaKind,
-        tmdb_id: String,
-    },
-    RequestTmdbByGenres {
-        kind: crate::sync::tmdb::TmdbMediaKind,
-        genre_keys: Vec<u32>,
-    },
-    TmdbSearch(String),
-    TmdbAddMedia {
-        item: crate::sync::tmdb::TmdbSearchItem,
-        status_opt: String,
-    },
-    BookSearch(String),
-    AddBookMedia {
-        item: crate::sync::tmdb::BookSearchItem,
-        status_opt: String,
-    },
-    OpenSidebarModule(SidebarModule),
-    ToggleSidebarModules,
-    CreateNextEnglishLesson {
-        open_note: bool,
-    },
-    OpenEnglishVocabulary,
-    CopyText(String),
-    ApplyVaultDir(String),
-    OpenVaultFolder,
-    RebuildIndex,
-    ConfigChanged,
-    ExternalReloadFromDisk,
-    ExternalKeepMine,
-    ExternalSaveConflictCopy,
-    OpenCollection(String),
-    CreateCollection {
-        title: String,
-        kind: CollectionViewKind,
-    },
-    SetCollectionView(CollectionViewKind),
-    SaveCurrentCollection,
-    MarkCollectionDirty,
-    CollectionExternalReload,
-    CollectionExternalKeepMine,
-    CollectionExternalSaveConflictCopy,
-    OpenCanvas(String),
-    SaveCurrentCanvas,
-    MarkCanvasDirty,
-    CanvasExternalReload,
-    CanvasExternalKeepMine,
-    CanvasExternalSaveConflictCopy,
-    ExportCanvasToMarkdown,
-    ConvertCanvasCardToNote {
-        node_id: String,
-        custom_title: String,
-    },
-    OpenGraphForNode(String),
-    PickImageForEditor,
-    PickImageForCanvas,
-    PasteClipboardImage,
-    OpenImageLightbox(String),
-    CreateLinkedBoardForCurrentNote,
-    ExtractSelectionToNote {
-        start_char: usize,
-        end_char: usize,
-    },
-    AddWordToDictionary(String),
-    OpenGlobalReplace,
-    OpenTagRename(Option<String>),
-    AdjustUiZoom(f32),
-    ResetUiZoom,
-    ToggleZenMode,
-    TogglePinFolder(String),
-    CollapseAllFolders,
-    ReorderFolder {
-        parent_prefix: String,
-        folder_path: String,
-        to_index: usize,
-    },
-    MoveItemToFolder {
-        path: String,
-        target_folder: String,
-    },
-    TogglePinTab(NavTarget),
-    ReorderRecentTab {
-        target: NavTarget,
-        to_index: usize,
-    },
-    OpenInSplit(NavTarget),
-    ToggleSplitRight,
-    CloseSplit,
-    EmbeddedBoard(embedded_board::EmbeddedBoardAction),
-    CheckForUpdates,
-    InstallUpdate,
-    LoadNoteHistory(String),
-    SelectHistoryVersion {
-        path: String,
-        sha: String,
-    },
-    RestoreHistoryVersion {
-        path: String,
-        content: String,
-    },
-    OpenCreateEncryptedNote,
-    OpenEncryptCurrentNote,
-    OpenUnlockModal(String),
-    LockVaultNow,
-    CopySecretToClipboard(String),
-    ExportNoteHtml,
-    ExportNotePdf,
-    ExportNoteAsPdf(String),
-    ExportNoteAsMarkdown(String),
-    QuickAddDailyTask(String),
-    JumpToHeading {
-        path: Option<String>,
-        line: usize,
-        text: String,
-    },
 }
 
 #[cfg(test)]

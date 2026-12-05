@@ -5,7 +5,7 @@ use crate::ui::collection_gallery::{render_custom_gallery, render_tmdb_modals, T
 use crate::ui::components::secondary_button;
 use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::theme::{font_medium, ThemePalette};
-use crate::ui::{LayoutClass, UiAction};
+use crate::ui::{CollectionAction, LayoutClass, UiAction};
 use eframe::egui::{self, vec2, CornerRadius, Margin, Sense, Stroke, Ui};
 use krono_core::{
     collection::{CollectionDoc, CollectionViewKind, ColorToken, ColumnType, DateFilterPreset},
@@ -14,17 +14,18 @@ use krono_core::{
 };
 use std::time::Instant;
 
+use header::render_collection_header;
+use record_modal::render_record_detail_modal;
+use schema_modals::render_add_field_modal;
+use schema_modals::render_column_schema_modal;
+use table::render_custom_table;
+pub(crate) use widgets::{collect_available_tags, render_color_token_picker};
+
 mod header;
 mod record_modal;
 mod schema_modals;
 mod table;
 mod widgets;
-
-use header::render_collection_header;
-use record_modal::render_record_detail_modal;
-use schema_modals::{render_add_field_modal, render_column_schema_modal};
-use table::render_custom_table;
-pub(crate) use widgets::{collect_available_tags, render_color_token_picker};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CollectionSortDir {
@@ -332,13 +333,13 @@ fn render_external_conflict_banner(
                         .color(p.text_primary),
                 );
                 if secondary_button(ui, p, None, s.ext_conflict_reload).clicked() {
-                    actions.push(UiAction::CollectionExternalReload);
+                    actions.push(CollectionAction::CollectionExternalReload.into());
                 }
                 if secondary_button(ui, p, None, s.ext_conflict_keep).clicked() {
-                    actions.push(UiAction::CollectionExternalKeepMine);
+                    actions.push(CollectionAction::CollectionExternalKeepMine.into());
                 }
                 if secondary_button(ui, p, None, s.ext_conflict_copy).clicked() {
-                    actions.push(UiAction::CollectionExternalSaveConflictCopy);
+                    actions.push(CollectionAction::CollectionExternalSaveConflictCopy.into());
                 }
             });
         });

@@ -23,8 +23,9 @@ use crate::ui::{
     table_view::render_table_view,
     topbar::{render_recent_tabs_bar, render_topbar},
     vault_map_view::render_vault_map_view,
-    CalendarUiState, EditorDocState, EditorPrefs, LayoutClass, PagesTreeUiState, SettingsTab,
-    SidebarModulesState, SyncUiState, TopbarDocContext, UiAction, ViewMode,
+    CalendarUiState, CryptoAction, EditorDocState, EditorPrefs, LayoutClass, PagesTreeUiState,
+    SettingsTab, ShellAction, SidebarModulesState, SyncUiState, TopbarDocContext, UiAction,
+    VaultAction, ViewMode,
 };
 use eframe::egui::{self, Margin};
 use krono_core::path::VaultFileKind;
@@ -446,7 +447,7 @@ impl KronoApp {
                                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                                 .clicked()
                             {
-                                actions.push(UiAction::ToggleZenMode);
+                                actions.push(ShellAction::ToggleZenMode.into());
                             }
                         });
                     });
@@ -841,7 +842,7 @@ impl KronoApp {
                         if self.settings_tab != prev_tab {
                             self.settings_tab_anim_at = Some(Instant::now());
                             if self.settings_tab == SettingsTab::Storage {
-                                actions.push(UiAction::RefreshAssetAudit);
+                                actions.push(VaultAction::RefreshAssetAudit.into());
                             }
                         }
                     }
@@ -963,7 +964,7 @@ impl KronoApp {
                                         )
                                         .clicked()
                                         {
-                                            right_pane_actions.push(UiAction::CloseSplit);
+                                            right_pane_actions.push(ShellAction::CloseSplit.into());
                                         }
                                         if let super::split::SplitContent::Note(ref mut sn) =
                                             right_content
@@ -1147,15 +1148,21 @@ impl KronoApp {
                         match drop.payload.kind {
                             krono_core::path::VaultFileKind::Board
                             | krono_core::path::VaultFileKind::Table => {
-                                actions.push(UiAction::OpenInSplit(
-                                    crate::ui::NavTarget::Collection(drop.payload.path),
-                                ));
+                                actions.push(
+                                    ShellAction::OpenInSplit(crate::ui::NavTarget::Collection(
+                                        drop.payload.path,
+                                    ))
+                                    .into(),
+                                );
                             }
                             krono_core::path::VaultFileKind::Markdown
                             | krono_core::path::VaultFileKind::EncryptedMarkdown => {
-                                actions.push(UiAction::OpenInSplit(crate::ui::NavTarget::Note(
-                                    drop.payload.path,
-                                )));
+                                actions.push(
+                                    ShellAction::OpenInSplit(crate::ui::NavTarget::Note(
+                                        drop.payload.path,
+                                    ))
+                                    .into(),
+                                );
                             }
                             _ => {}
                         }
@@ -1422,7 +1429,7 @@ impl KronoApp {
                                     )
                                     .clicked()
                                 {
-                                    actions.push(UiAction::LockVaultNow);
+                                    actions.push(CryptoAction::LockVaultNow.into());
                                 }
                             });
                         });

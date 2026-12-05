@@ -9,7 +9,7 @@ use crate::ui::components::{
 use crate::ui::icons::{draw_icon, paint_star, Icon};
 use crate::ui::motion::{lerp_color, with_alpha};
 use crate::ui::theme::{font_body, font_medium, font_mono, font_semibold, ThemePalette};
-use crate::ui::{SettingsTab, UiAction};
+use crate::ui::{CollectionAction, NoteAction, SettingsTab, ShellAction, UiAction};
 use eframe::egui::{
     self, pos2, vec2, Align, Align2, Color32, CornerRadius, CursorIcon, Layout, Margin, Pos2, Rect,
     Sense, Stroke, Ui,
@@ -455,7 +455,7 @@ pub fn render_custom_gallery(
             } => {
                 if let Some(rec) = state.doc.records.iter_mut().find(|r| r.id == rec_id) {
                     rec.values.insert(col_id, FieldValue::Text(opt_id));
-                    actions.push(UiAction::MarkCollectionDirty);
+                    actions.push(CollectionAction::MarkCollectionDirty.into());
                 }
             }
             GalleryCardContextAction::SetRating {
@@ -465,7 +465,7 @@ pub fn render_custom_gallery(
             } => {
                 if let Some(rec) = state.doc.records.iter_mut().find(|r| r.id == rec_id) {
                     rec.values.insert(col_id, FieldValue::Number(rating));
-                    actions.push(UiAction::MarkCollectionDirty);
+                    actions.push(CollectionAction::MarkCollectionDirty.into());
                 }
             }
             GalleryCardContextAction::Delete(id) => {
@@ -473,7 +473,7 @@ pub fn render_custom_gallery(
                 if state.editing_record_id.as_deref() == Some(id.as_str()) {
                     state.editing_record_id = None;
                 }
-                actions.push(UiAction::MarkCollectionDirty);
+                actions.push(CollectionAction::MarkCollectionDirty.into());
             }
         }
     }
@@ -503,7 +503,7 @@ fn add_manual_record_and_edit(
         .doc
         .add_record(title, stage_ref, chrono::Utc::now().timestamp());
     state.editing_record_id = Some(new_id);
-    actions.push(UiAction::MarkCollectionDirty);
+    actions.push(CollectionAction::MarkCollectionDirty.into());
 }
 
 enum GalleryCardContextAction {
@@ -660,7 +660,7 @@ fn render_tmdb_search_modal(
                                 let q = state.tmdb_ui.search_query.trim().to_string();
                                 state.tmdb_ui.last_dispatched_query = q.clone();
                                 state.tmdb_ui.last_input_at = None;
-                                actions.push(UiAction::TmdbSearch(q));
+                                actions.push(CollectionAction::TmdbSearch(q).into());
                             }
 
                             if let Some(t) = state.tmdb_ui.last_input_at {
@@ -669,7 +669,7 @@ fn render_tmdb_search_modal(
                                     if t.elapsed() >= Duration::from_millis(400) {
                                         state.tmdb_ui.last_dispatched_query = q.clone();
                                         state.tmdb_ui.last_input_at = None;
-                                        actions.push(UiAction::TmdbSearch(q));
+                                        actions.push(CollectionAction::TmdbSearch(q).into());
                                     } else {
                                         ctx.request_repaint_after(Duration::from_millis(100));
                                     }
@@ -725,10 +725,10 @@ fn render_tmdb_search_modal(
                                                 is_dup,
                                             ) {
                                                 state.tmdb_ui.pending_add_keys.insert(item.tmdb_id.clone());
-                                                actions.push(UiAction::TmdbAddMedia {
+                                                actions.push(CollectionAction::TmdbAddMedia {
                                                     item,
                                                     status_opt: status_opt.to_string(),
-                                                });
+                                                }.into());
                                             }
                                             if idx + 1 < count {
                                                 ui.add_space(2.0);
@@ -804,7 +804,7 @@ fn render_tmdb_search_modal(
                                 let q = state.tmdb_ui.book_query.trim().to_string();
                                 state.tmdb_ui.last_dispatched_book_query = q.clone();
                                 state.tmdb_ui.book_last_input_at = None;
-                                actions.push(UiAction::BookSearch(q));
+                                actions.push(CollectionAction::BookSearch(q).into());
                             }
 
                             if let Some(t) = state.tmdb_ui.book_last_input_at {
@@ -813,7 +813,7 @@ fn render_tmdb_search_modal(
                                     if t.elapsed() >= Duration::from_millis(400) {
                                         state.tmdb_ui.last_dispatched_book_query = q.clone();
                                         state.tmdb_ui.book_last_input_at = None;
-                                        actions.push(UiAction::BookSearch(q));
+                                        actions.push(CollectionAction::BookSearch(q).into());
                                     } else {
                                         ctx.request_repaint_after(Duration::from_millis(100));
                                     }
@@ -869,10 +869,10 @@ fn render_tmdb_search_modal(
                                                 is_dup,
                                             ) {
                                                 state.tmdb_ui.pending_add_keys.insert(item.external_id.clone());
-                                                actions.push(UiAction::AddBookMedia {
+                                                actions.push(CollectionAction::AddBookMedia {
                                                     item,
                                                     status_opt: status_opt.to_string(),
-                                                });
+                                                }.into());
                                             }
                                             if idx + 1 < count {
                                                 ui.add_space(2.0);
@@ -1052,7 +1052,7 @@ fn render_tmdb_search_modal(
                                         );
                                     }
                                 }
-                                actions.push(UiAction::MarkCollectionDirty);
+                                actions.push(CollectionAction::MarkCollectionDirty.into());
                                 state.tmdb_ui.manual_title.clear();
                                 state.tmdb_ui.manual_year.clear();
                                 state.tmdb_ui.manual_creator.clear();
@@ -1172,7 +1172,7 @@ fn render_tmdb_recs_modal(
                         state.tmdb_ui.recs_mode = mode;
                         state.tmdb_ui.recs_error = None;
                         if mode == TmdbRecsMode::Favorites8Plus {
-                            actions.push(UiAction::RequestTmdbRecommendations);
+                            actions.push(CollectionAction::RequestTmdbRecommendations.into());
                         }
                     }
                     ui.add_space(10.0);
@@ -1230,8 +1230,10 @@ fn render_tmdb_recs_modal(
                                     });
                                 if let Some((rid, kind, tid)) = picked {
                                     state.tmdb_ui.recs_similar_record_id = Some(rid);
-                                    actions
-                                        .push(UiAction::RequestTmdbSimilar { kind, tmdb_id: tid });
+                                    actions.push(
+                                        CollectionAction::RequestTmdbSimilar { kind, tmdb_id: tid }
+                                            .into(),
+                                    );
                                 }
                             }
                             ui.add_space(8.0);
@@ -1258,10 +1260,16 @@ fn render_tmdb_recs_modal(
                                     )
                                     .clicked()
                                     {
-                                        actions.push(UiAction::RequestTmdbByGenres {
-                                            kind: state.tmdb_ui.recs_genre_kind,
-                                            genre_keys: state.tmdb_ui.recs_selected_genres.clone(),
-                                        });
+                                        actions.push(
+                                            CollectionAction::RequestTmdbByGenres {
+                                                kind: state.tmdb_ui.recs_genre_kind,
+                                                genre_keys: state
+                                                    .tmdb_ui
+                                                    .recs_selected_genres
+                                                    .clone(),
+                                            }
+                                            .into(),
+                                        );
                                     }
                                 });
                             });
@@ -1359,10 +1367,13 @@ fn render_tmdb_recs_modal(
                                     is_dup,
                                 ) {
                                     remove_id = Some(item.tmdb_id.clone());
-                                    actions.push(UiAction::TmdbAddMedia {
-                                        item,
-                                        status_opt: status_opt.to_string(),
-                                    });
+                                    actions.push(
+                                        CollectionAction::TmdbAddMedia {
+                                            item,
+                                            status_opt: status_opt.to_string(),
+                                        }
+                                        .into(),
+                                    );
                                 }
                                 ui.add_space(8.0);
                             }
@@ -1396,7 +1407,7 @@ fn render_no_tmdb_key_banner(
     ui.add_space(10.0);
     if primary_button(ui, p, Some(Icon::Settings), s.tmdb_open_settings_btn, false).clicked() {
         *close = true;
-        actions.push(UiAction::OpenSettings(SettingsTab::GitHub));
+        actions.push(ShellAction::OpenSettings(SettingsTab::GitHub).into());
     }
 }
 
@@ -2104,7 +2115,7 @@ fn render_gallery_card(
                             .corner_radius(CornerRadius::same(6)),
                         );
                         if btn_resp.clicked() {
-                            actions.push(UiAction::OpenNote(note_path.clone()));
+                            actions.push(NoteAction::OpenNote(note_path.clone()).into());
                         }
                     }
                 });
@@ -2298,11 +2309,11 @@ fn attach_card_context_menu(
         ui.separator();
         if let Some(note_path) = &meta.note_path {
             if ui.button(s.col_ctx_open_note).clicked() {
-                actions.push(UiAction::OpenNote(note_path.clone()));
+                actions.push(NoteAction::OpenNote(note_path.clone()).into());
                 ui.close();
             }
         } else if ui.button(s.col_ctx_create_review).clicked() {
-            actions.push(UiAction::CreateMediaReviewNote(rec.id.clone()));
+            actions.push(CollectionAction::CreateMediaReviewNote(rec.id.clone()).into());
             ui.close();
         }
         ui.separator();

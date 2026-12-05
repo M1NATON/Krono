@@ -1,8 +1,15 @@
 use super::KronoApp;
 use crate::keybindings::{KeyCode, ShortcutAction};
-use crate::ui::{UiAction, ViewMode};
+use crate::ui::ViewMode;
 use eframe::egui;
 use std::time::{Duration, Instant};
+
+use crate::ui::CanvasAction;
+use crate::ui::CollectionAction;
+use crate::ui::NoteAction;
+use crate::ui::ShellAction;
+use crate::ui::SyncAction;
+use crate::ui::VaultAction;
 
 impl KronoApp {
     pub(super) fn handle_shortcuts(&mut self, ctx: &egui::Context) {
@@ -140,7 +147,7 @@ impl KronoApp {
                 if self.palette_open {
                     self.palette_open = false;
                 } else {
-                    actions.push(UiAction::OpenPalette);
+                    actions.push(ShellAction::OpenPalette.into());
                 }
             }
             if fires(ShortcutAction::SaveDocument) {
@@ -150,79 +157,81 @@ impl KronoApp {
                     self.save_split_pane();
                 } else {
                     match self.view_mode {
-                        ViewMode::Collection => actions.push(UiAction::SaveCurrentCollection),
-                        ViewMode::Canvas => actions.push(UiAction::SaveCurrentCanvas),
-                        _ => actions.push(UiAction::SaveCurrentNote),
+                        ViewMode::Collection => {
+                            actions.push(CollectionAction::SaveCurrentCollection.into())
+                        }
+                        ViewMode::Canvas => actions.push(CanvasAction::SaveCurrentCanvas.into()),
+                        _ => actions.push(NoteAction::SaveCurrentNote.into()),
                     }
                 }
             }
             if fires(ShortcutAction::ToggleGraph) {
                 if self.view_mode == ViewMode::Graph {
-                    actions.push(UiAction::SetViewMode(ViewMode::Editor));
+                    actions.push(ShellAction::SetViewMode(ViewMode::Editor).into());
                 } else {
-                    actions.push(UiAction::SetViewMode(ViewMode::Graph));
+                    actions.push(ShellAction::SetViewMode(ViewMode::Graph).into());
                 }
             }
             if fires(ShortcutAction::SyncNow) {
-                actions.push(UiAction::SyncNow);
+                actions.push(SyncAction::SyncNow.into());
             }
             if fires(ShortcutAction::GlobalReplace) {
-                actions.push(UiAction::OpenGlobalReplace);
+                actions.push(VaultAction::OpenGlobalReplace.into());
             }
             let canvas_duplicating = self.view_mode == ViewMode::Canvas
                 && !self.active_canvas.selected_node_ids_vec().is_empty()
                 && self.active_canvas.editing_node_id.is_none()
                 && !self.active_canvas.file_picker_open;
             if !canvas_duplicating && fires(ShortcutAction::DailyNote) {
-                actions.push(UiAction::OpenTodayNote);
+                actions.push(NoteAction::OpenTodayNote.into());
             }
             if fires(ShortcutAction::NavBack) {
-                actions.push(UiAction::NavBack);
+                actions.push(ShellAction::NavBack.into());
             }
             if fires(ShortcutAction::NavForward) {
-                actions.push(UiAction::NavForward);
+                actions.push(ShellAction::NavForward.into());
             }
             if fires(ShortcutAction::ToggleSidebar) {
-                actions.push(UiAction::ToggleSidebar);
+                actions.push(ShellAction::ToggleSidebar.into());
             }
             if fires(ShortcutAction::ToggleInspector) {
-                actions.push(UiAction::ToggleInspector);
+                actions.push(ShellAction::ToggleInspector.into());
             }
             if fires(ShortcutAction::ToggleSplitView) {
-                actions.push(UiAction::ToggleSplitRight);
+                actions.push(ShellAction::ToggleSplitRight.into());
             }
             if self.view_mode == ViewMode::Editor && self.selected_path.is_some() {
                 if fires(ShortcutAction::ModeEdit) {
-                    actions.push(UiAction::SetEditorMode(crate::ui::EditorMode::Edit));
+                    actions.push(ShellAction::SetEditorMode(crate::ui::EditorMode::Edit).into());
                 } else if fires(ShortcutAction::ModeSplit) {
-                    actions.push(UiAction::SetEditorMode(crate::ui::EditorMode::Split));
+                    actions.push(ShellAction::SetEditorMode(crate::ui::EditorMode::Split).into());
                 } else if fires(ShortcutAction::ModeRead) {
-                    actions.push(UiAction::SetEditorMode(crate::ui::EditorMode::Read));
+                    actions.push(ShellAction::SetEditorMode(crate::ui::EditorMode::Read).into());
                 } else if fires(ShortcutAction::FindInNote) {
                     open_find_in_note = true;
                 }
             }
             if fires(ShortcutAction::NewItem) {
-                actions.push(UiAction::OpenCreateModal(None));
+                actions.push(ShellAction::OpenCreateModal(None).into());
             }
             if fires(ShortcutAction::QuickScratchpad) {
-                actions.push(UiAction::OpenScratchpad);
+                actions.push(ShellAction::OpenScratchpad.into());
             }
             if fires(ShortcutAction::OpenSettings) {
                 if self.view_mode == ViewMode::Settings {
-                    actions.push(UiAction::CloseSettings);
+                    actions.push(ShellAction::CloseSettings.into());
                 } else {
-                    actions.push(UiAction::OpenSettings(self.settings_tab));
+                    actions.push(ShellAction::OpenSettings(self.settings_tab).into());
                 }
             }
             if fires(ShortcutAction::ZoomIn) {
-                actions.push(UiAction::AdjustUiZoom(0.10));
+                actions.push(ShellAction::AdjustUiZoom(0.10).into());
             }
             if fires(ShortcutAction::ZoomOut) {
-                actions.push(UiAction::AdjustUiZoom(-0.10));
+                actions.push(ShellAction::AdjustUiZoom(-0.10).into());
             }
             if fires(ShortcutAction::ZoomReset) {
-                actions.push(UiAction::ResetUiZoom);
+                actions.push(ShellAction::ResetUiZoom.into());
             }
             let modal_open = self.palette_open
                 || self.create_modal.open
@@ -269,7 +278,7 @@ impl KronoApp {
                 }
             }
             if fires(ShortcutAction::ToggleZenMode) {
-                actions.push(UiAction::ToggleZenMode);
+                actions.push(ShellAction::ToggleZenMode.into());
             }
             if !self.palette_open
                 && !self.create_modal.open
@@ -290,7 +299,7 @@ impl KronoApp {
                     self.responsive.drawer_sidebar_open = false;
                     self.responsive.drawer_inspector_open = false;
                 } else if self.view_mode == ViewMode::Settings {
-                    actions.push(UiAction::CloseSettings);
+                    actions.push(ShellAction::CloseSettings.into());
                 }
             }
         });

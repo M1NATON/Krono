@@ -9,8 +9,9 @@ use crate::ui::components::{
 };
 use crate::ui::icons::Icon;
 use crate::ui::theme::{font_body, font_medium, font_mono, ThemePalette};
-use crate::ui::UiAction;
 use eframe::egui::{self, vec2, Align, CornerRadius, Layout, Margin, Stroke, Ui};
+
+use crate::ui::ShellAction;
 
 pub(super) fn render_editor_tab(ui: &mut Ui, p: &ThemePalette, sctx: &mut SettingsCtx<'_>) {
     let cfg = &mut *sctx.cfg;
@@ -48,7 +49,7 @@ pub(super) fn render_editor_tab(ui: &mut Ui, p: &ThemePalette, sctx: &mut Settin
                     ],
                 ) {
                     cfg.editor_font_size = sz as f32;
-                    actions.push(UiAction::ConfigChanged);
+                    actions.push(ShellAction::ConfigChanged.into());
                 }
             },
         );
@@ -73,7 +74,7 @@ pub(super) fn render_editor_tab(ui: &mut Ui, p: &ThemePalette, sctx: &mut Settin
                     &[(true, None, s.heading_serif), (false, None, s.heading_sans)],
                 ) {
                     cfg.heading_serif = serif;
-                    actions.push(UiAction::ConfigChanged);
+                    actions.push(ShellAction::ConfigChanged.into());
                 }
             },
         );
@@ -102,7 +103,7 @@ pub(super) fn render_editor_tab(ui: &mut Ui, p: &ThemePalette, sctx: &mut Settin
                     ],
                 ) {
                     cfg.editor_width = width;
-                    actions.push(UiAction::ConfigChanged);
+                    actions.push(ShellAction::ConfigChanged.into());
                 }
             },
         );
@@ -133,7 +134,7 @@ pub(super) fn render_editor_tab(ui: &mut Ui, p: &ThemePalette, sctx: &mut Settin
 
         setting_row(ui, p, s.md_slash_menu, s.md_slash_menu_desc, 56.0, |ui| {
             if toggle_switch(ui, p, "sw_md_slash", &mut cfg.md_slash_menu) {
-                actions.push(UiAction::ConfigChanged);
+                actions.push(ShellAction::ConfigChanged.into());
             }
         });
         ui.add_space(12.0);
@@ -142,7 +143,7 @@ pub(super) fn render_editor_tab(ui: &mut Ui, p: &ThemePalette, sctx: &mut Settin
 
         setting_row(ui, p, s.md_wikilink_ac, s.md_wikilink_ac_desc, 56.0, |ui| {
             if toggle_switch(ui, p, "sw_md_wiki", &mut cfg.md_wikilink_autocomplete) {
-                actions.push(UiAction::ConfigChanged);
+                actions.push(ShellAction::ConfigChanged.into());
             }
         });
         ui.add_space(12.0);
@@ -151,7 +152,7 @@ pub(super) fn render_editor_tab(ui: &mut Ui, p: &ThemePalette, sctx: &mut Settin
 
         setting_row(ui, p, s.md_auto_lists, s.md_auto_lists_desc, 56.0, |ui| {
             if toggle_switch(ui, p, "sw_md_lists", &mut cfg.md_auto_lists) {
-                actions.push(UiAction::ConfigChanged);
+                actions.push(ShellAction::ConfigChanged.into());
             }
         });
         ui.add_space(12.0);
@@ -160,7 +161,7 @@ pub(super) fn render_editor_tab(ui: &mut Ui, p: &ThemePalette, sctx: &mut Settin
 
         setting_row(ui, p, s.md_auto_pairs, s.md_auto_pairs_desc, 56.0, |ui| {
             if toggle_switch(ui, p, "sw_md_pairs", &mut cfg.md_auto_pairs) {
-                actions.push(UiAction::ConfigChanged);
+                actions.push(ShellAction::ConfigChanged.into());
             }
         });
         ui.add_space(12.0);
@@ -175,7 +176,7 @@ pub(super) fn render_editor_tab(ui: &mut Ui, p: &ThemePalette, sctx: &mut Settin
             56.0,
             |ui| {
                 if toggle_switch(ui, p, "sw_editor_spellcheck", &mut cfg.editor_spellcheck) {
-                    actions.push(UiAction::ConfigChanged);
+                    actions.push(ShellAction::ConfigChanged.into());
                 }
             },
         );
@@ -199,13 +200,13 @@ pub(super) fn render_editor_tab(ui: &mut Ui, p: &ThemePalette, sctx: &mut Settin
                         )
                         .changed()
                     {
-                        actions.push(UiAction::ConfigChanged);
+                        actions.push(ShellAction::ConfigChanged.into());
                     }
                     for preset in [300usize, 500, 1000] {
                         let label = format!("{preset}");
                         if ui.small_button(&label).clicked() {
                             cfg.zen_daily_word_goal = preset;
-                            actions.push(UiAction::ConfigChanged);
+                            actions.push(ShellAction::ConfigChanged.into());
                         }
                     }
                 });
@@ -223,7 +224,7 @@ pub(super) fn render_editor_tab(ui: &mut Ui, p: &ThemePalette, sctx: &mut Settin
             56.0,
             |ui| {
                 if toggle_switch(ui, p, "sw_md_toolbar", &mut cfg.md_show_toolbar) {
-                    actions.push(UiAction::ConfigChanged);
+                    actions.push(ShellAction::ConfigChanged.into());
                 }
             },
         );
@@ -239,7 +240,7 @@ pub(super) fn render_editor_tab(ui: &mut Ui, p: &ThemePalette, sctx: &mut Settin
             56.0,
             |ui| {
                 if toggle_switch(ui, p, "sw_md_minimap", &mut cfg.md_show_minimap) {
-                    actions.push(UiAction::ConfigChanged);
+                    actions.push(ShellAction::ConfigChanged.into());
                 }
             },
         );
@@ -266,7 +267,7 @@ pub(super) fn render_editor_tab(ui: &mut Ui, p: &ThemePalette, sctx: &mut Settin
                     ],
                 ) {
                     cfg.md_slash_trigger = trig;
-                    actions.push(UiAction::ConfigChanged);
+                    actions.push(ShellAction::ConfigChanged.into());
                 }
             },
         );
@@ -313,13 +314,13 @@ pub(super) fn render_editor_tab(ui: &mut Ui, p: &ThemePalette, sctx: &mut Settin
                     .clicked()
                 {
                     cfg.daily_template.clear();
-                    actions.push(UiAction::ConfigChanged);
+                    actions.push(ShellAction::ConfigChanged.into());
                 }
                 for tpl in &custom_tpls {
                     let active = cfg.daily_template == tpl.id;
                     if ui.selectable_label(active, &tpl.name).clicked() {
                         cfg.daily_template = tpl.id.clone();
-                        actions.push(UiAction::ConfigChanged);
+                        actions.push(ShellAction::ConfigChanged.into());
                     }
                 }
             });
@@ -379,7 +380,7 @@ pub(super) fn render_editor_tab(ui: &mut Ui, p: &ThemePalette, sctx: &mut Settin
                 }
                 if let Some(i) = remove_idx {
                     cfg.custom_slash_snippets.remove(i);
-                    actions.push(UiAction::ConfigChanged);
+                    actions.push(ShellAction::ConfigChanged.into());
                 }
             }
 
@@ -438,7 +439,7 @@ pub(super) fn render_editor_tab(ui: &mut Ui, p: &ThemePalette, sctx: &mut Settin
                     snippet_trigger.clear();
                     snippet_label.clear();
                     snippet_content.clear();
-                    actions.push(UiAction::ConfigChanged);
+                    actions.push(ShellAction::ConfigChanged.into());
                 }
             }
         });

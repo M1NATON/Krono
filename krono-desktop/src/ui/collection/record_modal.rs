@@ -21,6 +21,9 @@ use super::table::render_inline_field_cell;
 use super::widgets::{column_type_icon, render_custom_checkbox};
 use super::CollectionEditorState;
 
+use crate::ui::CollectionAction;
+use crate::ui::NoteAction;
+
 #[allow(clippy::too_many_arguments)] // Internal UI collection modal renderer
 pub(super) fn render_record_detail_modal(
     ctx: &egui::Context,
@@ -127,7 +130,8 @@ pub(super) fn render_record_detail_modal(
                                     )
                                     .clicked()
                                     {
-                                        actions.push(UiAction::OpenNote(note_path.clone()));
+                                        actions
+                                            .push(NoteAction::OpenNote(note_path.clone()).into());
                                         close_modal = true;
                                     }
                                 } else if icon_button(
@@ -139,7 +143,10 @@ pub(super) fn render_record_detail_modal(
                                 )
                                 .clicked()
                                 {
-                                    actions.push(UiAction::CreateMediaReviewNote(rec_id.clone()));
+                                    actions.push(
+                                        CollectionAction::CreateMediaReviewNote(rec_id.clone())
+                                            .into(),
+                                    );
                                 }
                             } else if icon_button(
                                 ui,
@@ -150,9 +157,12 @@ pub(super) fn render_record_detail_modal(
                             )
                             .clicked()
                             {
-                                actions.push(UiAction::ConvertRecordToNote {
-                                    record_id: rec_id.clone(),
-                                });
+                                actions.push(
+                                    CollectionAction::ConvertRecordToNote {
+                                        record_id: rec_id.clone(),
+                                    }
+                                    .into(),
+                                );
                             }
                         });
                     });
@@ -508,7 +518,7 @@ pub(super) fn render_record_detail_modal(
                             if secondary_button(ui, p, Some(Icon::Document), s.col_ctx_open_note)
                                 .clicked()
                             {
-                                actions.push(UiAction::OpenNote(note_path));
+                                actions.push(NoteAction::OpenNote(note_path).into());
                                 close_modal = true;
                             }
                         } else if secondary_button(
@@ -519,7 +529,9 @@ pub(super) fn render_record_detail_modal(
                         )
                         .clicked()
                         {
-                            actions.push(UiAction::CreateMediaReviewNote(rec_id.clone()));
+                            actions.push(
+                                CollectionAction::CreateMediaReviewNote(rec_id.clone()).into(),
+                            );
                         }
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if primary_button(ui, p, None, s.apply_btn, false).clicked() {
@@ -545,7 +557,7 @@ pub(super) fn render_record_detail_modal(
         state.modal_new_tag.clear();
     }
     if dirty {
-        actions.push(UiAction::MarkCollectionDirty);
+        actions.push(CollectionAction::MarkCollectionDirty.into());
     }
 }
 

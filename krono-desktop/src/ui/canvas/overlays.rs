@@ -20,6 +20,9 @@ use krono_core::{
 use super::geometry::{canvas_accent_color, node_world_rect, snap, PALETTE_SWATCHES};
 use super::state::CanvasEditorState;
 
+use crate::ui::CanvasAction;
+use crate::ui::NoteAction;
+
 pub(super) fn render_text_card_body(
     painter: &egui::Painter,
     inner: Rect,
@@ -434,13 +437,13 @@ pub(super) fn render_canvas_context_menu(
                         }
                         if context_menu_row(ui, p, Icon::Image, s.canvas_add_image, false).clicked()
                         {
-                            actions.push(UiAction::PickImageForCanvas);
+                            actions.push(CanvasAction::PickImageForCanvas.into());
                             close = true;
                         }
                         if context_menu_row(ui, p, Icon::Copy, s.canvas_paste_image, false)
                             .clicked()
                         {
-                            actions.push(UiAction::PasteClipboardImage);
+                            actions.push(NoteAction::PasteClipboardImage.into());
                             close = true;
                         }
                         if context_menu_row(ui, p, Icon::Group, s.canvas_add_group, false).clicked()

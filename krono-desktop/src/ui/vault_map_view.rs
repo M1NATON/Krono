@@ -5,7 +5,10 @@ use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::motion::{lerp_color, with_alpha};
 use crate::ui::theme::{font_body, font_medium, font_mono, font_semibold, ThemePalette};
 use crate::ui::viewport_2d::{draw_dot_grid, render_zoom_hud, Viewport2D};
-use crate::ui::{LayoutClass, PagesKindFilter, UiAction, ViewMode};
+use crate::ui::{
+    CanvasAction, CollectionAction, LayoutClass, NoteAction, PagesKindFilter, ShellAction,
+    UiAction, VaultAction, ViewMode,
+};
 use eframe::egui::{
     self, pos2, vec2, Color32, CornerRadius, CursorIcon, Margin, Pos2, Rect, Sense, Shape, Stroke,
     Ui, Vec2,
@@ -158,17 +161,17 @@ fn kind_matches_filter(kind: VaultFileKind, filter: PagesKindFilter) -> bool {
 fn open_action_for(kind: VaultFileKind, rel_path: String, actions: &mut Vec<UiAction>) {
     match kind {
         VaultFileKind::Markdown | VaultFileKind::EncryptedMarkdown => {
-            actions.push(UiAction::OpenNote(rel_path));
-            actions.push(UiAction::SetViewMode(ViewMode::Editor));
+            actions.push(NoteAction::OpenNote(rel_path).into());
+            actions.push(ShellAction::SetViewMode(ViewMode::Editor).into());
         }
         VaultFileKind::Board | VaultFileKind::Table => {
-            actions.push(UiAction::OpenCollection(rel_path));
+            actions.push(CollectionAction::OpenCollection(rel_path).into());
         }
         VaultFileKind::Canvas => {
-            actions.push(UiAction::OpenCanvas(rel_path));
+            actions.push(CanvasAction::OpenCanvas(rel_path).into());
         }
         VaultFileKind::Asset => {
-            actions.push(UiAction::OpenImageLightbox(rel_path));
+            actions.push(ShellAction::OpenImageLightbox(rel_path).into());
         }
     }
 }
@@ -671,7 +674,7 @@ pub fn render_vault_map_view(
             let mut hit_something = false;
             for (fkey, add_r) in &add_btn_rects {
                 if add_r.contains(mp) {
-                    actions.push(UiAction::OpenCreateModalInFolder(fkey.clone()));
+                    actions.push(VaultAction::OpenCreateModalInFolder(fkey.clone()).into());
                     hit_something = true;
                     break;
                 }

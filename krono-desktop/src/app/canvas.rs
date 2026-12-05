@@ -7,7 +7,7 @@ use crate::storage::vault::{
 use crate::ui::{
     components::ToastKind,
     image_cache::{encode_rgba_to_png, image_dimensions_from_bytes},
-    EditorMode, NavTarget, ViewMode,
+    CanvasAction, EditorMode, NavTarget, ViewMode,
 };
 use eframe::egui;
 use krono_core::path::{conflict_path, is_image_ext, vault_file_stem};
@@ -511,6 +511,51 @@ impl KronoApp {
                     }
                     Err(e) => self.push_toast(e, ToastKind::Error),
                 }
+            }
+        }
+    }
+}
+
+impl KronoApp {
+    pub(super) fn handle_canvas_action(&mut self, ctx: &egui::Context, action: CanvasAction) {
+        match action {
+            CanvasAction::OpenCanvas(path) => {
+                self.open_canvas(&path);
+                self.responsive.mobile_showing_list = false;
+                self.responsive.drawer_sidebar_open = false;
+            }
+            CanvasAction::SaveCurrentCanvas => {
+                self.save_current_canvas();
+            }
+            CanvasAction::MarkCanvasDirty => {
+                self.active_canvas.dirty = true;
+                self.active_canvas.last_edit_at = Some(Instant::now());
+            }
+            CanvasAction::CanvasExternalReload => {
+                if let Some(p) = self.active_canvas.path.clone() {
+                    self.active_canvas.dirty = false;
+                    self.active_canvas.external_conflict = false;
+                    self.open_canvas(&p);
+                }
+            }
+            CanvasAction::CanvasExternalKeepMine => {
+                self.active_canvas.external_conflict = false;
+                self.save_current_canvas();
+            }
+            CanvasAction::CanvasExternalSaveConflictCopy => {
+                self.save_canvas_external_conflict_copy();
+            }
+            CanvasAction::ExportCanvasToMarkdown => {
+                self.export_active_canvas_to_markdown();
+            }
+            CanvasAction::ConvertCanvasCardToNote {
+                node_id,
+                custom_title,
+            } => {
+                self.convert_canvas_card_to_note(&node_id, &custom_title);
+            }
+            CanvasAction::PickImageForCanvas => {
+                self.spawn_image_picker(ctx, ImagePickTarget::Canvas);
             }
         }
     }

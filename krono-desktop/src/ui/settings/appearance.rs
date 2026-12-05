@@ -12,6 +12,8 @@ use eframe::egui::{
     self, pos2, vec2, Align, CornerRadius, CursorIcon, Layout, Rect, Sense, Stroke, Ui,
 };
 
+use crate::ui::ShellAction;
+
 pub(super) fn render_appearance_tab(
     ui: &mut Ui,
     p: &ThemePalette,
@@ -46,7 +48,7 @@ pub(super) fn render_appearance_tab(
                     .clicked()
                     {
                         cfg.select_theme(preset);
-                        actions.push(UiAction::ConfigChanged);
+                        actions.push(ShellAction::ConfigChanged.into());
                     }
                 }
             });
@@ -72,7 +74,7 @@ pub(super) fn render_appearance_tab(
                         for acc in AccentPreset::ALL {
                             if accent_swatch_button(ui, p, lang, acc, cfg.accent == acc).clicked() {
                                 cfg.accent = acc;
-                                actions.push(UiAction::ConfigChanged);
+                                actions.push(ShellAction::ConfigChanged.into());
                             }
                         }
                     },
@@ -92,7 +94,7 @@ pub(super) fn render_appearance_tab(
             56.0,
             |ui| {
                 if toggle_switch(ui, p, "sw_glass_ui", &mut cfg.glass_ui_enabled) {
-                    actions.push(UiAction::ConfigChanged);
+                    actions.push(ShellAction::ConfigChanged.into());
                 }
             },
         );
@@ -119,7 +121,7 @@ pub(super) fn render_appearance_tab(
                             )
                             .changed()
                         {
-                            actions.push(UiAction::ConfigChanged);
+                            actions.push(ShellAction::ConfigChanged.into());
                         }
                         ui.label(
                             egui::RichText::new(format!("{:.1} px", cfg.bg_art_blur_radius))
@@ -143,7 +145,7 @@ pub(super) fn render_appearance_tab(
             56.0,
             |ui| {
                 if toggle_switch(ui, p, "sw_bg_art_enabled", &mut cfg.bg_art_enabled) {
-                    actions.push(UiAction::ConfigChanged);
+                    actions.push(ShellAction::ConfigChanged.into());
                 }
             },
         );
@@ -170,7 +172,7 @@ pub(super) fn render_appearance_tab(
                             (BgArtScope::EmptyOnly, None, s.bg_scope_empty_only),
                         ],
                     ) {
-                        actions.push(UiAction::ConfigChanged);
+                        actions.push(ShellAction::ConfigChanged.into());
                     }
                 },
             );
@@ -196,7 +198,7 @@ pub(super) fn render_appearance_tab(
                             )
                             .changed()
                         {
-                            actions.push(UiAction::ConfigChanged);
+                            actions.push(ShellAction::ConfigChanged.into());
                         }
                         let pct = (cfg.bg_art_opacity * 100.0).round() as i32;
                         ui.label(
@@ -223,7 +225,7 @@ pub(super) fn render_appearance_tab(
                 ui.horizontal(|ui| {
                     if secondary_button(ui, p, None, "−").clicked() {
                         cfg.ui_zoom = crate::config::AppConfig::clamp_ui_zoom(cfg.ui_zoom - 0.10);
-                        actions.push(UiAction::ConfigChanged);
+                        actions.push(ShellAction::ConfigChanged.into());
                     }
                     let pct = (cfg.ui_zoom * 100.0).round() as i32;
                     ui.label(
@@ -233,11 +235,11 @@ pub(super) fn render_appearance_tab(
                     );
                     if secondary_button(ui, p, None, "+").clicked() {
                         cfg.ui_zoom = crate::config::AppConfig::clamp_ui_zoom(cfg.ui_zoom + 0.10);
-                        actions.push(UiAction::ConfigChanged);
+                        actions.push(ShellAction::ConfigChanged.into());
                     }
                     if secondary_button(ui, p, None, s.settings_ui_zoom_reset).clicked() {
                         cfg.ui_zoom = 1.0;
-                        actions.push(UiAction::ConfigChanged);
+                        actions.push(ShellAction::ConfigChanged.into());
                     }
                 });
             },
@@ -255,7 +257,7 @@ pub(super) fn render_appearance_tab(
             56.0,
             |ui| {
                 if toggle_switch(ui, p, "sw_custom_titlebar", &mut cfg.custom_titlebar) {
-                    actions.push(UiAction::ConfigChanged);
+                    actions.push(ShellAction::ConfigChanged.into());
                 }
             },
         );
@@ -291,7 +293,7 @@ pub(super) fn render_appearance_tab(
                     };
                     if btn.on_hover_text(fps_desc).clicked() && !active {
                         cfg.frame_rate_mode = mode;
-                        actions.push(UiAction::ConfigChanged);
+                        actions.push(ShellAction::ConfigChanged.into());
                     }
                 }
             });
@@ -313,7 +315,7 @@ pub(super) fn render_appearance_tab(
         };
         setting_row(ui, p, ov_title, ov_desc, 56.0, |ui| {
             if toggle_switch(ui, p, "sw_show_fps_overlay", &mut cfg.show_fps_overlay) {
-                actions.push(UiAction::ConfigChanged);
+                actions.push(ShellAction::ConfigChanged.into());
             }
         });
 
@@ -329,7 +331,7 @@ pub(super) fn render_appearance_tab(
             56.0,
             |ui| {
                 if toggle_switch(ui, p, "sw_show_footer", &mut cfg.show_editor_footer) {
-                    actions.push(UiAction::ConfigChanged);
+                    actions.push(ShellAction::ConfigChanged.into());
                 }
             },
         );
@@ -346,7 +348,7 @@ pub(super) fn render_appearance_tab(
             56.0,
             |ui| {
                 if toggle_switch(ui, p, "sw_show_inspector", &mut cfg.inspector_open) {
-                    actions.push(UiAction::ConfigChanged);
+                    actions.push(ShellAction::ConfigChanged.into());
                 }
             },
         );

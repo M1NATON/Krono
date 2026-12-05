@@ -13,6 +13,9 @@ use crate::ui::{SettingsTab, UiAction, VaultCounts};
 use eframe::egui::{self, pos2, vec2, CornerRadius, CursorIcon, Rect, Sense, Ui};
 use std::path::Path;
 
+use widgets::filter_settings_catalog;
+use widgets::settings_search_catalog;
+
 mod appearance;
 mod editor;
 mod general;
@@ -21,8 +24,6 @@ mod help;
 mod shortcuts;
 mod storage;
 mod widgets;
-
-use widgets::{filter_settings_catalog, settings_search_catalog};
 
 pub(super) struct SettingsCtx<'a> {
     pub(super) cfg: &'a mut AppConfig,

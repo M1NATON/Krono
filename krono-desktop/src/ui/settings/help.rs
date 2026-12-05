@@ -13,6 +13,9 @@ use crate::ui::theme::{
 use crate::ui::UiAction;
 use eframe::egui::{self, vec2, Align, CornerRadius, Layout, Margin, Sense, Stroke, Ui};
 
+use crate::ui::ShellAction;
+use crate::ui::SyncAction;
+
 pub(super) fn render_about_tab(
     ui: &mut Ui,
     p: &ThemePalette,
@@ -41,7 +44,7 @@ pub(super) fn render_about_tab(
                         s.update_check_btn
                     };
                     if secondary_button(ui, p, Some(Icon::RotateCcw), check_lbl).clicked() {
-                        actions.push(UiAction::CheckForUpdates);
+                        actions.push(SyncAction::CheckForUpdates.into());
                     }
                 });
             });
@@ -102,7 +105,7 @@ pub(super) fn render_about_tab(
                                 if primary_button(ui, p, Some(Icon::Sparkles), inst_lbl, false)
                                     .clicked()
                                 {
-                                    actions.push(UiAction::InstallUpdate);
+                                    actions.push(SyncAction::InstallUpdate.into());
                                 }
                             });
                         });
@@ -122,7 +125,7 @@ pub(super) fn render_about_tab(
             56.0,
             |ui| {
                 if toggle_switch(ui, p, "sw_auto_check_updates", &mut cfg.auto_check_updates) {
-                    actions.push(UiAction::ConfigChanged);
+                    actions.push(ShellAction::ConfigChanged.into());
                 }
             },
         );
@@ -144,7 +147,7 @@ pub(super) fn render_about_tab(
                     "sw_include_prerelease_updates",
                     &mut cfg.include_prerelease_updates,
                 ) {
-                    actions.push(UiAction::ConfigChanged);
+                    actions.push(ShellAction::ConfigChanged.into());
                 }
             },
         );
@@ -277,7 +280,7 @@ pub(super) fn render_markdown_cheatsheet_tab(
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if icon_button(ui, p, Icon::Copy, s.copy_btn, false).clicked() {
-                        actions.push(UiAction::CopyText(syntax.to_string()));
+                        actions.push(ShellAction::CopyText(syntax.to_string()).into());
                     }
                 });
             });

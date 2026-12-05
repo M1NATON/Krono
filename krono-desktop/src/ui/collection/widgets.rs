@@ -13,6 +13,8 @@ use krono_core::{
 };
 use std::hash::Hash;
 
+use crate::ui::NoteAction;
+
 pub(crate) fn render_select_pill_picker(
     ui: &mut Ui,
     p: &ThemePalette,
@@ -216,7 +218,7 @@ pub(crate) fn render_note_link_picker(
         trigger_rect_resp = Some(resp);
 
         if has_val && icon_button(ui, p, Icon::OutLink, s.col_record_open_note, false).clicked() {
-            actions.push(UiAction::OpenOrCreateWikilink(target.to_string()));
+            actions.push(NoteAction::OpenOrCreateWikilink(target.to_string()).into());
         }
     });
 

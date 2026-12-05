@@ -9,7 +9,8 @@ use crate::sync::{
     worker::SyncEvent,
 };
 use crate::ui::{
-    components::ToastKind, image_cache::image_dimensions_from_bytes, SettingsTab, ViewMode,
+    components::ToastKind, image_cache::image_dimensions_from_bytes, SettingsTab, SyncAction,
+    ViewMode,
 };
 use eframe::egui;
 use krono_core::{
@@ -19,6 +20,9 @@ use krono_core::{
 };
 use std::{fs, path::Path, sync::mpsc};
 use zeroize::Zeroize;
+
+use crate::sync::secrets::delete_github_token;
+use crate::sync::secrets::save_github_token;
 
 #[derive(Debug, PartialEq)]
 pub(super) enum EncryptedReloadOutcome {
@@ -421,6 +425,122 @@ impl KronoApp {
             self.selected_path = None;
             if let Some(first) = self.notes.first().map(|n| n.path.clone()) {
                 self.open_note(&first);
+            }
+        }
+    }
+}
+
+impl KronoApp {
+    pub(super) fn handle_sync_action(&mut self, ctx: &egui::Context, action: SyncAction) {
+        match action {
+            SyncAction::SyncNow => self.trigger_sync(ctx),
+            SyncAction::TestGitHubConnection => {
+                let _ = self.config.save();
+                match load_github_token() {
+                    Ok(Some(token)) => {
+                        self.sync_worker.start_test(
+                            self.config.github_repo.clone(),
+                            token,
+                            self.config.language,
+                            ctx.clone(),
+                        );
+                    }
+                    Ok(None) => {
+                        self.has_saved_github_token = false;
+                        let s = strings(self.config.language);
+                        self.test_feedback = Some((false, s.gh_token_missing_toast.to_string()));
+                    }
+                    Err(e) => {
+                        self.test_feedback = Some((false, e));
+                    }
+                }
+            }
+            SyncAction::SaveGitHubToken => {
+                let trimmed = self.token_draft.trim().to_string();
+                if !trimmed.is_empty() {
+                    match save_github_token(&trimmed) {
+                        Ok(()) => {
+                            self.token_draft.zeroize();
+                            self.token_draft.clear();
+                            self.has_saved_github_token = true;
+                            self.token_replace_mode = false;
+                            self.test_feedback = None;
+                            self.reload_index_caches();
+                            let s = strings(self.config.language);
+                            self.push_toast(s.gh_token_saved_toast, ToastKind::Success);
+                        }
+                        Err(e) => {
+                            self.push_toast(e, ToastKind::Error);
+                        }
+                    }
+                }
+            }
+            SyncAction::DeleteGitHubToken => match delete_github_token() {
+                Ok(()) => {
+                    self.token_draft.zeroize();
+                    self.token_draft.clear();
+                    self.has_saved_github_token = false;
+                    self.token_replace_mode = false;
+                    self.test_feedback = None;
+                    self.reload_index_caches();
+                    let s = strings(self.config.language);
+                    self.push_toast(s.gh_token_deleted_toast, ToastKind::Info);
+                }
+                Err(e) => {
+                    self.push_toast(e, ToastKind::Error);
+                }
+            },
+            SyncAction::SaveTmdbToken => {
+                let trimmed = self.tmdb_token_draft.trim().to_string();
+                if !trimmed.is_empty() {
+                    match crate::sync::secrets::save_tmdb_token(&trimmed) {
+                        Ok(()) => {
+                            self.tmdb_token_draft.zeroize();
+                            self.tmdb_token_draft.clear();
+                            self.has_saved_tmdb_token = true;
+                            self.tmdb_token_replace_mode = false;
+                            let s = strings(self.config.language);
+                            self.push_toast(s.tmdb_token_saved_toast, ToastKind::Success);
+                        }
+                        Err(e) => self.push_toast(e, ToastKind::Error),
+                    }
+                }
+            }
+            SyncAction::DeleteTmdbToken => match crate::sync::secrets::delete_tmdb_token() {
+                Ok(()) => {
+                    self.tmdb_token_draft.zeroize();
+                    self.tmdb_token_draft.clear();
+                    self.has_saved_tmdb_token = false;
+                    self.tmdb_token_replace_mode = false;
+                    let s = strings(self.config.language);
+                    self.push_toast(s.tmdb_token_deleted_toast, ToastKind::Info);
+                }
+                Err(e) => self.push_toast(e, ToastKind::Error),
+            },
+            SyncAction::CheckForUpdates => {
+                self.update_status_msg = None;
+                self.update_worker.start_check(
+                    self.config.include_prerelease_updates,
+                    false,
+                    self.config.language,
+                    ctx.clone(),
+                );
+            }
+            SyncAction::InstallUpdate => {
+                if let Some(upd) = self.available_update.clone() {
+                    self.flush_unsaved_documents();
+                    self.update_worker
+                        .start_install(upd, self.config.language, ctx.clone());
+                }
+            }
+            SyncAction::LoadNoteHistory(path) => {
+                self.request_note_history(&path);
+            }
+            SyncAction::SelectHistoryVersion { path, sha } => {
+                self.request_history_version(&path, &sha);
+            }
+            SyncAction::RestoreHistoryVersion { path, content } => {
+                self.restore_history_version(&path, &content);
             }
         }
     }

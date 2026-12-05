@@ -2,8 +2,8 @@ use super::KronoApp;
 use crate::i18n::strings;
 use crate::storage::vault::{read_collection, read_note, save_collection, save_note};
 use crate::ui::{
-    collection_view::CollectionEditorState, components::ToastKind, EditorMode, NavTarget, UiAction,
-    ViewMode,
+    collection_view::CollectionEditorState, components::ToastKind, CollectionAction, EditorMode,
+    NavTarget, NoteAction, ShellAction, TaskAction, UiAction, VaultAction, ViewMode,
 };
 use eframe::egui;
 use krono_core::{
@@ -331,32 +331,33 @@ impl KronoApp {
         let mut forward = Vec::new();
         for act in actions {
             match act {
-                UiAction::MarkDirty => {
+                UiAction::Shell(ShellAction::MarkDirty) => {
                     if let Some(SplitContent::Note(ref mut n)) = self.split.right {
                         n.dirty = true;
                         n.last_edit_at = Some(Instant::now());
                     }
                 }
-                UiAction::SaveCurrentNote | UiAction::SaveCurrentCollection => {
+                UiAction::Note(NoteAction::SaveCurrentNote)
+                | UiAction::Collection(CollectionAction::SaveCurrentCollection) => {
                     self.save_split_pane();
                 }
-                UiAction::CommitCurrentNoteTitle => {
+                UiAction::Note(NoteAction::CommitCurrentNoteTitle) => {
                     self.save_split_pane();
                 }
-                UiAction::ExternalReloadFromDisk => {
+                UiAction::Vault(VaultAction::ExternalReloadFromDisk) => {
                     if let Some(SplitContent::Note(ref mut n)) = self.split.right {
                         n.dirty = false;
                         n.external_conflict = false;
                     }
                     self.reload_split_pane_from_disk();
                 }
-                UiAction::ExternalKeepMine => {
+                UiAction::Vault(VaultAction::ExternalKeepMine) => {
                     if let Some(SplitContent::Note(ref mut n)) = self.split.right {
                         n.external_conflict = false;
                     }
                     self.save_split_pane();
                 }
-                UiAction::ExternalSaveConflictCopy => {
+                UiAction::Vault(VaultAction::ExternalSaveConflictCopy) => {
                     let info = match self.split.right {
                         Some(SplitContent::Note(ref n)) => Some((n.path.clone(), n.doc.clone())),
                         _ => None,
@@ -394,20 +395,20 @@ impl KronoApp {
                         }
                     }
                 }
-                UiAction::CollectionExternalReload => {
+                UiAction::Collection(CollectionAction::CollectionExternalReload) => {
                     if let Some(SplitContent::Collection(ref mut c)) = self.split.right {
                         c.dirty = false;
                         c.external_conflict = false;
                     }
                     self.reload_split_pane_from_disk();
                 }
-                UiAction::CollectionExternalKeepMine => {
+                UiAction::Collection(CollectionAction::CollectionExternalKeepMine) => {
                     if let Some(SplitContent::Collection(ref mut c)) = self.split.right {
                         c.external_conflict = false;
                     }
                     self.save_split_pane();
                 }
-                UiAction::CollectionExternalSaveConflictCopy => {
+                UiAction::Collection(CollectionAction::CollectionExternalSaveConflictCopy) => {
                     let info = match self.split.right {
                         Some(SplitContent::Collection(ref c)) => {
                             c.path.clone().map(|p| (p, c.doc.clone()))
@@ -437,12 +438,12 @@ impl KronoApp {
                         }
                     }
                 }
-                UiAction::SetEditorMode(mode) => {
+                UiAction::Shell(ShellAction::SetEditorMode(mode)) => {
                     if let Some(SplitContent::Note(ref mut n)) = self.split.right {
                         n.editor_mode = mode;
                     }
                 }
-                UiAction::ToggleTask(task_idx) => {
+                UiAction::Task(TaskAction::ToggleTask(task_idx)) => {
                     if let Some(SplitContent::Note(ref mut n)) = self.split.right {
                         if let Some(updated) =
                             toggle_task_in_markdown(&n.doc.body, task_idx, super::today_local())
@@ -453,18 +454,19 @@ impl KronoApp {
                         }
                     }
                 }
-                UiAction::MarkCollectionDirty => {
+                UiAction::Collection(CollectionAction::MarkCollectionDirty) => {
                     if let Some(SplitContent::Collection(ref mut c)) = self.split.right {
                         c.dirty = true;
                         c.last_edit_at = Some(Instant::now());
                     }
                 }
-                UiAction::SetCollectionView(v) => {
+                UiAction::Collection(CollectionAction::SetCollectionView(v)) => {
                     if let Some(SplitContent::Collection(ref mut c)) = self.split.right {
                         c.active_view = v;
                     }
                 }
-                UiAction::OpenNote(path) => match VaultFileKind::from_path(&path) {
+                UiAction::Note(NoteAction::OpenNote(path)) => match VaultFileKind::from_path(&path)
+                {
                     Some(VaultFileKind::Board | VaultFileKind::Table) => {
                         self.open_in_split(NavTarget::Collection(path));
                     }
@@ -472,17 +474,17 @@ impl KronoApp {
                         self.open_in_split(NavTarget::Note(path));
                     }
                 },
-                UiAction::OpenCollection(path) => {
+                UiAction::Collection(CollectionAction::OpenCollection(path)) => {
                     self.open_in_split(NavTarget::Collection(path));
                 }
-                UiAction::OpenOrCreateWikilink(target) => {
+                UiAction::Note(NoteAction::OpenOrCreateWikilink(target)) => {
                     if let Some(path) = self.find_note_by_wikilink(&target) {
                         self.open_in_split(NavTarget::Note(path));
                     } else {
-                        forward.push(UiAction::OpenOrCreateWikilink(target));
+                        forward.push(NoteAction::OpenOrCreateWikilink(target).into());
                     }
                 }
-                UiAction::CloseSplit => {
+                UiAction::Shell(ShellAction::CloseSplit) => {
                     self.close_split();
                 }
                 other => forward.push(other),

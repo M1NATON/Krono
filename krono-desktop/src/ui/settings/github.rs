@@ -7,8 +7,10 @@ use crate::ui::components::{
 };
 use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::theme::{font_body, font_medium, font_mono, font_semibold, ThemePalette};
-use crate::ui::UiAction;
 use eframe::egui::{self, vec2, Align, CornerRadius, Layout, Margin, Sense, Ui};
+
+use crate::ui::ShellAction;
+use crate::ui::SyncAction;
 
 pub(super) fn render_github_tab(ui: &mut Ui, p: &ThemePalette, sctx: &mut SettingsCtx<'_>) {
     let cfg = &mut *sctx.cfg;
@@ -130,7 +132,7 @@ pub(super) fn render_github_tab(ui: &mut Ui, p: &ThemePalette, sctx: &mut Settin
         )
         .changed()
         {
-            actions.push(UiAction::ConfigChanged);
+            actions.push(ShellAction::ConfigChanged.into());
         }
 
         ui.add_space(12.0);
@@ -141,7 +143,7 @@ pub(super) fn render_github_tab(ui: &mut Ui, p: &ThemePalette, sctx: &mut Settin
         );
         ui.add_space(5.0);
         if styled_text_input(ui, p, &mut cfg.github_branch, "main", false, 190.0).changed() {
-            actions.push(UiAction::ConfigChanged);
+            actions.push(ShellAction::ConfigChanged.into());
         }
 
         ui.add_space(12.0);
@@ -175,7 +177,7 @@ pub(super) fn render_github_tab(ui: &mut Ui, p: &ThemePalette, sctx: &mut Settin
                     *token_replace_mode = true;
                 }
                 if secondary_button(ui, p, Some(Icon::Trash), s.gh_token_delete).clicked() {
-                    actions.push(UiAction::DeleteGitHubToken);
+                    actions.push(SyncAction::DeleteGitHubToken.into());
                 }
             });
         } else {
@@ -193,7 +195,7 @@ pub(super) fn render_github_tab(ui: &mut Ui, p: &ThemePalette, sctx: &mut Settin
                 styled_text_input(ui, p, token_draft, s.gh_token_hint, true, tok_w);
                 ui.add_enabled_ui(!token_draft.trim().is_empty(), |ui| {
                     if primary_button(ui, p, Some(Icon::Check), s.gh_token_save, false).clicked() {
-                        actions.push(UiAction::SaveGitHubToken);
+                        actions.push(SyncAction::SaveGitHubToken.into());
                     }
                 });
                 if *token_replace_mode
@@ -210,7 +212,7 @@ pub(super) fn render_github_tab(ui: &mut Ui, p: &ThemePalette, sctx: &mut Settin
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
                 if secondary_button(ui, p, Some(Icon::GitHub), s.gh_test_btn).clicked() {
-                    actions.push(UiAction::TestGitHubConnection);
+                    actions.push(SyncAction::TestGitHubConnection.into());
                 }
                 if primary_button(
                     ui,
@@ -225,7 +227,7 @@ pub(super) fn render_github_tab(ui: &mut Ui, p: &ThemePalette, sctx: &mut Settin
                 )
                 .clicked()
                 {
-                    actions.push(UiAction::SyncNow);
+                    actions.push(SyncAction::SyncNow.into());
                 }
             });
         });
@@ -270,7 +272,7 @@ pub(super) fn render_github_tab(ui: &mut Ui, p: &ThemePalette, sctx: &mut Settin
             56.0,
             |ui| {
                 if toggle_switch(ui, p, "sw_auto_sync_start", &mut cfg.auto_sync_on_start) {
-                    actions.push(UiAction::ConfigChanged);
+                    actions.push(ShellAction::ConfigChanged.into());
                 }
             },
         );
@@ -292,7 +294,7 @@ pub(super) fn render_github_tab(ui: &mut Ui, p: &ThemePalette, sctx: &mut Settin
                     "sw_auto_sync_after_save",
                     &mut cfg.auto_sync_after_save,
                 ) {
-                    actions.push(UiAction::ConfigChanged);
+                    actions.push(ShellAction::ConfigChanged.into());
                 }
             },
         );
@@ -321,7 +323,7 @@ pub(super) fn render_github_tab(ui: &mut Ui, p: &ThemePalette, sctx: &mut Settin
                     ],
                 ) {
                     cfg.auto_sync_interval_mins = interval;
-                    actions.push(UiAction::ConfigChanged);
+                    actions.push(ShellAction::ConfigChanged.into());
                 }
             },
         );
@@ -400,7 +402,7 @@ pub(super) fn render_github_tab(ui: &mut Ui, p: &ThemePalette, sctx: &mut Settin
                     *tmdb_token_replace_mode = true;
                 }
                 if secondary_button(ui, p, Some(Icon::Trash), s.gh_token_delete).clicked() {
-                    actions.push(UiAction::DeleteTmdbToken);
+                    actions.push(SyncAction::DeleteTmdbToken.into());
                 }
             });
         } else {
@@ -410,7 +412,7 @@ pub(super) fn render_github_tab(ui: &mut Ui, p: &ThemePalette, sctx: &mut Settin
                 styled_text_input(ui, p, tmdb_token_draft, s.tmdb_token_hint, true, tok_w);
                 ui.add_enabled_ui(!tmdb_token_draft.trim().is_empty(), |ui| {
                     if primary_button(ui, p, Some(Icon::Check), s.gh_token_save, false).clicked() {
-                        actions.push(UiAction::SaveTmdbToken);
+                        actions.push(SyncAction::SaveTmdbToken.into());
                     }
                 });
                 if *tmdb_token_replace_mode
@@ -449,7 +451,7 @@ pub(super) fn render_github_tab(ui: &mut Ui, p: &ThemePalette, sctx: &mut Settin
                 ],
             ) {
                 cfg.tmdb_language = cur_lang.to_string();
-                actions.push(UiAction::ConfigChanged);
+                actions.push(ShellAction::ConfigChanged.into());
             }
         });
     });

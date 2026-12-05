@@ -12,7 +12,10 @@ use crate::sync::{
         TmdbMediaDetails, TmdbMediaKind, TmdbSearchItem,
     },
 };
-use crate::ui::{components::ToastKind, embedded_board::EmbeddedBoardAction, NavTarget, ViewMode};
+use crate::ui::{
+    components::ToastKind, embedded_board::EmbeddedBoardAction, CollectionAction, NavTarget,
+    ViewMode,
+};
 use krono_core::{
     collection::{CollectionDoc, CollectionViewKind, ColumnDef, ColumnType, FieldValue},
     daily::parse_daily_note_path,
@@ -23,6 +26,8 @@ use krono_core::{
     path::{conflict_path, vault_file_stem, VaultFileKind},
 };
 use std::time::Instant;
+
+use eframe::egui;
 
 impl KronoApp {
     pub(super) fn handle_send_task_to_board(
@@ -1362,6 +1367,87 @@ impl KronoApp {
             }
             crate::ui::SidebarModule::English => {
                 self.open_or_create_english_workspace();
+            }
+        }
+    }
+}
+
+impl KronoApp {
+    pub(super) fn handle_collection_action(
+        &mut self,
+        ctx: &egui::Context,
+        action: CollectionAction,
+    ) {
+        match action {
+            CollectionAction::ConvertRecordToNote { record_id } => {
+                self.convert_record_to_note(&record_id);
+            }
+            CollectionAction::CreateMediaReviewNote(record_id) => {
+                self.create_media_review_note(&record_id);
+            }
+            CollectionAction::OpenTmdbSearch => {
+                self.active_collection.tmdb_ui.open_search_fresh();
+            }
+            CollectionAction::RequestTmdbRecommendations => {
+                self.start_tmdb_recommendations(ctx);
+            }
+            CollectionAction::RequestTmdbSimilar { kind, tmdb_id } => {
+                self.start_tmdb_similar(ctx, kind, tmdb_id);
+            }
+            CollectionAction::RequestTmdbByGenres { kind, genre_keys } => {
+                self.start_tmdb_by_genres(ctx, kind, genre_keys);
+            }
+            CollectionAction::TmdbSearch(query) => {
+                self.start_tmdb_search(ctx, query);
+            }
+            CollectionAction::TmdbAddMedia { item, status_opt } => {
+                self.start_tmdb_add_media(ctx, item, status_opt);
+            }
+            CollectionAction::BookSearch(query) => {
+                self.start_book_search(ctx, query);
+            }
+            CollectionAction::AddBookMedia { item, status_opt } => {
+                self.insert_book_media_record(item, &status_opt);
+            }
+            CollectionAction::OpenCollection(path) => {
+                self.open_collection(&path);
+                self.responsive.mobile_showing_list = false;
+                self.responsive.drawer_sidebar_open = false;
+            }
+            CollectionAction::CreateCollection { title, kind } => {
+                self.create_and_open_collection(&title, kind);
+                self.responsive.mobile_showing_list = false;
+                self.responsive.drawer_sidebar_open = false;
+            }
+            CollectionAction::SetCollectionView(vkind) => {
+                self.active_collection.active_view = vkind;
+            }
+            CollectionAction::SaveCurrentCollection => {
+                self.save_current_collection();
+            }
+            CollectionAction::MarkCollectionDirty => {
+                self.active_collection.dirty = true;
+                self.active_collection.last_edit_at = Some(Instant::now());
+            }
+            CollectionAction::CollectionExternalReload => {
+                if let Some(p) = self.active_collection.path.clone() {
+                    self.active_collection.dirty = false;
+                    self.active_collection.external_conflict = false;
+                    self.open_collection(&p);
+                }
+            }
+            CollectionAction::CollectionExternalKeepMine => {
+                self.active_collection.external_conflict = false;
+                self.save_current_collection();
+            }
+            CollectionAction::CollectionExternalSaveConflictCopy => {
+                self.save_collection_external_conflict_copy();
+            }
+            CollectionAction::CreateLinkedBoardForCurrentNote => {
+                self.create_linked_board_for_current_note();
+            }
+            CollectionAction::EmbeddedBoard(eb) => {
+                self.handle_embedded_board_action(eb);
             }
         }
     }

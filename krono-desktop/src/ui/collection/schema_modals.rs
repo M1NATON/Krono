@@ -15,6 +15,8 @@ use krono_core::collection::{ColorToken, ColumnType};
 use super::widgets::column_type_icon;
 use super::CollectionEditorState;
 
+use crate::ui::CollectionAction;
+
 pub(super) fn render_column_schema_modal(
     ctx: &egui::Context,
     p: &ThemePalette,
@@ -250,7 +252,7 @@ pub(super) fn render_column_schema_modal(
         state.editing_column_id = None;
     }
     if dirty {
-        actions.push(UiAction::MarkCollectionDirty);
+        actions.push(CollectionAction::MarkCollectionDirty.into());
     }
 }
 
@@ -332,7 +334,7 @@ pub(super) fn render_add_field_modal(
                                 .add_column(&name, state.new_field_type, lang == Lang::Ru);
                             state.new_field_name.clear();
                             state.adding_field_open = false;
-                            actions.push(UiAction::MarkCollectionDirty);
+                            actions.push(CollectionAction::MarkCollectionDirty.into());
                         }
                         if secondary_button(ui, p, None, s.cancel_btn).clicked() {
                             state.adding_field_open = false;

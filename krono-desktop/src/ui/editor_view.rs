@@ -24,7 +24,10 @@ use crate::ui::markdown_preview::{
 use crate::ui::theme::{
     font_body, font_bold, font_medium, font_mono, font_serif_bold, ThemePalette,
 };
-use crate::ui::{EditorDocState, EditorMode, EditorPrefs, LayoutClass, SidebarModule, UiAction};
+use crate::ui::{
+    CollectionAction, CryptoAction, EditorDocState, EditorMode, EditorPrefs, LayoutClass,
+    NoteAction, ShellAction, SidebarModule, TaskAction, UiAction, VaultAction,
+};
 use eframe::egui::{self, pos2, vec2, CornerRadius, CursorIcon, Margin, Rect, Sense, Stroke, Ui};
 use krono_core::{
     collection::CollectionDoc,
@@ -900,7 +903,7 @@ pub fn render_editor_view(
                         spellchecker,
                     );
                     if changed {
-                        actions.push(UiAction::MarkDirty);
+                        actions.push(ShellAction::MarkDirty.into());
                     }
                     if let Some(act) = extra {
                         actions.push(act);
@@ -1141,7 +1144,7 @@ pub fn render_editor_view(
                                             cur_global_before,
                                             doc_undo_dir > 0,
                                         ) {
-                                            actions.push(UiAction::MarkDirty);
+                                            actions.push(ShellAction::MarkDirty.into());
                                             set_global_cursor_char(ui.ctx(), ed_id, restored_c);
                                             ui.data_mut(|d| d.insert_temp(restore_cursor_id, restored_c));
                                             segments = cached_body_segments(
@@ -1203,7 +1206,7 @@ pub fn render_editor_view(
                                     spellchecker,
                                 );
                                 if changed {
-                                    actions.push(UiAction::MarkDirty);
+                                    actions.push(ShellAction::MarkDirty.into());
                                     if doc.body.contains('|') || doc.body.contains("![") {
                                         ui.ctx().request_repaint();
                                     }
@@ -1300,9 +1303,9 @@ pub fn render_editor_view(
                                 if select_all_pressed && !doc_select_all {
                                     doc_select_all = true;
                                     ui.data_mut(|d| d.insert_temp(select_all_id, true));
-                                    actions.push(UiAction::ToastInfo(
+                                    actions.push(ShellAction::ToastInfo(
                                         strings(lang).toast_doc_selected.to_string(),
-                                    ));
+                                    ).into());
                                 }
                                 if copy_all_pressed {
                                     ui.ctx().copy_text(doc.body.clone());
@@ -1324,10 +1327,10 @@ pub fn render_editor_view(
                                         d.remove::<bool>(select_all_id);
                                     });
                                     doc_select_all = false;
-                                    actions.push(UiAction::MarkDirty);
-                                    actions.push(UiAction::ToastInfo(
+                                    actions.push(ShellAction::MarkDirty.into());
+                                    actions.push(ShellAction::ToastInfo(
                                         strings(lang).toast_doc_cut.to_string(),
-                                    ));
+                                    ).into());
                                     ui.ctx().request_repaint();
                                 }
                                 if doc_select_all && !select_all_pressed {
@@ -1580,7 +1583,7 @@ pub fn render_editor_view(
                                                 caret_inside,
                                             );
                                             if let Some(lb_path) = open_lb {
-                                                actions.push(UiAction::OpenImageLightbox(lb_path));
+                                                actions.push(ShellAction::OpenImageLightbox(lb_path).into());
                                             }
                                             match img_outcome {
                                                 Some(LiveTableOutcome::Replace(new_md))
@@ -1653,16 +1656,16 @@ pub fn render_editor_view(
                                     );
                                     set_global_cursor_char(ui.ctx(), ed_id, next_cur);
                                     ui.data_mut(|d| d.insert_temp(restore_cursor_id, next_cur));
-                                    actions.push(UiAction::MarkDirty);
+                                    actions.push(ShellAction::MarkDirty.into());
                                     let s = strings(lang);
-                                    actions.push(UiAction::ToastInfo(
+                                    actions.push(ShellAction::ToastInfo(
                                         if is_image {
                                             s.toast_image_removed
                                         } else {
                                             s.toast_table_removed
                                         }
                                         .to_string(),
-                                    ));
+                                    ).into());
                                     ui.ctx().request_repaint();
                                 } else if let Some((start, end, replacement, is_text_chunk)) =
                                     pending_body_patch
@@ -1697,7 +1700,7 @@ pub fn render_editor_view(
                                                 cur_global_before,
                                             );
                                         }
-                                        actions.push(UiAction::MarkDirty);
+                                        actions.push(ShellAction::MarkDirty.into());
                                         ui.ctx().request_repaint();
                                     }
                                 }
@@ -1725,7 +1728,7 @@ pub fn render_editor_view(
                                             ui, p, lang, b_path, b_doc, &salt, &mut b_acts,
                                         );
                                         for ba in b_acts {
-                                            actions.push(UiAction::EmbeddedBoard(ba));
+                                            actions.push(CollectionAction::EmbeddedBoard(ba).into());
                                         }
                                         ui.add_space(8.0);
                                     }
@@ -1820,25 +1823,25 @@ fn render_english_lesson_nav_bar(
                 ui.add_enabled_ui(prev_path.is_some(), |ui| {
                     if secondary_button(ui, p, None, s.eng_prev_lesson).clicked() {
                         if let Some(prev) = prev_path.clone() {
-                            actions.push(UiAction::OpenNote(prev));
+                            actions.push(NoteAction::OpenNote(prev).into());
                         }
                     }
                 });
                 if secondary_button(ui, p, Some(Icon::Canvas), s.eng_map_btn).clicked() {
-                    actions.push(UiAction::OpenSidebarModule(SidebarModule::English));
+                    actions.push(ShellAction::OpenSidebarModule(SidebarModule::English).into());
                 }
                 if secondary_button(ui, p, Some(Icon::Table), s.eng_vocab_btn).clicked() {
-                    actions.push(UiAction::OpenEnglishVocabulary);
+                    actions.push(NoteAction::OpenEnglishVocabulary.into());
                 }
                 ui.add_enabled_ui(next_path.is_some(), |ui| {
                     if secondary_button(ui, p, None, s.eng_next_lesson).clicked() {
                         if let Some(next) = next_path.clone() {
-                            actions.push(UiAction::OpenNote(next));
+                            actions.push(NoteAction::OpenNote(next).into());
                         }
                     }
                 });
                 if primary_button(ui, p, Some(Icon::Plus), s.eng_new_lesson_btn, false).clicked() {
-                    actions.push(UiAction::CreateNextEnglishLesson { open_note: true });
+                    actions.push(NoteAction::CreateNextEnglishLesson { open_note: true }.into());
                 }
             });
         });
@@ -1874,13 +1877,13 @@ fn render_external_conflict_banner(
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
                 if secondary_button(ui, p, Some(Icon::RotateCcw), s.ext_conflict_reload).clicked() {
-                    actions.push(UiAction::ExternalReloadFromDisk);
+                    actions.push(VaultAction::ExternalReloadFromDisk.into());
                 }
                 if secondary_button(ui, p, None, s.ext_conflict_keep).clicked() {
-                    actions.push(UiAction::ExternalKeepMine);
+                    actions.push(VaultAction::ExternalKeepMine.into());
                 }
                 if primary_button(ui, p, Some(Icon::Copy), s.ext_conflict_copy, false).clicked() {
-                    actions.push(UiAction::ExternalSaveConflictCopy);
+                    actions.push(VaultAction::ExternalSaveConflictCopy.into());
                 }
             });
         });
@@ -1938,10 +1941,10 @@ fn render_document_header(
         *focus_body = true;
     }
     if title_resp.changed() {
-        actions.push(UiAction::MarkDirty);
+        actions.push(ShellAction::MarkDirty.into());
     }
     if enter_on_title || title_resp.lost_focus() {
-        actions.push(UiAction::CommitCurrentNoteTitle);
+        actions.push(NoteAction::CommitCurrentNoteTitle.into());
     }
 
     ui.add_space(10.0);
@@ -1955,15 +1958,15 @@ fn render_document_header(
         {
             if new_status != *note_status {
                 *note_status = new_status;
-                actions.push(UiAction::MarkDirty);
-                actions.push(UiAction::SaveCurrentNote);
+                actions.push(ShellAction::MarkDirty.into());
+                actions.push(NoteAction::SaveCurrentNote.into());
             }
         }
 
         if icon_button(ui, p, Icon::Pin, s.tooltip_pin, *note_pinned).clicked() {
             *note_pinned = !*note_pinned;
-            actions.push(UiAction::MarkDirty);
-            actions.push(UiAction::SaveCurrentNote);
+            actions.push(ShellAction::MarkDirty.into());
+            actions.push(NoteAction::SaveCurrentNote.into());
         }
 
         if let Some(date_idx) = note_extra_lines
@@ -2010,8 +2013,8 @@ fn render_document_header(
             );
             if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() && del_hov {
                 note_extra_lines.remove(date_idx);
-                actions.push(UiAction::MarkDirty);
-                actions.push(UiAction::SaveCurrentNote);
+                actions.push(ShellAction::MarkDirty.into());
+                actions.push(NoteAction::SaveCurrentNote.into());
             }
         } else {
             let g = ui.painter().layout_no_wrap(
@@ -2039,15 +2042,15 @@ fn render_document_header(
             );
             if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
                 note_extra_lines.push(("date".to_string(), today.format_iso()));
-                actions.push(UiAction::MarkDirty);
-                actions.push(UiAction::SaveCurrentNote);
+                actions.push(ShellAction::MarkDirty.into());
+                actions.push(NoteAction::SaveCurrentNote.into());
             }
         }
 
         if is_today_daily
             && secondary_button(ui, p, Some(Icon::CalendarDays), s.tasks_carry_over_btn).clicked()
         {
-            actions.push(UiAction::CarryOverDailyTasks);
+            actions.push(TaskAction::CarryOverDailyTasks.into());
         }
 
         let mut remove_idx: Option<usize> = None;
@@ -2056,12 +2059,12 @@ fn render_document_header(
             if rm {
                 remove_idx = Some(idx);
             } else if resp.clicked() {
-                actions.push(UiAction::SetTagFilter(Some(tag.clone())));
+                actions.push(NoteAction::SetTagFilter(Some(tag.clone())).into());
             }
         }
         if let Some(idx) = remove_idx {
             note_tags.remove(idx);
-            actions.push(UiAction::MarkDirty);
+            actions.push(ShellAction::MarkDirty.into());
         }
 
         let tag_gate_id = if pane_salt.is_empty() {
@@ -2092,7 +2095,7 @@ fn render_document_header(
                             && !note_tags.iter().any(|t| t.eq_ignore_ascii_case(clean))
                         {
                             note_tags.push(clean.to_string());
-                            actions.push(UiAction::MarkDirty);
+                            actions.push(ShellAction::MarkDirty.into());
                         }
                         new_tag_input.clear();
                         *adding_tag = false;
@@ -2159,7 +2162,7 @@ fn render_document_header(
             .on_hover_text(s.note_add_board_tooltip)
             .clicked()
         {
-            actions.push(UiAction::CreateLinkedBoardForCurrentNote);
+            actions.push(CollectionAction::CreateLinkedBoardForCurrentNote.into());
         }
 
         if !layout.is_mobile() {
@@ -2319,15 +2322,18 @@ fn render_empty_state(
                 );
                 ui.add_space(16.0);
                 if primary_button(ui, p, Some(Icon::Plus), s.new_note, false).clicked() {
-                    actions.push(UiAction::CreateNote {
-                        title: if lang == Lang::Ru {
-                            "Новая заметка".into()
-                        } else {
-                            "New Note".into()
-                        },
-                        status: None,
-                        tags: Vec::new(),
-                    });
+                    actions.push(
+                        NoteAction::CreateNote {
+                            title: if lang == Lang::Ru {
+                                "Новая заметка".into()
+                            } else {
+                                "New Note".into()
+                            },
+                            status: None,
+                            tags: Vec::new(),
+                        }
+                        .into(),
+                    );
                 }
             });
         },
@@ -2337,33 +2343,36 @@ fn render_empty_state(
 fn handle_preview_action(act: PreviewAction, actions: &mut Vec<UiAction>) {
     match act {
         PreviewAction::NavigateWikilink(target) => {
-            actions.push(UiAction::OpenOrCreateWikilink(target));
+            actions.push(NoteAction::OpenOrCreateWikilink(target).into());
         }
         PreviewAction::ToggleTask(idx) => {
-            actions.push(UiAction::ToggleTask(idx));
+            actions.push(TaskAction::ToggleTask(idx).into());
         }
         PreviewAction::CopyCode(code) => {
-            actions.push(UiAction::CopyText(code));
+            actions.push(ShellAction::CopyText(code).into());
         }
         PreviewAction::CopySecret(secret) => {
-            actions.push(UiAction::CopySecretToClipboard(secret));
+            actions.push(CryptoAction::CopySecretToClipboard(secret).into());
         }
         PreviewAction::OpenImage(path) => {
-            actions.push(UiAction::OpenImageLightbox(path));
+            actions.push(ShellAction::OpenImageLightbox(path).into());
         }
         PreviewAction::EmbeddedBoard(eb) => {
-            actions.push(UiAction::EmbeddedBoard(eb));
+            actions.push(CollectionAction::EmbeddedBoard(eb).into());
         }
         PreviewAction::SendTaskToBoard {
             task_idx,
             board_path,
             move_task,
         } => {
-            actions.push(UiAction::SendTaskToBoard {
-                task_idx,
-                board_path,
-                move_task,
-            });
+            actions.push(
+                TaskAction::SendTaskToBoard {
+                    task_idx,
+                    board_path,
+                    move_task,
+                }
+                .into(),
+            );
         }
     }
 }

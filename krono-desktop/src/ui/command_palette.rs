@@ -9,7 +9,10 @@ use crate::ui::markdown_preview::EmbeddedNoteData;
 use crate::ui::motion::{anim_bool_eased, anim_value_smooth, with_alpha};
 use crate::ui::theme::{font_body, font_medium, font_mono, font_semibold, ThemePalette};
 use crate::ui::wikilink_peek::{extract_peek_preview_lines, resolve_peek_note_meta, PeekLineKind};
-use crate::ui::{CreateItemKind, NavTarget, SettingsTab, UiAction, ViewMode};
+use crate::ui::{
+    CanvasAction, CollectionAction, CreateItemKind, CryptoAction, NavTarget, NoteAction,
+    SettingsTab, ShellAction, SyncAction, TaskAction, UiAction, VaultAction, ViewMode,
+};
 use eframe::egui::{
     self, pos2, vec2, Align2, Color32, CornerRadius, CursorIcon, Margin, Rect, Sense, Stroke,
 };
@@ -175,152 +178,152 @@ pub fn render_command_palette(
         PaletteCommand {
             icon: Icon::Plus,
             label: s.action_new_note,
-            action: UiAction::OpenCreateModal(Some(CreateItemKind::Note)),
+            action: ShellAction::OpenCreateModal(Some(CreateItemKind::Note)).into(),
         },
         PaletteCommand {
             icon: Icon::Board,
             label: s.action_new_custom_board,
-            action: UiAction::OpenCreateModal(Some(CreateItemKind::Board)),
+            action: ShellAction::OpenCreateModal(Some(CreateItemKind::Board)).into(),
         },
         PaletteCommand {
             icon: Icon::Table,
             label: s.action_new_custom_table,
-            action: UiAction::OpenCreateModal(Some(CreateItemKind::Table)),
+            action: ShellAction::OpenCreateModal(Some(CreateItemKind::Table)).into(),
         },
         PaletteCommand {
             icon: Icon::Canvas,
             label: s.action_new_canvas,
-            action: UiAction::OpenCreateModal(Some(CreateItemKind::Canvas)),
+            action: ShellAction::OpenCreateModal(Some(CreateItemKind::Canvas)).into(),
         },
         PaletteCommand {
             icon: Icon::Sparkles,
             label: s.action_scratchpad,
-            action: UiAction::OpenScratchpad,
+            action: ShellAction::OpenScratchpad.into(),
         },
         PaletteCommand {
             icon: Icon::LayoutGrid,
             label: s.action_toggle_sb_modules,
-            action: UiAction::ToggleSidebarModules,
+            action: ShellAction::ToggleSidebarModules.into(),
         },
         PaletteCommand {
             icon: Icon::CalendarDays,
             label: s.action_daily_note,
-            action: UiAction::OpenTodayNote,
+            action: NoteAction::OpenTodayNote.into(),
         },
         PaletteCommand {
             icon: Icon::Task,
             label: s.tasks_title,
-            action: UiAction::SetViewMode(ViewMode::Tasks),
+            action: ShellAction::SetViewMode(ViewMode::Tasks).into(),
         },
         PaletteCommand {
             icon: Icon::CalendarDays,
             label: s.tasks_carry_over_btn,
-            action: UiAction::CarryOverDailyTasks,
+            action: TaskAction::CarryOverDailyTasks.into(),
         },
         PaletteCommand {
             icon: Icon::Notes,
             label: s.weekly_review_action,
-            action: UiAction::GenerateWeeklyReview,
+            action: TaskAction::GenerateWeeklyReview.into(),
         },
         PaletteCommand {
             icon: Icon::CircleHelp,
             label: s.action_md_help,
-            action: UiAction::OpenSettings(SettingsTab::MarkdownHelp),
+            action: ShellAction::OpenSettings(SettingsTab::MarkdownHelp).into(),
         },
         PaletteCommand {
             icon: Icon::Sync,
             label: s.action_sync_github,
-            action: UiAction::SyncNow,
+            action: SyncAction::SyncNow.into(),
         },
         PaletteCommand {
             icon: if p.is_dark { Icon::Sun } else { Icon::Moon },
             label: s.action_toggle_theme,
-            action: UiAction::ToggleTheme,
+            action: ShellAction::ToggleTheme.into(),
         },
         PaletteCommand {
             icon: Icon::Globe,
             label: s.action_toggle_lang,
-            action: UiAction::ToggleLang,
+            action: ShellAction::ToggleLang.into(),
         },
         PaletteCommand {
             icon: Icon::SidebarToggle,
             label: s.action_toggle_sidebar,
-            action: UiAction::ToggleSidebar,
+            action: ShellAction::ToggleSidebar.into(),
         },
         PaletteCommand {
             icon: Icon::InspectorToggle,
             label: s.action_toggle_inspector,
-            action: UiAction::ToggleInspector,
+            action: ShellAction::ToggleInspector.into(),
         },
         PaletteCommand {
             icon: Icon::Notes,
             label: s.action_view_editor,
-            action: UiAction::SetViewMode(ViewMode::Editor),
+            action: ShellAction::SetViewMode(ViewMode::Editor).into(),
         },
         PaletteCommand {
             icon: Icon::Table,
             label: s.action_view_table,
-            action: UiAction::SetViewMode(ViewMode::Table),
+            action: ShellAction::SetViewMode(ViewMode::Table).into(),
         },
         PaletteCommand {
             icon: Icon::Board,
             label: s.action_view_board,
-            action: UiAction::SetViewMode(ViewMode::Board),
+            action: ShellAction::SetViewMode(ViewMode::Board).into(),
         },
         PaletteCommand {
             icon: Icon::Graph,
             label: s.action_view_graph,
-            action: UiAction::SetViewMode(ViewMode::Graph),
+            action: ShellAction::SetViewMode(ViewMode::Graph).into(),
         },
         PaletteCommand {
             icon: Icon::Settings,
             label: s.action_open_settings,
-            action: UiAction::OpenSettings(SettingsTab::General),
+            action: ShellAction::OpenSettings(SettingsTab::General).into(),
         },
         PaletteCommand {
             icon: Icon::Search,
             label: s.action_global_replace,
-            action: UiAction::OpenGlobalReplace,
+            action: VaultAction::OpenGlobalReplace.into(),
         },
         PaletteCommand {
             icon: Icon::Sparkles,
             label: s.action_rename_tag,
-            action: UiAction::OpenTagRename(None),
+            action: VaultAction::OpenTagRename(None).into(),
         },
         PaletteCommand {
             icon: Icon::Maximize,
             label: s.action_toggle_zen,
-            action: UiAction::ToggleZenMode,
+            action: ShellAction::ToggleZenMode.into(),
         },
         PaletteCommand {
             icon: Icon::Split,
             label: s.action_toggle_split,
-            action: UiAction::ToggleSplitRight,
+            action: ShellAction::ToggleSplitRight.into(),
         },
         PaletteCommand {
             icon: Icon::Lock,
             label: s.action_new_encrypted_note,
-            action: UiAction::OpenCreateEncryptedNote,
+            action: CryptoAction::OpenCreateEncryptedNote.into(),
         },
         PaletteCommand {
             icon: Icon::Lock,
             label: s.action_encrypt_current_note,
-            action: UiAction::OpenEncryptCurrentNote,
+            action: CryptoAction::OpenEncryptCurrentNote.into(),
         },
         PaletteCommand {
             icon: Icon::Lock,
             label: s.action_lock_vault_now,
-            action: UiAction::LockVaultNow,
+            action: CryptoAction::LockVaultNow.into(),
         },
         PaletteCommand {
             icon: Icon::FileOutput,
             label: s.action_export_html,
-            action: UiAction::ExportNoteHtml,
+            action: VaultAction::ExportNoteHtml.into(),
         },
         PaletteCommand {
             icon: Icon::FileOutput,
             label: s.action_export_pdf,
-            action: UiAction::ExportNotePdf,
+            action: VaultAction::ExportNotePdf.into(),
         },
     ];
 
@@ -455,7 +458,7 @@ pub fn render_command_palette(
     if shift_enter && mode == PaletteMode::All {
         let title = query.trim();
         if !title.is_empty() && !title.contains(':') && !title.starts_with('#') {
-            actions.push(UiAction::OpenOrCreateWikilink(title.to_string()));
+            actions.push(NoteAction::OpenOrCreateWikilink(title.to_string()).into());
             *open = false;
             return (query_changed, actions);
         }
@@ -968,16 +971,16 @@ pub fn render_command_palette(
                                                 if is_sel && ctrl_enter {
                                                     match hit.kind {
                                                         VaultFileKind::Board | VaultFileKind::Table => {
-                                                            actions.push(UiAction::OpenInSplit(
+                                                            actions.push(ShellAction::OpenInSplit(
                                                                 NavTarget::Collection(hit.path.clone()),
-                                                            ));
+                                                            ).into());
                                                             *open = false;
                                                         }
                                                         VaultFileKind::Canvas => {}
                                                         _ => {
-                                                            actions.push(UiAction::OpenInSplit(
+                                                            actions.push(ShellAction::OpenInSplit(
                                                                 NavTarget::Note(hit.path.clone()),
-                                                            ));
+                                                            ).into());
                                                             *open = false;
                                                         }
                                                     }
@@ -989,22 +992,22 @@ pub fn render_command_palette(
                                                 {
                                                     match hit.kind {
                                                         VaultFileKind::Board | VaultFileKind::Table => {
-                                                            actions.push(UiAction::OpenCollection(
+                                                            actions.push(CollectionAction::OpenCollection(
                                                                 hit.path.clone(),
-                                                            ));
+                                                            ).into());
                                                         }
                                                         VaultFileKind::Canvas => {
-                                                            actions.push(UiAction::OpenCanvas(
+                                                            actions.push(CanvasAction::OpenCanvas(
                                                                 hit.path.clone(),
-                                                            ));
+                                                            ).into());
                                                         }
                                                         _ => {
-                                                            actions.push(UiAction::OpenNote(
+                                                            actions.push(NoteAction::OpenNote(
                                                                 hit.path.clone(),
-                                                            ));
-                                                            actions.push(UiAction::SetViewMode(
+                                                            ).into());
+                                                            actions.push(ShellAction::SetViewMode(
                                                                 ViewMode::Editor,
-                                                            ));
+                                                            ).into());
                                                         }
                                                     }
                                                     *open = false;
@@ -1090,11 +1093,11 @@ pub fn render_command_palette(
                                                     .clicked()
                                                     || (enter_trigger && is_sel)
                                                 {
-                                                    actions.push(UiAction::JumpToHeading {
+                                                    actions.push(NoteAction::JumpToHeading {
                                                         path: None,
                                                         line: h.line,
                                                         text: h.text.clone(),
-                                                    });
+                                                    }.into());
                                                     *open = false;
                                                 }
                                             }
@@ -1140,9 +1143,9 @@ pub fn render_command_palette(
                                                         .clicked()
                                                         || (enter_trigger && is_sel))
                                                 {
-                                                    actions.push(UiAction::QuickAddDailyTask(
+                                                    actions.push(TaskAction::QuickAddDailyTask(
                                                         text.trim().to_string(),
-                                                    ));
+                                                    ).into());
                                                     *open = false;
                                                 }
                                             }

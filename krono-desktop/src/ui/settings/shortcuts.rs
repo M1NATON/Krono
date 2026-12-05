@@ -10,6 +10,8 @@ use eframe::egui::{
     self, vec2, Align, CornerRadius, CursorIcon, Layout, Margin, Sense, Stroke, Ui,
 };
 
+use crate::ui::ShellAction;
+
 pub(super) fn render_shortcuts_tab(
     ui: &mut Ui,
     p: &ThemePalette,
@@ -29,7 +31,7 @@ pub(super) fn render_shortcuts_tab(
         } else if let Some(combo) = ui.ctx().input(capture_pressed_combo) {
             cfg.keybindings.set(rec_action, combo);
             *recording_shortcut = None;
-            actions.push(UiAction::ConfigChanged);
+            actions.push(ShellAction::ConfigChanged.into());
         }
     }
 
@@ -44,7 +46,7 @@ pub(super) fn render_shortcuts_tab(
                 if secondary_button(ui, p, Some(Icon::RotateCcw), s.sc_reset_all).clicked() {
                     cfg.keybindings.reset_all();
                     *recording_shortcut = None;
-                    actions.push(UiAction::ConfigChanged);
+                    actions.push(ShellAction::ConfigChanged.into());
                 }
             });
         }
@@ -211,7 +213,7 @@ pub(super) fn render_shortcuts_tab(
                                 if is_rec {
                                     *recording_shortcut = None;
                                 }
-                                actions.push(UiAction::ConfigChanged);
+                                actions.push(ShellAction::ConfigChanged.into());
                             }
                         });
                     });

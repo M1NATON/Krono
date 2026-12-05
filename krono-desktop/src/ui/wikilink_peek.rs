@@ -5,7 +5,7 @@ use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::markdown_preview::EmbeddedNoteData;
 use crate::ui::motion::with_alpha;
 use crate::ui::theme::{font_body, font_medium, font_mono, font_semibold, ThemePalette};
-use crate::ui::{NavTarget, UiAction};
+use crate::ui::{NavTarget, NoteAction, ShellAction, UiAction};
 use eframe::egui::{self, pos2, vec2, Align, CornerRadius, Layout, Margin, Rect, Sense, Stroke};
 use krono_core::{
     note::NoteMeta,
@@ -646,11 +646,13 @@ pub fn render_wikilink_peek_popover(
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 6.0;
                         if primary_button(ui, p, Some(Icon::Notes), open_lbl, false).clicked() {
-                            actions.push(UiAction::OpenNote(meta.path.clone()));
+                            actions.push(NoteAction::OpenNote(meta.path.clone()).into());
                             close_after = true;
                         }
                         if secondary_button(ui, p, Some(Icon::Split), split_lbl).clicked() {
-                            actions.push(UiAction::OpenInSplit(NavTarget::Note(meta.path.clone())));
+                            actions.push(
+                                ShellAction::OpenInSplit(NavTarget::Note(meta.path.clone())).into(),
+                            );
                             close_after = true;
                         }
                     });

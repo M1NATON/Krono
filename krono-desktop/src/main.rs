@@ -1,5 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use app::KronoApp;
+use eframe::egui;
+use std::io::Write;
+
 mod app;
 mod cli;
 mod config;
@@ -16,10 +20,6 @@ mod storage;
 mod sync;
 mod tray;
 mod ui;
-
-use app::KronoApp;
-use eframe::egui;
-use std::io::Write;
 
 fn append_crash_log(kind: &str, details: &str) {
     let path = config::crash_log_path();

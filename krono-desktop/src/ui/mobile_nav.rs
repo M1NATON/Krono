@@ -6,7 +6,9 @@ use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::motion::{anim_bool_eased, anim_value_smooth, lerp_color, with_alpha};
 use crate::ui::sidebar::{render_pages_and_tags_tree, render_search_trigger};
 use crate::ui::theme::{font_body, font_medium, ThemePalette};
-use crate::ui::{CalendarUiState, PagesTreeUiState, SettingsTab, UiAction, ViewMode};
+use crate::ui::{
+    CalendarUiState, NoteAction, PagesTreeUiState, SettingsTab, ShellAction, UiAction, ViewMode,
+};
 use eframe::egui::{self, pos2, vec2, CornerRadius, CursorIcon, Margin, Rect, Sense, Stroke, Ui};
 use krono_core::note::NoteMeta;
 use std::collections::HashSet;
@@ -147,7 +149,8 @@ pub fn render_mobile_bottom_bar(
                     match slot.mode {
                         ViewMode::Settings => {
                             if view_mode != ViewMode::Settings {
-                                actions.push(UiAction::OpenSettings(SettingsTab::General));
+                                actions
+                                    .push(ShellAction::OpenSettings(SettingsTab::General).into());
                             }
                         }
                         ViewMode::Editor => {
@@ -156,14 +159,14 @@ pub fn render_mobile_bottom_bar(
                                 ViewMode::Editor | ViewMode::Collection | ViewMode::Canvas
                             ) {
                                 if !mobile_showing_list {
-                                    actions.push(UiAction::MobileShowNotesList);
+                                    actions.push(ShellAction::MobileShowNotesList.into());
                                 }
                             } else {
-                                actions.push(UiAction::ReturnToNotesTab);
+                                actions.push(ShellAction::ReturnToNotesTab.into());
                             }
                         }
                         other => {
-                            actions.push(UiAction::SetViewMode(other));
+                            actions.push(ShellAction::SetViewMode(other).into());
                         }
                     }
                 }
@@ -223,7 +226,7 @@ pub fn render_mobile_notes_list(
                             p.accent_text,
                         );
                         if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                            actions.push(UiAction::ClearTagFilters);
+                            actions.push(NoteAction::ClearTagFilters.into());
                         }
                     }
                     for (tag, _) in tag_counts {
@@ -238,7 +241,7 @@ pub fn render_mobile_notes_list(
                             );
                         }
                         if resp.clicked() {
-                            actions.push(UiAction::ToggleTagFilter(tag.clone()));
+                            actions.push(NoteAction::ToggleTagFilter(tag.clone()).into());
                         }
                     }
                 });

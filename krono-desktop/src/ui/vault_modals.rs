@@ -7,6 +7,8 @@ use crate::ui::theme::{font_body, font_medium, font_semibold, font_serif_bold, T
 use crate::ui::UiAction;
 use eframe::egui::{self, vec2, Align2, Color32, CornerRadius, Margin, Sense, Stroke, Ui};
 
+use crate::ui::CryptoAction;
+
 pub fn render_locked_note_overlay(
     ui: &mut Ui,
     p: &ThemePalette,
@@ -33,7 +35,7 @@ pub fn render_locked_note_overlay(
         );
         ui.add_space(18.0);
         if primary_button(ui, p, Some(Icon::Unlock), s.vault_unlock_btn, false).clicked() {
-            actions.push(UiAction::OpenUnlockModal(path.to_string()));
+            actions.push(CryptoAction::OpenUnlockModal(path.to_string()).into());
         }
     });
 }

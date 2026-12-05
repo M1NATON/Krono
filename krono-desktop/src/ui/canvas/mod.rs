@@ -7,7 +7,7 @@ use crate::ui::markdown_preview::{render_markdown_preview, resolve_embedded_note
 use crate::ui::motion::{lerp_color, with_alpha};
 use crate::ui::theme::{font_body, font_medium, font_mono, font_semibold, ThemePalette};
 use crate::ui::viewport_2d::{draw_dot_grid, render_zoom_hud, Viewport2D};
-use crate::ui::{LayoutClass, UiAction};
+use crate::ui::{CanvasAction, CollectionAction, LayoutClass, NoteAction, ShellAction, UiAction};
 use eframe::egui::{
     self, pos2, vec2, Align, CornerRadius, CursorIcon, Layout, Pos2, Rect, Sense, Stroke, Ui, Vec2,
 };
@@ -18,20 +18,29 @@ use krono_core::{
 };
 use std::{collections::HashSet, path::Path};
 
+use geometry::canvas_accent_color;
+use geometry::canvas_world_bounds;
+use geometry::choose_best_sides;
+use geometry::dist_to_polyline;
+use geometry::draw_arrow_head;
+use geometry::node_world_rect;
+use geometry::port_world_pos;
+use geometry::sample_cubic_bezier;
+use geometry::side_tangent;
+use geometry::snap;
+use overlays::render_canvas_context_menu;
+use overlays::render_canvas_minimap;
+use overlays::render_file_picker_modal;
+use overlays::render_text_card_body;
+
+pub use state::CanvasEditorState;
+pub use state::CanvasMarkdownCtx;
+pub use state::DraggingNode;
+pub use state::ResizingNode;
 mod geometry;
 mod overlays;
 mod panels;
 mod state;
-
-use geometry::{
-    canvas_accent_color, canvas_world_bounds, choose_best_sides, dist_to_polyline, draw_arrow_head,
-    node_world_rect, port_world_pos, sample_cubic_bezier, side_tangent, snap,
-};
-use overlays::{
-    render_canvas_context_menu, render_canvas_minimap, render_file_picker_modal,
-    render_text_card_body,
-};
-pub use state::{CanvasEditorState, CanvasMarkdownCtx, DraggingNode, ResizingNode};
 
 #[allow(clippy::too_many_arguments)]
 pub fn render_canvas_view(
@@ -963,16 +972,22 @@ pub fn render_canvas_view(
                                                 match pv_act {
                                                     PreviewAction::NavigateWikilink(target) => {
                                                         actions.push(
-                                                            UiAction::OpenOrCreateWikilink(target),
+                                                            NoteAction::OpenOrCreateWikilink(
+                                                                target,
+                                                            )
+                                                            .into(),
                                                         );
                                                     }
                                                     PreviewAction::CopyCode(code) => {
-                                                        actions.push(UiAction::CopyText(code));
+                                                        actions.push(
+                                                            ShellAction::CopyText(code).into(),
+                                                        );
                                                     }
                                                     PreviewAction::OpenImage(path) => {
-                                                        actions.push(UiAction::OpenImageLightbox(
-                                                            path,
-                                                        ));
+                                                        actions.push(
+                                                            ShellAction::OpenImageLightbox(path)
+                                                                .into(),
+                                                        );
                                                     }
                                                     _ => {}
                                                 }
@@ -1588,16 +1603,16 @@ pub fn render_canvas_view(
     if let Some(target_path) = open_external_target {
         match VaultFileKind::from_path(&target_path) {
             Some(VaultFileKind::Board | VaultFileKind::Table) => {
-                actions.push(UiAction::OpenCollection(target_path));
+                actions.push(CollectionAction::OpenCollection(target_path).into());
             }
             Some(VaultFileKind::Canvas) => {
-                actions.push(UiAction::OpenCanvas(target_path));
+                actions.push(CanvasAction::OpenCanvas(target_path).into());
             }
             Some(VaultFileKind::Asset) => {
-                actions.push(UiAction::OpenImageLightbox(target_path));
+                actions.push(ShellAction::OpenImageLightbox(target_path).into());
             }
             _ => {
-                actions.push(UiAction::OpenNote(target_path));
+                actions.push(NoteAction::OpenNote(target_path).into());
             }
         }
     }
@@ -1779,7 +1794,7 @@ pub fn render_canvas_view(
     panels::render_convert_to_note_modal(ctx, p, lang, state, &mut actions);
 
     if dirty {
-        actions.push(UiAction::MarkCanvasDirty);
+        actions.push(CanvasAction::MarkCanvasDirty.into());
     }
 
     actions

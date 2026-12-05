@@ -1,3 +1,59 @@
+use crate::config::AppConfig;
+use crate::i18n::strings;
+use crate::notifications::TaskNotificationTracker;
+use crate::shot_runner::ShotRunner;
+use crate::storage::cover_cache::CoverCache;
+use crate::storage::index::{
+    BacklinkHit, CollectionMeta, RawLinkEdge, SearchHit, VaultIndex, VaultTaskRow,
+};
+use crate::storage::vault::{
+    ensure_starter_vault, list_vault_folders, migrate_diary_hierarchy, AssetAuditEntry,
+};
+use crate::storage::watcher::VaultWatcher;
+use crate::sync::secrets::{
+    has_github_token, has_tmdb_token, load_github_token, migrate_legacy_token,
+};
+use crate::sync::tmdb::TmdbEvent;
+use crate::sync::updater::{AvailableUpdate, UpdateWorker};
+use crate::sync::worker::SyncWorker;
+use crate::tray::SystemTrayHandle;
+use crate::ui::bulk_modals::{GlobalReplaceState, TagRenameState};
+use crate::ui::canvas_view::CanvasEditorState;
+use crate::ui::collection_view::CollectionEditorState;
+use crate::ui::components::{render_toasts, Toast, ToastKind};
+use crate::ui::dialogs::{render_first_run_screen, CreateModalState, FirstRunAction};
+use crate::ui::graph_view::{GraphState, LocalGraphData};
+use crate::ui::image_cache::ImageTextureCache;
+use crate::ui::inspector::OutgoingLinkInfo;
+use crate::ui::motion::ease_in_out_cubic;
+use crate::ui::scratchpad::ScratchpadState;
+use crate::ui::tasks_view::TasksViewState;
+use crate::ui::theme::{apply_palette, setup_fonts, ThemePalette};
+use crate::ui::vault_map_view::VaultMapState;
+use crate::ui::BoardSort;
+use crate::ui::EditorMode;
+use crate::ui::LayoutClass;
+use crate::ui::NavTarget;
+use crate::ui::PagesKindFilter;
+use crate::ui::PagesSortOrder;
+use crate::ui::SettingsTab;
+use crate::ui::TableColumnWidths;
+use crate::ui::TableSort;
+use crate::ui::VaultCounts;
+use crate::ui::ViewMode;
+use chrono::Datelike;
+use eframe::egui;
+use krono_core::collection::CollectionDoc;
+use krono_core::daily::{parse_daily_note_path, SimpleDate};
+use krono_core::markdown::Heading;
+use krono_core::note::{NoteDocument, NoteMeta, NoteStatus};
+use krono_core::path::VaultFileKind;
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+use zeroize::Zeroizing;
+
 mod actions;
 mod bulk;
 mod canvas;
@@ -15,58 +71,7 @@ mod tasks;
 pub(crate) mod vault_crypto;
 mod vault_ops;
 
-use crate::config::AppConfig;
-use crate::i18n::strings;
-use crate::notifications::TaskNotificationTracker;
 #[cfg(debug_assertions)]
-use crate::shot_runner::ShotRunner;
-use crate::storage::{
-    cover_cache::CoverCache,
-    index::{BacklinkHit, CollectionMeta, RawLinkEdge, SearchHit, VaultIndex, VaultTaskRow},
-    vault::{ensure_starter_vault, list_vault_folders, migrate_diary_hierarchy, AssetAuditEntry},
-    watcher::VaultWatcher,
-};
-use crate::sync::{
-    secrets::{has_github_token, has_tmdb_token, load_github_token, migrate_legacy_token},
-    tmdb::TmdbEvent,
-    updater::{AvailableUpdate, UpdateWorker},
-    worker::SyncWorker,
-};
-use crate::tray::SystemTrayHandle;
-use crate::ui::{
-    bulk_modals::{GlobalReplaceState, TagRenameState},
-    canvas_view::CanvasEditorState,
-    collection_view::CollectionEditorState,
-    components::{render_toasts, Toast, ToastKind},
-    dialogs::{render_first_run_screen, CreateModalState, FirstRunAction},
-    graph_view::{GraphState, LocalGraphData},
-    image_cache::ImageTextureCache,
-    inspector::OutgoingLinkInfo,
-    motion::ease_in_out_cubic,
-    scratchpad::ScratchpadState,
-    tasks_view::TasksViewState,
-    theme::{apply_palette, setup_fonts, ThemePalette},
-    vault_map_view::VaultMapState,
-    BoardSort, EditorMode, LayoutClass, NavTarget, PagesKindFilter, PagesSortOrder, SettingsTab,
-    TableColumnWidths, TableSort, VaultCounts, ViewMode,
-};
-use chrono::Datelike;
-use eframe::egui;
-use krono_core::{
-    collection::CollectionDoc,
-    daily::{parse_daily_note_path, SimpleDate},
-    markdown::Heading,
-    note::{NoteDocument, NoteMeta, NoteStatus},
-    path::VaultFileKind,
-};
-use std::{
-    collections::{HashMap, HashSet},
-    path::PathBuf,
-    sync::mpsc,
-    time::{Duration, Instant},
-};
-use zeroize::Zeroizing;
-
 #[derive(Clone, Copy)]
 enum ImagePickTarget {
     Editor,

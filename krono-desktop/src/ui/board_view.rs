@@ -10,7 +10,8 @@ use crate::ui::theme::{
     font_body, font_medium, font_mono, font_semibold, font_serif_bold, ThemePalette,
 };
 use crate::ui::{
-    note_matches_tag_filters, BoardSort, LayoutClass, TagFilterMode, UiAction, ViewMode,
+    note_matches_tag_filters, BoardSort, CollectionAction, LayoutClass, NoteAction, ShellAction,
+    TagFilterMode, UiAction, ViewMode,
 };
 use eframe::egui::{
     self, pos2, vec2, Align, Color32, CornerRadius, CursorIcon, Layout, Margin, Order, Rect, Sense,
@@ -54,20 +55,23 @@ pub fn render_board_view(
                 ui.add_space(6.0);
                 let (resp, rm) = tag_chip(ui, p, tag, true);
                 if rm || resp.clicked() {
-                    actions.push(UiAction::ToggleTagFilter(tag.clone()));
+                    actions.push(NoteAction::ToggleTagFilter(tag.clone()).into());
                 }
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 if secondary_button(ui, p, Some(Icon::Board), s.new_custom_board_btn).clicked() {
-                    actions.push(UiAction::CreateCollection {
-                        title: if lang == Lang::Ru {
-                            "Новая доска".into()
-                        } else {
-                            "New Board".into()
-                        },
-                        kind: CollectionViewKind::Board,
-                    });
+                    actions.push(
+                        CollectionAction::CreateCollection {
+                            title: if lang == Lang::Ru {
+                                "Новая доска".into()
+                            } else {
+                                "New Board".into()
+                            },
+                            kind: CollectionViewKind::Board,
+                        }
+                        .into(),
+                    );
                 }
 
                 let sort_lbl = match *board_sort {
@@ -124,7 +128,7 @@ pub fn render_board_view(
             for tag in active_tags {
                 let (resp, rm) = tag_chip(ui, p, tag, true);
                 if rm || resp.clicked() {
-                    actions.push(UiAction::ToggleTagFilter(tag.clone()));
+                    actions.push(NoteAction::ToggleTagFilter(tag.clone()).into());
                 }
             }
         });
@@ -182,11 +186,14 @@ pub fn render_board_view(
     let dnd_id = ui.make_persistent_id("notes_kanban_dnd");
     let mut dnd = BoardDndState::load(ui.ctx(), dnd_id);
     if let Some(drop_ev) = dnd.begin_frame(ui.ctx(), is_sorted) {
-        actions.push(UiAction::MoveNoteInBoard {
-            path: drop_ev.card_id,
-            status: NoteStatus::from_str_lossy(&drop_ev.to_col),
-            insert_before: drop_ev.insert_before_id,
-        });
+        actions.push(
+            NoteAction::MoveNoteInBoard {
+                path: drop_ev.card_id,
+                status: NoteStatus::from_str_lossy(&drop_ev.to_col),
+                insert_before: drop_ev.insert_before_id,
+            }
+            .into(),
+        );
     }
 
     let qa_top_id = egui::Id::unique("board_qa_at_top_st");
@@ -453,10 +460,13 @@ pub fn render_board_view(
                                 .insert(item.path.clone(), inner_resp.rect.height());
 
                             if let Some(delta) = reord_hit {
-                                actions.push(UiAction::ShiftNoteInBoard {
-                                    path: item.path.clone(),
-                                    delta,
-                                });
+                                actions.push(
+                                    NoteAction::ShiftNoteInBoard {
+                                        path: item.path.clone(),
+                                        delta,
+                                    }
+                                    .into(),
+                                );
                             } else if !dnd_dragging {
                                 let card_resp =
                                     ui.interact(inner_resp.rect, drag_id, Sense::click_and_drag());
@@ -477,8 +487,8 @@ pub fn render_board_view(
                                     }
                                 }
                                 if card_resp.clicked() {
-                                    actions.push(UiAction::OpenNote(item.path.clone()));
-                                    actions.push(UiAction::SetViewMode(ViewMode::Editor));
+                                    actions.push(NoteAction::OpenNote(item.path.clone()).into());
+                                    actions.push(ShellAction::SetViewMode(ViewMode::Editor).into());
                                 }
                             }
                             ui.add_space(8.0);
@@ -807,8 +817,8 @@ fn render_mobile_board_card(
                     .sense(Sense::click()),
                 );
                 if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                    actions.push(UiAction::OpenNote(item.path.clone()));
-                    actions.push(UiAction::SetViewMode(ViewMode::Editor));
+                    actions.push(NoteAction::OpenNote(item.path.clone()).into());
+                    actions.push(ShellAction::SetViewMode(ViewMode::Editor).into());
                 }
             });
 
@@ -825,8 +835,8 @@ fn render_mobile_board_card(
                     .sense(Sense::click()),
                 );
                 if ex.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                    actions.push(UiAction::OpenNote(item.path.clone()));
-                    actions.push(UiAction::SetViewMode(ViewMode::Editor));
+                    actions.push(NoteAction::OpenNote(item.path.clone()).into());
+                    actions.push(ShellAction::SetViewMode(ViewMode::Editor).into());
                 }
             }
 
@@ -841,29 +851,38 @@ fn render_mobile_board_card(
                     item.status.unwrap_or(NoteStatus::Todo),
                 ) {
                     if Some(new_st) != item.status {
-                        actions.push(UiAction::UpdateNoteStatus {
-                            path: item.path.clone(),
-                            status: Some(new_st),
-                        });
+                        actions.push(
+                            NoteAction::UpdateNoteStatus {
+                                path: item.path.clone(),
+                                status: Some(new_st),
+                            }
+                            .into(),
+                        );
                     }
                 }
                 for tag in item.tags.iter().take(3) {
                     let (resp, _) = tag_chip(ui, p, tag, false);
                     if resp.clicked() {
-                        actions.push(UiAction::SetTagFilter(Some(tag.clone())));
+                        actions.push(NoteAction::SetTagFilter(Some(tag.clone())).into());
                     }
                 }
                 if can_up && mobile_shift_btn(ui, p, "↑").clicked() {
-                    actions.push(UiAction::ShiftNoteInBoard {
-                        path: item.path.clone(),
-                        delta: -1,
-                    });
+                    actions.push(
+                        NoteAction::ShiftNoteInBoard {
+                            path: item.path.clone(),
+                            delta: -1,
+                        }
+                        .into(),
+                    );
                 }
                 if can_down && mobile_shift_btn(ui, p, "↓").clicked() {
-                    actions.push(UiAction::ShiftNoteInBoard {
-                        path: item.path.clone(),
-                        delta: 1,
-                    });
+                    actions.push(
+                        NoteAction::ShiftNoteInBoard {
+                            path: item.path.clone(),
+                            delta: 1,
+                        }
+                        .into(),
+                    );
                 }
             });
         });
@@ -990,11 +1009,14 @@ fn render_quick_add_control(
                 {
                     let t = quick_add_title.trim().to_string();
                     let tags = std::mem::take(quick_add_tags);
-                    actions.push(UiAction::CreateNote {
-                        title: t,
-                        status: Some(status),
-                        tags,
-                    });
+                    actions.push(
+                        NoteAction::CreateNote {
+                            title: t,
+                            status: Some(status),
+                            tags,
+                        }
+                        .into(),
+                    );
                     quick_add_title.clear();
                     quick_add_tags.clear();
                     quick_add_tag_input.clear();

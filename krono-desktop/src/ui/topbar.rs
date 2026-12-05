@@ -7,8 +7,8 @@ use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::motion::{anim_bool_eased, with_alpha};
 use crate::ui::theme::{font_body, font_medium, ThemePalette};
 use crate::ui::{
-    EditorMode, LayoutClass, NavTarget, RecentTabItem, SettingsTab, SyncUiState, TopbarDocContext,
-    UiAction, ViewMode,
+    CanvasAction, CollectionAction, EditorMode, LayoutClass, NavTarget, NoteAction, RecentTabItem,
+    SettingsTab, ShellAction, SyncAction, SyncUiState, TopbarDocContext, UiAction, ViewMode,
 };
 use eframe::egui::{
     self, pos2, vec2, Align, CornerRadius, CursorIcon, Layout, Margin, Rect, Sense,
@@ -140,7 +140,7 @@ pub fn render_topbar(
                             )
                             .clicked()
                             {
-                                actions.push(UiAction::ToggleSidebar);
+                                actions.push(ShellAction::ToggleSidebar.into());
                             }
                             ui.add_space(4.0);
                         }
@@ -149,7 +149,7 @@ pub fn render_topbar(
                             if nav_arrow_button(ui, p, Icon::ChevronLeft, s.nav_back_tip, can_back)
                                 .clicked()
                             {
-                                actions.push(UiAction::NavBack);
+                                actions.push(ShellAction::NavBack.into());
                             }
                             if nav_arrow_button(
                                 ui,
@@ -160,7 +160,7 @@ pub fn render_topbar(
                             )
                             .clicked()
                             {
-                                actions.push(UiAction::NavForward);
+                                actions.push(ShellAction::NavForward.into());
                             }
                             ui.add_space(6.0);
                         }
@@ -339,7 +339,7 @@ pub fn render_topbar(
                             }
                             ViewMode::Settings => {
                                 if back_pill_button(ctx, ui, p, s.back_btn).clicked() {
-                                    actions.push(UiAction::CloseSettings);
+                                    actions.push(ShellAction::CloseSettings.into());
                                 }
                                 ui.add_space(6.0);
                                 ui.label(
@@ -372,17 +372,17 @@ pub fn render_topbar(
                         )
                         .clicked()
                         {
-                            actions.push(UiAction::ToggleInspector);
+                            actions.push(ShellAction::ToggleInspector.into());
                         }
                         if icon_button(ui, p, Icon::Maximize, s.action_toggle_zen, false).clicked()
                         {
-                            actions.push(UiAction::ToggleZenMode);
+                            actions.push(ShellAction::ToggleZenMode.into());
                         }
                     }
                     if matches!(view_mode, ViewMode::Editor | ViewMode::Collection)
                         && icon_button(ui, p, Icon::Split, s.action_toggle_split, false).clicked()
                     {
-                        actions.push(UiAction::ToggleSplitRight);
+                        actions.push(ShellAction::ToggleSplitRight.into());
                     }
 
                     let sync_label_owned;
@@ -410,17 +410,17 @@ pub fn render_topbar(
                     };
                     if sync_clicked {
                         if sync.configured {
-                            actions.push(UiAction::SyncNow);
+                            actions.push(SyncAction::SyncNow.into());
                         } else {
-                            actions.push(UiAction::OpenSettings(SettingsTab::GitHub));
+                            actions.push(ShellAction::OpenSettings(SettingsTab::GitHub).into());
                         }
                     }
 
                     if active_dirty && compact_save_button(ui, p, s.save_btn).clicked() {
                         actions.push(match view_mode {
-                            ViewMode::Collection => UiAction::SaveCurrentCollection,
-                            ViewMode::Canvas => UiAction::SaveCurrentCanvas,
-                            _ => UiAction::SaveCurrentNote,
+                            ViewMode::Collection => CollectionAction::SaveCurrentCollection.into(),
+                            ViewMode::Canvas => CanvasAction::SaveCurrentCanvas.into(),
+                            _ => NoteAction::SaveCurrentNote.into(),
                         });
                     }
 
@@ -455,7 +455,7 @@ pub fn render_topbar(
                         };
                         if changed {
                             *editor_mode = mode;
-                            actions.push(UiAction::SetEditorMode(mode));
+                            actions.push(ShellAction::SetEditorMode(mode).into());
                         }
                     } else if view_mode == ViewMode::Collection
                         && doc.active_collection_path.is_some()
@@ -484,7 +484,7 @@ pub fn render_topbar(
                                 ),
                             ],
                         ) {
-                            actions.push(UiAction::SetCollectionView(cview));
+                            actions.push(CollectionAction::SetCollectionView(cview).into());
                         }
                     }
                 });
@@ -711,19 +711,26 @@ fn render_folder_breadcrumbs(
                                             {
                                                 match item.kind {
                                                     VaultFileKind::Board | VaultFileKind::Table => {
-                                                        actions.push(UiAction::OpenCollection(
-                                                            item.path.clone(),
-                                                        ));
+                                                        actions.push(
+                                                            CollectionAction::OpenCollection(
+                                                                item.path.clone(),
+                                                            )
+                                                            .into(),
+                                                        );
                                                     }
                                                     VaultFileKind::Canvas => {
-                                                        actions.push(UiAction::OpenCanvas(
-                                                            item.path.clone(),
-                                                        ));
+                                                        actions.push(
+                                                            CanvasAction::OpenCanvas(
+                                                                item.path.clone(),
+                                                            )
+                                                            .into(),
+                                                        );
                                                     }
                                                     _ => {
-                                                        actions.push(UiAction::OpenNote(
-                                                            item.path.clone(),
-                                                        ));
+                                                        actions.push(
+                                                            NoteAction::OpenNote(item.path.clone())
+                                                                .into(),
+                                                        );
                                                     }
                                                 }
                                                 close_now = true;
@@ -787,9 +794,9 @@ fn render_mobile_topbar(
         }
         if resp.clicked() {
             if sync.configured {
-                actions.push(UiAction::SyncNow);
+                actions.push(SyncAction::SyncNow.into());
             } else {
-                actions.push(UiAction::OpenSettings(SettingsTab::GitHub));
+                actions.push(ShellAction::OpenSettings(SettingsTab::GitHub).into());
             }
         }
     };
@@ -842,7 +849,7 @@ fn render_mobile_topbar(
                     }
                     ViewMode::Editor => {
                         if icon_button(ui, p, Icon::ArrowLeft, s.back_btn, false).clicked() {
-                            actions.push(UiAction::MobileShowNotesList);
+                            actions.push(ShellAction::MobileShowNotesList.into());
                         }
                         let title_show = if doc.selected_note_path.is_some() {
                             if doc.note_title.trim().is_empty() {
@@ -869,7 +876,7 @@ fn render_mobile_topbar(
                     }
                     ViewMode::Collection => {
                         if icon_button(ui, p, Icon::ArrowLeft, s.back_btn, false).clicked() {
-                            actions.push(UiAction::MobileShowNotesList);
+                            actions.push(ShellAction::MobileShowNotesList.into());
                         }
                         let title_show = if doc.collection_title.trim().is_empty() {
                             s.untitled_hint
@@ -927,7 +934,7 @@ fn render_mobile_topbar(
                     }
                     ViewMode::Canvas => {
                         if icon_button(ui, p, Icon::ArrowLeft, s.back_btn, false).clicked() {
-                            actions.push(UiAction::MobileShowNotesList);
+                            actions.push(ShellAction::MobileShowNotesList.into());
                         }
                         let title_show = if doc.canvas_title.trim().is_empty() {
                             s.untitled_hint
@@ -950,7 +957,7 @@ fn render_mobile_topbar(
                     }
                     ViewMode::Settings => {
                         if icon_button(ui, p, Icon::ArrowLeft, s.back_btn, false).clicked() {
-                            actions.push(UiAction::CloseSettings);
+                            actions.push(ShellAction::CloseSettings.into());
                         }
                         ui.label(
                             egui::RichText::new(s.settings_title)
@@ -968,10 +975,10 @@ fn render_mobile_topbar(
                 ViewMode::Editor if mobile_showing_list => {
                     render_mob_sync(ui, actions);
                     if icon_button(ui, p, Icon::Search, s.tooltip_search, false).clicked() {
-                        actions.push(UiAction::OpenPalette);
+                        actions.push(ShellAction::OpenPalette.into());
                     }
                     if icon_button(ui, p, Icon::Plus, s.tooltip_new_note, false).clicked() {
-                        actions.push(UiAction::OpenCreateModal(None));
+                        actions.push(ShellAction::OpenCreateModal(None).into());
                     }
                 }
                 ViewMode::Editor => {
@@ -984,14 +991,14 @@ fn render_mobile_topbar(
                     )
                     .clicked()
                     {
-                        actions.push(UiAction::ToggleInspector);
+                        actions.push(ShellAction::ToggleInspector.into());
                     }
                     render_mob_sync(ui, actions);
                     if doc.note_dirty
                         && doc.selected_note_path.is_some()
                         && compact_save_button(ui, p, s.save_btn).clicked()
                     {
-                        actions.push(UiAction::SaveCurrentNote);
+                        actions.push(NoteAction::SaveCurrentNote.into());
                     }
                     if doc.selected_note_path.is_some() {
                         let mut mode = *editor_mode;
@@ -1009,14 +1016,14 @@ fn render_mobile_topbar(
                             ],
                         ) {
                             *editor_mode = mode;
-                            actions.push(UiAction::SetEditorMode(mode));
+                            actions.push(ShellAction::SetEditorMode(mode).into());
                         }
                     }
                 }
                 ViewMode::Collection => {
                     render_mob_sync(ui, actions);
                     if doc.collection_dirty && compact_save_button(ui, p, s.save_btn).clicked() {
-                        actions.push(UiAction::SaveCurrentCollection);
+                        actions.push(CollectionAction::SaveCurrentCollection.into());
                     }
                     let mut cview = doc.collection_view;
                     if segmented_control(
@@ -1029,16 +1036,16 @@ fn render_mobile_topbar(
                             (CollectionViewKind::Table, Some(Icon::Table), ""),
                         ],
                     ) {
-                        actions.push(UiAction::SetCollectionView(cview));
+                        actions.push(CollectionAction::SetCollectionView(cview).into());
                     }
                 }
                 ViewMode::Table | ViewMode::Board => {
                     render_mob_sync(ui, actions);
                     if icon_button(ui, p, Icon::Search, s.tooltip_search, false).clicked() {
-                        actions.push(UiAction::OpenPalette);
+                        actions.push(ShellAction::OpenPalette.into());
                     }
                     if icon_button(ui, p, Icon::Plus, s.tooltip_new_note, false).clicked() {
-                        actions.push(UiAction::OpenCreateModal(None));
+                        actions.push(ShellAction::OpenCreateModal(None).into());
                     }
                 }
                 ViewMode::Tasks | ViewMode::Graph | ViewMode::Overview | ViewMode::Settings => {
@@ -1047,7 +1054,7 @@ fn render_mobile_topbar(
                 ViewMode::Canvas => {
                     render_mob_sync(ui, actions);
                     if doc.canvas_dirty && compact_save_button(ui, p, s.save_btn).clicked() {
-                        actions.push(UiAction::SaveCurrentCanvas);
+                        actions.push(CanvasAction::SaveCurrentCanvas.into());
                     }
                 }
             }
@@ -1409,12 +1416,17 @@ pub fn render_recent_tabs_bar(
 
                             if resp.clicked() {
                                 if close_hov {
-                                    actions.push(UiAction::CloseRecentTab(tab.target.clone()));
+                                    actions.push(
+                                        ShellAction::CloseRecentTab(tab.target.clone()).into(),
+                                    );
                                 } else {
-                                    actions.push(UiAction::OpenNavTarget(tab.target.clone()));
+                                    actions.push(
+                                        ShellAction::OpenNavTarget(tab.target.clone()).into(),
+                                    );
                                 }
                             } else if !tab.pinned && resp.middle_clicked() {
-                                actions.push(UiAction::CloseRecentTab(tab.target.clone()));
+                                actions
+                                    .push(ShellAction::CloseRecentTab(tab.target.clone()).into());
                             }
                         }
 
@@ -1431,14 +1443,16 @@ pub fn render_recent_tabs_bar(
                             };
                             let pin_icon = if is_pinned { Icon::PinOff } else { Icon::Pin };
                             if context_menu_row(ui, p, pin_icon, pin_lbl, false).clicked() {
-                                actions.push(UiAction::TogglePinTab(tab_target_ctx.clone()));
+                                actions
+                                    .push(ShellAction::TogglePinTab(tab_target_ctx.clone()).into());
                                 ui.close();
                             }
                             if can_split
                                 && context_menu_row(ui, p, Icon::Split, s.tab_ctx_open_right, false)
                                     .clicked()
                             {
-                                actions.push(UiAction::OpenInSplit(tab_target_ctx.clone()));
+                                actions
+                                    .push(ShellAction::OpenInSplit(tab_target_ctx.clone()).into());
                                 ui.close();
                             }
                             if !is_pinned {
@@ -1448,7 +1462,8 @@ pub fn render_recent_tabs_bar(
                                 if context_menu_row(ui, p, Icon::Close, s.tab_ctx_close, false)
                                     .clicked()
                                 {
-                                    actions.push(UiAction::CloseRecentTab(tab_target_ctx));
+                                    actions
+                                        .push(ShellAction::CloseRecentTab(tab_target_ctx).into());
                                     ui.close();
                                 }
                             }
@@ -1713,10 +1728,13 @@ pub fn render_recent_tabs_bar(
                         .collect();
                     if let Some(&(global_to_index, _)) = group.get(st.target_in_group) {
                         if let Some(item) = recent_tabs.get(st.src_idx) {
-                            actions.push(UiAction::ReorderRecentTab {
-                                target: item.target.clone(),
-                                to_index: global_to_index,
-                            });
+                            actions.push(
+                                ShellAction::ReorderRecentTab {
+                                    target: item.target.clone(),
+                                    to_index: global_to_index,
+                                }
+                                .into(),
+                            );
                         }
                     }
                 }

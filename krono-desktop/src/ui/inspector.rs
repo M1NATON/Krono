@@ -14,6 +14,12 @@ use eframe::egui::{
 use krono_core::markdown::{count_words, Heading};
 use std::collections::HashSet;
 
+use crate::ui::CanvasAction;
+use crate::ui::CollectionAction;
+use crate::ui::NoteAction;
+use crate::ui::ShellAction;
+use crate::ui::SyncAction;
+
 #[derive(Clone, Debug)]
 pub struct OutgoingLinkInfo {
     pub target: String,
@@ -202,11 +208,11 @@ pub fn render_inspector_drawer(
     if actions.iter().any(|a| {
         matches!(
             a,
-            UiAction::OpenNote(_)
-                | UiAction::OpenOrCreateWikilink(_)
-                | UiAction::OpenCollection(_)
-                | UiAction::OpenCanvas(_)
-                | UiAction::OpenGraphForNode(_)
+            UiAction::Note(NoteAction::OpenNote(_))
+                | UiAction::Note(NoteAction::OpenOrCreateWikilink(_))
+                | UiAction::Collection(CollectionAction::OpenCollection(_))
+                | UiAction::Canvas(CanvasAction::OpenCanvas(_))
+                | UiAction::Shell(ShellAction::OpenGraphForNode(_))
         )
     }) {
         dismiss = true;
@@ -268,7 +274,7 @@ fn render_inspector_contents(
                     && history.loaded_for_path.as_deref() != Some(path)
                     && !history.loading_commits
                 {
-                    actions.push(UiAction::LoadNoteHistory(path.to_string()));
+                    actions.push(SyncAction::LoadNoteHistory(path.to_string()).into());
                 }
             }
         }
@@ -328,11 +334,14 @@ fn render_inspector_contents(
                             );
                         }
                         if resp.clicked() {
-                            actions.push(UiAction::JumpToHeading {
-                                path: None,
-                                line: h.line,
-                                text: h.text.clone(),
-                            });
+                            actions.push(
+                                NoteAction::JumpToHeading {
+                                    path: None,
+                                    line: h.line,
+                                    text: h.text.clone(),
+                                }
+                                .into(),
+                            );
                         }
                     });
                 }
@@ -415,7 +424,7 @@ fn render_inspector_contents(
                         );
                     }
                     if bl_resp.clicked() {
-                        actions.push(UiAction::OpenNote(bl.source_path.clone()));
+                        actions.push(NoteAction::OpenNote(bl.source_path.clone()).into());
                     }
                     ui.add_space(6.0);
                 }
@@ -485,7 +494,7 @@ fn render_inspector_contents(
                         resp
                     };
                     if resp.clicked() {
-                        actions.push(UiAction::OpenOrCreateWikilink(out.target.clone()));
+                        actions.push(NoteAction::OpenOrCreateWikilink(out.target.clone()).into());
                     }
                 }
             }

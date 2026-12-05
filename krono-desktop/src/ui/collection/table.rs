@@ -4,7 +4,7 @@ use crate::ui::components::{hairline_h, icon_button, secondary_button};
 use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::motion::{anim_bool_eased, with_alpha};
 use crate::ui::theme::{font_body, font_medium, font_mono, ThemePalette};
-use crate::ui::{LayoutClass, UiAction};
+use crate::ui::{CollectionAction, LayoutClass, UiAction};
 use eframe::egui::{
     self, pos2, vec2, Align, CornerRadius, CursorIcon, Layout, Margin, Rect, Sense, Stroke, Ui,
 };
@@ -324,7 +324,7 @@ pub(super) fn render_custom_table(
         dirty = true;
     }
     if dirty {
-        actions.push(UiAction::MarkCollectionDirty);
+        actions.push(CollectionAction::MarkCollectionDirty.into());
     }
 }
 
@@ -518,7 +518,7 @@ fn render_mobile_custom_table(
         state.editing_record_id = Some(id);
     }
     if dirty {
-        actions.push(UiAction::MarkCollectionDirty);
+        actions.push(CollectionAction::MarkCollectionDirty.into());
     }
 }
 

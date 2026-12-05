@@ -10,6 +10,8 @@ use crate::ui::UiAction;
 use eframe::egui::{self, vec2, CornerRadius, CursorIcon, Margin, Sense, Stroke, Ui};
 use krono_core::diff::{diff_lines, DiffOp};
 
+use crate::ui::SyncAction;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum InspectorTab {
     #[default]
@@ -43,7 +45,7 @@ pub fn render_history_panel(
         section_heading(ui, p, s.history_commits_title);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if icon_button(ui, p, Icon::RotateCcw, s.history_refresh_tooltip, false).clicked() {
-                actions.push(UiAction::LoadNoteHistory(path.to_string()));
+                actions.push(SyncAction::LoadNoteHistory(path.to_string()).into());
             }
         });
     });
@@ -145,10 +147,13 @@ pub fn render_history_panel(
                     )
                     .on_hover_cursor(CursorIcon::PointingHand);
                 if click_resp.clicked() {
-                    actions.push(UiAction::SelectHistoryVersion {
-                        path: path.to_string(),
-                        sha: commit.sha.clone(),
-                    });
+                    actions.push(
+                        SyncAction::SelectHistoryVersion {
+                            path: path.to_string(),
+                            sha: commit.sha.clone(),
+                        }
+                        .into(),
+                    );
                 }
                 ui.add_space(3.0);
             }
@@ -260,10 +265,13 @@ pub fn render_history_panel(
             .clicked()
             {
                 state.confirm_restore_sha = None;
-                actions.push(UiAction::RestoreHistoryVersion {
-                    path: path.to_string(),
-                    content: hist_content,
-                });
+                actions.push(
+                    SyncAction::RestoreHistoryVersion {
+                        path: path.to_string(),
+                        content: hist_content,
+                    }
+                    .into(),
+                );
             }
             if secondary_button(ui, p, None, s.cancel_btn).clicked() {
                 state.confirm_restore_sha = None;

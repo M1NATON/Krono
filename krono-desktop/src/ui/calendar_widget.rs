@@ -11,6 +11,8 @@ use krono_core::daily::{
 };
 use std::collections::HashSet;
 
+use crate::ui::NoteAction;
+
 #[allow(clippy::too_many_arguments)]
 pub fn render_diary_calendar(
     ctx: &egui::Context,
@@ -107,7 +109,7 @@ pub fn render_diary_calendar(
             title_col,
         );
         if hresp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-            actions.push(UiAction::ToggleCalendar);
+            actions.push(NoteAction::ToggleCalendar.into());
         }
 
         let (trect, tresp) = ui.allocate_exact_size(vec2(today_btn_w, 22.0), Sense::click());
@@ -134,7 +136,7 @@ pub fn render_diary_calendar(
         if tresp.clicked() {
             *view_year = today.year;
             *view_month = today.month;
-            actions.push(UiAction::OpenTodayNote);
+            actions.push(NoteAction::OpenTodayNote.into());
         }
     });
 
@@ -366,7 +368,7 @@ fn render_calendar_frame(
                         }
 
                         if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                            actions.push(UiAction::OpenOrCreateDailyNote(date));
+                            actions.push(NoteAction::OpenOrCreateDailyNote(date).into());
                         }
                     }
                 });

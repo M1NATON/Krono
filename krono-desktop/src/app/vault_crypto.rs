@@ -2,7 +2,7 @@ use super::KronoApp;
 use crate::i18n::Lang;
 use crate::storage::vault::{full_vault_path, purge_vault_file, write_note_bytes_atomic};
 use crate::ui::components::ToastKind;
-use crate::ui::{NavTarget, ViewMode};
+use crate::ui::{CryptoAction, NavTarget, ViewMode};
 use eframe::egui;
 use krono_core::{
     crypto::{decrypt_note_str, DerivedNoteKey},
@@ -541,6 +541,30 @@ impl KronoApp {
                 if let Err(e) = self.encrypt_existing_with_password(&path, pw, true) {
                     self.vault_crypto.modal_error = Some(e);
                 }
+            }
+        }
+    }
+}
+
+impl KronoApp {
+    pub(super) fn handle_crypto_action(&mut self, _ctx: &egui::Context, action: CryptoAction) {
+        match action {
+            CryptoAction::OpenCreateEncryptedNote => {
+                self.open_create_encrypted_modal();
+            }
+            CryptoAction::OpenEncryptCurrentNote => {
+                if let Some(path) = self.selected_path.clone() {
+                    self.open_encrypt_existing_modal(&path);
+                }
+            }
+            CryptoAction::OpenUnlockModal(path) => {
+                self.open_unlock_modal(&path);
+            }
+            CryptoAction::LockVaultNow => {
+                self.lock_vault();
+            }
+            CryptoAction::CopySecretToClipboard(secret) => {
+                self.copy_secret_with_autoclear(secret);
             }
         }
     }

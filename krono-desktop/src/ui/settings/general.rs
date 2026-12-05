@@ -6,6 +6,8 @@ use crate::ui::theme::{font_body, font_medium, ThemePalette};
 use crate::ui::UiAction;
 use eframe::egui::{self, vec2, Align, CornerRadius, Layout, Stroke, Ui};
 
+use crate::ui::ShellAction;
+
 pub(super) fn render_general_tab(
     ui: &mut Ui,
     p: &ThemePalette,
@@ -35,7 +37,7 @@ pub(super) fn render_general_tab(
                     &[(Lang::Ru, None, "Русский"), (Lang::En, None, "English")],
                 ) {
                     cfg.language = chosen;
-                    actions.push(UiAction::ConfigChanged);
+                    actions.push(ShellAction::ConfigChanged.into());
                 }
             },
         );
@@ -61,7 +63,7 @@ pub(super) fn render_general_tab(
                         (StartupMode::RestoreTabs, None, s.settings_startup_restore),
                     ],
                 ) {
-                    actions.push(UiAction::ConfigChanged);
+                    actions.push(ShellAction::ConfigChanged.into());
                 }
             },
         );
@@ -78,7 +80,7 @@ pub(super) fn render_general_tab(
             56.0,
             |ui| {
                 if toggle_switch(ui, p, "sw_auto_save", &mut cfg.auto_save_enabled) {
-                    actions.push(UiAction::ConfigChanged);
+                    actions.push(ShellAction::ConfigChanged.into());
                 }
             },
         );
@@ -95,7 +97,7 @@ pub(super) fn render_general_tab(
             56.0,
             |ui| {
                 if toggle_switch(ui, p, "sw_task_notifications", &mut cfg.task_notifications) {
-                    actions.push(UiAction::ConfigChanged);
+                    actions.push(ShellAction::ConfigChanged.into());
                 }
             },
         );
@@ -134,7 +136,7 @@ pub(super) fn render_general_tab(
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if toggle_switch(ui, p, id, val) {
-                        actions.push(UiAction::ConfigChanged);
+                        actions.push(ShellAction::ConfigChanged.into());
                     }
                 });
             });
@@ -159,7 +161,7 @@ pub(super) fn render_general_tab(
         ui.add_space(10.0);
         setting_row(ui, p, s.settings_sb_show_block, "", 56.0, |ui| {
             if toggle_switch(ui, p, "sw_sb_modules", &mut cfg.show_sidebar_modules) {
-                actions.push(UiAction::ConfigChanged);
+                actions.push(ShellAction::ConfigChanged.into());
             }
         });
         if cfg.show_sidebar_modules {
@@ -168,13 +170,13 @@ pub(super) fn render_general_tab(
             ui.add_space(8.0);
             setting_row(ui, p, s.settings_sb_show_media, "", 56.0, |ui| {
                 if toggle_switch(ui, p, "sw_sb_mod_media", &mut cfg.show_module_media_library) {
-                    actions.push(UiAction::ConfigChanged);
+                    actions.push(ShellAction::ConfigChanged.into());
                 }
             });
             ui.add_space(8.0);
             setting_row(ui, p, s.settings_sb_show_english, "", 56.0, |ui| {
                 if toggle_switch(ui, p, "sw_sb_mod_english", &mut cfg.show_module_english) {
-                    actions.push(UiAction::ConfigChanged);
+                    actions.push(ShellAction::ConfigChanged.into());
                 }
             });
             if cfg.show_module_english {
@@ -208,7 +210,7 @@ pub(super) fn render_general_tab(
                         .corner_radius(CornerRadius::same(6));
                         if ui.add(btn).clicked() {
                             cfg.study_language = (*id).to_string();
-                            actions.push(UiAction::ConfigChanged);
+                            actions.push(ShellAction::ConfigChanged.into());
                         }
                     }
                 });
@@ -223,7 +225,7 @@ pub(super) fn render_general_tab(
                 )
                 .changed()
                 {
-                    actions.push(UiAction::ConfigChanged);
+                    actions.push(ShellAction::ConfigChanged.into());
                 }
             }
         }

@@ -8,7 +8,7 @@ use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::motion::{anim_bool_eased, with_alpha};
 use crate::ui::theme::{font_body, font_medium, font_mono, font_semibold, ThemePalette};
 use crate::ui::viewport_2d::{draw_dot_grid, render_zoom_hud, Viewport2D};
-use crate::ui::{LayoutClass, UiAction};
+use crate::ui::{CanvasAction, CollectionAction, LayoutClass, NoteAction, ShellAction, UiAction};
 use eframe::egui::{
     self, pos2, vec2, Align2, Color32, CornerRadius, CursorIcon, Margin, Pos2, Rect, Sense, Stroke,
     Ui, Vec2,
@@ -615,11 +615,13 @@ fn node_world_radius(degree: usize) -> f32 {
 fn open_action_for_node(path: &str, kind: VaultFileKind) -> UiAction {
     match kind {
         VaultFileKind::Markdown | VaultFileKind::EncryptedMarkdown => {
-            UiAction::OpenNote(path.to_string())
+            NoteAction::OpenNote(path.to_string()).into()
         }
-        VaultFileKind::Board | VaultFileKind::Table => UiAction::OpenCollection(path.to_string()),
-        VaultFileKind::Canvas => UiAction::OpenCanvas(path.to_string()),
-        VaultFileKind::Asset => UiAction::OpenImageLightbox(path.to_string()),
+        VaultFileKind::Board | VaultFileKind::Table => {
+            CollectionAction::OpenCollection(path.to_string()).into()
+        }
+        VaultFileKind::Canvas => CanvasAction::OpenCanvas(path.to_string()).into(),
+        VaultFileKind::Asset => ShellAction::OpenImageLightbox(path.to_string()).into(),
     }
 }
 
@@ -1489,7 +1491,7 @@ pub fn render_local_graph(
         section_heading(ui, p, s.inspector_local_graph);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if icon_button(ui, p, Icon::Maximize, s.local_graph_open_full, false).clicked() {
-                actions.push(UiAction::OpenGraphForNode(data.center_path.clone()));
+                actions.push(ShellAction::OpenGraphForNode(data.center_path.clone()).into());
             }
             for d in [2usize, 1usize] {
                 let active = *depth == d;

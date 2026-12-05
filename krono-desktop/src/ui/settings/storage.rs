@@ -7,10 +7,12 @@ use crate::ui::components::{
 };
 use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::theme::{font_body, font_medium, font_mono, ThemePalette};
-use crate::ui::UiAction;
 use eframe::egui::{
     self, pos2, vec2, Align, CornerRadius, CursorIcon, Layout, Margin, Rect, Sense, Stroke, Ui,
 };
+
+use crate::ui::ShellAction;
+use crate::ui::VaultAction;
 
 fn ru_plural(n: usize, one: &'static str, few: &'static str, many: &'static str) -> &'static str {
     let n100 = n % 100;
@@ -60,10 +62,10 @@ pub(super) fn render_storage_tab(ui: &mut Ui, p: &ThemePalette, sctx: &mut Setti
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
             if secondary_button(ui, p, Some(Icon::ExternalLink), s.settings_open_folder).clicked() {
-                actions.push(UiAction::OpenVaultFolder);
+                actions.push(VaultAction::OpenVaultFolder.into());
             }
             if primary_button(ui, p, None, s.settings_apply_vault, false).clicked() {
-                actions.push(UiAction::ApplyVaultDir(vault_draft.trim().to_string()));
+                actions.push(VaultAction::ApplyVaultDir(vault_draft.trim().to_string()).into());
             }
         });
     });
@@ -95,7 +97,7 @@ pub(super) fn render_storage_tab(ui: &mut Ui, p: &ThemePalette, sctx: &mut Setti
                         (0u32, None, s.settings_autolock_off),
                     ],
                 ) {
-                    actions.push(UiAction::ConfigChanged);
+                    actions.push(ShellAction::ConfigChanged.into());
                 }
             },
         );
@@ -192,7 +194,7 @@ pub(super) fn render_storage_tab(ui: &mut Ui, p: &ThemePalette, sctx: &mut Setti
                 if secondary_button(ui, p, Some(Icon::RotateCcw), s.settings_rebuild_index)
                     .clicked()
                 {
-                    actions.push(UiAction::RebuildIndex);
+                    actions.push(VaultAction::RebuildIndex.into());
                 }
             },
         );
@@ -217,10 +219,10 @@ pub(super) fn render_storage_tab(ui: &mut Ui, p: &ThemePalette, sctx: &mut Setti
                     && primary_button(ui, p, Some(Icon::Trash), s.assets_clean_unused_btn, false)
                         .clicked()
                 {
-                    actions.push(UiAction::DeleteUnusedAssets);
+                    actions.push(VaultAction::DeleteUnusedAssets.into());
                 }
                 if secondary_button(ui, p, Some(Icon::RotateCcw), s.assets_refresh_btn).clicked() {
-                    actions.push(UiAction::RefreshAssetAudit);
+                    actions.push(VaultAction::RefreshAssetAudit.into());
                 }
             });
         });
@@ -311,9 +313,10 @@ pub(super) fn render_storage_tab(ui: &mut Ui, p: &ThemePalette, sctx: &mut Setti
                                         );
                                     }
                                     if tresp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                                        actions.push(UiAction::OpenImageLightbox(
-                                            entry.rel_path.clone(),
-                                        ));
+                                        actions.push(
+                                            ShellAction::OpenImageLightbox(entry.rel_path.clone())
+                                                .into(),
+                                        );
                                     }
 
                                     ui.vertical(|ui| {
@@ -338,9 +341,12 @@ pub(super) fn render_storage_tab(ui: &mut Ui, p: &ThemePalette, sctx: &mut Setti
                                         if icon_button(ui, p, Icon::Trash, s.delete_btn, false)
                                             .clicked()
                                         {
-                                            actions.push(UiAction::DeleteSingleAsset(
-                                                entry.rel_path.clone(),
-                                            ));
+                                            actions.push(
+                                                VaultAction::DeleteSingleAsset(
+                                                    entry.rel_path.clone(),
+                                                )
+                                                .into(),
+                                            );
                                         }
                                         let (bg, fg, lbl) = if orphan {
                                             (

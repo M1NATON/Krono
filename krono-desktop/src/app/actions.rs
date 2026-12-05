@@ -8,7 +8,55 @@ use eframe::egui;
 use krono_core::markdown::{extract_embedded_boards, extract_headings};
 use std::time::Instant;
 
+const PALETTE_CANCELLED_ID: &str = "krono_palette_cancelled";
+
 impl KronoApp {
+    /// Remembers the caret/selection before the palette takes focus.
+    pub(super) fn capture_palette_restore(&mut self, ctx: &egui::Context) {
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique(PALETTE_CANCELLED_ID), false));
+        self.palette_restore = None;
+        if self.view_mode != ViewMode::Editor {
+            return;
+        }
+        let Some(path) = self.selected_path.clone() else {
+            return;
+        };
+        let ed_id = crate::ui::editor_view::editor_pane_id("");
+        let (cursor, range) = crate::ui::editor_view::snapshot_editor_selection(ctx, ed_id);
+        self.palette_restore = Some(super::PaletteRestore {
+            path,
+            cursor,
+            range,
+        });
+    }
+
+    /// Restores the caret only when the palette was dismissed (`Esc`/backdrop) without
+    /// switching notes or jumping to a heading.
+    pub(super) fn finish_palette_close(&mut self, ctx: &egui::Context) {
+        let flag = egui::Id::unique(PALETTE_CANCELLED_ID);
+        let cancelled = ctx.data(|d| d.get_temp::<bool>(flag)).unwrap_or(false);
+        ctx.data_mut(|d| d.remove::<bool>(flag));
+        if !cancelled || crate::ui::command_palette::peek_heading_jump(ctx).is_some() {
+            return;
+        }
+        let Some(restore) = self.palette_restore.take() else {
+            return;
+        };
+        if self.view_mode != ViewMode::Editor
+            || self.selected_path.as_deref() != Some(restore.path.as_str())
+        {
+            return;
+        }
+        let ed_id = crate::ui::editor_view::editor_pane_id("");
+        if let Some(range) = restore.range {
+            ctx.data_mut(|d| d.insert_temp(ed_id.with("pending_restore_range"), range));
+        } else if let Some(cursor) = restore.cursor {
+            ctx.data_mut(|d| d.insert_temp(ed_id.with("pending_restore_cursor"), cursor));
+        }
+        ctx.memory_mut(|m| m.request_focus(ed_id));
+        ctx.request_repaint();
+    }
+
     pub(super) fn handle_actions(&mut self, ctx: &egui::Context, actions: Vec<UiAction>) {
         for act in actions {
             match act {
@@ -158,6 +206,7 @@ impl KronoApp {
                 }
             }
             ShellAction::OpenPalette => {
+                self.capture_palette_restore(ctx);
                 self.palette_open = true;
                 self.palette_query.clear();
                 self.palette_selected = 0;

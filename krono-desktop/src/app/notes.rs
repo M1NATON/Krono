@@ -112,7 +112,8 @@ impl KronoApp {
                         self.dirty = false;
                         self.external_conflict_open_note = false;
                         self.focus_title_next = false;
-                        self.focus_body_next = false;
+                        self.focus_body_next = switched;
+                        self.start_at_top_next = switched;
                         self.last_edit_at = None;
                         self.adding_tag = false;
                         self.new_tag_input.clear();
@@ -1030,6 +1031,8 @@ impl KronoApp {
                     }
                 }
                 self.view_mode = ViewMode::Editor;
+                // A heading jump owns the caret; do not reset it to the top.
+                self.start_at_top_next = false;
                 crate::ui::command_palette::request_heading_jump(ctx, line, text);
                 ctx.request_repaint();
             }

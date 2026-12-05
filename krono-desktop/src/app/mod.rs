@@ -63,6 +63,7 @@ pub(crate) mod english;
 mod export;
 mod frame;
 pub(crate) mod history;
+pub(crate) mod mru;
 mod notes;
 mod shortcuts;
 mod split;
@@ -76,6 +77,14 @@ mod vault_ops;
 enum ImagePickTarget {
     Editor,
     Canvas,
+}
+
+/// Editor caret/selection captured before the command palette opens.
+#[derive(Clone)]
+pub(super) struct PaletteRestore {
+    pub path: String,
+    pub cursor: Option<usize>,
+    pub range: Option<(usize, usize)>,
 }
 
 pub(crate) fn today_local() -> SimpleDate {
@@ -264,6 +273,8 @@ pub struct KronoApp {
     pub(crate) external_conflict_open_note: bool,
     focus_title_next: bool,
     focus_body_next: bool,
+    /// Reset the caret to char 0 and focus the body on the next editor frame.
+    start_at_top_next: bool,
     snippet_draft: SnippetDraftState,
     copied_code_hash: Option<u64>,
     copied_code_at: Option<Instant>,
@@ -276,6 +287,9 @@ pub struct KronoApp {
     pub(crate) nav_cursor: usize,
     nav_suppress_push: bool,
     pub(crate) recent_tabs: Vec<NavTarget>,
+    pub(crate) tab_mru: mru::TabMru,
+    pub(crate) ctrl_tab: Option<mru::CtrlTabState>,
+    pub(super) palette_restore: Option<PaletteRestore>,
     pub(crate) vault_map: VaultMapState,
     pub(crate) asset_audit: Vec<AssetAuditEntry>,
     pub(crate) asset_audit_only_unused: bool,
@@ -535,6 +549,7 @@ impl KronoApp {
             external_conflict_open_note: false,
             focus_title_next: false,
             focus_body_next: false,
+            start_at_top_next: false,
             snippet_draft: SnippetDraftState::default(),
             copied_code_hash: None,
             copied_code_at: None,
@@ -543,6 +558,9 @@ impl KronoApp {
             nav_cursor: 0,
             nav_suppress_push: false,
             recent_tabs: Vec::new(),
+            tab_mru: mru::TabMru::default(),
+            ctrl_tab: None,
+            palette_restore: None,
             vault_map: VaultMapState::default(),
             asset_audit: Vec::new(),
             asset_audit_only_unused: false,
@@ -575,6 +593,7 @@ impl KronoApp {
         match app.config.startup_mode {
             crate::config::StartupMode::EmptyScreen => {
                 app.recent_tabs.clear();
+                app.seed_tab_mru(None);
                 app.enter_empty_state();
             }
             crate::config::StartupMode::RestoreTabs => {
@@ -601,6 +620,8 @@ impl KronoApp {
                     .and_then(vault_ops::nav_target_from_key)
                     .filter(|t| app.recent_tabs.contains(t))
                     .or_else(|| app.recent_tabs.last().cloned());
+                let active_for_seed = active_tgt.clone();
+                app.seed_tab_mru(active_for_seed.as_ref());
                 if let Some(tgt) = active_tgt {
                     app.navigate_to_target(tgt, false);
                 } else {

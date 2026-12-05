@@ -28,7 +28,7 @@ impl KronoApp {
             && !ctx.egui_wants_keyboard_input();
         let mut paste_image_requested = false;
         let mut open_find_in_note = false;
-        let mut tab_delta: Option<isize> = None;
+        let mut tab_press: Option<isize> = None;
         let mut tab_index: Option<usize> = None;
         let mut close_tab = false;
         let mut focus_zone_req: Option<crate::ui::FocusZone> = None;
@@ -243,9 +243,9 @@ impl KronoApp {
             if !modal_open {
                 let alt = i.modifiers.alt;
                 if fires(ShortcutAction::NextTab) {
-                    tab_delta = Some(1);
+                    tab_press = Some(1);
                 } else if fires(ShortcutAction::PrevTab) {
-                    tab_delta = Some(-1);
+                    tab_press = Some(-1);
                 }
                 if fires(ShortcutAction::CloseTab) {
                     close_tab = true;
@@ -289,6 +289,7 @@ impl KronoApp {
                 && self.vault_crypto.modal.is_none()
                 && self.create_subfolder_parent.is_none()
                 && !in_note_find_open
+                && self.ctrl_tab.is_none()
                 && i.key_pressed(egui::Key::Escape)
             {
                 if self.zen_mode {
@@ -315,14 +316,21 @@ impl KronoApp {
             let mut st = ctx
                 .data(|d| d.get_temp::<crate::ui::editor_view::InNoteFindState>(find_id))
                 .unwrap_or_default();
+            if !st.open {
+                let ed_id = crate::ui::editor_view::editor_pane_id(pane_salt);
+                let (cursor, range) = crate::ui::editor_view::snapshot_editor_selection(ctx, ed_id);
+                st.saved_cursor = cursor;
+                st.saved_range = range;
+                st.navigated = false;
+            }
             st.open = true;
             ctx.data_mut(|d| {
                 d.insert_temp(find_id, st);
                 d.remove::<u64>(find_id.with("focus_gate"));
             });
         }
-        if let Some(delta) = tab_delta {
-            if self
+        if let Some(delta) = tab_press {
+            let tab_key = self
                 .config
                 .keybindings
                 .combo_for(ShortcutAction::NextTab)
@@ -333,8 +341,8 @@ impl KronoApp {
                     .keybindings
                     .combo_for(ShortcutAction::PrevTab)
                     .key
-                    == KeyCode::Tab
-            {
+                    == KeyCode::Tab;
+            if tab_key {
                 ctx.input_mut(|i| {
                     i.consume_key(egui::Modifiers::CTRL, egui::Key::Tab);
                     i.consume_key(
@@ -342,8 +350,56 @@ impl KronoApp {
                         egui::Key::Tab,
                     );
                 });
+                self.ctrl_tab_press(ctx, delta);
+            } else {
+                self.switch_tab_relative(delta);
             }
-            self.switch_tab_relative(delta);
+        }
+        if self.ctrl_tab.is_some() {
+            // The overlay owns the keyboard while it is open: these keys are swallowed whatever
+            // modifiers are held, so the editor below cannot move its cursor.
+            let mut step: Option<isize> = None;
+            let mut commit_now = false;
+            let mut cancel_now = false;
+            ctx.input_mut(|i| {
+                let mut kept = Vec::with_capacity(i.events.len());
+                for ev in i.events.drain(..) {
+                    let mut swallow = true;
+                    if let egui::Event::Key { key, pressed, .. } = &ev {
+                        match key {
+                            egui::Key::ArrowDown => {
+                                if *pressed {
+                                    step = Some(1);
+                                }
+                            }
+                            egui::Key::ArrowUp => {
+                                if *pressed {
+                                    step = Some(-1);
+                                }
+                            }
+                            egui::Key::Enter => commit_now = *pressed,
+                            egui::Key::Escape => cancel_now = *pressed,
+                            _ => swallow = false,
+                        }
+                    } else {
+                        swallow = false;
+                    }
+                    if !swallow {
+                        kept.push(ev);
+                    }
+                }
+                i.events = kept;
+            });
+            if cancel_now {
+                self.ctrl_tab_cancel(ctx);
+            } else if commit_now {
+                self.ctrl_tab_commit_selected(ctx, None);
+            } else if let Some(delta) = step {
+                self.ctrl_tab_press(ctx, delta);
+            }
+            if self.ctrl_tab.is_some() && !ctx.input(|i| i.modifiers.ctrl || i.modifiers.command) {
+                self.ctrl_tab_commit();
+            }
         }
         if let Some(idx) = tab_index {
             self.switch_tab_index(idx);

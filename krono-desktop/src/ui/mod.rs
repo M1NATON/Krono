@@ -39,6 +39,7 @@ pub mod motion;
 pub mod scratchpad;
 pub mod settings;
 pub mod sidebar;
+pub mod tab_switcher;
 pub mod table_view;
 pub mod tasks_view;
 pub mod theme;

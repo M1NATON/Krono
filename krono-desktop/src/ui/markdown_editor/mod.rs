@@ -16,6 +16,7 @@ use layout::{append_inline_markdown, detect_bullet_line, detect_heading, detect_
 use std::collections::HashSet;
 
 mod caret;
+mod doc_selection;
 mod layout;
 mod render;
 mod render_chunk;
@@ -25,6 +26,10 @@ mod undo;
 mod unicode;
 
 pub use caret::paint_smooth_caret;
+pub use doc_selection::{
+    clear_doc_selection, doc_selection, hit_char_at, replace_char_span, selection_text,
+    set_doc_selection, spans_segments, DocSelection, SegHit,
+};
 pub use render::render_markdown_editor;
 pub use render_chunk::render_markdown_editor_chunk_ex;
 pub use undo::get_global_cursor_char;
@@ -42,6 +47,7 @@ pub use unicode::handle_unicode_text_shortcuts;
 pub struct ChunkContext {
     pub doc_editor_id: egui::Id,
     pub chunk_char_offset: usize,
+    pub doc_char_len: usize,
     pub is_chunked: bool,
     pub chunk_idx: usize,
     pub chunk_count: usize,

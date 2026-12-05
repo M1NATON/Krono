@@ -14,9 +14,11 @@ use crate::ui::live_table::{
     strip_chunk_separators, BodySegment, LiveTableOutcome,
 };
 use crate::ui::markdown_editor::{
-    get_global_cursor_char, has_doc_undo_history, record_doc_typing, record_doc_undo_checkpoint,
-    render_markdown_editor, render_markdown_editor_chunk_ex, set_global_cursor_char,
-    sync_doc_undo_after_mutation, sync_doc_undo_external, try_doc_undo_redo, ChunkContext,
+    clear_doc_selection, doc_selection, get_global_cursor_char, has_doc_undo_history, hit_char_at,
+    record_doc_typing, record_doc_undo_checkpoint, render_markdown_editor,
+    render_markdown_editor_chunk_ex, replace_char_span, selection_text, set_doc_selection,
+    set_global_cursor_char, spans_segments, sync_doc_undo_after_mutation, sync_doc_undo_external,
+    try_doc_undo_redo, ChunkContext, DocSelection, SegHit,
 };
 use crate::ui::markdown_preview::{
     render_markdown_preview, resolve_embedded_board, EmbeddedNoteData, PreviewAction,
@@ -72,6 +74,11 @@ pub struct InNoteFindState {
     pub query: String,
     pub match_idx: usize,
     pub scroll_pending: bool,
+    /// Caret/selection captured when the bar opened; restored on a plain `Esc`/close.
+    pub saved_cursor: Option<usize>,
+    pub saved_range: Option<(usize, usize)>,
+    /// Set once the user jumped to a match: closing then keeps the match, not the old caret.
+    pub navigated: bool,
     cached_key: (u64, usize, String),
     cached_matches: std::sync::Arc<Vec<(usize, usize)>>,
 }
@@ -82,6 +89,50 @@ pub fn in_note_find_id(pane_salt: &str) -> egui::Id {
     } else {
         egui::Id::unique(("krono_in_note_find", pane_salt))
     }
+}
+
+/// Editor widget id for a pane. The find bar, shortcuts and the autofocus path must address
+/// exactly the same `TextEdit`, so the id lives in one function.
+pub fn editor_pane_id(pane_salt: &str) -> egui::Id {
+    if pane_salt.is_empty() {
+        egui::Id::unique("krono_md_editor_main")
+    } else {
+        egui::Id::unique("krono_md_editor_right_main")
+    }
+}
+
+/// Caret and selected range (char offsets) of an editor pane, across its chunks.
+pub fn snapshot_editor_selection(
+    ctx: &egui::Context,
+    ed_id: egui::Id,
+) -> (Option<usize>, Option<(usize, usize)>) {
+    let cursor = get_global_cursor_char(ctx, ed_id);
+    let ids = ctx
+        .data(|d| d.get_temp::<Vec<egui::Id>>(ed_id.with("active_chunk_ids")))
+        .unwrap_or_default();
+    let offsets = ctx
+        .data(|d| d.get_temp::<Vec<usize>>(ed_id.with("chunk_offsets")))
+        .unwrap_or_default();
+    for (idx, id) in ids.iter().enumerate() {
+        let st = egui::TextEdit::load_state(ctx, *id).unwrap_or_default();
+        if let Some(r) = st.cursor.char_range() {
+            let a = r.primary.index.0;
+            let b = r.secondary.index.0;
+            if a != b {
+                let off = offsets.get(idx).copied().unwrap_or(0);
+                return (cursor, Some((off + a.min(b), off + a.max(b))));
+            }
+        }
+    }
+    let st = egui::TextEdit::load_state(ctx, ed_id).unwrap_or_default();
+    if let Some(r) = st.cursor.char_range() {
+        let a = r.primary.index.0;
+        let b = r.secondary.index.0;
+        if a != b {
+            return (cursor, Some((a.min(b), a.max(b))));
+        }
+    }
+    (cursor, None)
 }
 
 pub fn is_any_in_note_find_open(ctx: &egui::Context) -> bool {
@@ -516,7 +567,6 @@ fn render_in_note_find_bar(
     body: &str,
     rel_path: &str,
     pane_salt: &str,
-    ed_id: egui::Id,
     anchor_rect: Rect,
 ) {
     let find_id = in_note_find_id(pane_salt);
@@ -533,6 +583,9 @@ fn render_in_note_find_bar(
         st.scroll_pending = false;
         st.cached_key = Default::default();
         st.cached_matches = Default::default();
+        st.saved_cursor = None;
+        st.saved_range = None;
+        st.navigated = false;
     }
 
     let is_ru = matches!(lang, Lang::Ru);
@@ -629,6 +682,7 @@ fn render_in_note_find_bar(
                                     (st.match_idx + 1) % matches.len()
                                 };
                                 st.scroll_pending = true;
+                                st.navigated = true;
                             }
                         }
 
@@ -665,6 +719,7 @@ fn render_in_note_find_bar(
                             {
                                 st.match_idx = (st.match_idx + 1) % matches.len();
                                 st.scroll_pending = true;
+                                st.navigated = true;
                             }
                             if icon_button(
                                 ui,
@@ -682,6 +737,7 @@ fn render_in_note_find_bar(
                             {
                                 st.match_idx = (st.match_idx + matches.len() - 1) % matches.len();
                                 st.scroll_pending = true;
+                                st.navigated = true;
                             }
 
                             let (div_r, _) =
@@ -730,13 +786,179 @@ fn render_in_note_find_bar(
     if close_bar {
         st.open = false;
         st.scroll_pending = false;
-        if let Some(&(s_c, e_c)) = matches.get(st.match_idx) {
+        let ed_id = editor_pane_id(pane_salt);
+        if st.navigated {
+            if let Some(&(s_c, e_c)) = matches.get(st.match_idx) {
+                ui.ctx()
+                    .data_mut(|d| d.insert_temp(ed_id.with("pending_restore_range"), (s_c, e_c)));
+            }
+        } else if let Some(range) = st.saved_range {
             ui.ctx()
-                .data_mut(|d| d.insert_temp(ed_id.with("pending_restore_range"), (s_c, e_c)));
+                .data_mut(|d| d.insert_temp(ed_id.with("pending_restore_range"), range));
+        } else if let Some(caret) = st.saved_cursor {
+            ui.ctx()
+                .data_mut(|d| d.insert_temp(ed_id.with("pending_restore_cursor"), caret));
         }
+        st.saved_range = None;
+        st.saved_cursor = None;
+        st.navigated = false;
         ui.memory_mut(|m| m.request_focus(ed_id));
     }
     ui.ctx().data_mut(|d| d.insert_temp(find_id, st));
+}
+
+fn push_block_hit(ui: &Ui, hits_id: egui::Id, char_start: usize, char_end: usize, top: f32) {
+    let bottom = ui.min_rect().bottom();
+    if bottom <= top + 1.0 || char_start >= char_end {
+        return;
+    }
+    let rect = Rect::from_min_max(
+        pos2(ui.max_rect().left(), top),
+        pos2(ui.max_rect().right(), bottom),
+    );
+    ui.data_mut(|d| {
+        let mut hits = d.get_temp::<Vec<SegHit>>(hits_id).unwrap_or_default();
+        hits.push(SegHit::Block {
+            char_start,
+            char_end,
+            rect,
+        });
+        d.insert_temp(hits_id, hits);
+    });
+}
+
+/// Clipboard and editing keys while a doc-wide selection covers text plus live blocks.
+/// Runs before chunk rendering so the focused `TextEdit` never sees these events.
+fn handle_doc_selection_events(
+    ui: &mut Ui,
+    body: &mut String,
+    ed_id: egui::Id,
+    cur_before: usize,
+    actions: &mut Vec<UiAction>,
+) {
+    // `Ctrl+A` owns the whole-note selection; do not fight it here.
+    if ui
+        .data(|d| d.get_temp::<bool>(ed_id.with("doc_select_all")))
+        .unwrap_or(false)
+    {
+        return;
+    }
+    let Some(sel) = doc_selection(ui.ctx(), ed_id) else {
+        return;
+    };
+    let total = body.chars().count();
+    let (a, b) = sel.clamped(total).range();
+    if a >= b {
+        clear_doc_selection(ui.ctx(), ed_id);
+        return;
+    }
+    let focused = {
+        let active = ui
+            .data(|d| d.get_temp::<Vec<egui::Id>>(ed_id.with("active_chunk_ids")))
+            .unwrap_or_default();
+        ui.ctx()
+            .memory(|m| m.focused())
+            .is_none_or(|fid| fid == ed_id || active.contains(&fid))
+    };
+    if !focused || ui.input(|i| i.pointer.any_down()) {
+        return;
+    }
+
+    let mut copy = false;
+    let mut cut = false;
+    let mut delete = false;
+    let mut replace: Option<String> = None;
+    let mut caret_moved = false;
+    let mut undo_redo_pressed = false;
+    ui.input_mut(|i| {
+        let mut kept = Vec::with_capacity(i.events.len());
+        for ev in i.events.drain(..) {
+            if matches!(
+                &ev,
+                egui::Event::Key {
+                    key,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } if (modifiers.ctrl || modifiers.command)
+                    && matches!(key, egui::Key::Z | egui::Key::Y)
+            ) {
+                undo_redo_pressed = true;
+                kept.push(ev);
+                continue;
+            }
+            let caret_nav = matches!(
+                &ev,
+                egui::Event::Key {
+                    key,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } if !modifiers.shift
+                    && matches!(
+                        key,
+                        egui::Key::ArrowLeft
+                            | egui::Key::ArrowRight
+                            | egui::Key::ArrowUp
+                            | egui::Key::ArrowDown
+                            | egui::Key::Home
+                            | egui::Key::End
+                    )
+            );
+            if caret_nav {
+                caret_moved = true;
+                kept.push(ev);
+                continue;
+            }
+            match ev {
+                egui::Event::Copy => copy = true,
+                egui::Event::Cut => cut = true,
+                egui::Event::Paste(t) => replace.get_or_insert_with(String::new).push_str(&t),
+                egui::Event::Text(t) => replace.get_or_insert_with(String::new).push_str(&t),
+                egui::Event::Key {
+                    key,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } if !modifiers.ctrl
+                    && !modifiers.command
+                    && !modifiers.alt
+                    && matches!(key, egui::Key::Backspace | egui::Key::Delete) =>
+                {
+                    delete = true;
+                }
+                other => kept.push(other),
+            }
+        }
+        i.events = kept;
+    });
+
+    if caret_moved || undo_redo_pressed {
+        clear_doc_selection(ui.ctx(), ed_id);
+        if undo_redo_pressed {
+            return;
+        }
+    }
+    if copy || cut {
+        ui.ctx().copy_text(selection_text(body, a, b));
+    }
+    if !(cut || delete || replace.is_some()) {
+        return;
+    }
+
+    let prev_body = body.clone();
+    record_doc_undo_checkpoint(ui.ctx(), ed_id, &prev_body, cur_before);
+    let replacement = replace.as_deref().unwrap_or("");
+    let Some(new_caret) = replace_char_span(body, a, b, replacement) else {
+        clear_doc_selection(ui.ctx(), ed_id);
+        return;
+    };
+    sync_doc_undo_after_mutation(ui.ctx(), ed_id, body, new_caret);
+    set_global_cursor_char(ui.ctx(), ed_id, new_caret);
+    clear_doc_selection(ui.ctx(), ed_id);
+    ui.data_mut(|d| d.insert_temp(ed_id.with("pending_restore_cursor"), new_caret));
+    actions.push(ShellAction::MarkDirty.into());
+    ui.ctx().request_repaint();
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -783,17 +1005,6 @@ pub fn render_editor_view(
         editor_mode
     };
 
-    let find_ed_id = if effective_mode == EditorMode::Split {
-        if prefs.pane_salt.is_empty() {
-            egui::Id::unique("krono_md_editor_split")
-        } else {
-            egui::Id::unique("krono_md_editor_right_split")
-        }
-    } else if prefs.pane_salt.is_empty() {
-        egui::Id::unique("krono_md_editor_main")
-    } else {
-        egui::Id::unique("krono_md_editor_right_main")
-    };
     let pane_anchor = ui.available_rect_before_wrap();
     render_in_note_find_bar(
         ui,
@@ -802,7 +1013,6 @@ pub fn render_editor_view(
         doc.body,
         rel_path,
         prefs.pane_salt,
-        find_ed_id,
         pane_anchor,
     );
 
@@ -962,7 +1172,7 @@ pub fn render_editor_view(
                 scroll_out.content_size.y,
                 scroll_out.inner_rect.height(),
                 pending_scroll_id,
-                find_ed_id.with("minimap_lines_cache"),
+                editor_pane_id(prefs.pane_salt).with("minimap_lines_cache"),
                 prefs.pane_salt,
             );
         }
@@ -1066,6 +1276,28 @@ pub fn render_editor_view(
                                 .unwrap_or_else(|| doc.body.chars().count());
                             sync_doc_undo_external(ui.ctx(), ed_id, doc.body, cur_global_before);
 
+                            // A doc-wide selection spans chunk widgets, so it never survives a
+                            // note switch and owns the clipboard keys while it is active.
+                            let doc_sel_path_id = ed_id.with("doc_selection_path");
+                            if ui
+                                .data(|d| d.get_temp::<String>(doc_sel_path_id))
+                                .as_deref()
+                                != Some(rel_path)
+                            {
+                                clear_doc_selection(ui.ctx(), ed_id);
+                                ui.data_mut(|d| {
+                                    d.remove::<Vec<SegHit>>(ed_id.with("seg_hits"));
+                                    d.insert_temp(doc_sel_path_id, rel_path.to_string());
+                                });
+                            }
+                            handle_doc_selection_events(
+                                ui,
+                                &mut *doc.body,
+                                ed_id,
+                                cur_global_before,
+                                &mut actions,
+                            );
+
                             let active_chunks_id = ed_id.with("active_chunk_ids");
                             let restore_cursor_id = ed_id.with("pending_restore_cursor");
                             let restore_range_id = ed_id.with("pending_restore_range");
@@ -1162,6 +1394,7 @@ pub fn render_editor_view(
                                 .iter()
                                 .any(|seg| !matches!(seg, BodySegment::Text { .. }));
                             if !has_live_blocks {
+                                clear_doc_selection(ui.ctx(), ed_id);
                                 if let Some((rs, re)) =
                                     ui.data(|d| d.get_temp::<(usize, usize)>(restore_range_id))
                                 {
@@ -1234,6 +1467,11 @@ pub fn render_editor_view(
                                     cur_global_before,
                                 );
                                 let mut chunk_ids_this_frame = Vec::with_capacity(total_text_chunks);
+                                let mut chunk_offsets_this_frame =
+                                    Vec::with_capacity(total_text_chunks);
+                                let hits_id = ed_id.with("seg_hits");
+                                let total_chars = doc.body.chars().count();
+                                ui.data_mut(|d| d.remove::<Vec<SegHit>>(hits_id));
                                 let pending_restore = ui.data(|d| d.get_temp::<usize>(restore_cursor_id));
                                 let pending_range =
                                     ui.data(|d| d.get_temp::<(usize, usize)>(restore_range_id));
@@ -1379,6 +1617,7 @@ pub fn render_editor_view(
                                                 text_chunk_idx + 1 == total_text_chunks;
                                             let chunk_ed_id = ed_id.with(("live_chunk", text_chunk_idx));
                                             chunk_ids_this_frame.push(chunk_ed_id);
+                                            chunk_offsets_this_frame.push(chunk_char_offset);
                                             if let Some((rs, re)) = pending_range {
                                                 let in_range = rs >= chunk_char_offset
                                                     && (rs <= chunk_char_offset + editable_chars
@@ -1474,6 +1713,7 @@ pub fn render_editor_view(
                                                 Some(ChunkContext {
                                                     doc_editor_id: ed_id,
                                                     chunk_char_offset,
+                                                    doc_char_len: total_chars,
                                                     is_chunked: true,
                                                     chunk_idx: text_chunk_idx,
                                                     chunk_count: total_text_chunks,
@@ -1512,6 +1752,7 @@ pub fn render_editor_view(
                                                 caret_byte + 2 >= start && caret_byte <= end + 2;
                                             let mut table_owned = table.clone();
                                             ui.add_space(4.0);
+                                            let hit_top = ui.cursor().top();
                                             let tbl_id = ed_id.with(("live_table", rel_path, table_idx));
                                             match render_live_table(
                                                 ui,
@@ -1553,6 +1794,16 @@ pub fn render_editor_view(
                                                 )
                                                 | None => {}
                                             }
+                                            push_block_hit(
+                                                ui,
+                                                hits_id,
+                                                seg_char_starts.get(seg_idx).copied().unwrap_or(0),
+                                                seg_char_starts
+                                                    .get(seg_idx + 1)
+                                                    .copied()
+                                                    .unwrap_or(total_chars),
+                                                hit_top,
+                                            );
                                             ui.add_space(8.0);
                                             table_idx += 1;
                                         }
@@ -1568,6 +1819,7 @@ pub fn render_editor_view(
                                             let caret_inside =
                                                 caret_byte + 2 >= start && caret_byte <= end + 2;
                                             ui.add_space(4.0);
+                                            let hit_top = ui.cursor().top();
                                             let img_id = ed_id.with(("live_image", rel_path, image_idx));
                                             let (img_outcome, open_lb) = render_live_image(
                                                 ui,
@@ -1614,6 +1866,16 @@ pub fn render_editor_view(
                                                 )
                                                 | None => {}
                                             }
+                                            push_block_hit(
+                                                ui,
+                                                hits_id,
+                                                seg_char_starts.get(seg_idx).copied().unwrap_or(0),
+                                                seg_char_starts
+                                                    .get(seg_idx + 1)
+                                                    .copied()
+                                                    .unwrap_or(total_chars),
+                                                hit_top,
+                                            );
                                             ui.add_space(8.0);
                                             image_idx += 1;
                                         }
@@ -1629,7 +1891,91 @@ pub fn render_editor_view(
                                         tint,
                                     );
                                 }
-                                ui.data_mut(|d| d.insert_temp(active_chunks_id, chunk_ids_this_frame));
+                                ui.data_mut(|d| {
+                                    d.insert_temp(active_chunks_id, chunk_ids_this_frame);
+                                    d.insert_temp(
+                                        ed_id.with("chunk_offsets"),
+                                        chunk_offsets_this_frame,
+                                    );
+                                });
+
+                                // A drag that leaves the anchor chunk (or crosses an image)
+                                // becomes a doc-wide selection; single chunks keep native egui.
+                                let hits = ui
+                                    .data(|d| d.get_temp::<Vec<SegHit>>(hits_id))
+                                    .unwrap_or_default();
+                                let drag_anchor_id = ed_id.with("doc_drag_anchor");
+                                let pointer = ui.input(|i| i.pointer.interact_pos());
+                                let primary_down = ui.input(|i| i.pointer.primary_down());
+                                let primary_pressed = ui.input(|i| i.pointer.primary_pressed());
+                                if primary_pressed && !ui.input(|i| i.modifiers.shift) {
+                                    clear_doc_selection(ui.ctx(), ed_id);
+                                }
+                                if primary_pressed {
+                                    if let Some(c) = pointer.and_then(|p| hit_char_at(&hits, p)) {
+                                        ui.data_mut(|d| d.insert_temp(drag_anchor_id, c));
+                                    }
+                                }
+                                let drag_anchor = ui.data(|d| d.get_temp::<usize>(drag_anchor_id));
+                                if primary_down {
+                                    if let (Some(anchor), Some(head)) = (
+                                        drag_anchor,
+                                        pointer.and_then(|p| hit_char_at(&hits, p)),
+                                    ) {
+                                        if anchor != head && spans_segments(&hits, anchor, head) {
+                                            set_doc_selection(
+                                                ui.ctx(),
+                                                ed_id,
+                                                DocSelection::new(anchor, head),
+                                            );
+                                            if let Some(fid) = hits.iter().find_map(|h| match h {
+                                                SegHit::Text {
+                                                    char_start,
+                                                    char_end,
+                                                    editor_id,
+                                                    ..
+                                                } if head >= *char_start && head <= *char_end =>
+                                                {
+                                                    Some(*editor_id)
+                                                }
+                                                _ => None,
+                                            }) {
+                                                ui.memory_mut(|m| m.request_focus(fid));
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    ui.data_mut(|d| d.remove::<usize>(drag_anchor_id));
+                                }
+                                if let Some(dsel) = doc_selection(ui.ctx(), ed_id) {
+                                    for hit in &hits {
+                                        if let SegHit::Block {
+                                            char_start,
+                                            char_end,
+                                            rect,
+                                        } = hit
+                                        {
+                                            if dsel.covers(*char_start, *char_end) {
+                                                ui.painter().rect_filled(
+                                                    *rect,
+                                                    egui::CornerRadius::same(4),
+                                                    crate::ui::motion::with_alpha(p.accent, 0.16),
+                                                );
+                                                ui.painter().rect_stroke(
+                                                    *rect,
+                                                    egui::CornerRadius::same(4),
+                                                    egui::Stroke::new(
+                                                        1.4_f32,
+                                                        crate::ui::motion::with_alpha(
+                                                            p.accent, 0.75,
+                                                        ),
+                                                    ),
+                                                    egui::StrokeKind::Inside,
+                                                );
+                                            }
+                                        }
+                                    }
+                                }
                                 if let Some((start, end, is_image)) = pending_table_delete {
                                     let prev_body = doc.body.clone();
                                     record_doc_undo_checkpoint(
@@ -1778,7 +2124,7 @@ pub fn render_editor_view(
             scroll_out.content_size.y,
             scroll_out.inner_rect.height(),
             pending_scroll_id,
-            find_ed_id.with("minimap_lines_cache"),
+            editor_pane_id(prefs.pane_salt).with("minimap_lines_cache"),
             prefs.pane_salt,
         );
     }

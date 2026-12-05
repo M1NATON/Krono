@@ -98,6 +98,31 @@ impl KronoApp {
         set
     }
 
+    /// Loads a note into the floating window; the body is cached for later previews.
+    pub(super) fn open_floating_note(&mut self, rel_path: &str) {
+        match read_note(&self.config.vault_dir, rel_path) {
+            Ok((doc, _, _)) => {
+                self.floating_note.open(
+                    rel_path.to_string(),
+                    doc.frontmatter.title.clone(),
+                    doc.body,
+                );
+            }
+            Err(e) => self.push_toast(e, ToastKind::Error),
+        }
+    }
+
+    /// Body of the floating note from live editor state when that file is already open.
+    pub(super) fn floating_live_body(&self, path: &str) -> Option<String> {
+        if self.selected_path.as_deref() == Some(path) {
+            return Some(self.current_doc.body.clone());
+        }
+        match &self.split.right {
+            Some(super::split::SplitContent::Note(n)) if n.path == path => Some(n.doc.body.clone()),
+            _ => None,
+        }
+    }
+
     pub(crate) fn open_note(&mut self, rel_path: &str) {
         self.flush_unsaved_documents();
         let switched = self.selected_path.as_deref() != Some(rel_path);
@@ -899,6 +924,9 @@ impl KronoApp {
 impl KronoApp {
     pub(super) fn handle_note_action(&mut self, ctx: &egui::Context, action: NoteAction) {
         match action {
+            NoteAction::OpenFloatingNote(path) => {
+                self.open_floating_note(&path);
+            }
             NoteAction::OpenNote(path) => {
                 if self.split.right.as_ref().and_then(|r| r.path()) == Some(path.as_str()) {
                     self.close_split();

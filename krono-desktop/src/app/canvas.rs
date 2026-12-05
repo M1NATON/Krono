@@ -24,6 +24,7 @@ impl KronoApp {
                 self.active_canvas.dirty = false;
                 self.active_canvas.last_edit_at = None;
                 self.active_canvas.reset_transient();
+                self.active_canvas.queue_scroll_restore();
                 self.expand_parents(rel_path);
                 if self.view_mode != ViewMode::Canvas {
                     self.view_anim_at = Some(Instant::now());

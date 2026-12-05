@@ -665,6 +665,7 @@ pub fn render_canvas_view(
 
     // 4. Content nodes (TextNode, FileNode, LinkNode)
     let mut open_external_target: Option<String> = None;
+    let mut open_floating_target: Option<String> = None;
     let mut complete_connection_to: Option<(String, CanvasSide)> = None;
     let mut port_drag_started: Option<(String, CanvasSide)> = None;
     let mut pointer_over_selected_card = false;
@@ -941,59 +942,90 @@ pub fn render_canvas_view(
                                 child.set_clip_rect(strict_clip);
                                 let scroll_h = content_rect.height().max(24.0);
                                 let scroll_w = content_rect.width().max(32.0);
-                                egui::ScrollArea::vertical()
+                                let allow_restore = state.pending_scroll_restore.remove(&node.id);
+                                let mut scroll_area = egui::ScrollArea::vertical()
                                     .id_salt(("canvas_md_scroll", &node.id))
                                     .scroll(egui::Vec2b::new(
                                         card_scroll_active,
                                         card_scroll_active,
                                     ))
-                                    .max_height(scroll_h)
-                                    .show(&mut child, |ui| {
-                                        ui.set_width(scroll_w);
-                                        ui.set_max_width(scroll_w);
-                                        if let Some(pv_act) = render_markdown_preview(
-                                            ui,
-                                            p,
-                                            lang,
-                                            md_ctx.today,
-                                            &note_data.body,
-                                            (13.5 * zoom).clamp(7.5, 18.0),
-                                            md_ctx.heading_serif,
-                                            md_ctx.resolved_titles,
-                                            md_ctx.copied_code_hash,
-                                            vault_dir,
-                                            image_cache,
-                                            md_ctx.embedded_boards,
-                                            md_ctx.available_boards,
-                                            md_ctx.embedded_notes,
-                                            Some(&note_data.path),
-                                        ) {
-                                            if selected {
-                                                match pv_act {
-                                                    PreviewAction::NavigateWikilink(target) => {
-                                                        actions.push(
-                                                            NoteAction::OpenOrCreateWikilink(
-                                                                target,
-                                                            )
+                                    .max_height(scroll_h);
+                                if allow_restore {
+                                    scroll_area = scroll_area.vertical_scroll_offset(node.scroll_y);
+                                }
+                                let scroll_out = scroll_area.show(&mut child, |ui| {
+                                    ui.set_width(scroll_w);
+                                    ui.set_max_width(scroll_w);
+                                    if let Some(pv_act) = render_markdown_preview(
+                                        ui,
+                                        p,
+                                        lang,
+                                        md_ctx.today,
+                                        &note_data.body,
+                                        (13.5 * zoom).clamp(7.5, 18.0),
+                                        md_ctx.heading_serif,
+                                        md_ctx.resolved_titles,
+                                        md_ctx.copied_code_hash,
+                                        vault_dir,
+                                        image_cache,
+                                        md_ctx.embedded_boards,
+                                        md_ctx.available_boards,
+                                        md_ctx.embedded_notes,
+                                        Some(&note_data.path),
+                                    ) {
+                                        if selected {
+                                            match pv_act {
+                                                PreviewAction::NavigateWikilink(target) => {
+                                                    actions.push(
+                                                        NoteAction::OpenOrCreateWikilink(target)
                                                             .into(),
-                                                        );
-                                                    }
-                                                    PreviewAction::CopyCode(code) => {
-                                                        actions.push(
-                                                            ShellAction::CopyText(code).into(),
-                                                        );
-                                                    }
-                                                    PreviewAction::OpenImage(path) => {
-                                                        actions.push(
-                                                            ShellAction::OpenImageLightbox(path)
-                                                                .into(),
-                                                        );
-                                                    }
-                                                    _ => {}
+                                                    );
                                                 }
+                                                PreviewAction::CopyCode(code) => {
+                                                    actions
+                                                        .push(ShellAction::CopyText(code).into());
+                                                }
+                                                PreviewAction::OpenImage(path) => {
+                                                    actions.push(
+                                                        ShellAction::OpenImageLightbox(path).into(),
+                                                    );
+                                                }
+                                                _ => {}
                                             }
                                         }
-                                    });
+                                    }
+                                });
+                                // Only a scrolled (selected) card owns its offset; otherwise an
+                                // idle card would report 0 and wipe the saved position.
+                                if card_scroll_active || allow_restore {
+                                    let new_scroll = scroll_out.state.clamped_offset().y;
+                                    if (new_scroll - node.scroll_y).abs() > 1.0 {
+                                        if let Some(n) = state.doc.nodes.get_mut(ci) {
+                                            n.scroll_y = new_scroll;
+                                        }
+                                        // Scrolling is an edit: it rides the canvas debounced autosave.
+                                        if !allow_restore {
+                                            dirty = true;
+                                        }
+                                    }
+                                }
+                                if (is_hovered || selected) && zoom >= 0.48 {
+                                    let open_r = Rect::from_center_size(
+                                        pos2(inner.right() - 8.0, inner.top() + 8.0),
+                                        vec2(18.0, 18.0),
+                                    );
+                                    card_painter.rect_filled(
+                                        open_r,
+                                        CornerRadius::same(4),
+                                        with_alpha(p.bg_elevated, 0.85),
+                                    );
+                                    draw_icon(
+                                        &card_painter,
+                                        open_r.shrink(3.0),
+                                        Icon::Maximize,
+                                        p.accent_text,
+                                    );
+                                }
                             }
                         } else {
                             let resolved_title = notes
@@ -1305,6 +1337,12 @@ pub fn render_canvas_view(
                         }
                         hit_any = true;
                         break;
+                    } else if is_md_file && zoom >= 0.48 && open_r.contains(mp) {
+                        if let Some(fp) = &node.file {
+                            open_floating_target = Some(fp.clone());
+                        }
+                        hit_any = true;
+                        break;
                     } else if resize_r.contains(mp) {
                         state.select_single_node(node.id.clone());
                         state.editing_node_id = None;
@@ -1598,6 +1636,10 @@ pub fn render_canvas_view(
                 }
             }
         }
+    }
+
+    if let Some(path) = open_floating_target {
+        actions.push(NoteAction::OpenFloatingNote(path).into());
     }
 
     if let Some(target_path) = open_external_target {

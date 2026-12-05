@@ -75,6 +75,8 @@ pub struct CanvasEditorState {
     pub search_open: bool,
     pub search_query: String,
     pub focus_edge_label_next: bool,
+    /// Note ids whose saved `scroll_y` must be applied on the next frame only.
+    pub pending_scroll_restore: HashSet<String>,
 }
 
 impl Default for CanvasEditorState {
@@ -118,6 +120,7 @@ impl Default for CanvasEditorState {
             search_open: false,
             search_query: String::new(),
             focus_edge_label_next: false,
+            pending_scroll_restore: HashSet::new(),
         }
     }
 }
@@ -153,6 +156,18 @@ impl CanvasEditorState {
         self.search_open = false;
         self.search_query.clear();
         self.focus_edge_label_next = false;
+        self.pending_scroll_restore.clear();
+    }
+
+    /// Queues a one-shot scroll restore for note cards that were scrolled before.
+    pub fn queue_scroll_restore(&mut self) {
+        self.pending_scroll_restore = self
+            .doc
+            .nodes
+            .iter()
+            .filter(|n| n.scroll_y.abs() > 0.5)
+            .map(|n| n.id.clone())
+            .collect();
     }
 
     pub fn push_undo(&mut self) {
@@ -539,6 +554,7 @@ mod tests {
             y,
             width,
             height,
+            scroll_y: 0.0,
             color: None,
             text: Some(id.into()),
             file: None,

@@ -467,7 +467,7 @@ impl KronoApp {
         let split_active = !self.zen_mode
             && !layout.is_mobile()
             && self.split.right.is_some()
-            && matches!(self.view_mode, ViewMode::Editor | ViewMode::Collection);
+            && super::split::split_capable(self.view_mode);
         let is_empty_state = !split_active
             && match self.view_mode {
                 ViewMode::Editor => {
@@ -1383,6 +1383,49 @@ impl KronoApp {
         }
         if self.scratchpad.draft_dirty && !self.scratchpad.open {
             self.persist_scratchpad_draft();
+        }
+
+        // 6c2. Floating note window (above any view, read-only preview)
+        if self.floating_note.is_open() {
+            let path = self.floating_note.path.clone().unwrap_or_default();
+            let body = self
+                .floating_live_body(&path)
+                .unwrap_or_else(|| self.floating_note.cached_body.clone());
+            let floating_notes = self.collect_embedded_notes_for_body(&body);
+            let md = crate::ui::floating_note::FloatingPreviewCtx {
+                today,
+                heading_serif: self.config.heading_serif,
+                resolved_titles: &self.resolved_titles,
+                copied_code_hash: self.copied_code_hash,
+                vault_dir: &self.config.vault_dir,
+                image_cache: &mut self.image_cache,
+                embedded_boards: &self.embedded_boards,
+                available_boards: &available_boards,
+                embedded_notes: &floating_notes,
+            };
+            if let Some(action) = crate::ui::floating_note::render_floating_note(
+                ctx,
+                &palette,
+                lang,
+                &mut self.floating_note,
+                &body,
+                md,
+            ) {
+                match action {
+                    crate::ui::floating_note::FloatingNoteAction::Close => {
+                        self.floating_note.close();
+                    }
+                    crate::ui::floating_note::FloatingNoteAction::OpenInMain(path) => {
+                        self.floating_note.close();
+                        self.handle_note_action(ctx, crate::ui::NoteAction::OpenNote(path));
+                    }
+                    crate::ui::floating_note::FloatingNoteAction::Navigate(target) => {
+                        if let Some(path) = self.find_note_by_wikilink(&target) {
+                            self.open_floating_note(&path);
+                        }
+                    }
+                }
+            }
         }
 
         // 6d. Stage 5.1 Bulk Modals (Global Replace & Tag Rename)

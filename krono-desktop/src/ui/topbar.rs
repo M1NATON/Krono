@@ -379,8 +379,10 @@ pub fn render_topbar(
                             actions.push(ShellAction::ToggleZenMode.into());
                         }
                     }
-                    if matches!(view_mode, ViewMode::Editor | ViewMode::Collection)
-                        && icon_button(ui, p, Icon::Split, s.action_toggle_split, false).clicked()
+                    if matches!(
+                        view_mode,
+                        ViewMode::Editor | ViewMode::Collection | ViewMode::Canvas
+                    ) && icon_button(ui, p, Icon::Split, s.action_toggle_split, false).clicked()
                     {
                         actions.push(ShellAction::ToggleSplitRight.into());
                     }

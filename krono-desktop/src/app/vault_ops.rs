@@ -1,4 +1,5 @@
 use super::{
+    mru::{CtrlTabState, TabSwitchEntry},
     split::{SplitContent, SplitPane},
     KronoApp,
 };
@@ -264,6 +265,7 @@ impl KronoApp {
 
     pub(super) fn close_tab_and_update_view(&mut self, target: &NavTarget) {
         self.recent_tabs.retain(|t| t != target);
+        self.tab_mru.retain(|t| t != target);
 
         if let Some(split_right) = &self.split.right {
             let matches_split = match (target, split_right) {
@@ -368,6 +370,146 @@ impl KronoApp {
         }
     }
 
+    pub(super) fn active_nav_target(&self) -> Option<NavTarget> {
+        match self.view_mode {
+            ViewMode::Editor => self.selected_path.clone().map(NavTarget::Note),
+            ViewMode::Collection => self
+                .active_collection
+                .path
+                .clone()
+                .map(NavTarget::Collection),
+            ViewMode::Canvas => self.active_canvas.path.clone().map(NavTarget::Canvas),
+            _ => None,
+        }
+    }
+
+    fn tab_switch_entries(&self) -> Vec<TabSwitchEntry> {
+        let mut out = Vec::new();
+        for target in self.tab_mru.merged_with(&self.recent_tabs) {
+            match &target {
+                NavTarget::Note(p) => {
+                    let title = self
+                        .notes
+                        .iter()
+                        .find(|n| &n.path == p)
+                        .map(|n| n.title.clone())
+                        .filter(|s| !s.trim().is_empty())
+                        .unwrap_or_else(|| vault_file_stem(p).to_string());
+                    out.push(TabSwitchEntry {
+                        target: target.clone(),
+                        title,
+                        kind: VaultFileKind::Markdown,
+                    });
+                }
+                NavTarget::Collection(p) => {
+                    let meta = self.collections.iter().find(|c| &c.path == p);
+                    let title = meta
+                        .map(|c| c.title.clone())
+                        .filter(|s| !s.trim().is_empty())
+                        .unwrap_or_else(|| vault_file_stem(p).to_string());
+                    let kind = meta
+                        .map(|c| c.kind)
+                        .or_else(|| VaultFileKind::from_path(p))
+                        .unwrap_or(VaultFileKind::Board);
+                    out.push(TabSwitchEntry {
+                        target: target.clone(),
+                        title,
+                        kind,
+                    });
+                }
+                NavTarget::Canvas(p) => out.push(TabSwitchEntry {
+                    target: target.clone(),
+                    title: vault_file_stem(p).to_string(),
+                    kind: VaultFileKind::Canvas,
+                }),
+                NavTarget::View(_) => {}
+            }
+        }
+        out
+    }
+
+    /// Rebuilds the MRU from the tab bar (startup, session restore, vault switch).
+    pub(super) fn seed_tab_mru(&mut self, active: Option<&NavTarget>) {
+        self.tab_mru.seed(&self.recent_tabs, active);
+    }
+
+    /// First `Ctrl+Tab`: switch right away (fast tap) and freeze the MRU list for cycling.
+    pub(super) fn ctrl_tab_press(&mut self, ctx: &egui::Context, delta: isize) {
+        if self.ctrl_tab.is_some() {
+            let mut target = None;
+            if let Some(st) = self.ctrl_tab.as_mut() {
+                st.second_press = true;
+                let len = st.entries.len();
+                if len >= 2 {
+                    st.selected = (st.selected as isize + delta).rem_euclid(len as isize) as usize;
+                    target = Some(st.entries[st.selected].target.clone());
+                }
+            }
+            if let Some(target) = target {
+                self.navigate_to_target(target, false);
+                ctx.request_repaint();
+            }
+            return;
+        }
+        let entries = self.tab_switch_entries();
+        if entries.len() < 2 {
+            self.switch_tab_relative(delta);
+            return;
+        }
+        let current = self.active_nav_target();
+        // From a non-tab view the first Tab lands on the most recent tab.
+        let cur_idx = current
+            .as_ref()
+            .and_then(|c| entries.iter().position(|e| &e.target == c))
+            .map(|i| i as isize)
+            .unwrap_or(if delta > 0 { -1 } else { 0 });
+        let selected = (cur_idx + delta).rem_euclid(entries.len() as isize) as usize;
+        let target = entries[selected].target.clone();
+        self.ctrl_tab = Some(CtrlTabState {
+            original: current,
+            entries,
+            selected,
+            opened_at: Instant::now(),
+            second_press: false,
+        });
+        self.navigate_to_target(target, false);
+        ctx.request_repaint();
+    }
+
+    /// `Ctrl` released: the already-applied target becomes the most recent entry.
+    pub(super) fn ctrl_tab_commit(&mut self) {
+        self.ctrl_tab = None;
+        if let Some(current) = self.active_nav_target() {
+            self.tab_mru.touch(&current);
+        }
+    }
+
+    /// Commits the chosen row (`Enter` or click) even while `Ctrl` is still held.
+    pub(super) fn ctrl_tab_commit_selected(&mut self, ctx: &egui::Context, idx: Option<usize>) {
+        let Some(st) = self.ctrl_tab.as_mut() else {
+            return;
+        };
+        let Some(entry) = st.entries.get(idx.unwrap_or(st.selected)).cloned() else {
+            return;
+        };
+        self.ctrl_tab = None;
+        if self.active_nav_target().as_ref() != Some(&entry.target) {
+            self.navigate_to_target(entry.target.clone(), false);
+        }
+        self.tab_mru.touch(&entry.target);
+        ctx.request_repaint();
+    }
+
+    pub(super) fn ctrl_tab_cancel(&mut self, ctx: &egui::Context) {
+        let Some(st) = self.ctrl_tab.take() else {
+            return;
+        };
+        if let Some(original) = st.original {
+            self.navigate_to_target(original, false);
+            ctx.request_repaint();
+        }
+    }
+
     pub(super) fn close_active_tab(&mut self) {
         if let Some(idx) = self.active_tab_index() {
             let target = self.recent_tabs[idx].clone();
@@ -459,6 +601,11 @@ impl KronoApp {
     }
 
     pub(super) fn record_nav(&mut self, target: NavTarget) {
+        // Every successful open goes through here, so the MRU cannot drift from the tab bar.
+        // Cycling with the Ctrl+Tab overlay must not reorder its frozen snapshot.
+        if self.ctrl_tab.is_none() {
+            self.tab_mru.touch(&target);
+        }
         if matches!(
             target,
             NavTarget::Note(_) | NavTarget::Collection(_) | NavTarget::Canvas(_)
@@ -1132,6 +1279,8 @@ impl KronoApp {
         if let Some(first) = self.notes.first().map(|n| n.path.clone()) {
             self.open_note(&first);
         }
+        let active = self.active_nav_target();
+        self.seed_tab_mru(active.as_ref());
         if recovered {
             let s = strings(self.config.language);
             self.push_toast(s.toast_index_recovered, ToastKind::Info);

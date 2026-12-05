@@ -150,6 +150,9 @@ pub fn render_command_palette(
 
     if *open && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
         *open = false;
+        ctx.data_mut(|d| {
+            d.insert_temp(egui::Id::unique("krono_palette_cancelled"), true);
+        });
         return (false, actions);
     }
 
@@ -167,6 +170,9 @@ pub fn render_command_palette(
             );
             if resp.clicked() {
                 *open = false;
+                ctx.data_mut(|d| {
+                    d.insert_temp(egui::Id::unique("krono_palette_cancelled"), true);
+                });
             }
         });
 

@@ -1,4 +1,5 @@
 use super::caret::paint_smooth_caret;
+use super::doc_selection::{doc_selection, set_doc_selection, DocSelection, SegHit};
 use super::layout::{editor_palette_hash, fast_text_hash, word_galley_rects};
 use super::render::{draw_wavy_underline, DeferredToolbarCmd, InlineFmt};
 use super::selection::{
@@ -693,12 +694,40 @@ pub fn render_markdown_editor_chunk_ex(
                 .data(|d| d.get_temp::<(bool, bool)>(editor_id.with("chunk_edges")))
                 .unwrap_or((false, false));
             let nav_req_id = doc_editor_id.with("chunk_nav_req");
+            let chunk_chars = body.chars().count();
+            let caret_local = raw_state_selection_range(ui, editor_id, body).1;
             let mut move_dir: i8 = 0;
+            let mut extend_dir: i8 = 0;
             ui.input_mut(|i| {
                 let no_mods = !i.modifiers.ctrl
                     && !i.modifiers.command
                     && !i.modifiers.alt
                     && !i.modifiers.shift;
+                // Shift+Arrow at a chunk edge grows a doc-wide selection instead of stopping
+                // dead at the boundary (the next char may be inside an image).
+                if !i.modifiers.ctrl && !i.modifiers.command && i.modifiers.shift {
+                    if at_top
+                        && caret_local == 0
+                        && i.consume_key(egui::Modifiers::SHIFT, egui::Key::ArrowUp)
+                    {
+                        extend_dir = -1;
+                    } else if at_bot
+                        && caret_local == chunk_chars
+                        && i.consume_key(egui::Modifiers::SHIFT, egui::Key::ArrowDown)
+                    {
+                        extend_dir = 1;
+                    } else if caret_local == 0
+                        && cctx.chunk_idx > 0
+                        && i.consume_key(egui::Modifiers::SHIFT, egui::Key::ArrowLeft)
+                    {
+                        extend_dir = -1;
+                    } else if caret_local == chunk_chars
+                        && cctx.chunk_idx + 1 < cctx.chunk_count
+                        && i.consume_key(egui::Modifiers::SHIFT, egui::Key::ArrowRight)
+                    {
+                        extend_dir = 1;
+                    }
+                }
                 if no_mods {
                     if at_top
                         && cctx.chunk_idx > 0
@@ -717,6 +746,26 @@ pub fn render_markdown_editor_chunk_ex(
                 ui.data_mut(|d| d.insert_temp(nav_req_id, (cctx.chunk_idx - 1, true)));
             } else if move_dir > 0 {
                 ui.data_mut(|d| d.insert_temp(nav_req_id, (cctx.chunk_idx + 1, false)));
+            }
+            if extend_dir != 0 {
+                let caret_global = chunk_char_offset + caret_local;
+                let total = cctx.doc_char_len.max(caret_global);
+                let prev = doc_selection(ui.ctx(), doc_editor_id)
+                    .unwrap_or(DocSelection::new(caret_global, caret_global));
+                let anchor = if prev.is_empty() {
+                    caret_global
+                } else {
+                    prev.anchor
+                };
+                let new_head =
+                    (prev.head as isize + extend_dir as isize).clamp(0, total as isize) as usize;
+                set_doc_selection(ui.ctx(), doc_editor_id, DocSelection::new(anchor, new_head));
+                let mut st = egui::TextEdit::load_state(ui.ctx(), editor_id).unwrap_or_default();
+                st.cursor.set_char_range(Some(egui::text::CCursorRange::one(
+                    egui::text::CCursor::new(caret_local),
+                )));
+                st.store(ui.ctx(), editor_id);
+                ui.ctx().request_repaint();
             }
         }
     }
@@ -878,6 +927,23 @@ pub fn render_markdown_editor_chunk_ex(
     }
 
     paint_smooth_caret(ui, p, editor_id, &output);
+
+    if is_chunked {
+        let hits_id = doc_editor_id.with("seg_hits");
+        let hit = SegHit::Text {
+            char_start: chunk_char_offset,
+            char_end: chunk_char_offset + body.chars().count(),
+            rect: output.response.rect,
+            editor_id,
+            galley: output.galley.clone(),
+            galley_pos: output.galley_pos,
+        };
+        ui.data_mut(|d| {
+            let mut hits = d.get_temp::<Vec<SegHit>>(hits_id).unwrap_or_default();
+            hits.push(hit);
+            d.insert_temp(hits_id, hits);
+        });
+    }
 
     let (sel_a_ctx, sel_b_ctx) = output
         .state
@@ -1199,6 +1265,27 @@ pub fn render_markdown_editor_chunk_ex(
                     ui.scroll_to_rect(first_r.expand2(vec2(16.0, 48.0)), None);
                 }
                 crate::ui::editor_view::clear_in_note_find_scroll(ui.ctx(), prefs.pane_salt);
+            }
+        }
+    }
+
+    if let Some(dsel) = doc_selection(ui.ctx(), doc_editor_id) {
+        let (sel_a, sel_b) = dsel.range();
+        let chunk_chars = body.chars().count();
+        let chunk_end = chunk_char_offset + chunk_chars;
+        if sel_b > chunk_char_offset && sel_a < chunk_end {
+            let ls = sel_a.saturating_sub(chunk_char_offset);
+            let le = sel_b.saturating_sub(chunk_char_offset).min(chunk_chars);
+            if ls < le {
+                let sel_clip = ui.clip_rect().intersect(output.response.rect);
+                let sel_painter = ui.painter().with_clip_rect(sel_clip);
+                for r in word_galley_rects(&output.galley, output.galley_pos, ls, le) {
+                    sel_painter.rect_filled(
+                        r.expand2(vec2(1.5, 0.5)),
+                        CornerRadius::same(3),
+                        with_alpha(p.accent, 0.20),
+                    );
+                }
             }
         }
     }

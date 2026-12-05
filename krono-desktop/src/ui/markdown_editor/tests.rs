@@ -354,3 +354,53 @@ fn doc_undo_restores_deleted_last_table() {
     assert!(restored.is_some());
     assert_eq!(body, original);
 }
+
+#[test]
+fn snapshot_reports_doc_caret_and_range() {
+    use super::undo::set_global_cursor_char;
+    let ctx = egui::Context::default();
+    let ed_id = egui::Id::unique("test_find_snapshot_range");
+    let mut st = egui::TextEdit::load_state(&ctx, ed_id).unwrap_or_default();
+    st.cursor.set_char_range(Some(egui::text::CCursorRange::two(
+        egui::text::CCursor::new(2),
+        egui::text::CCursor::new(7),
+    )));
+    st.store(&ctx, ed_id);
+    set_global_cursor_char(&ctx, ed_id, 7);
+
+    let (cursor, range) = crate::ui::editor_view::snapshot_editor_selection(&ctx, ed_id);
+    assert_eq!(cursor, Some(7));
+    assert_eq!(range, Some((2, 7)), "Ctrl+F must restore the selection too");
+}
+
+#[test]
+fn snapshot_maps_selection_through_chunk_offsets() {
+    use super::undo::set_global_cursor_char;
+    let ctx = egui::Context::default();
+    let ed_id = egui::Id::unique("test_find_snapshot_chunks");
+    let first = ed_id.with(("live_chunk", 0));
+    let second = ed_id.with(("live_chunk", 1));
+    let mut st0 = egui::TextEdit::load_state(&ctx, first).unwrap_or_default();
+    st0.cursor
+        .set_char_range(Some(egui::text::CCursorRange::one(
+            egui::text::CCursor::new(3),
+        )));
+    st0.store(&ctx, first);
+    // Second chunk starts at doc char 12; selecting chars 1..4 there is 13..16 in the doc.
+    let mut st1 = egui::TextEdit::load_state(&ctx, second).unwrap_or_default();
+    st1.cursor
+        .set_char_range(Some(egui::text::CCursorRange::two(
+            egui::text::CCursor::new(1),
+            egui::text::CCursor::new(4),
+        )));
+    st1.store(&ctx, second);
+    ctx.data_mut(|d| {
+        d.insert_temp(ed_id.with("active_chunk_ids"), vec![first, second]);
+        d.insert_temp(ed_id.with("chunk_offsets"), vec![0usize, 12usize]);
+    });
+    set_global_cursor_char(&ctx, ed_id, 16);
+
+    let (cursor, range) = crate::ui::editor_view::snapshot_editor_selection(&ctx, ed_id);
+    assert_eq!(cursor, Some(16));
+    assert_eq!(range, Some((13, 16)));
+}

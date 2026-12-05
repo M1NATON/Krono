@@ -363,6 +363,10 @@ pub struct Strings {
     pub palette_hint_open: &'static str,
     pub palette_hint_close: &'static str,
 
+    pub tabs_title: &'static str,
+    pub tabs_hint: &'static str,
+    pub kind_collection: &'static str,
+
     pub rename_dialog_title: &'static str,
     pub rename_dialog_label: &'static str,
     pub delete_dialog_title: &'static str,
@@ -1114,6 +1118,10 @@ pub static RU: Strings = Strings {
     palette_hint_open: "открыть",
     palette_hint_close: "закрыть",
 
+    tabs_title: "Вкладки",
+    tabs_hint: "Tab / ↑↓ — выбор · Enter — открыть · Esc — отмена",
+    kind_collection: "Коллекция",
+
     rename_dialog_title: "Переименовать заметку",
     rename_dialog_label: "Новое название:",
     delete_dialog_title: "Удалить заметку?",
@@ -1857,6 +1865,10 @@ pub static EN: Strings = Strings {
     palette_hint_nav: "navigate",
     palette_hint_open: "open",
     palette_hint_close: "close",
+
+    tabs_title: "Tabs",
+    tabs_hint: "Tab / ↑↓ — select · Enter — open · Esc — cancel",
+    kind_collection: "Collection",
 
     rename_dialog_title: "Rename Note",
     rename_dialog_label: "New title:",

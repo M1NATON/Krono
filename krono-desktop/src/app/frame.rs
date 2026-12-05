@@ -640,6 +640,14 @@ impl KronoApp {
                                 modified: self.current_modified,
                                 external_conflict: self.external_conflict_open_note,
                             };
+                            if self.start_at_top_next {
+                                self.start_at_top_next = false;
+                                self.focus_body_next = true;
+                                let ed_id = crate::ui::editor_view::editor_pane_id(prefs.pane_salt);
+                                ctx.data_mut(|d| {
+                                    d.insert_temp(ed_id.with("pending_restore_cursor"), 0usize)
+                                });
+                            }
                             actions.extend(render_editor_view(
                                 ui,
                                 &palette,
@@ -1260,6 +1268,7 @@ impl KronoApp {
         }
 
         // 5. Command Palette Modal
+        let palette_was_open = self.palette_open;
         let palette_data = crate::ui::command_palette::PaletteData {
             hits: &self.palette_hits,
             all_tags: &self.tag_counts,
@@ -1283,6 +1292,20 @@ impl KronoApp {
             self.refresh_palette_hits();
         }
         actions.extend(pal_actions);
+        if palette_was_open && !self.palette_open {
+            self.finish_palette_close(ctx);
+        }
+        let ctrl_tab_action = self.ctrl_tab.as_ref().and_then(|ctrl_tab| {
+            crate::ui::tab_switcher::render_tab_switcher(
+                ctx,
+                &palette,
+                self.config.language,
+                ctrl_tab,
+            )
+        });
+        if let Some(crate::ui::tab_switcher::TabSwitcherAction::Commit(idx)) = ctrl_tab_action {
+            self.ctrl_tab_commit_selected(ctx, Some(idx));
+        }
 
         // 6. Action Dialogs (Create Modal, Rename & Delete)
         let folders_for_modal = if self.create_modal.open {

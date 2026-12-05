@@ -12,7 +12,7 @@ use std::{
     collections::{BTreeSet, HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
-    time::Duration,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 const BLOB_CONCURRENCY: usize = 4;
@@ -143,13 +143,140 @@ struct GhErrBody {
 enum PendingDiskOp {
     Write {
         rel_path: String,
-        bytes: Vec<u8>,
+        blob: StagedBlob,
+        /// `None` means: compute the Git blob SHA of the bytes actually written.
         committed_sha: Option<String>,
         check_local_race: bool,
     },
     SoftDelete {
         rel_path: String,
     },
+}
+
+enum PushPayload {
+    /// Re-read from the vault immediately before upload; a SHA mismatch aborts the sync.
+    Local {
+        expected_sha: String,
+        is_binary: bool,
+    },
+    /// Immutable bytes already staged on disk (conflict backup or redirected pull).
+    Staged(StagedBlob),
+}
+
+struct PushItem {
+    rel_path: String,
+    payload: PushPayload,
+}
+
+/// Immutable blob snapshot staged on disk inside `.krono/sync_staging/`.
+#[derive(Clone, Debug)]
+struct StagedBlob {
+    path: PathBuf,
+    is_binary: bool,
+}
+
+impl StagedBlob {
+    fn read(&self) -> Result<Vec<u8>, String> {
+        let raw = fs::read(&self.path)
+            .map_err(|e| format!("read staged blob '{}': {e}", self.path.display()))?;
+        Ok(normalize_blob(raw, self.is_binary))
+    }
+}
+
+/// RAII staging directory: removed on drop whether the sync succeeded, failed or bailed out early.
+struct SyncStaging {
+    dir: PathBuf,
+}
+
+impl SyncStaging {
+    fn create(vault_dir: &Path) -> Result<Self, String> {
+        let root = vault_dir.join(".krono").join("sync_staging");
+        fs::create_dir_all(&root).map_err(|e| format!("create sync staging root: {e}"))?;
+        // Best-effort cleanup of directories orphaned by a crash/SIGKILL (Drop never ran).
+        if let Ok(entries) = fs::read_dir(&root) {
+            for entry in entries.flatten() {
+                let _ = fs::remove_dir_all(entry.path());
+            }
+        }
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir = root.join(format!("{}_{}", std::process::id(), nanos));
+        fs::create_dir_all(&dir).map_err(|e| format!("create sync staging dir: {e}"))?;
+        Ok(Self { dir })
+    }
+
+    fn blob_path(&self, sha: &str) -> PathBuf {
+        self.dir.join(format!("{sha}.blob"))
+    }
+
+    fn stage_bytes(&self, name: String, bytes: &[u8]) -> Result<PathBuf, String> {
+        let path = self.dir.join(name);
+        fs::write(&path, bytes).map_err(|e| format!("stage blob '{}': {e}", path.display()))?;
+        Ok(path)
+    }
+}
+
+impl Drop for SyncStaging {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// LF normalizes text kinds and keeps asset bytes untouched, matching the scan/pull contract.
+fn normalize_blob(raw: Vec<u8>, is_binary: bool) -> Vec<u8> {
+    if is_binary {
+        raw
+    } else {
+        normalize_lf_bytes(&raw)
+    }
+}
+
+fn local_changed_error(rel_path: &str, lang: Lang) -> String {
+    match lang {
+        Lang::Ru => format!(
+            "Файл '{rel_path}' изменился на диске во время синхронизации. Синхронизация отменена, повторите её."
+        ),
+        Lang::En => {
+            format!("'{rel_path}' changed on disk during sync. Sync was cancelled; please retry.")
+        }
+    }
+}
+
+/// Reads a local file right before upload and re-checks it against the SHA captured by the scan.
+fn read_local_blob_for_push(
+    vault_dir: &Path,
+    rel_path: &str,
+    is_binary: bool,
+    expected_sha: &str,
+    lang: Lang,
+) -> Result<Vec<u8>, String> {
+    let full = crate::storage::vault::full_vault_path(vault_dir, rel_path)?;
+    let raw = match fs::read(&full) {
+        Ok(raw) => raw,
+        Err(e) => return Err(format!("{} ({e})", local_changed_error(rel_path, lang))),
+    };
+    let bytes = normalize_blob(raw, is_binary);
+    if git_blob_sha1(&bytes) != expected_sha {
+        return Err(local_changed_error(rel_path, lang));
+    }
+    Ok(bytes)
+}
+
+/// Copies the current local file into staging, returning the snapshot and its Git blob SHA.
+fn stage_local_file(
+    vault_dir: &Path,
+    staging: &SyncStaging,
+    rel_path: &str,
+) -> Result<(StagedBlob, String), String> {
+    let is_binary = VaultFileKind::from_path(rel_path).is_some_and(VaultFileKind::is_binary);
+    let full = crate::storage::vault::full_vault_path(vault_dir, rel_path)?;
+    let raw = fs::read(&full).map_err(|e| format!("read '{rel_path}': {e}"))?;
+    let bytes = normalize_blob(raw, is_binary);
+    let sha = git_blob_sha1(&bytes);
+    let path = staging.stage_bytes(format!("local-{sha}.blob"), &bytes)?;
+    Ok((StagedBlob { path, is_binary }, sha))
 }
 
 pub(crate) fn sync_checkpoint_path(vault_dir: &Path) -> PathBuf {
@@ -217,10 +344,17 @@ fn apply_pending_disk_ops_with_checkpoint(
         match op {
             PendingDiskOp::Write {
                 rel_path,
-                bytes,
+                blob,
                 committed_sha,
                 check_local_race,
             } => {
+                let bytes = match blob.read() {
+                    Ok(bytes) => bytes,
+                    Err(e) => {
+                        let _ = write_sync_checkpoint(vault_dir, committed_base);
+                        return Err(e);
+                    }
+                };
                 if check_local_race {
                     let expected = snapshot_local_hashes.get(&rel_path).cloned();
                     let current = current_disk_blob_sha(vault_dir, &rel_path);
@@ -238,9 +372,8 @@ fn apply_pending_disk_ops_with_checkpoint(
                     let _ = write_sync_checkpoint(vault_dir, committed_base);
                     return Err(e);
                 }
-                if let Some(sha) = committed_sha {
-                    committed_base.insert(rel_path, sha);
-                }
+                let committed_sha = committed_sha.unwrap_or_else(|| git_blob_sha1(&bytes));
+                committed_base.insert(rel_path, committed_sha);
             }
             PendingDiskOp::SoftDelete { rel_path } => {
                 let expected = snapshot_local_hashes.get(&rel_path).cloned();
@@ -412,19 +545,13 @@ pub fn sync_with_github(
     let agent = build_agent();
     let api_base = format!("https://api.github.com/repos/{owner}/{repo}");
 
-    // 1. Collect all local vault files (normalized LF for text; raw bytes for binary assets)
-    let mut local_bytes: HashMap<String, Vec<u8>> = HashMap::new();
+    // 1. Collect local vault file hashes (normalized LF for text; raw bytes for binary assets).
+    // Each file is read, hashed and released one at a time so the whole vault never sits in RAM.
     let mut local_hashes: HashMap<String, String> = HashMap::new();
     for info in list_vault_files(vault_dir) {
         if let Ok(raw) = fs::read(&info.full_path) {
-            let prepared = if info.kind.is_binary() {
-                raw
-            } else {
-                normalize_lf_bytes(&raw)
-            };
-            let sha = git_blob_sha1(&prepared);
-            local_hashes.insert(info.rel_path.clone(), sha);
-            local_bytes.insert(info.rel_path, prepared);
+            let prepared = normalize_blob(raw, info.kind.is_binary());
+            local_hashes.insert(info.rel_path.clone(), git_blob_sha1(&prepared));
         }
     }
 
@@ -446,16 +573,25 @@ pub fn sync_with_github(
                     .into_json()
                     .map_err(|e| e.to_string())?;
 
-                let (boot_path, boot_bytes) = if let Some((p, b)) = local_bytes.iter().next() {
-                    (p.clone(), b.clone())
-                } else {
-                    let starter =
-                        b"---\ntitle: Welcome\nstatus: Todo\ntags: krono\n---\n\n# Krono Vault\n"
-                            .to_vec();
-                    let _ = write_note_bytes_atomic(vault_dir, "welcome.md", &starter);
-                    local_hashes.insert("welcome.md".into(), git_blob_sha1(&starter));
-                    local_bytes.insert("welcome.md".into(), starter.clone());
-                    ("welcome.md".to_string(), starter)
+                let (boot_path, boot_bytes) = match local_hashes.keys().next().cloned() {
+                    Some(path) => {
+                        let full = crate::storage::vault::full_vault_path(vault_dir, &path)?;
+                        let raw = fs::read(&full)
+                            .map_err(|e| format!("read '{path}' for bootstrap: {e}"))?;
+                        let is_binary =
+                            VaultFileKind::from_path(&path).is_some_and(VaultFileKind::is_binary);
+                        let bytes = normalize_blob(raw, is_binary);
+                        local_hashes.insert(path.clone(), git_blob_sha1(&bytes));
+                        (path, bytes)
+                    }
+                    None => {
+                        let starter =
+                            b"---\ntitle: Welcome\nstatus: Todo\ntags: krono\n---\n\n# Krono Vault\n"
+                                .to_vec();
+                        let _ = write_note_bytes_atomic(vault_dir, "welcome.md", &starter);
+                        local_hashes.insert("welcome.md".into(), git_blob_sha1(&starter));
+                        ("welcome.md".to_string(), starter)
+                    }
                 };
 
                 let encoded_boot = encode_url_path(&boot_path);
@@ -531,7 +667,8 @@ pub fn sync_with_github(
             HashMap::new()
         };
 
-        // 5. Download remote blobs IN MEMORY first (parallel across up to 4 threads)
+        // 5. Download remote blobs to the staging directory (parallel across up to 4 threads)
+        let staging = SyncStaging::create(vault_dir)?;
         let mut needed_shas = BTreeSet::new();
         for op in &plan.ops {
             if let SyncOp::Pull { remote_sha, .. } | SyncOp::Conflict { remote_sha, .. } = op {
@@ -544,43 +681,53 @@ pub fn sync_with_github(
             &needed_shas.into_iter().collect::<Vec<_>>(),
             token,
             lang,
+            &staging,
         )?;
 
         // Prepare buffered disk operations + remote push/delete queues
         let mut pulled = 0usize;
         let mut deleted_local = 0usize;
         let mut conflicts = Vec::new();
-        let mut push_queue: Vec<(String, Vec<u8>)> = Vec::new();
+        let mut push_queue: Vec<PushItem> = Vec::new();
         let mut delete_remote_queue: Vec<String> = Vec::new();
         let mut pending_disk: Vec<PendingDiskOp> = Vec::new();
 
         for op in plan.ops {
             match op {
                 SyncOp::Push(path) => {
-                    if let Some(bytes) = local_bytes.get(&path) {
-                        push_queue.push((path, bytes.clone()));
+                    if let Some(expected_sha) = local_hashes.get(&path) {
+                        let is_binary =
+                            VaultFileKind::from_path(&path).is_some_and(VaultFileKind::is_binary);
+                        push_queue.push(PushItem {
+                            rel_path: path,
+                            payload: PushPayload::Local {
+                                expected_sha: expected_sha.clone(),
+                                is_binary,
+                            },
+                        });
                     }
                 }
                 SyncOp::Pull { path, remote_sha } => {
-                    let raw = downloaded
+                    let staged_path = downloaded
                         .get(&remote_sha)
                         .ok_or_else(|| format!("missing downloaded blob {remote_sha}"))?;
                     let is_bin =
                         VaultFileKind::from_path(&path).is_some_and(VaultFileKind::is_binary);
-                    let bytes = if is_bin {
-                        raw.clone()
-                    } else {
-                        normalize_lf_bytes(raw)
+                    let blob = StagedBlob {
+                        path: staged_path.clone(),
+                        is_binary: is_bin,
                     };
                     if let Some(safe_conflict) = case_redirects.get(&path) {
-                        let sha = git_blob_sha1(&bytes);
                         pending_disk.push(PendingDiskOp::Write {
                             rel_path: safe_conflict.clone(),
-                            bytes: bytes.clone(),
-                            committed_sha: Some(sha),
+                            blob: blob.clone(),
+                            committed_sha: None,
                             check_local_race: false,
                         });
-                        push_queue.push((safe_conflict.clone(), bytes));
+                        push_queue.push(PushItem {
+                            rel_path: safe_conflict.clone(),
+                            payload: PushPayload::Staged(blob),
+                        });
                         conflicts.push(safe_conflict.clone());
                     } else {
                         if let Some(prev_sha) = base_hashes.get(&path) {
@@ -588,7 +735,7 @@ pub fn sync_with_github(
                         }
                         pending_disk.push(PendingDiskOp::Write {
                             rel_path: path.clone(),
-                            bytes,
+                            blob,
                             committed_sha: Some(remote_sha),
                             check_local_race: true,
                         });
@@ -596,34 +743,33 @@ pub fn sync_with_github(
                     }
                 }
                 SyncOp::Conflict { path, remote_sha } => {
-                    if let Some(local_data) = local_bytes.get(&path) {
-                        let backup = conflict_path(&path, &conflict_ts);
-                        let sha = git_blob_sha1(local_data);
-                        pending_disk.push(PendingDiskOp::Write {
-                            rel_path: backup.clone(),
-                            bytes: local_data.clone(),
-                            committed_sha: Some(sha),
-                            check_local_race: false,
-                        });
-                        push_queue.push((backup.clone(), local_data.clone()));
-                        conflicts.push(backup);
-                    }
-                    let raw = downloaded
+                    let (local_blob, local_sha) = stage_local_file(vault_dir, &staging, &path)?;
+                    let backup = conflict_path(&path, &conflict_ts);
+                    pending_disk.push(PendingDiskOp::Write {
+                        rel_path: backup.clone(),
+                        blob: local_blob.clone(),
+                        committed_sha: Some(local_sha),
+                        check_local_race: false,
+                    });
+                    push_queue.push(PushItem {
+                        rel_path: backup.clone(),
+                        payload: PushPayload::Staged(local_blob),
+                    });
+                    conflicts.push(backup);
+                    let staged_path = downloaded
                         .get(&remote_sha)
                         .ok_or_else(|| format!("missing downloaded blob {remote_sha}"))?;
                     let is_bin =
                         VaultFileKind::from_path(&path).is_some_and(VaultFileKind::is_binary);
-                    let remote_bytes = if is_bin {
-                        raw.clone()
-                    } else {
-                        normalize_lf_bytes(raw)
-                    };
                     if let Some(prev_sha) = base_hashes.get(&path) {
                         committed_base.insert(path.clone(), prev_sha.clone());
                     }
                     pending_disk.push(PendingDiskOp::Write {
                         rel_path: path.clone(),
-                        bytes: remote_bytes,
+                        blob: StagedBlob {
+                            path: staged_path.clone(),
+                            is_binary: is_bin,
+                        },
                         committed_sha: Some(remote_sha),
                         check_local_race: true,
                     });
@@ -649,7 +795,8 @@ pub fn sync_with_github(
         let mut did_remote_commit = false;
 
         if !push_queue.is_empty() || !delete_remote_queue.is_empty() {
-            let created_blobs = upload_blobs_parallel(&agent, &api_base, &push_queue, token, lang)?;
+            let created_blobs =
+                upload_blobs_parallel(&agent, &api_base, vault_dir, &push_queue, token, lang)?;
             pushed = created_blobs.len();
 
             let mut tree_entries: Vec<GhTreeUpdateEntry<'_>> = Vec::new();
@@ -755,13 +902,14 @@ fn fetch_blobs_parallel(
     shas: &[String],
     token: &str,
     lang: Lang,
-) -> Result<HashMap<String, Vec<u8>>, String> {
+    staging: &SyncStaging,
+) -> Result<HashMap<String, PathBuf>, String> {
     if shas.is_empty() {
         return Ok(HashMap::new());
     }
     let workers = BLOB_CONCURRENCY.min(shas.len());
     let chunk_sz = shas.len().div_ceil(workers);
-    type BlobChunkResult = Result<Vec<(String, Vec<u8>)>, String>;
+    type BlobChunkResult = Result<Vec<(String, PathBuf)>, String>;
     let results: Vec<BlobChunkResult> = std::thread::scope(|scope| {
         let mut handles = Vec::new();
         for chunk in shas.chunks(chunk_sz) {
@@ -769,7 +917,10 @@ fn fetch_blobs_parallel(
                 let mut local = Vec::with_capacity(chunk.len());
                 for sha in chunk {
                     let bytes = fetch_blob(agent, api_base, sha, token, lang)?;
-                    local.push((sha.clone(), bytes));
+                    let path = staging.blob_path(sha);
+                    fs::write(&path, &bytes)
+                        .map_err(|e| format!("stage downloaded blob {sha}: {e}"))?;
+                    local.push((sha.clone(), path));
                 }
                 Ok::<_, String>(local)
             }));
@@ -785,8 +936,8 @@ fn fetch_blobs_parallel(
 
     let mut out = HashMap::with_capacity(shas.len());
     for res in results {
-        for (sha, bytes) in res? {
-            out.insert(sha, bytes);
+        for (sha, path) in res? {
+            out.insert(sha, path);
         }
     }
     Ok(out)
@@ -795,7 +946,8 @@ fn fetch_blobs_parallel(
 fn upload_blobs_parallel(
     agent: &ureq::Agent,
     api_base: &str,
-    items: &[(String, Vec<u8>)],
+    vault_dir: &Path,
+    items: &[PushItem],
     token: &str,
     lang: Lang,
 ) -> Result<Vec<(String, String)>, String> {
@@ -810,8 +962,21 @@ fn upload_blobs_parallel(
             handles.push(scope.spawn(move || {
                 let blob_url = format!("{api_base}/git/blobs");
                 let mut local = Vec::with_capacity(chunk.len());
-                for (path, bytes) in chunk {
-                    let b64 = BASE64.encode(bytes);
+                for item in chunk {
+                    let bytes = match &item.payload {
+                        PushPayload::Local {
+                            expected_sha,
+                            is_binary,
+                        } => read_local_blob_for_push(
+                            vault_dir,
+                            &item.rel_path,
+                            *is_binary,
+                            expected_sha,
+                            lang,
+                        )?,
+                        PushPayload::Staged(blob) => blob.read()?,
+                    };
+                    let b64 = BASE64.encode(&bytes);
                     let blob_resp: GhShaResp = apply_headers(agent.post(&blob_url), token)
                         .send_json(GhCreateBlobReq {
                             content: &b64,
@@ -820,7 +985,7 @@ fn upload_blobs_parallel(
                         .map_err(|e| format_ureq_err(e, lang))?
                         .into_json()
                         .map_err(|e| e.to_string())?;
-                    local.push((path.clone(), blob_resp.sha));
+                    local.push((item.rel_path.clone(), blob_resp.sha));
                 }
                 Ok::<_, String>(local)
             }));
@@ -873,6 +1038,16 @@ fn fetch_blob(
 mod tests {
     use super::*;
 
+    fn staged(dir: &Path, name: &str, bytes: &[u8]) -> StagedBlob {
+        let path = dir.join("staging").join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, bytes).unwrap();
+        StagedBlob {
+            path,
+            is_binary: false,
+        }
+    }
+
     #[test]
     fn redirects_case_colliding_pulls() {
         let surviving = vec!["docs/Note.md".to_string()];
@@ -910,13 +1085,13 @@ mod tests {
         let pending = vec![
             PendingDiskOp::Write {
                 rel_path: "ok_pulled.md".to_string(),
-                bytes: pulled_bytes.clone(),
+                blob: staged(&dir, "pulled.md", &pulled_bytes),
                 committed_sha: Some(pulled_sha.clone()),
                 check_local_race: false,
             },
             PendingDiskOp::Write {
                 rel_path: "../bad_path.md".to_string(),
-                bytes: b"boom".to_vec(),
+                blob: staged(&dir, "bad_path.md", b"boom"),
                 committed_sha: Some("deadbeef".to_string()),
                 check_local_race: false,
             },
@@ -991,7 +1166,7 @@ mod tests {
         let pending = vec![
             PendingDiskOp::Write {
                 rel_path: "note.md".to_string(),
-                bytes: remote_bytes,
+                blob: staged(&dir, "remote.md", &remote_bytes),
                 committed_sha: Some(remote_sha.clone()),
                 check_local_race: true,
             },
@@ -1023,6 +1198,88 @@ mod tests {
         assert!(conflicts.contains(&"note.conflict-20261203-1200.md".to_string()));
         assert!(conflicts.contains(&"del.md".to_string()));
         assert_ne!(committed_base.get("note.md"), Some(&remote_sha));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn push_rejects_file_changed_after_scan() {
+        let dir =
+            std::env::temp_dir().join(format!("krono_sync_toctou_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        write_note_bytes_atomic(&dir, "note.md", b"original\r\n").unwrap();
+        let scanned_sha = git_blob_sha1(&normalize_lf_bytes(b"original\r\n"));
+
+        // User edits the file after the scan but before the blob upload.
+        write_note_bytes_atomic(&dir, "note.md", b"edited\n").unwrap();
+
+        let err =
+            read_local_blob_for_push(&dir, "note.md", false, &scanned_sha, Lang::En).unwrap_err();
+        assert!(err.contains("changed on disk during sync"), "{err}");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn push_reads_and_normalizes_matching_file() {
+        let dir =
+            std::env::temp_dir().join(format!("krono_sync_push_ok_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        write_note_bytes_atomic(&dir, "note.md", b"a\r\nb\r").unwrap();
+        let sha = git_blob_sha1(b"a\nb\n");
+        let bytes = read_local_blob_for_push(&dir, "note.md", false, &sha, Lang::Ru).unwrap();
+        assert_eq!(bytes, b"a\nb\n");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn staging_is_removed_on_drop_and_on_error() {
+        let dir =
+            std::env::temp_dir().join(format!("krono_sync_staging_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let staging = SyncStaging::create(&dir).unwrap();
+        let staged_path = staging.blob_path("deadbeef");
+        fs::write(&staged_path, b"x").unwrap();
+        assert!(staged_path.exists());
+        drop(staging);
+        assert!(!staged_path.exists());
+
+        let result: Result<(), String> = (|| {
+            let staging = SyncStaging::create(&dir)?;
+            fs::write(staging.blob_path("cafebabe"), b"y").map_err(|e| e.to_string())?;
+            Err("simulated download failure".to_string())
+        })();
+        assert!(result.is_err());
+        let root = dir.join(".krono").join("sync_staging");
+        let leftovers = fs::read_dir(&root).unwrap().flatten().count();
+        assert_eq!(leftovers, 0, "staging dirs must be removed on error");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn staging_cleans_orphaned_directories() {
+        let dir =
+            std::env::temp_dir().join(format!("krono_sync_orphan_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let root = dir.join(".krono").join("sync_staging");
+        let orphan = root.join("999_orphan");
+        fs::create_dir_all(&orphan).unwrap();
+        fs::write(orphan.join("x.blob"), b"x").unwrap();
+
+        let staging = SyncStaging::create(&dir).unwrap();
+        assert!(!orphan.exists(), "orphaned staging dirs must be cleaned");
+        assert!(staging.dir.exists());
+        drop(staging);
 
         let _ = fs::remove_dir_all(&dir);
     }

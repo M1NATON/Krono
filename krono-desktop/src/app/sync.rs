@@ -140,6 +140,7 @@ impl KronoApp {
         if self.watcher.poll_changed() {
             if let Ok(report) = self.index.sync_from_disk(&self.config.vault_dir) {
                 if !report.is_empty() {
+                    self.image_cache.invalidate_stat_checks();
                     self.reload_index_caches();
                     if self
                         .selected_path

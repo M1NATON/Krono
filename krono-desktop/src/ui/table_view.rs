@@ -480,10 +480,10 @@ fn render_mobile_cards(
     filtered: &[&NoteMeta],
     actions: &mut Vec<UiAction>,
 ) {
-    egui::ScrollArea::vertical()
-        .id_salt("table_cards_scroll")
-        .show(ui, |ui| {
-            if filtered.is_empty() {
+    if filtered.is_empty() {
+        egui::ScrollArea::vertical()
+            .id_salt("table_cards_scroll")
+            .show(ui, |ui| {
                 ui.add_space(28.0);
                 ui.vertical_centered(|ui| {
                     ui.label(
@@ -493,105 +493,141 @@ fn render_mobile_cards(
                     );
                 });
                 ui.add_space(28.0);
-                return;
-            }
+            });
+        return;
+    }
 
+    const MOBILE_CARD_H: f32 = 112.0;
+    egui::ScrollArea::vertical()
+        .id_salt("table_cards_scroll")
+        .show_rows(ui, MOBILE_CARD_H, filtered.len(), |ui, row_range| {
+            ui.spacing_mut().item_spacing.y = 0.0;
             let card_w = ui.available_width();
-            for note in filtered {
-                egui::Frame::NONE
-                    .fill(p.bg_card)
-                    .stroke(Stroke::new(1.0_f32, p.border_hairline))
-                    .corner_radius(CornerRadius::same(10))
-                    .inner_margin(Margin::symmetric(12, 10))
-                    .show(ui, |ui| {
-                        ui.set_width((card_w - 24.0).max(200.0));
-                        let title_w = (ui.available_width() - 36.0).max(120.0);
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 6.0;
-                            ui.allocate_ui_with_layout(
-                                vec2(title_w, 24.0),
-                                Layout::left_to_right(Align::Center),
-                                |ui| {
-                                    let (ir, _) =
-                                        ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
-                                    draw_icon(ui.painter(), ir, Icon::Document, p.text_muted);
-                                    let resp = ui.add(
+            for note in &filtered[row_range] {
+                ui.allocate_ui_with_layout(
+                    vec2(card_w, MOBILE_CARD_H),
+                    Layout::top_down(Align::LEFT),
+                    |ui| {
+                        egui::Frame::NONE
+                            .fill(p.bg_card)
+                            .stroke(Stroke::new(1.0_f32, p.border_hairline))
+                            .corner_radius(CornerRadius::same(10))
+                            .inner_margin(Margin::symmetric(12, 10))
+                            .show(ui, |ui| {
+                                ui.set_width((card_w - 24.0).max(200.0));
+                                let title_w = (ui.available_width() - 36.0).max(120.0);
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 6.0;
+                                    ui.allocate_ui_with_layout(
+                                        vec2(title_w, 24.0),
+                                        Layout::left_to_right(Align::Center),
+                                        |ui| {
+                                            let (ir, _) = ui.allocate_exact_size(
+                                                vec2(14.0, 14.0),
+                                                Sense::hover(),
+                                            );
+                                            draw_icon(
+                                                ui.painter(),
+                                                ir,
+                                                Icon::Document,
+                                                p.text_muted,
+                                            );
+                                            let resp = ui.add(
+                                                egui::Label::new(
+                                                    egui::RichText::new(&note.title)
+                                                        .font(font_medium(14.0))
+                                                        .color(p.text_primary),
+                                                )
+                                                .truncate()
+                                                .sense(Sense::click()),
+                                            );
+                                            if resp
+                                                .on_hover_cursor(CursorIcon::PointingHand)
+                                                .clicked()
+                                            {
+                                                actions.push(
+                                                    NoteAction::OpenNote(note.path.clone()).into(),
+                                                );
+                                                actions.push(
+                                                    ShellAction::SetViewMode(ViewMode::Editor)
+                                                        .into(),
+                                                );
+                                            }
+                                        },
+                                    );
+                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                        if icon_button(ui, p, Icon::Trash, s.delete_btn, false)
+                                            .clicked()
+                                        {
+                                            actions.push(
+                                                VaultAction::RequestDelete(note.path.clone())
+                                                    .into(),
+                                            );
+                                        }
+                                    });
+                                });
+
+                                if !note.excerpt.is_empty() {
+                                    ui.add_space(3.0);
+                                    let ex = ui.add(
                                         egui::Label::new(
-                                            egui::RichText::new(&note.title)
-                                                .font(font_medium(14.0))
-                                                .color(p.text_primary),
+                                            egui::RichText::new(&note.excerpt)
+                                                .font(font_body(12.0))
+                                                .color(p.text_secondary),
                                         )
                                         .truncate()
                                         .sense(Sense::click()),
                                     );
-                                    if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                                    if ex.on_hover_cursor(CursorIcon::PointingHand).clicked() {
                                         actions
                                             .push(NoteAction::OpenNote(note.path.clone()).into());
                                         actions.push(
                                             ShellAction::SetViewMode(ViewMode::Editor).into(),
                                         );
                                     }
-                                },
-                            );
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if icon_button(ui, p, Icon::Trash, s.delete_btn, false).clicked() {
-                                    actions
-                                        .push(VaultAction::RequestDelete(note.path.clone()).into());
                                 }
-                            });
-                        });
 
-                        if !note.excerpt.is_empty() {
-                            ui.add_space(3.0);
-                            let ex = ui.add(
-                                egui::Label::new(
-                                    egui::RichText::new(&note.excerpt)
-                                        .font(font_body(12.0))
-                                        .color(p.text_secondary),
-                                )
-                                .wrap()
-                                .sense(Sense::click()),
-                            );
-                            if ex.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                                actions.push(NoteAction::OpenNote(note.path.clone()).into());
-                                actions.push(ShellAction::SetViewMode(ViewMode::Editor).into());
-                            }
-                        }
-
-                        ui.add_space(6.0);
-                        ui.horizontal_wrapped(|ui| {
-                            ui.spacing_mut().item_spacing = vec2(6.0, 4.0);
-                            if let Some(new_st) = optional_status_pill_picker(
-                                ui,
-                                p,
-                                lang,
-                                ("tbl_card_st", &note.path),
-                                note.status,
-                            ) {
-                                if new_st != note.status {
-                                    actions.push(
-                                        NoteAction::UpdateNoteStatus {
-                                            path: note.path.clone(),
-                                            status: new_st,
+                                ui.add_space(6.0);
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.spacing_mut().item_spacing = vec2(6.0, 4.0);
+                                    if let Some(new_st) = optional_status_pill_picker(
+                                        ui,
+                                        p,
+                                        lang,
+                                        ("tbl_card_st", &note.path),
+                                        note.status,
+                                    ) {
+                                        if new_st != note.status {
+                                            actions.push(
+                                                NoteAction::UpdateNoteStatus {
+                                                    path: note.path.clone(),
+                                                    status: new_st,
+                                                }
+                                                .into(),
+                                            );
                                         }
-                                        .into(),
+                                    }
+                                    for t in note.tags.iter().take(2) {
+                                        let (resp, _) = tag_chip(ui, p, t, false);
+                                        if resp.clicked() {
+                                            actions.push(
+                                                NoteAction::SetTagFilter(Some(t.clone())).into(),
+                                            );
+                                        }
+                                    }
+                                    ui.label(
+                                        egui::RichText::new(format_relative_time(
+                                            lang,
+                                            note.modified,
+                                        ))
+                                        .font(font_mono(11.0))
+                                        .color(p.text_muted),
                                     );
-                                }
-                            }
-                            for t in note.tags.iter().take(2) {
-                                let (resp, _) = tag_chip(ui, p, t, false);
-                                if resp.clicked() {
-                                    actions.push(NoteAction::SetTagFilter(Some(t.clone())).into());
-                                }
-                            }
-                            ui.label(
-                                egui::RichText::new(format_relative_time(lang, note.modified))
-                                    .font(font_mono(11.0))
-                                    .color(p.text_muted),
-                            );
-                        });
-                    });
-                ui.add_space(8.0);
+                                });
+                            });
+                        ui.add_space(8.0);
+                    },
+                );
             }
         });
 }

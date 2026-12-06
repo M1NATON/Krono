@@ -350,7 +350,7 @@ pub fn render_board_view(
                 let dnd_active = dnd.is_active();
                 let dnd_dragging = dnd.is_dragging();
 
-                let v_out = v_sa.show(cui, |ui| {
+                let v_out = v_sa.show_viewport(cui, |ui, viewport| {
                     ui.set_width(inner_w);
                     let scroll_origin_y = ui.cursor().top();
                     let others: Vec<(usize, &NoteMeta)> = items
@@ -360,21 +360,31 @@ pub fn render_board_view(
                         .filter(|(_, it)| dragged_id.as_deref() != Some(it.path.as_str()))
                         .collect();
 
-                    let mut base_y = scroll_origin_y;
-                    for (_, it) in &others {
-                        let h = dnd.card_heights.get(&it.path).copied().unwrap_or(76.0);
-                        col_base_cards.push((it.path.clone(), base_y, h));
-                        base_y += h + 8.0;
+                    if dnd_active {
+                        let mut base_y = scroll_origin_y;
+                        for (_, it) in &others {
+                            let h = dnd.card_heights.get(&it.path).copied().unwrap_or(76.0);
+                            col_base_cards.push((it.path.clone(), base_y, h));
+                            base_y += h + 8.0;
+                        }
                     }
+
+                    let vis_top = (viewport.min.y - 120.0).max(0.0);
+                    let vis_bot = viewport.max.y + 120.0;
+                    let mut cur_y = 0.0_f32;
+                    let mut skipped_h = 0.0_f32;
 
                     let others_len = others.len();
                     for slot_idx in 0..=others_len {
                         let gap_t = dnd.slot_gap_factor(&col_id, slot_idx);
                         if gap_t > 0.01 {
-                            let (ph, _) = ui.allocate_exact_size(
-                                vec2(inner_w, (drag_h * gap_t).max(4.0)),
-                                Sense::hover(),
-                            );
+                            if skipped_h > 0.0 {
+                                ui.add_space(skipped_h);
+                                skipped_h = 0.0;
+                            }
+                            let gap_h = (drag_h * gap_t).max(4.0);
+                            let (ph, _) =
+                                ui.allocate_exact_size(vec2(inner_w, gap_h), Sense::hover());
                             if dnd.is_active_target_slot(&col_id, slot_idx) {
                                 ui.painter().rect_filled(
                                     ph,
@@ -418,21 +428,34 @@ pub fn render_board_view(
                                 );
                             }
                             ui.add_space(10.0 * gap_t);
+                            cur_y += gap_h + 10.0 * gap_t;
                         }
 
                         if let Some(&(orig_idx, item)) = others.get(slot_idx) {
+                            let est_h = dnd.card_heights.get(&item.path).copied().unwrap_or(76.0);
+                            let is_hidden = hidden_id.as_deref() == Some(item.path.as_str());
+                            let card_bot = cur_y + est_h + 8.0;
+                            if !is_hidden && (card_bot < vis_top || cur_y > vis_bot) {
+                                skipped_h += est_h + 8.0;
+                                cur_y = card_bot;
+                                continue;
+                            }
+                            if skipped_h > 0.0 {
+                                ui.add_space(skipped_h);
+                                skipped_h = 0.0;
+                            }
+
                             let drag_id = ui.make_persistent_id(("kanban_card", &item.path));
-                            if hidden_id.as_deref() == Some(item.path.as_str()) {
-                                let h = dnd.card_heights.get(&item.path).copied().unwrap_or(drag_h);
+                            if is_hidden {
                                 let (r, _) =
-                                    ui.allocate_exact_size(vec2(inner_w, h), Sense::hover());
+                                    ui.allocate_exact_size(vec2(inner_w, est_h), Sense::hover());
                                 dnd.resolve_settling_rect(&item.path, r);
                                 ui.add_space(8.0);
+                                cur_y = card_bot;
                                 continue;
                             }
 
                             let card_top = ui.next_widget_position();
-                            let est_h = dnd.card_heights.get(&item.path).copied().unwrap_or(76.0);
                             let est_rect =
                                 egui::Rect::from_min_size(card_top, vec2(inner_w, est_h));
                             let is_hov = !dnd_active && ui.rect_contains_pointer(est_rect);
@@ -492,7 +515,12 @@ pub fn render_board_view(
                                 }
                             }
                             ui.add_space(8.0);
+                            cur_y += inner_resp.rect.height() + 8.0;
                         }
+                    }
+
+                    if skipped_h > 0.0 {
+                        ui.add_space(skipped_h);
                     }
 
                     if others_len == 0 && dnd_dragging && !dnd.is_target_col(&col_id) {

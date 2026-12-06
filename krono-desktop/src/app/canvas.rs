@@ -27,7 +27,7 @@ impl KronoApp {
                 self.active_canvas.queue_scroll_restore();
                 self.expand_parents(rel_path);
                 if self.view_mode != ViewMode::Canvas {
-                    self.view_anim_at = Some(Instant::now());
+                    self.input.view_anim_at = Some(Instant::now());
                 }
                 self.view_mode = ViewMode::Canvas;
                 self.previous_view_mode = ViewMode::Canvas;
@@ -64,7 +64,7 @@ impl KronoApp {
                 self.reload_dirty_caches(super::DirtyCaches::CANVAS_SAVE);
                 self.refresh_document_derivations();
                 self.refresh_embedded_boards();
-                self.last_local_save_at = Some(Instant::now());
+                self.input.last_local_save_at = Some(Instant::now());
             }
             Err(e) => self.push_toast(e, ToastKind::Error),
         }
@@ -332,7 +332,7 @@ impl KronoApp {
     ) {
         let _ = self.index.upsert_asset(&rel_path, bytes, modified, size);
         self.reload_index_caches();
-        self.last_local_save_at = Some(Instant::now());
+        self.input.last_local_save_at = Some(Instant::now());
 
         match target {
             ImagePickTarget::Editor => {

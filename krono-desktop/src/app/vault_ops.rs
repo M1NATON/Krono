@@ -932,7 +932,7 @@ impl KronoApp {
             NavTarget::Note(p) => {
                 self.open_note(&p);
                 if self.view_mode != ViewMode::Editor {
-                    self.view_anim_at = Some(Instant::now());
+                    self.input.view_anim_at = Some(Instant::now());
                 }
                 self.view_mode = ViewMode::Editor;
                 self.previous_view_mode = ViewMode::Editor;
@@ -943,7 +943,7 @@ impl KronoApp {
             NavTarget::Storyboard(p) => self.open_storyboard(&p),
             NavTarget::View(mode) => {
                 if self.view_mode != mode {
-                    self.view_anim_at = Some(Instant::now());
+                    self.input.view_anim_at = Some(Instant::now());
                 }
                 self.view_mode = mode;
                 if mode != ViewMode::Settings {
@@ -1055,7 +1055,7 @@ impl KronoApp {
             Ok(()) => {
                 let _ = self.index.remove_asset(rel_path);
                 self.refresh_asset_audit();
-                self.last_local_save_at = Some(Instant::now());
+                self.input.last_local_save_at = Some(Instant::now());
                 let s = strings(self.config.language);
                 self.push_toast(s.toast_moved_to_trash, ToastKind::Info);
             }
@@ -1080,7 +1080,7 @@ impl KronoApp {
             }
         }
         self.refresh_asset_audit();
-        self.last_local_save_at = Some(Instant::now());
+        self.input.last_local_save_at = Some(Instant::now());
         let s = strings(self.config.language);
         self.push_toast(s.toast_moved_to_trash, ToastKind::Success);
     }
@@ -1118,7 +1118,7 @@ impl KronoApp {
                     self.expand_parents(&new_path);
                     self.refresh_document_derivations();
                     self.refresh_embedded_boards();
-                    self.last_local_save_at = Some(Instant::now());
+                    self.input.last_local_save_at = Some(Instant::now());
                 }
                 Err(e) => self.push_toast(e, ToastKind::Error),
             }
@@ -1154,7 +1154,7 @@ impl KronoApp {
                     self.expand_parents(&new_path);
                     self.refresh_document_derivations();
                     self.refresh_embedded_boards();
-                    self.last_local_save_at = Some(Instant::now());
+                    self.input.last_local_save_at = Some(Instant::now());
                 }
                 Err(e) => self.push_toast(e, ToastKind::Error),
             }
@@ -1217,7 +1217,7 @@ impl KronoApp {
                             self.reload_index_caches();
                             self.remap_nav_path(old_path, &new_path);
                             self.expand_parents(&new_path);
-                            self.last_local_save_at = Some(Instant::now());
+                            self.input.last_local_save_at = Some(Instant::now());
                         }
                         Err(e) => self.push_toast(e, ToastKind::Error),
                     }
@@ -1288,7 +1288,7 @@ impl KronoApp {
             self.reload_index_caches();
             self.remap_nav_path(old_path, &new_path);
             self.expand_parents(&new_path);
-            self.last_local_save_at = Some(Instant::now());
+            self.input.last_local_save_at = Some(Instant::now());
             return;
         }
 
@@ -1395,7 +1395,7 @@ impl KronoApp {
                 self.expand_parents(&new_path);
                 self.refresh_document_derivations();
                 self.refresh_embedded_boards();
-                self.last_local_save_at = Some(Instant::now());
+                self.input.last_local_save_at = Some(Instant::now());
                 if rewritten_links > 0 {
                     let s = strings(self.config.language);
                     self.push_toast(
@@ -1434,7 +1434,7 @@ impl KronoApp {
                     {
                         let _ = self.index.upsert_canvas(rel_path, &doc, modified, size);
                         self.reload_index_caches();
-                        self.last_local_save_at = Some(Instant::now());
+                        self.input.last_local_save_at = Some(Instant::now());
                     }
                 }
                 Err(e) => self.push_toast(e, ToastKind::Error),
@@ -1482,7 +1482,7 @@ impl KronoApp {
                     self.reload_index_caches();
                     self.refresh_document_derivations();
                     self.refresh_embedded_boards();
-                    self.last_local_save_at = Some(Instant::now());
+                    self.input.last_local_save_at = Some(Instant::now());
                 }
             }
             Err(e) => self.push_toast(e, ToastKind::Error),
@@ -1628,7 +1628,7 @@ impl KronoApp {
                 if self.nav.cursor >= self.nav.history.len() {
                     self.nav.cursor = self.nav.history.len().saturating_sub(1);
                 }
-                self.last_local_save_at = Some(Instant::now());
+                self.input.last_local_save_at = Some(Instant::now());
                 let s = strings(self.config.language);
                 self.push_toast(s.toast_moved_to_trash, ToastKind::Info);
             }
@@ -1723,7 +1723,7 @@ impl KronoApp {
                     }
                 }
                 self.persist_open_tabs_state();
-                self.last_local_save_at = Some(Instant::now());
+                self.input.last_local_save_at = Some(Instant::now());
                 let s = strings(self.config.language);
                 self.push_toast(s.toast_folder_deleted, ToastKind::Info);
             }
@@ -1957,7 +1957,7 @@ impl KronoApp {
         self.expand_parents(&new_path);
         self.refresh_document_derivations();
         self.refresh_embedded_boards();
-        self.last_local_save_at = Some(Instant::now());
+        self.input.last_local_save_at = Some(Instant::now());
         self.push_toast(format!("→ {new_path}"), ToastKind::Success);
     }
 }

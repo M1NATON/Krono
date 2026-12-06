@@ -6,6 +6,7 @@ use crate::ui::dialogs::CreateModalState;
 use crate::ui::graph_view::LocalGraphData;
 use crate::ui::inspector::OutgoingLinkInfo;
 use crate::ui::markdown_preview::EmbeddedNoteData;
+use crate::ui::theme::ThemePalette;
 use crate::ui::{KeyboardNavState, PagesKindFilter, PagesSortOrder, SidebarTreeTab, TagFilterMode};
 use krono_core::collection::CollectionDoc;
 use krono_core::daily::SimpleDate;
@@ -142,4 +143,44 @@ pub(crate) struct ModalDialogsState {
     pub(crate) global_replace: GlobalReplaceState,
     pub(crate) tag_rename: TagRenameState,
     pub(crate) toasts: Vec<Toast>,
+}
+
+pub(crate) struct InputTelemetryState {
+    pub(crate) last_local_save_at: Option<Instant>,
+    pub(crate) last_cmd_modifier_at: Option<Instant>,
+    pub(crate) v_key_pressed_unmodified: bool,
+    pub(crate) insert_key_pressed_unmodified: bool,
+    pub(crate) saw_text_paste_at: Option<Instant>,
+    pub(crate) saw_press_paste_at: Option<Instant>,
+    pub(crate) fps_last_frame_at: Option<Instant>,
+    pub(crate) fps_ema_ms: f32,
+    pub(crate) fps_last_cpu_ms: f32,
+    pub(crate) view_anim_at: Option<Instant>,
+    pub(crate) note_anim_at: Option<Instant>,
+    pub(crate) settings_tab_anim_at: Option<Instant>,
+    pub(crate) palette_from: ThemePalette,
+    pub(crate) palette_target: ThemePalette,
+    pub(crate) palette_anim_at: Option<Instant>,
+}
+
+impl InputTelemetryState {
+    pub(crate) fn for_palette(palette: ThemePalette) -> Self {
+        Self {
+            last_local_save_at: None,
+            last_cmd_modifier_at: None,
+            v_key_pressed_unmodified: false,
+            insert_key_pressed_unmodified: false,
+            saw_text_paste_at: None,
+            saw_press_paste_at: None,
+            fps_last_frame_at: None,
+            fps_ema_ms: 0.0,
+            fps_last_cpu_ms: 0.0,
+            view_anim_at: None,
+            note_anim_at: None,
+            settings_tab_anim_at: None,
+            palette_from: palette,
+            palette_target: palette,
+            palette_anim_at: None,
+        }
+    }
 }

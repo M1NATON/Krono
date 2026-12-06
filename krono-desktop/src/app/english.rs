@@ -401,7 +401,7 @@ impl KronoApp {
             self.load_english_map_canvas(&canvas_path);
         }
         if self.view_mode != ViewMode::English {
-            self.view_anim_at = Some(Instant::now());
+            self.input.view_anim_at = Some(Instant::now());
         }
         self.view_mode = ViewMode::English;
         self.previous_view_mode = ViewMode::English;
@@ -425,7 +425,7 @@ impl KronoApp {
         if let Err(e) = save_english_vocab(&self.config.vault_dir, vocab_json_rel, &doc) {
             self.push_toast(e, ToastKind::Error);
         } else {
-            self.last_local_save_at = Some(Instant::now());
+            self.input.last_local_save_at = Some(Instant::now());
         }
         self.active_english.doc = doc;
         self.active_english.dirty = false;
@@ -462,7 +462,7 @@ impl KronoApp {
                 self.active_english.dirty = false;
                 self.active_english.external_conflict = false;
                 self.reload_dirty_caches(super::DirtyCaches::SYNC);
-                self.last_local_save_at = Some(Instant::now());
+                self.input.last_local_save_at = Some(Instant::now());
             }
             Err(e) => self.push_toast(e, ToastKind::Error),
         }
@@ -860,7 +860,7 @@ impl KronoApp {
                                         self.push_toast(e, ToastKind::Error);
                                     }
                                     self.reload_index_caches();
-                                    self.last_local_save_at = Some(Instant::now());
+                                    self.input.last_local_save_at = Some(Instant::now());
                                 }
                                 Err(e) => self.push_toast(e, ToastKind::Error),
                             }
@@ -977,7 +977,7 @@ impl KronoApp {
                     self.active_canvas.dirty = false;
                     self.active_canvas.selected_node_id = Some(new_node_id);
                     self.active_canvas.needs_fit = true;
-                    self.last_local_save_at = Some(Instant::now());
+                    self.input.last_local_save_at = Some(Instant::now());
                 }
             }
         }

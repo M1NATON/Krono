@@ -70,7 +70,7 @@ pub(super) fn reload_encrypted_note_from_disk(
 impl KronoApp {
     pub(super) fn trigger_sync(&mut self, ctx: &egui::Context) {
         self.flush_unsaved_documents();
-        self.last_local_save_at = None;
+        self.input.last_local_save_at = None;
         if !self
             .config
             .is_github_configured(self.settings_ui.has_saved_github_token)
@@ -199,7 +199,7 @@ impl KronoApp {
                     let _ = self.index.sync_from_disk(&self.config.vault_dir);
                     self.reload_index_caches();
                     self.reload_active_documents_from_disk(|_| true);
-                    self.last_local_save_at = None;
+                    self.input.last_local_save_at = None;
 
                     let removed = summary.deleted_local + summary.deleted_remote;
                     let msg = match self.config.language {

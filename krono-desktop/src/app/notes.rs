@@ -146,7 +146,7 @@ impl KronoApp {
                         self.expand_parents(rel_path);
                         self.refresh_document_derivations();
                         if switched {
-                            self.note_anim_at = Some(Instant::now());
+                            self.input.note_anim_at = Some(Instant::now());
                         }
                         self.refresh_embedded_boards();
                         self.record_nav(NavTarget::Note(rel_path.to_string()));
@@ -187,7 +187,7 @@ impl KronoApp {
                 self.expand_parents(rel_path);
                 self.refresh_document_derivations();
                 if switched {
-                    self.note_anim_at = Some(Instant::now());
+                    self.input.note_anim_at = Some(Instant::now());
                 }
                 self.refresh_embedded_boards();
                 self.record_nav(NavTarget::Note(rel_path.to_string()));
@@ -251,7 +251,7 @@ impl KronoApp {
                     self.note.last_edit_at = None;
                     self.reload_dirty_caches(super::DirtyCaches::NOTE_CONTENT_SAVE);
                     self.refresh_document_derivations();
-                    self.last_local_save_at = Some(Instant::now());
+                    self.input.last_local_save_at = Some(Instant::now());
                 }
                 Err(e) => {
                     self.push_toast(e, ToastKind::Error);
@@ -277,7 +277,7 @@ impl KronoApp {
                 self.reload_dirty_caches(super::DirtyCaches::NOTE_CONTENT_SAVE);
                 self.refresh_document_derivations();
                 self.refresh_embedded_boards();
-                self.last_local_save_at = Some(Instant::now());
+                self.input.last_local_save_at = Some(Instant::now());
 
                 if sync_filename && !rel_path.starts_with("daily/") {
                     let clean_title = self.note.current_doc.frontmatter.title.trim().to_string();
@@ -654,8 +654,8 @@ impl KronoApp {
                         self.responsive.mobile_showing_list = false;
                         self.editor_mode = EditorMode::Edit;
                         self.note.focus_body_next = true;
-                        self.view_anim_at = Some(Instant::now());
-                        self.last_local_save_at = Some(Instant::now());
+                        self.input.view_anim_at = Some(Instant::now());
+                        self.input.last_local_save_at = Some(Instant::now());
                         self.record_nav(NavTarget::Note(rel_path));
                     }
                     Err(e) => self.push_toast(e, ToastKind::Error),
@@ -693,8 +693,8 @@ impl KronoApp {
                         self.responsive.last_notes_tab_mode = ViewMode::Collection;
                         self.responsive.last_notes_showing_list = false;
                         self.responsive.mobile_showing_list = false;
-                        self.view_anim_at = Some(Instant::now());
-                        self.last_local_save_at = Some(Instant::now());
+                        self.input.view_anim_at = Some(Instant::now());
+                        self.input.last_local_save_at = Some(Instant::now());
                         self.record_nav(NavTarget::Collection(rel_path));
                     }
                     Err(e) => self.push_toast(e, ToastKind::Error),
@@ -723,8 +723,8 @@ impl KronoApp {
                         self.responsive.last_notes_tab_mode = ViewMode::Canvas;
                         self.responsive.last_notes_showing_list = false;
                         self.responsive.mobile_showing_list = false;
-                        self.view_anim_at = Some(Instant::now());
-                        self.last_local_save_at = Some(Instant::now());
+                        self.input.view_anim_at = Some(Instant::now());
+                        self.input.last_local_save_at = Some(Instant::now());
                         self.record_nav(NavTarget::Canvas(rel_path));
                     }
                     Err(e) => self.push_toast(e, ToastKind::Error),
@@ -748,7 +748,7 @@ impl KronoApp {
                     self.reload_index_caches();
                     self.refresh_document_derivations();
                     self.refresh_embedded_boards();
-                    self.last_local_save_at = Some(Instant::now());
+                    self.input.last_local_save_at = Some(Instant::now());
                 }
             }
             Err(e) => self.push_toast(e, ToastKind::Error),
@@ -816,7 +816,7 @@ impl KronoApp {
             self.reload_index_caches();
             self.refresh_document_derivations();
             self.refresh_embedded_boards();
-            self.last_local_save_at = Some(Instant::now());
+            self.input.last_local_save_at = Some(Instant::now());
         }
     }
 
@@ -1015,7 +1015,7 @@ impl KronoApp {
                     _ => {
                         self.open_note(&path);
                         if self.view_mode != ViewMode::Editor {
-                            self.view_anim_at = Some(Instant::now());
+                            self.input.view_anim_at = Some(Instant::now());
                         }
                         self.view_mode = ViewMode::Editor;
                         self.previous_view_mode = ViewMode::Editor;

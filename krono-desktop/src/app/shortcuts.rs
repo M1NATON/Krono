@@ -39,7 +39,7 @@ impl KronoApp {
             let ctrl = i.modifiers.ctrl;
             let shift = i.modifiers.shift;
             if cmd || ctrl {
-                self.last_cmd_modifier_at = Some(Instant::now());
+                self.input.last_cmd_modifier_at = Some(Instant::now());
             }
 
             let mut saw_text_paste_this_frame = false;
@@ -47,14 +47,14 @@ impl KronoApp {
                 match ev {
                     egui::Event::Paste(t) if !t.is_empty() => {
                         saw_text_paste_this_frame = true;
-                        self.saw_text_paste_at = Some(Instant::now());
+                        self.input.saw_text_paste_at = Some(Instant::now());
                         if canvas_paste_ready {
                             paste_image_requested = true;
                         }
                     }
                     egui::Event::PasteImage(_) => {
                         paste_image_requested = true;
-                        self.saw_press_paste_at = Some(Instant::now());
+                        self.input.saw_press_paste_at = Some(Instant::now());
                     }
                     _ => {}
                 }
@@ -78,26 +78,29 @@ impl KronoApp {
                         let cmd_held = modifiers.command || modifiers.ctrl || cmd || ctrl;
                         if *pressed {
                             if cmd_held && !modifiers.shift {
-                                self.v_key_pressed_unmodified = false;
+                                self.input.v_key_pressed_unmodified = false;
                                 if !saw_text_paste_this_frame {
                                     paste_image_requested = true;
-                                    self.saw_press_paste_at = Some(Instant::now());
+                                    self.input.saw_press_paste_at = Some(Instant::now());
                                 }
                             } else {
-                                self.v_key_pressed_unmodified = true;
+                                self.input.v_key_pressed_unmodified = true;
                             }
-                        } else if self.v_key_pressed_unmodified {
-                            self.v_key_pressed_unmodified = false;
+                        } else if self.input.v_key_pressed_unmodified {
+                            self.input.v_key_pressed_unmodified = false;
                         } else {
                             let recent_cmd = cmd_held
                                 || self
+                                    .input
                                     .last_cmd_modifier_at
                                     .is_some_and(|t| t.elapsed() < Duration::from_millis(700));
                             let recent_text = saw_text_paste_this_frame
                                 || self
+                                    .input
                                     .saw_text_paste_at
                                     .is_some_and(|t| t.elapsed() < Duration::from_millis(350));
                             let already_pressed = self
+                                .input
                                 .saw_press_paste_at
                                 .is_some_and(|t| t.elapsed() < Duration::from_millis(450));
                             if recent_cmd && !modifiers.shift && !recent_text && !already_pressed {
@@ -111,22 +114,24 @@ impl KronoApp {
                     if is_insert {
                         if *pressed {
                             if modifiers.shift && !(modifiers.command || modifiers.ctrl) {
-                                self.insert_key_pressed_unmodified = false;
+                                self.input.insert_key_pressed_unmodified = false;
                                 if !saw_text_paste_this_frame {
                                     paste_image_requested = true;
-                                    self.saw_press_paste_at = Some(Instant::now());
+                                    self.input.saw_press_paste_at = Some(Instant::now());
                                 }
                             } else {
-                                self.insert_key_pressed_unmodified = true;
+                                self.input.insert_key_pressed_unmodified = true;
                             }
-                        } else if self.insert_key_pressed_unmodified {
-                            self.insert_key_pressed_unmodified = false;
+                        } else if self.input.insert_key_pressed_unmodified {
+                            self.input.insert_key_pressed_unmodified = false;
                         } else if modifiers.shift {
                             let recent_text = saw_text_paste_this_frame
                                 || self
+                                    .input
                                     .saw_text_paste_at
                                     .is_some_and(|t| t.elapsed() < Duration::from_millis(350));
                             let already_pressed = self
+                                .input
                                 .saw_press_paste_at
                                 .is_some_and(|t| t.elapsed() < Duration::from_millis(450));
                             if !recent_text && !already_pressed {

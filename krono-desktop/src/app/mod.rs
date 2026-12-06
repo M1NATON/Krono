@@ -771,6 +771,10 @@ impl KronoApp {
         }
     }
 
+    pub(super) fn should_auto_save_note(&self) -> bool {
+        self.dirty && !self.external_conflict_open_note && self.config.auto_save_enabled
+    }
+
     pub(super) fn flush_unsaved_documents(&mut self) {
         if self.dirty {
             self.save_current_note();
@@ -906,7 +910,7 @@ impl eframe::App for KronoApp {
 
         // Debounced auto-save (~1.4s after last keystroke)
         self.tick_task_notifications();
-        if self.dirty && self.config.auto_save_enabled {
+        if self.should_auto_save_note() {
             if let Some(t) = self.last_edit_at {
                 if t.elapsed() >= Duration::from_millis(1400) {
                     self.save_current_note();
@@ -1126,7 +1130,7 @@ impl DirtyCaches {
 
 #[cfg(test)]
 mod tests {
-    use super::DirtyCaches;
+    use super::*;
 
     #[test]
     fn dirty_caches_masks_exclude_disk_folder_scan_on_content_save() {
@@ -1137,5 +1141,396 @@ mod tests {
         assert!(!DirtyCaches::NOTE_CONTENT_SAVE.contains(DirtyCaches::COLLECTIONS));
         assert!(!DirtyCaches::COLLECTION_SAVE.contains(DirtyCaches::FOLDERS));
         assert!(DirtyCaches::ALL.contains(DirtyCaches::FOLDERS));
+    }
+
+    fn test_vault_dir(tag: &str) -> std::path::PathBuf {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static SEQ: AtomicUsize = AtomicUsize::new(0);
+        let n = SEQ.fetch_add(1, Ordering::Relaxed);
+        let dir =
+            std::env::temp_dir().join(format!("krono_app_{tag}_{}_{}", std::process::id(), n));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    impl super::KronoApp {
+        pub(crate) fn new_for_test(vault_dir: std::path::PathBuf) -> Self {
+            let mut config = crate::config::AppConfig {
+                vault_dir: vault_dir.clone(),
+                ..Default::default()
+            };
+            config.language = crate::i18n::Lang::En;
+            let palette = crate::ui::theme::ThemePalette::for_preset(config.theme, config.accent);
+            let mut index = crate::storage::index::VaultIndex::open_for_vault(&vault_dir).unwrap();
+            let _ = index.sync_from_disk(&vault_dir);
+            let ctx = eframe::egui::Context::default();
+            let watcher = crate::storage::watcher::VaultWatcher::spawn(vault_dir.clone(), ctx);
+            let (tmdb_tx, tmdb_rx) = std::sync::mpsc::channel();
+            let today = today_local();
+            let mut app = Self {
+                config,
+                palette_from: palette,
+                palette_target: palette,
+                palette,
+                palette_anim_at: None,
+                index,
+                watcher,
+                sync_worker: SyncWorker::new(),
+                notes: Vec::new(),
+                collections: Vec::new(),
+                vault_tasks: Vec::new(),
+                all_links: Vec::new(),
+                tag_counts: Vec::new(),
+                cached_link_count: 0,
+                resolved_titles: HashSet::new(),
+                selected_path: None,
+                current_doc: NoteDocument::parse("", ""),
+                current_modified: 0,
+                dirty: false,
+                last_edit_at: None,
+                active_collection: CollectionEditorState::default(),
+                active_canvas: CanvasEditorState::default(),
+                active_storyboard: StoryboardEditorState::default(),
+                active_english: crate::ui::english::state::EnglishHubState::default(),
+                create_modal: CreateModalState::default(),
+                image_cache: ImageTextureCache::default(),
+                cover_cache: CoverCache::new(vault_dir.clone()),
+                spellchecker: crate::spellcheck::SpellChecker::new(&vault_dir),
+                embedded_notes_cache: HashMap::new(),
+                lightbox_image: None,
+                embedded_boards: HashMap::new(),
+                pending_image_pick: None,
+                last_local_save_at: None,
+                last_cmd_modifier_at: None,
+                v_key_pressed_unmodified: false,
+                insert_key_pressed_unmodified: false,
+                saw_text_paste_at: None,
+                saw_press_paste_at: None,
+                cached_headings: Vec::new(),
+                cached_backlinks: Vec::new(),
+                cached_outgoing: Vec::new(),
+                graph_state: GraphState::default(),
+                local_graph_data: LocalGraphData::default(),
+                local_graph_depth: 1,
+                view_mode: ViewMode::Editor,
+                previous_view_mode: ViewMode::Editor,
+                view_anim_at: None,
+                note_anim_at: None,
+                settings_tab_anim_at: None,
+                editor_mode: EditorMode::Edit,
+                active_tag_filters: Vec::new(),
+                tag_filter_mode: crate::ui::TagFilterMode::Any,
+                sidebar_tag_query: String::new(),
+                vault_ui_state: crate::config::VaultUiState::default(),
+                kb_nav: crate::ui::KeyboardNavState::default(),
+                expanded_folders: HashSet::new(),
+                pages_filter: PagesKindFilter::All,
+                pages_sort: PagesSortOrder::ModifiedDesc,
+                pages_filter_open: false,
+                sidebar_tree_tab: crate::ui::SidebarTreeTab::Files,
+                new_tag_input: String::new(),
+                adding_tag: false,
+                table_ui: TableFilterUiState::default(),
+                board_ui: BoardQuickAddState::default(),
+                tasks_view_state: TasksViewState::default(),
+                task_notifier: TaskNotificationTracker::default(),
+                cmd_palette: CommandPaletteState::default(),
+                settings_ui: SettingsUiState {
+                    tab: SettingsTab::General,
+                    recording_shortcut: None,
+                    vault_draft: vault_dir.to_string_lossy().to_string(),
+                    has_saved_github_token: false,
+                    has_saved_tmdb_token: false,
+                    token_replace_mode: false,
+                    token_draft: Zeroizing::new(String::new()),
+                    tmdb_token_replace_mode: false,
+                    tmdb_token_draft: Zeroizing::new(String::new()),
+                    test_feedback: None,
+                    snippet_draft: SnippetDraftState::default(),
+                },
+                rename_target: None,
+                rename_draft: String::new(),
+                delete_target: None,
+                first_run_open: false,
+                first_run_seed_examples: false,
+                vault_folders: Vec::new(),
+                create_subfolder_parent: None,
+                create_subfolder_draft: String::new(),
+                toasts: Vec::new(),
+                sync_ui: SyncRuntimeState {
+                    last_sync_ts: None,
+                    last_sync_commit: None,
+                    last_auto_sync_check: Instant::now(),
+                    sync_angle: 0.0,
+                    pending_sync_changes: 0,
+                },
+                fps_last_frame_at: None,
+                fps_ema_ms: 0.0,
+                fps_last_cpu_ms: 0.0,
+                calendar_year: today.year,
+                calendar_month: today.month,
+                daily_dates: HashSet::new(),
+                external_conflict_open_note: false,
+                focus_title_next: false,
+                focus_body_next: false,
+                start_at_top_next: false,
+                copied_code_hash: None,
+                copied_code_at: None,
+                responsive: ResponsiveDrawerState::default(),
+                nav: NavHistoryState::default(),
+                vault_map: VaultMapState::default(),
+                asset_audit: Vec::new(),
+                asset_audit_only_unused: false,
+                update_worker: UpdateWorker::new(),
+                available_update: None,
+                update_status_msg: None,
+                scratchpad: ScratchpadState::default(),
+                floating_note: Default::default(),
+                tray: crate::tray::SystemTrayHandle::noop(),
+                global_replace: GlobalReplaceState::default(),
+                tag_rename: TagRenameState::default(),
+                zen_mode: false,
+                applied_custom_titlebar: false,
+                split: split::SplitViewState::default(),
+                history: history::HistoryState::default(),
+                vault_crypto: vault_crypto::VaultCryptoState::default(),
+                tmdb_tx,
+                tmdb_rx,
+                #[cfg(debug_assertions)]
+                shot_runner: None,
+            };
+            app.reload_index_caches();
+            app
+        }
+    }
+
+    #[test]
+    fn external_conflict_blocks_note_autosave() {
+        let dir = test_vault_dir("c07");
+        let mut app = super::KronoApp::new_for_test(dir.clone());
+        app.dirty = true;
+        app.config.auto_save_enabled = true;
+        app.external_conflict_open_note = true;
+        assert!(!app.should_auto_save_note());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn encrypted_conflict_copy_stays_encrypted_and_out_of_fts() {
+        let dir = test_vault_dir("c08");
+        let mut app = super::KronoApp::new_for_test(dir.clone());
+        let pw = "secret-pass-123";
+        let doc = krono_core::note::NoteDocument::parse("initial body", "Secret");
+        app.save_encrypted_note_doc("secret.md.enc", &doc, pw)
+            .unwrap();
+        app.vault_crypto.master_password = Some(zeroize::Zeroizing::new(pw.to_string()));
+        app.selected_path = Some("secret.md.enc".to_string());
+        app.current_doc =
+            krono_core::note::NoteDocument::parse("TOP_SECRET_CONFLICT_BODY", "Secret");
+        app.dirty = true;
+        app.external_conflict_open_note = true;
+
+        app.save_external_conflict_copy();
+
+        let conflict_file = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(Result::ok)
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .find(|n| n.starts_with("secret.conflict-") && n.ends_with(".md.enc"))
+            .expect("conflict copy must use .conflict-<ts>.md.enc extension");
+        let raw = std::fs::read_to_string(dir.join(&conflict_file)).unwrap();
+        assert!(!raw.contains("TOP_SECRET_CONFLICT_BODY"));
+        let _env: krono_core::crypto::EncryptedEnvelope = serde_json::from_str(&raw).unwrap();
+        let plain = krono_core::crypto::decrypt_note_str(&raw, pw).unwrap();
+        assert!(plain.contains("TOP_SECRET_CONFLICT_BODY"));
+        assert!(app
+            .index
+            .search("TOP_SECRET_CONFLICT_BODY")
+            .unwrap()
+            .is_empty());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn close_tab_flushes_dirty_main_and_split_right() {
+        let dir = test_vault_dir("c09a");
+        std::fs::write(dir.join("a.md"), "---\ntitle: A\n---\n\nold A\n").unwrap();
+        std::fs::write(dir.join("b.md"), "---\ntitle: B\n---\n\nold B\n").unwrap();
+        let mut app = super::KronoApp::new_for_test(dir.clone());
+
+        app.open_note("a.md");
+        app.current_doc.body = "SAVED_MAIN_A".to_string();
+        app.dirty = true;
+        app.close_tab_and_update_view(&NavTarget::Note("a.md".into()));
+        assert!(std::fs::read_to_string(dir.join("a.md"))
+            .unwrap()
+            .contains("SAVED_MAIN_A"));
+
+        app.open_note("a.md");
+        app.open_in_split(NavTarget::Note("b.md".into()));
+        if let Some(crate::app::split::SplitContent::Note(ref mut sn)) = app.split.right {
+            sn.doc.body = "SAVED_SPLIT_B".to_string();
+            sn.dirty = true;
+        }
+        app.close_tab_and_update_view(&NavTarget::Note("b.md".into()));
+        assert!(std::fs::read_to_string(dir.join("b.md"))
+            .unwrap()
+            .contains("SAVED_SPLIT_B"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn send_to_daily_preserves_unsaved_open_daily_buffer() {
+        let dir = test_vault_dir("c09b");
+        let today = today_local();
+        let created = crate::storage::vault::create_daily_note_with_template(
+            &dir,
+            today,
+            crate::i18n::Lang::En,
+            None,
+        )
+        .unwrap();
+        let day_path = created.day_path;
+        let mut app = super::KronoApp::new_for_test(dir.clone());
+        app.open_note(&day_path);
+        app.current_doc.body.push_str("\nUNSAVED_USER_LINE\n");
+        app.dirty = true;
+        app.scratchpad.text = "SCRATCH_ENTRY".to_string();
+
+        let ctx = eframe::egui::Context::default();
+        app.handle_scratchpad_action(&ctx, crate::ui::scratchpad::ScratchpadAction::SendToDaily);
+
+        let disk = std::fs::read_to_string(dir.join(&day_path)).unwrap();
+        assert!(disk.contains("UNSAVED_USER_LINE"));
+        assert!(disk.contains("SCRATCH_ENTRY"));
+        assert!(app.current_doc.body.contains("UNSAVED_USER_LINE"));
+        assert!(app.current_doc.body.contains("SCRATCH_ENTRY"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn crypto_modal_unlock_and_create_flush_dirty_note() {
+        let dir = test_vault_dir("c09c");
+        std::fs::write(dir.join("plain.md"), "---\ntitle: Plain\n---\n\nold\n").unwrap();
+        let mut app = super::KronoApp::new_for_test(dir.clone());
+        let pw = "pw-12345";
+        let sec = krono_core::note::NoteDocument::parse("secret", "Sec");
+        app.save_encrypted_note_doc("sec.md.enc", &sec, pw).unwrap();
+
+        app.open_note("plain.md");
+        app.current_doc.body = "DIRTY_BEFORE_UNLOCK".to_string();
+        app.dirty = true;
+        app.vault_crypto.modal = Some(crate::app::vault_crypto::CryptoModalKind::Unlock {
+            target_path: "sec.md.enc".to_string(),
+        });
+        app.vault_crypto.password_draft = zeroize::Zeroizing::new(pw.to_string());
+        app.submit_crypto_modal();
+        assert!(std::fs::read_to_string(dir.join("plain.md"))
+            .unwrap()
+            .contains("DIRTY_BEFORE_UNLOCK"));
+
+        app.open_note("plain.md");
+        app.current_doc.body = "DIRTY_BEFORE_CREATE_ENC".to_string();
+        app.dirty = true;
+        app.vault_crypto.modal = Some(crate::app::vault_crypto::CryptoModalKind::CreateEncrypted);
+        app.vault_crypto.title_draft = "NewEnc".to_string();
+        app.submit_crypto_modal();
+        assert!(std::fs::read_to_string(dir.join("plain.md"))
+            .unwrap()
+            .contains("DIRTY_BEFORE_CREATE_ENC"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn move_folder_remaps_open_tabs_split_and_wikilinks() {
+        let dir = test_vault_dir("c10");
+        std::fs::create_dir_all(dir.join("old")).unwrap();
+        std::fs::create_dir_all(dir.join("dest")).unwrap();
+        std::fs::write(dir.join("old/note.md"), "---\ntitle: Note\n---\n\nBody\n").unwrap();
+        std::fs::write(
+            dir.join("old/split_note.md"),
+            "---\ntitle: Split\n---\n\nSplit\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("ref.md"),
+            "---\ntitle: Ref\n---\n\nSee [[old/note]].\n",
+        )
+        .unwrap();
+        let mut app = super::KronoApp::new_for_test(dir.clone());
+        app.open_note("old/note.md");
+        app.open_in_split(NavTarget::Note("old/split_note.md".into()));
+        app.config.pinned_tabs = vec!["note:old/note.md".to_string()];
+
+        app.move_folder_to_folder("old", "dest");
+
+        assert_eq!(app.selected_path.as_deref(), Some("dest/old/note.md"));
+        assert!(app
+            .nav
+            .recent_tabs
+            .contains(&NavTarget::Note("dest/old/note.md".into())));
+        assert!(app
+            .nav
+            .tab_mru
+            .merged_with(&app.nav.recent_tabs)
+            .contains(&NavTarget::Note("dest/old/note.md".into())));
+        assert_eq!(
+            app.config.pinned_tabs,
+            vec!["note:dest/old/note.md".to_string()]
+        );
+        match app.split.right.as_ref() {
+            Some(crate::app::split::SplitContent::Note(sn)) => {
+                assert_eq!(sn.path, "dest/old/split_note.md");
+            }
+            _ => panic!("unexpected split.right"),
+        }
+        let ref_disk = std::fs::read_to_string(dir.join("ref.md")).unwrap();
+        assert!(ref_disk.contains("dest/old/note"), "got: {ref_disk}");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn bulk_replace_and_english_map_flush_unsaved_buffers() {
+        let dir = test_vault_dir("h19c_n03");
+        std::fs::write(dir.join("a.md"), "---\ntitle: A\n---\n\n# A\n").unwrap();
+        std::fs::write(dir.join("b.md"), "---\ntitle: B\n---\n\nfoo\n").unwrap();
+        std::fs::create_dir_all(dir.join("english")).unwrap();
+        std::fs::write(dir.join("c1.canvas"), "{}").unwrap();
+        std::fs::write(dir.join("english/map.canvas"), "{}").unwrap();
+
+        let mut app = super::KronoApp::new_for_test(dir.clone());
+        app.open_note("a.md");
+        app.open_in_split(NavTarget::Note("b.md".into()));
+        if let Some(crate::app::split::SplitContent::Note(ref mut sn)) = app.split.right {
+            sn.doc.body = "UNSAVED_SPLIT foo".to_string();
+            sn.dirty = true;
+        }
+        app.global_replace.find = "foo".to_string();
+        app.global_replace.replace = "bar".to_string();
+        app.scan_global_replace();
+        app.apply_global_replace();
+        let b_disk = std::fs::read_to_string(dir.join("b.md")).unwrap();
+        assert!(b_disk.contains("UNSAVED_SPLIT bar"), "got: {b_disk}");
+
+        app.active_canvas.path = Some("c1.canvas".to_string());
+        app.active_canvas.dirty = true;
+        let node = krono_core::canvas::CanvasNode {
+            id: "n1".to_string(),
+            text: Some("UNSAVED_CANVAS_NODE".to_string()),
+            ..Default::default()
+        };
+        app.active_canvas.doc.nodes.push(node);
+
+        app.load_english_map_canvas("english/map.canvas");
+        let c1_disk = std::fs::read_to_string(dir.join("c1.canvas")).unwrap();
+        assert!(c1_disk.contains("UNSAVED_CANVAS_NODE"), "got: {c1_disk}");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

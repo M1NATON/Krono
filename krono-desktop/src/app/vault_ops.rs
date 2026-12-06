@@ -8,11 +8,11 @@ use crate::storage::{
     index::VaultIndex,
     vault::{
         audit_vault_assets, delete_note, delete_vault_folder, duplicate_canvas,
-        duplicate_collection, duplicate_note, ensure_starter_vault, migrate_diary_hierarchy,
-        move_vault_file_to_folder, read_canvas, read_collection, read_note, read_storyboard,
-        rename_canvas, rename_collection, rename_note, rewrite_vault_canvas_links,
-        rewrite_vault_collection_links, rewrite_vault_wikilinks, save_canvas, save_collection,
-        save_note,
+        duplicate_collection, duplicate_note, ensure_starter_vault, list_vault_files,
+        migrate_diary_hierarchy, move_vault_file_to_folder, read_canvas, read_collection,
+        read_note, read_storyboard, rename_canvas, rename_collection, rename_note,
+        rewrite_vault_canvas_links, rewrite_vault_collection_links, rewrite_vault_wikilinks,
+        save_canvas, save_collection, save_note,
     },
 };
 use crate::ui::{
@@ -90,6 +90,7 @@ impl KronoApp {
         for item in &mut self.nav.recent_tabs {
             remap_target(item);
         }
+        self.nav.tab_mru.remap(remap_target);
         let mut pinned_changed = false;
         for key in &mut self.config.pinned_tabs {
             if let Some(mut t) = nav_target_from_key(key) {
@@ -266,6 +267,16 @@ impl KronoApp {
             return;
         }
         self.flush_unsaved_documents();
+        let src_prefix = format!("{src}/");
+        let moved_files: Vec<(String, String, VaultFileKind)> =
+            list_vault_files(&self.config.vault_dir)
+                .into_iter()
+                .filter_map(|f| {
+                    f.rel_path
+                        .strip_prefix(&src_prefix)
+                        .map(|rest| (f.rel_path.clone(), format!("{new_path}/{rest}"), f.kind))
+                })
+                .collect();
         {
             let _wg = self.watcher.scoped_write();
             if let Err(e) = std::fs::rename(&old_abs, &new_abs) {
@@ -279,12 +290,97 @@ impl KronoApp {
         let remap = |p: &str| -> String {
             if p == src {
                 new_path.clone()
-            } else if let Some(rest) = p.strip_prefix(&format!("{src}/")) {
+            } else if let Some(rest) = p.strip_prefix(&src_prefix) {
                 format!("{new_path}/{rest}")
             } else {
                 p.to_string()
             }
         };
+        if let Some(sel) = self.selected_path.as_deref() {
+            let next = remap(sel);
+            if next != sel {
+                self.selected_path = Some(next);
+            }
+        }
+        if let Some(p) = self.active_collection.path.as_deref() {
+            let next = remap(p);
+            if next != p {
+                self.active_collection.path = Some(next);
+            }
+        }
+        if let Some(p) = self.active_canvas.path.as_deref() {
+            let next = remap(p);
+            if next != p {
+                self.active_canvas.path = Some(next);
+            }
+        }
+        if let Some(p) = self.active_storyboard.path.as_deref() {
+            let next = remap(p);
+            if next != p {
+                self.active_storyboard.path = Some(next);
+            }
+        }
+        if let Some(p) = self.active_english.vocab_path.as_deref() {
+            let next = remap(p);
+            if next != p {
+                self.active_english.vocab_path = Some(next);
+            }
+        }
+        if let Some(split_right) = &mut self.split.right {
+            match split_right {
+                SplitContent::Note(st) => {
+                    let next = remap(&st.path);
+                    if next != st.path {
+                        st.path = next;
+                    }
+                }
+                SplitContent::Collection(st) => {
+                    if let Some(p) = st.path.as_deref() {
+                        let next = remap(p);
+                        if next != p {
+                            st.path = Some(next);
+                        }
+                    }
+                }
+            }
+        }
+        for (old_rel, new_rel, _) in &moved_files {
+            self.remap_nav_path(old_rel, new_rel);
+        }
+        {
+            let _wg = self.watcher.scoped_write();
+            for (old_rel, new_rel, kind) in &moved_files {
+                match kind {
+                    VaultFileKind::Markdown => {
+                        let old_stem = old_rel.trim_end_matches(".md");
+                        let new_stem = new_rel.trim_end_matches(".md");
+                        let _ = rewrite_vault_wikilinks(
+                            &self.config.vault_dir,
+                            new_rel,
+                            &[old_rel.as_str(), old_stem],
+                            new_stem,
+                        );
+                    }
+                    VaultFileKind::Board | VaultFileKind::Table => {
+                        let _ = rewrite_vault_collection_links(
+                            &self.config.vault_dir,
+                            &[old_rel.as_str()],
+                            new_rel,
+                        );
+                    }
+                    VaultFileKind::Canvas => {
+                        let _ = rewrite_vault_canvas_links(
+                            &self.config.vault_dir,
+                            old_rel,
+                            new_rel,
+                            &[old_rel.as_str()],
+                            new_rel,
+                        );
+                    }
+                    _ => {}
+                }
+            }
+        }
         self.expanded_folders = self.expanded_folders.iter().map(|p| remap(p)).collect();
         if !dest.is_empty() {
             self.expanded_folders.insert(dest.to_string());
@@ -299,6 +395,8 @@ impl KronoApp {
         let _ = self.config.save();
         let _ = self.index.sync_from_disk(&self.config.vault_dir);
         self.reload_index_caches();
+        self.refresh_document_derivations();
+        self.refresh_embedded_boards();
     }
 
     pub(super) fn persist_open_tabs_state(&mut self) {
@@ -356,6 +454,7 @@ impl KronoApp {
                 _ => false,
             };
             if matches_split {
+                self.save_split_pane();
                 self.split.right = None;
                 self.split.active_pane = SplitPane::Left;
             }
@@ -382,8 +481,10 @@ impl KronoApp {
         };
 
         if self.nav.recent_tabs.is_empty() {
+            self.flush_unsaved_documents();
             self.enter_empty_state();
         } else if is_active {
+            self.flush_unsaved_documents();
             if let Some(next) = self.nav.recent_tabs.last().cloned() {
                 self.navigate_to_target(next, false);
             }

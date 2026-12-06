@@ -905,12 +905,38 @@ impl KronoApp {
         };
         let ts = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
         let copy_rel = conflict_path(&sel, &ts);
-        let _write_guard = self.watcher.scoped_write();
-        match save_note(&self.config.vault_dir, &copy_rel, &self.current_doc) {
-            Ok((modified, size)) => {
-                let _ = self
-                    .index
-                    .upsert_note(&copy_rel, &self.current_doc, modified, size);
+        let res = if krono_core::path::is_encrypted_note(&sel) {
+            let Some(pw) = self
+                .vault_crypto
+                .master_password()
+                .map(|s| zeroize::Zeroizing::new(s.to_string()))
+            else {
+                self.push_toast(
+                    match self.config.language {
+                        Lang::Ru => {
+                            "Нет мастер-пароля для сохранения зашифрованной конфликтной копии."
+                        }
+                        Lang::En => "Missing master password to save encrypted conflict copy.",
+                    },
+                    ToastKind::Error,
+                );
+                return;
+            };
+            let doc = self.current_doc.clone();
+            self.save_encrypted_note_doc(&copy_rel, &doc, &pw)
+        } else {
+            let _write_guard = self.watcher.scoped_write();
+            save_note(&self.config.vault_dir, &copy_rel, &self.current_doc).map(
+                |(modified, size)| {
+                    let _ = self
+                        .index
+                        .upsert_note(&copy_rel, &self.current_doc, modified, size);
+                    (modified, size)
+                },
+            )
+        };
+        match res {
+            Ok(_) => {
                 self.dirty = false;
                 self.external_conflict_open_note = false;
                 self.open_note(&sel);

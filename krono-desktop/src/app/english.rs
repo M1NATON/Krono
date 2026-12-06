@@ -425,9 +425,12 @@ impl KronoApp {
         self.active_english.external_conflict = false;
     }
 
-    fn load_english_map_canvas(&mut self, canvas_path: &str) {
+    pub(super) fn load_english_map_canvas(&mut self, canvas_path: &str) {
         if self.active_canvas.path.as_deref() == Some(canvas_path) {
             return;
+        }
+        if self.active_canvas.dirty {
+            self.flush_unsaved_documents();
         }
         if let Ok((doc, modified, _)) = read_canvas(&self.config.vault_dir, canvas_path) {
             self.active_canvas.path = Some(canvas_path.to_string());

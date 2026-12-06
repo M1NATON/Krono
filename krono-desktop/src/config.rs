@@ -550,10 +550,17 @@ pub fn default_vault_dir() -> PathBuf {
 }
 
 pub fn config_file_path() -> PathBuf {
-    if let Some(proj) = ProjectDirs::from("io", "krono", "Krono") {
-        return proj.config_dir().join("config.json");
+    #[cfg(test)]
+    {
+        std::env::temp_dir().join(format!("krono_test_config_{}.json", std::process::id()))
     }
-    PathBuf::from("./krono_config.json")
+    #[cfg(not(test))]
+    {
+        if let Some(proj) = ProjectDirs::from("io", "krono", "Krono") {
+            return proj.config_dir().join("config.json");
+        }
+        PathBuf::from("./krono_config.json")
+    }
 }
 
 pub fn crash_log_path() -> PathBuf {
@@ -569,34 +576,43 @@ impl AppConfig {
     }
 
     pub fn load_with_existed() -> (Self, bool) {
-        let path = config_file_path();
-        if let Ok(raw) = fs::read_to_string(&path) {
-            if let Ok(mut cfg) = serde_json::from_str::<AppConfig>(&raw) {
-                if cfg.github_branch.trim().is_empty() {
-                    cfg.github_branch = "main".to_string();
+        Self::load_from_path(&config_file_path())
+    }
+
+    pub(crate) fn load_from_path(path: &Path) -> (Self, bool) {
+        if let Ok(raw) = fs::read_to_string(path) {
+            match serde_json::from_str::<AppConfig>(&raw) {
+                Ok(mut cfg) => {
+                    if cfg.github_branch.trim().is_empty() {
+                        cfg.github_branch = "main".to_string();
+                    }
+                    cfg.sidebar_width = cfg.sidebar_width.clamp(150.0, 380.0);
+                    cfg.editor_font_size = cfg.editor_font_size.clamp(14.0, 18.0);
+                    cfg.bg_art_opacity = cfg.bg_art_opacity.clamp(0.05, 1.00);
+                    cfg.bg_art_blur_radius = cfg.bg_art_blur_radius.clamp(0.0, 14.0);
+                    cfg.bg_art_custom_blur = cfg.bg_art_custom_blur.clamp(0.0, 20.0);
+                    let preset = cfg.effective_bg_art_preset();
+                    cfg.set_bg_art_preset(preset);
+                    if !cfg.last_dark_theme.is_dark() {
+                        cfg.last_dark_theme = ThemePreset::Graphite;
+                    }
+                    if cfg.last_light_theme.is_dark() {
+                        cfg.last_light_theme = ThemePreset::Paper;
+                    }
+                    if cfg.theme.is_dark() {
+                        cfg.last_dark_theme = cfg.theme;
+                    } else {
+                        cfg.last_light_theme = cfg.theme;
+                    }
+                    if !matches!(cfg.auto_sync_interval_mins, 0 | 5 | 15) {
+                        cfg.auto_sync_interval_mins = 0;
+                    }
+                    return (cfg, true);
                 }
-                cfg.sidebar_width = cfg.sidebar_width.clamp(150.0, 380.0);
-                cfg.editor_font_size = cfg.editor_font_size.clamp(14.0, 18.0);
-                cfg.bg_art_opacity = cfg.bg_art_opacity.clamp(0.05, 1.00);
-                cfg.bg_art_blur_radius = cfg.bg_art_blur_radius.clamp(0.0, 14.0);
-                cfg.bg_art_custom_blur = cfg.bg_art_custom_blur.clamp(0.0, 20.0);
-                let preset = cfg.effective_bg_art_preset();
-                cfg.set_bg_art_preset(preset);
-                if !cfg.last_dark_theme.is_dark() {
-                    cfg.last_dark_theme = ThemePreset::Graphite;
+                Err(_) => {
+                    let bak_path = path.with_extension("json.bak");
+                    let _ = fs::write(&bak_path, &raw);
                 }
-                if cfg.last_light_theme.is_dark() {
-                    cfg.last_light_theme = ThemePreset::Paper;
-                }
-                if cfg.theme.is_dark() {
-                    cfg.last_dark_theme = cfg.theme;
-                } else {
-                    cfg.last_light_theme = cfg.theme;
-                }
-                if !matches!(cfg.auto_sync_interval_mins, 0 | 5 | 15) {
-                    cfg.auto_sync_interval_mins = 0;
-                }
-                return (cfg, true);
             }
         }
         (Self::default(), false)
@@ -952,6 +968,23 @@ mod tests {
             .filter(|e| e.file_name().to_string_lossy().ends_with(".krono.tmp"))
             .collect();
         assert!(leftovers.is_empty(), "leftover temp files: {leftovers:?}");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn load_from_path_backs_up_corrupt_config_json() {
+        let dir = std::env::temp_dir().join(format!("krono_cfg_bak_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let cfg_path = dir.join("config.json");
+        std::fs::write(&cfg_path, "{ broken").unwrap();
+
+        let (_cfg, existed) = AppConfig::load_from_path(&cfg_path);
+        assert!(!existed);
+        let bak = std::fs::read_to_string(dir.join("config.json.bak"))
+            .expect("corrupt config.json must be backed up to config.json.bak");
+        assert_eq!(bak, "{ broken");
 
         let _ = std::fs::remove_dir_all(&dir);
     }

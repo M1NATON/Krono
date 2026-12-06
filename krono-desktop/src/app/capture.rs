@@ -175,44 +175,74 @@ impl KronoApp {
                     None
                 };
 
-                let _write_guard = self.watcher.scoped_write();
-                let res: Result<String, String> = (|| {
-                    let (rel_path, mut doc) = if let Some(rel) = existing_rel {
-                        let (doc, _, _) = read_note(&self.config.vault_dir, &rel)?;
-                        let _ = ensure_daily_hubs_for_date(
-                            &self.config.vault_dir,
-                            today,
-                            lang,
-                            &doc.frontmatter.title,
-                        );
-                        (rel, doc)
-                    } else {
-                        let created = create_daily_note_with_template(
-                            &self.config.vault_dir,
-                            today,
-                            lang,
-                            Some(&self.config.daily_template),
-                        )?;
-                        for (hp, hdoc, hm, hsz) in created.hubs {
-                            let _ = self.index.upsert_note(&hp, &hdoc, hm, hsz);
+                if let Some(ref rel) = existing_rel {
+                    if self.split.right.as_ref().and_then(|r| r.path()) == Some(rel.as_str()) {
+                        self.save_split_pane();
+                    }
+                }
+                let hh_mm = Local::now().format("%H:%M").to_string();
+                let res: Result<String, String> =
+                    match (existing_rel, self.selected_path.as_deref()) {
+                        (Some(rel), Some(sel)) if rel == sel => {
+                            let _ = ensure_daily_hubs_for_date(
+                                &self.config.vault_dir,
+                                today,
+                                lang,
+                                &self.current_doc.frontmatter.title,
+                            );
+                            self.current_doc.body =
+                                append_timestamped_entry(&self.current_doc.body, &hh_mm, &raw);
+                            self.dirty = true;
+                            self.save_current_note();
+                            Ok(rel)
                         }
-                        (created.day_path, created.day_doc)
+                        (existing_rel, _) => {
+                            let _write_guard = self.watcher.scoped_write();
+                            (|| {
+                                let (rel_path, mut doc) = if let Some(rel) = existing_rel {
+                                    let (doc, _, _) = read_note(&self.config.vault_dir, &rel)?;
+                                    let _ = ensure_daily_hubs_for_date(
+                                        &self.config.vault_dir,
+                                        today,
+                                        lang,
+                                        &doc.frontmatter.title,
+                                    );
+                                    (rel, doc)
+                                } else {
+                                    let created = create_daily_note_with_template(
+                                        &self.config.vault_dir,
+                                        today,
+                                        lang,
+                                        Some(&self.config.daily_template),
+                                    )?;
+                                    for (hp, hdoc, hm, hsz) in created.hubs {
+                                        let _ = self.index.upsert_note(&hp, &hdoc, hm, hsz);
+                                    }
+                                    (created.day_path, created.day_doc)
+                                };
+
+                                doc.body = append_timestamped_entry(&doc.body, &hh_mm, &raw);
+                                let (modified, size) =
+                                    save_note(&self.config.vault_dir, &rel_path, &doc)?;
+                                let _ = self.index.upsert_note(&rel_path, &doc, modified, size);
+                                if let Some(super::split::SplitContent::Note(ref mut sn)) =
+                                    self.split.right
+                                {
+                                    if sn.path == rel_path {
+                                        sn.doc = doc;
+                                        sn.modified = modified;
+                                        sn.dirty = false;
+                                        sn.last_edit_at = None;
+                                    }
+                                }
+                                Ok(rel_path)
+                            })()
+                        }
                     };
 
-                    let hh_mm = Local::now().format("%H:%M").to_string();
-                    doc.body = append_timestamped_entry(&doc.body, &hh_mm, &raw);
-                    let (modified, size) = save_note(&self.config.vault_dir, &rel_path, &doc)?;
-                    let _ = self.index.upsert_note(&rel_path, &doc, modified, size);
-                    Ok(rel_path)
-                })();
-
                 match res {
-                    Ok(rel_path) => {
+                    Ok(_) => {
                         self.reload_index_caches();
-                        if self.selected_path.as_deref() == Some(rel_path.as_str()) {
-                            self.dirty = false;
-                            self.open_note(&rel_path);
-                        }
                         self.clear_scratchpad_draft();
                         self.scratchpad.open = false;
                         ctx.request_repaint();

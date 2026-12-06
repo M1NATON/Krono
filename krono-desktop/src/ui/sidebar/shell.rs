@@ -46,12 +46,18 @@ pub fn render_sidebar(
     let settled = anim_t > 0.99;
     let h_pad = 8.0 + ((target_w - SIDEBAR_MIN_W) / 60.0).clamp(0.0, 1.0) * 4.0;
 
+    let bg_art = crate::ui::empty_state::get_frame_bg_art(ctx);
+    let panel_fill = if bg_art.enabled && bg_art.scope == crate::config::BgArtScope::Everywhere {
+        crate::ui::motion::lerp_color(p.bg_canvas, p.bg_sidebar, 0.35)
+    } else {
+        p.bg_sidebar
+    };
     let mut panel = egui::Panel::left("krono_sidebar")
         .show_separator_line(false)
         .resizable(settled)
         .frame(
             egui::Frame::NONE
-                .fill(p.bg_sidebar)
+                .fill(panel_fill)
                 .inner_margin(Margin::symmetric(
                     (h_pad).round().clamp(-128.0, 127.0) as i8,
                     12,

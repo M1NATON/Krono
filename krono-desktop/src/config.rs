@@ -16,20 +16,30 @@ pub enum ThemePreset {
     Everforest,
     WarmEspresso,
     Chronos,
+    NordicNight,
+    MonochromeInk,
     #[serde(alias = "Light")]
     Paper,
     EditorialSand,
+    NordicMist,
+    SagePaper,
+    AthenaMarble,
 }
 
 impl ThemePreset {
-    pub const ALL: [ThemePreset; 7] = [
+    pub const ALL: [ThemePreset; 12] = [
         Self::Graphite,
         Self::ObsidianOled,
         Self::Everforest,
         Self::WarmEspresso,
         Self::Chronos,
+        Self::NordicNight,
+        Self::MonochromeInk,
         Self::Paper,
         Self::EditorialSand,
+        Self::NordicMist,
+        Self::SagePaper,
+        Self::AthenaMarble,
     ];
 
     pub fn is_dark(self) -> bool {
@@ -40,6 +50,8 @@ impl ThemePreset {
                 | Self::Everforest
                 | Self::WarmEspresso
                 | Self::Chronos
+                | Self::NordicNight
+                | Self::MonochromeInk
         )
     }
 }
@@ -52,25 +64,75 @@ pub enum BgArtScope {
     Everywhere,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BgArtPreset {
+    None,
+    #[default]
+    Chronos,
+    Astrolabe,
+    Alexandria,
+    Atlas,
+    Herbarium,
+    Mountains,
+    Nightsky,
+    Custom,
+}
+
+impl BgArtPreset {
+    pub const GALLERY: [BgArtPreset; 8] = [
+        Self::None,
+        Self::Chronos,
+        Self::Astrolabe,
+        Self::Alexandria,
+        Self::Atlas,
+        Self::Herbarium,
+        Self::Mountains,
+        Self::Nightsky,
+    ];
+
+    pub fn is_active(self) -> bool {
+        self != Self::None
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BgArtFit {
+    #[default]
+    Cover,
+    Contain,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct BgArtSettings {
     pub enabled: bool,
+    pub preset: BgArtPreset,
     pub scope: BgArtScope,
     pub opacity: f32,
     pub blur_enabled: bool,
     pub blur_radius: f32,
     pub glass_ui: bool,
+    pub custom_path: Option<String>,
+    pub custom_blur: f32,
+    pub custom_fit: BgArtFit,
+    pub custom_tint: bool,
 }
 
 impl Default for BgArtSettings {
     fn default() -> Self {
         Self {
             enabled: true,
+            preset: BgArtPreset::Chronos,
             scope: BgArtScope::Everywhere,
             opacity: default_bg_art_opacity(),
             blur_enabled: false,
             blur_radius: default_bg_art_blur_radius(),
             glass_ui: true,
+            custom_path: None,
+            custom_blur: 0.0,
+            custom_fit: BgArtFit::Cover,
+            custom_tint: false,
         }
     }
 }
@@ -83,15 +145,21 @@ pub enum AccentPreset {
     Amber,
     Terracotta,
     GraphiteMono,
+    AntiqueBronze,
+    SlateBlue,
+    WarmClay,
 }
 
 impl AccentPreset {
-    pub const ALL: [AccentPreset; 5] = [
+    pub const ALL: [AccentPreset; 8] = [
         Self::SteelBlue,
         Self::Sage,
         Self::Amber,
         Self::Terracotta,
         Self::GraphiteMono,
+        Self::AntiqueBronze,
+        Self::SlateBlue,
+        Self::WarmClay,
     ];
 }
 
@@ -263,6 +331,16 @@ pub struct AppConfig {
     #[serde(default = "default_true")]
     pub bg_art_enabled: bool,
     #[serde(default)]
+    pub bg_art_preset: Option<BgArtPreset>,
+    #[serde(default)]
+    pub bg_art_custom_path: Option<String>,
+    #[serde(default)]
+    pub bg_art_custom_blur: f32,
+    #[serde(default)]
+    pub bg_art_custom_fit: BgArtFit,
+    #[serde(default)]
+    pub bg_art_custom_tint: bool,
+    #[serde(default)]
     pub bg_art_scope: BgArtScope,
     #[serde(default = "default_bg_art_opacity")]
     pub bg_art_opacity: f32,
@@ -303,14 +381,33 @@ impl AppConfig {
         ((z.clamp(0.75, 1.50) * 100.0).round()) / 100.0
     }
 
+    pub fn effective_bg_art_preset(&self) -> BgArtPreset {
+        self.bg_art_preset.unwrap_or(if self.bg_art_enabled {
+            BgArtPreset::Chronos
+        } else {
+            BgArtPreset::None
+        })
+    }
+
+    pub fn set_bg_art_preset(&mut self, preset: BgArtPreset) {
+        self.bg_art_preset = Some(preset);
+        self.bg_art_enabled = preset.is_active();
+    }
+
     pub fn bg_art_settings(&self) -> BgArtSettings {
+        let preset = self.effective_bg_art_preset();
         BgArtSettings {
-            enabled: self.bg_art_enabled,
+            enabled: preset.is_active(),
+            preset,
             scope: self.bg_art_scope,
-            opacity: self.bg_art_opacity.clamp(0.05, 0.60),
+            opacity: self.bg_art_opacity.clamp(0.05, 1.00),
             blur_enabled: self.bg_art_blur_enabled,
-            blur_radius: self.bg_art_blur_radius.clamp(1.0, 14.0),
+            blur_radius: self.bg_art_blur_radius.clamp(0.0, 14.0),
             glass_ui: self.glass_ui_enabled,
+            custom_path: self.bg_art_custom_path.clone(),
+            custom_blur: self.bg_art_custom_blur.clamp(0.0, 20.0),
+            custom_fit: self.bg_art_custom_fit,
+            custom_tint: self.bg_art_custom_tint,
         }
     }
 
@@ -416,6 +513,11 @@ impl Default for AppConfig {
             last_active_tab_key: None,
             keybindings: crate::keybindings::KeybindingsConfig::default(),
             bg_art_enabled: true,
+            bg_art_preset: Some(BgArtPreset::Chronos),
+            bg_art_custom_path: None,
+            bg_art_custom_blur: 0.0,
+            bg_art_custom_fit: BgArtFit::Cover,
+            bg_art_custom_tint: false,
             bg_art_scope: BgArtScope::Everywhere,
             bg_art_opacity: default_bg_art_opacity(),
             bg_art_blur_enabled: false,
@@ -476,8 +578,11 @@ impl AppConfig {
                 }
                 cfg.sidebar_width = cfg.sidebar_width.clamp(150.0, 380.0);
                 cfg.editor_font_size = cfg.editor_font_size.clamp(14.0, 18.0);
-                cfg.bg_art_opacity = cfg.bg_art_opacity.clamp(0.05, 0.60);
-                cfg.bg_art_blur_radius = cfg.bg_art_blur_radius.clamp(1.0, 14.0);
+                cfg.bg_art_opacity = cfg.bg_art_opacity.clamp(0.05, 1.00);
+                cfg.bg_art_blur_radius = cfg.bg_art_blur_radius.clamp(0.0, 14.0);
+                cfg.bg_art_custom_blur = cfg.bg_art_custom_blur.clamp(0.0, 20.0);
+                let preset = cfg.effective_bg_art_preset();
+                cfg.set_bg_art_preset(preset);
                 if !cfg.last_dark_theme.is_dark() {
                     cfg.last_dark_theme = ThemePreset::Graphite;
                 }
@@ -503,7 +608,14 @@ impl AppConfig {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).map_err(|e| format!("create config dir: {e}"))?;
         }
-        let json = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
+        let preset = self.effective_bg_art_preset();
+        let json = if self.bg_art_preset.is_none() || self.bg_art_enabled != preset.is_active() {
+            let mut normalized = self.clone();
+            normalized.set_bg_art_preset(preset);
+            serde_json::to_string_pretty(&normalized).map_err(|e| e.to_string())?
+        } else {
+            serde_json::to_string_pretty(self).map_err(|e| e.to_string())?
+        };
         write_file_atomic(&path, json.as_bytes())?;
         #[cfg(unix)]
         {
@@ -743,8 +855,14 @@ mod tests {
         cfg.bg_art_blur_radius = 99.0;
         let bg = cfg.bg_art_settings();
         assert!(bg.glass_ui);
-        assert!((bg.opacity - 0.60).abs() < 1e-5);
+        assert!((bg.opacity - 1.00).abs() < 1e-5);
         assert!((bg.blur_radius - 14.0).abs() < 1e-5);
+
+        cfg.bg_art_opacity = 0.0;
+        cfg.bg_art_blur_radius = -2.0;
+        let bg_min = cfg.bg_art_settings();
+        assert!((bg_min.opacity - 0.05).abs() < 1e-5);
+        assert!((bg_min.blur_radius - 0.0).abs() < 1e-5);
     }
 
     #[test]
@@ -753,6 +871,23 @@ mod tests {
         assert!(!cfg.show_module_storyboard);
         let legacy: AppConfig = serde_json::from_str("{}").unwrap();
         assert!(!legacy.show_module_storyboard);
+    }
+
+    #[test]
+    fn migrates_legacy_bg_art_enabled_to_chronos_or_none() {
+        let enabled_cfg: AppConfig = serde_json::from_str(r#"{"bg_art_enabled": true}"#).unwrap();
+        assert_eq!(enabled_cfg.effective_bg_art_preset(), BgArtPreset::Chronos);
+
+        let disabled_cfg: AppConfig = serde_json::from_str(r#"{"bg_art_enabled": false}"#).unwrap();
+        assert_eq!(disabled_cfg.effective_bg_art_preset(), BgArtPreset::None);
+
+        let explicit_cfg: AppConfig =
+            serde_json::from_str(r#"{"bg_art_enabled": false, "bg_art_preset": "astrolabe"}"#)
+                .unwrap();
+        assert_eq!(
+            explicit_cfg.effective_bg_art_preset(),
+            BgArtPreset::Astrolabe
+        );
     }
 
     #[test]

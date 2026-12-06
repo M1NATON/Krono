@@ -149,14 +149,14 @@ pub(super) fn settings_search_catalog(s: &Strings) -> Vec<SettingsSearchEntry> {
         },
         SettingsSearchEntry {
             title: s.settings_themes_heading,
-            keywords: "theme тема оформление graphite oled everforest chronos paper",
+            keywords: "theme тема оформление graphite oled everforest chronos paper nordic sage athena monochrome",
             tab: SettingsTab::Appearance,
             tab_label: s.settings_tab_appearance,
         },
         SettingsSearchEntry {
             title: s.settings_bg_art_enabled,
             keywords:
-                "background фон гравюра размытие blur chronos sidebar glass стекло liquid apple",
+                "background фон гравюра размытие blur chronos sidebar glass стекло liquid apple astrolabe alexandria atlas herbarium mountains nightsky custom",
             tab: SettingsTab::Appearance,
             tab_label: s.settings_tab_appearance,
         },

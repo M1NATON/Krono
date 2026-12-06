@@ -889,7 +889,8 @@ impl KronoApp {
         self.config.custom_titlebar = true;
         self.config.sidebar_open = true;
         self.config.sidebar_show_system_folders = true;
-        self.config.bg_art_enabled = true;
+        self.config
+            .set_bg_art_preset(crate::config::BgArtPreset::Chronos);
         self.config.bg_art_scope = crate::config::BgArtScope::Everywhere;
         self.config.bg_art_opacity = 0.42;
         self.config.glass_ui_enabled = true;
@@ -1419,14 +1420,16 @@ impl KronoApp {
                         }
                         4 => {
                             self.config.select_theme(ThemePreset::EditorialSand);
-                            self.config.bg_art_enabled = false;
+                            self.config
+                                .set_bg_art_preset(crate::config::BgArtPreset::None);
                             self.config.glass_ui_enabled = false;
                             self.set_target_palette(ctx, true);
                             self.view_mode = ViewMode::Overview;
                         }
                         5 => {
                             self.config.select_theme(ThemePreset::Paper);
-                            self.config.bg_art_enabled = false;
+                            self.config
+                                .set_bg_art_preset(crate::config::BgArtPreset::None);
                             self.config.glass_ui_enabled = false;
                             self.set_target_palette(ctx, true);
                             self.config.inspector_open = false;

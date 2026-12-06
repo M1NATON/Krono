@@ -63,7 +63,12 @@ impl KronoApp {
         let embedded_notes = if self.view_mode == ViewMode::Editor
             && self.editor_mode != crate::ui::EditorMode::Edit
         {
-            self.collect_embedded_notes_for_body(&self.current_doc.body.clone())
+            Self::collect_embedded_notes_from_parts(
+                &self.notes,
+                &self.config.vault_dir,
+                &mut self.embedded_notes_cache,
+                &self.current_doc.body,
+            )
         } else if self.view_mode == ViewMode::Canvas {
             let md_paths: Vec<String> = self
                 .active_canvas
@@ -277,7 +282,14 @@ impl KronoApp {
 
         // 4. Desktop Right Inspector (smoothly animated panel, hidden by default)
         if !self.zen_mode && layout.is_desktop() && desktop_inspector_t > 0.02 {
-            let current_full_md = self.current_doc.serialize();
+            let current_full_md = if self.history.active_tab
+                == crate::ui::history_view::InspectorTab::History
+                && self.history.selected_content.is_some()
+            {
+                self.current_doc.serialize()
+            } else {
+                String::new()
+            };
             actions.extend(render_inspector(
                 root_ui,
                 &palette,
@@ -467,7 +479,12 @@ impl KronoApp {
             Some(super::split::SplitContent::Note(ref sn))
                 if sn.editor_mode != crate::ui::EditorMode::Edit =>
             {
-                self.collect_embedded_notes_for_body(&sn.doc.body.clone())
+                Self::collect_embedded_notes_from_parts(
+                    &self.notes,
+                    &self.config.vault_dir,
+                    &mut self.embedded_notes_cache,
+                    &sn.doc.body,
+                )
             }
             _ => std::collections::HashMap::new(),
         };
@@ -1296,7 +1313,14 @@ impl KronoApp {
         }
 
         if !layout.is_desktop() && self.view_mode == ViewMode::Editor && drawer_inspector_t > 0.02 {
-            let current_full_md = self.current_doc.serialize();
+            let current_full_md = if self.history.active_tab
+                == crate::ui::history_view::InspectorTab::History
+                && self.history.selected_content.is_some()
+            {
+                self.current_doc.serialize()
+            } else {
+                String::new()
+            };
             let (i_actions, dismissed) = render_inspector_drawer(
                 ctx,
                 &palette,
@@ -1368,20 +1392,23 @@ impl KronoApp {
         } else {
             Vec::new()
         };
-        let custom_templates = if self.create_modal.open {
-            list_custom_templates(&self.config.vault_dir)
+        if self.create_modal.open {
+            let vault_dir = &self.config.vault_dir;
+            let custom_templates = self
+                .cached_custom_templates
+                .get_or_insert_with(|| list_custom_templates(vault_dir));
+            if let Some(act) = render_create_item_modal(
+                ctx,
+                &palette,
+                lang,
+                &mut self.create_modal,
+                &folders_for_modal,
+                custom_templates,
+            ) {
+                actions.push(act);
+            }
         } else {
-            Vec::new()
-        };
-        if let Some(act) = render_create_item_modal(
-            ctx,
-            &palette,
-            lang,
-            &mut self.create_modal,
-            &folders_for_modal,
-            &custom_templates,
-        ) {
-            actions.push(act);
+            self.cached_custom_templates = None;
         }
 
         if let Some((parent, name)) = render_create_subfolder_modal(
@@ -1494,17 +1521,20 @@ impl KronoApp {
             crate::ui::bulk_modals::BulkModalOutcome::Apply => self.apply_global_replace(),
             crate::ui::bulk_modals::BulkModalOutcome::None => {}
         }
-        let existing_tags: Vec<String> = self.tag_counts.iter().map(|(t, _)| t.clone()).collect();
-        match crate::ui::bulk_modals::render_tag_rename_modal(
-            ctx,
-            &palette,
-            lang,
-            &mut self.tag_rename,
-            &existing_tags,
-        ) {
-            crate::ui::bulk_modals::BulkModalOutcome::Rescan => self.scan_tag_rename(),
-            crate::ui::bulk_modals::BulkModalOutcome::Apply => self.apply_tag_rename(),
-            crate::ui::bulk_modals::BulkModalOutcome::None => {}
+        if self.tag_rename.open {
+            let existing_tags: Vec<String> =
+                self.tag_counts.iter().map(|(t, _)| t.clone()).collect();
+            match crate::ui::bulk_modals::render_tag_rename_modal(
+                ctx,
+                &palette,
+                lang,
+                &mut self.tag_rename,
+                &existing_tags,
+            ) {
+                crate::ui::bulk_modals::BulkModalOutcome::Rescan => self.scan_tag_rename(),
+                crate::ui::bulk_modals::BulkModalOutcome::Apply => self.apply_tag_rename(),
+                crate::ui::bulk_modals::BulkModalOutcome::None => {}
+            }
         }
 
         if crate::ui::vault_modals::render_vault_crypto_modal(

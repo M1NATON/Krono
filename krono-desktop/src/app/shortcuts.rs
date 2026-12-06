@@ -19,7 +19,7 @@ impl KronoApp {
         let title_focused = ctx.memory(|m| m.has_focus(egui::Id::unique("krono_doc_title_input")));
         let wants_text = ctx.egui_wants_keyboard_input();
         let in_note_find_open = crate::ui::editor_view::is_any_in_note_find_open(ctx);
-        let kb = self.config.keybindings.clone();
+        let kb = &self.config.keybindings;
         let canvas_paste_ready = self.view_mode == ViewMode::Canvas
             && self.active_canvas.path.is_some()
             && self.active_canvas.editing_node_id.is_none()
@@ -27,6 +27,7 @@ impl KronoApp {
             && !self.active_canvas.file_picker_open
             && !ctx.egui_wants_keyboard_input();
         let mut paste_image_requested = false;
+        let mut save_document_requested = false;
         let mut open_find_in_note = false;
         let mut tab_press: Option<isize> = None;
         let mut tab_index: Option<usize> = None;
@@ -151,28 +152,7 @@ impl KronoApp {
                 }
             }
             if fires(ShortcutAction::SaveDocument) {
-                if self.split.right.is_some()
-                    && self.split.active_pane == super::split::SplitPane::Right
-                {
-                    self.save_split_pane();
-                } else {
-                    match self.view_mode {
-                        ViewMode::Collection => {
-                            actions.push(CollectionAction::SaveCurrentCollection.into())
-                        }
-                        ViewMode::Canvas => actions.push(CanvasAction::SaveCurrentCanvas.into()),
-                        ViewMode::Storyboard => self.save_current_storyboard(),
-                        ViewMode::English => {
-                            if self.active_english.tab == crate::ui::english::state::EnglishTab::Map
-                            {
-                                actions.push(CanvasAction::SaveCurrentCanvas.into());
-                            } else {
-                                self.save_current_english_vocab();
-                            }
-                        }
-                        _ => actions.push(NoteAction::SaveCurrentNote.into()),
-                    }
-                }
+                save_document_requested = true;
             }
             if fires(ShortcutAction::ToggleGraph) {
                 if self.view_mode == ViewMode::Graph {
@@ -447,6 +427,29 @@ impl KronoApp {
                             m.surrender_focus(id);
                         }
                     });
+                }
+            }
+        }
+        if save_document_requested {
+            if self.split.right.is_some()
+                && self.split.active_pane == super::split::SplitPane::Right
+            {
+                self.save_split_pane();
+            } else {
+                match self.view_mode {
+                    ViewMode::Collection => {
+                        actions.push(CollectionAction::SaveCurrentCollection.into())
+                    }
+                    ViewMode::Canvas => actions.push(CanvasAction::SaveCurrentCanvas.into()),
+                    ViewMode::Storyboard => self.save_current_storyboard(),
+                    ViewMode::English => {
+                        if self.active_english.tab == crate::ui::english::state::EnglishTab::Map {
+                            actions.push(CanvasAction::SaveCurrentCanvas.into());
+                        } else {
+                            self.save_current_english_vocab();
+                        }
+                    }
+                    _ => actions.push(NoteAction::SaveCurrentNote.into()),
                 }
             }
         }

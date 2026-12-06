@@ -309,8 +309,13 @@ impl KronoApp {
         self.create_and_open_note_with_tags(title, status, Vec::new(), body);
     }
 
-    pub(super) fn collect_embedded_notes_for_body(
-        &mut self,
+    pub(super) fn collect_embedded_notes_from_parts(
+        notes: &[NoteMeta],
+        vault_dir: &std::path::Path,
+        embedded_notes_cache: &mut std::collections::HashMap<
+            String,
+            (i64, crate::ui::markdown_preview::EmbeddedNoteData),
+        >,
         body: &str,
     ) -> std::collections::HashMap<String, crate::ui::markdown_preview::EmbeddedNoteData> {
         let mut out = std::collections::HashMap::new();
@@ -319,8 +324,26 @@ impl KronoApp {
                 .into_iter()
                 .map(|e| (e.target, 0usize))
                 .collect();
-        self.fill_embedded_notes_queue(&mut queue, &mut out);
+        Self::fill_embedded_notes_queue_parts(
+            notes,
+            vault_dir,
+            embedded_notes_cache,
+            &mut queue,
+            &mut out,
+        );
         out
+    }
+
+    pub(super) fn collect_embedded_notes_for_body(
+        &mut self,
+        body: &str,
+    ) -> std::collections::HashMap<String, crate::ui::markdown_preview::EmbeddedNoteData> {
+        Self::collect_embedded_notes_from_parts(
+            &self.notes,
+            &self.config.vault_dir,
+            &mut self.embedded_notes_cache,
+            body,
+        )
     }
 
     pub(super) fn collect_embedded_notes_for_paths(
@@ -329,12 +352,23 @@ impl KronoApp {
     ) -> std::collections::HashMap<String, crate::ui::markdown_preview::EmbeddedNoteData> {
         let mut out = std::collections::HashMap::new();
         let mut queue: Vec<(String, usize)> = paths.iter().map(|p| (p.clone(), 0usize)).collect();
-        self.fill_embedded_notes_queue(&mut queue, &mut out);
+        Self::fill_embedded_notes_queue_parts(
+            &self.notes,
+            &self.config.vault_dir,
+            &mut self.embedded_notes_cache,
+            &mut queue,
+            &mut out,
+        );
         out
     }
 
-    fn fill_embedded_notes_queue(
-        &mut self,
+    fn fill_embedded_notes_queue_parts(
+        notes: &[NoteMeta],
+        vault_dir: &std::path::Path,
+        embedded_notes_cache: &mut std::collections::HashMap<
+            String,
+            (i64, crate::ui::markdown_preview::EmbeddedNoteData),
+        >,
         queue: &mut Vec<(String, usize)>,
         out: &mut std::collections::HashMap<String, crate::ui::markdown_preview::EmbeddedNoteData>,
     ) {
@@ -350,7 +384,7 @@ impl KronoApp {
                 format!("{t_low}.md")
             };
             let stem_t = krono_core::path::vault_file_stem(&t_low).to_lowercase();
-            let meta_opt = self.notes.iter().find(|n| {
+            let meta_opt = notes.iter().find(|n| {
                 let low = n.path.to_lowercase();
                 low == t_low
                     || low == with_md
@@ -367,7 +401,7 @@ impl KronoApp {
                 } else {
                     format!("{candidate}.md")
                 };
-                if self.config.vault_dir.join(&disk_rel).is_file() {
+                if vault_dir.join(&disk_rel).is_file() {
                     (disk_rel, 0)
                 } else {
                     continue;
@@ -378,7 +412,7 @@ impl KronoApp {
                 continue;
             }
             let cached_hit = if modified > 0 {
-                self.embedded_notes_cache
+                embedded_notes_cache
                     .get(&key)
                     .filter(|(m, _)| *m == modified)
                     .map(|(_, d)| d.clone())
@@ -387,14 +421,13 @@ impl KronoApp {
             };
             let data = if let Some(d) = cached_hit {
                 d
-            } else if let Ok((doc, disk_mod, _)) = read_note(&self.config.vault_dir, &rel_path) {
+            } else if let Ok((doc, disk_mod, _)) = read_note(vault_dir, &rel_path) {
                 let d = crate::ui::markdown_preview::EmbeddedNoteData {
                     path: rel_path.clone(),
                     title: doc.frontmatter.title.clone(),
                     body: doc.body,
                 };
-                self.embedded_notes_cache
-                    .insert(key.clone(), (disk_mod, d.clone()));
+                embedded_notes_cache.insert(key.clone(), (disk_mod, d.clone()));
                 d
             } else {
                 continue;

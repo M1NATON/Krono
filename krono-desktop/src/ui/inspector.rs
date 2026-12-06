@@ -375,7 +375,7 @@ fn render_inspector_contents(
                         .color(p.text_muted),
                 );
             } else {
-                for bl in backlinks {
+                for (bl_idx, bl) in backlinks.iter().enumerate() {
                     let frame = egui::Frame::NONE
                         .fill(p.bg_elevated)
                         .stroke(Stroke::new(1.0_f32, p.border_hairline))
@@ -412,7 +412,7 @@ fn render_inspector_contents(
                     let bl_resp = ui
                         .interact(
                             inner.response.rect,
-                            ui.scope_id().with(("bl", &bl.source_path)),
+                            ui.scope_id().with(("bl", bl_idx, &bl.source_path)),
                             Sense::click(),
                         )
                         .on_hover_cursor(CursorIcon::PointingHand);
@@ -504,7 +504,18 @@ fn render_inspector_contents(
             // 4. Document Stats (monospace tabular values)
             section_heading(ui, p, s.inspector_stats);
             ui.add_space(6.0);
-            let (words, chars) = count_words(note_body);
+            let stats_key = egui::Id::unique(("inspector_doc_stats", path));
+            let body_hash = fnv1a_64(note_body.as_bytes());
+            let body_len = note_body.len();
+            let (words, chars) = ctx
+                .data(|d| d.get_temp::<(usize, u64, usize, usize)>(stats_key))
+                .filter(|&(len, hash, _, _)| len == body_len && hash == body_hash)
+                .map(|(_, _, w, c)| (w, c))
+                .unwrap_or_else(|| {
+                    let (w, c) = count_words(note_body);
+                    ctx.data_mut(|d| d.insert_temp(stats_key, (body_len, body_hash, w, c)));
+                    (w, c)
+                });
             let mins = ((words as f32) / 200.0).ceil().max(1.0) as usize;
             egui::Grid::new("doc_stats_grid")
                 .num_columns(2)
@@ -516,6 +527,15 @@ fn render_inspector_contents(
                     stat_row(ui, p, s.stats_file, path);
                 });
         });
+}
+
+fn fnv1a_64(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for &b in bytes {
+        hash ^= u64::from(b);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    hash
 }
 
 fn stat_row(ui: &mut Ui, p: &ThemePalette, label: &str, value: &str) {

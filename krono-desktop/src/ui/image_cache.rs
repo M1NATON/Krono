@@ -22,6 +22,7 @@ use std::{
 };
 
 pub const MAX_IMAGE_VRAM_BYTES: usize = 192 * 1024 * 1024;
+pub const MAX_IMAGE_ENTRIES: usize = 512;
 const STAT_REVALIDATE_INTERVAL: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -151,7 +152,7 @@ impl ImageTextureCache {
     }
 
     pub(crate) fn evict_lru_to_budget(&mut self, max_vram_bytes: usize) {
-        while self.total_vram_bytes > max_vram_bytes {
+        while self.total_vram_bytes > max_vram_bytes || self.entries.len() > MAX_IMAGE_ENTRIES {
             let victim = self
                 .entries
                 .iter()
@@ -605,5 +606,31 @@ mod tests {
         assert_eq!(cache.stat_epoch, 0);
         cache.invalidate_stat_checks();
         assert_eq!(cache.stat_epoch, 1);
+    }
+
+    #[test]
+    fn evict_lru_bounds_zero_byte_failed_entries() {
+        let mut cache = ImageTextureCache::default();
+        for i in 0..=MAX_IMAGE_ENTRIES {
+            cache.insert_entry(
+                (format!("broken_{i}.png"), ImageProfile::Full),
+                CachedImage {
+                    modified: 1,
+                    size: 10,
+                    demo_pinned: false,
+                    texture: None,
+                    size_px: [0, 0],
+                    vram_bytes: 0,
+                    last_used_tick: i as u64,
+                    last_checked: Instant::now(),
+                    checked_epoch: 0,
+                },
+            );
+        }
+        cache.evict_lru_to_budget(MAX_IMAGE_VRAM_BYTES);
+        assert_eq!(cache.entries.len(), MAX_IMAGE_ENTRIES);
+        assert!(!cache
+            .entries
+            .contains_key(&("broken_0.png".into(), ImageProfile::Full)));
     }
 }

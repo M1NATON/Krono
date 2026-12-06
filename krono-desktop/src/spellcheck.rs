@@ -31,6 +31,7 @@ pub struct SpellChecker {
     ru_dict: Option<Dictionary>,
     load_rx: Option<mpsc::Receiver<(Option<Dictionary>, Option<Dictionary>)>>,
     ready: bool,
+    loading_started: bool,
     check_cache: HashMap<String, bool>,
     user_words: HashSet<String>,
     revision: u64,
@@ -38,22 +39,31 @@ pub struct SpellChecker {
 
 impl SpellChecker {
     pub fn new(vault_dir: &Path) -> Self {
+        let user_words = load_user_dictionary(vault_dir);
+        Self {
+            en_dict: None,
+            ru_dict: None,
+            load_rx: None,
+            ready: false,
+            loading_started: false,
+            check_cache: HashMap::new(),
+            user_words,
+            revision: 0,
+        }
+    }
+
+    pub fn ensure_loaded(&mut self) {
+        if self.ready || self.loading_started {
+            return;
+        }
+        self.loading_started = true;
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
             let en = Dictionary::new(EN_AFF, EN_DIC).ok();
             let ru = Dictionary::new(RU_AFF, RU_DIC).ok();
             let _ = tx.send((en, ru));
         });
-        let user_words = load_user_dictionary(vault_dir);
-        Self {
-            en_dict: None,
-            ru_dict: None,
-            load_rx: Some(rx),
-            ready: false,
-            check_cache: HashMap::new(),
-            user_words,
-            revision: 0,
-        }
+        self.load_rx = Some(rx);
     }
 
     pub fn revision(&self) -> u64 {
@@ -101,12 +111,15 @@ impl SpellChecker {
         if !self.ready {
             return true;
         }
-        let low = word.to_lowercase();
-        if self.user_words.contains(&low) || self.user_words.contains(word) {
-            return true;
-        }
         if let Some(&cached) = self.check_cache.get(word) {
             return cached;
+        }
+        if self.user_words.contains(word) || self.user_words.contains(&word.to_lowercase()) {
+            if self.check_cache.len() > 16_384 {
+                self.check_cache.clear();
+            }
+            self.check_cache.insert(word.to_string(), true);
+            return true;
         }
 
         let ok = match classify_script(word) {
@@ -394,6 +407,7 @@ mod tests {
             ru_dict: Some(ru),
             load_rx: None,
             ready: true,
+            loading_started: true,
             check_cache: HashMap::new(),
             user_words: HashSet::new(),
             revision: 0,
@@ -414,5 +428,17 @@ mod tests {
         let loaded = load_user_dictionary(&tmp);
         assert!(loaded.contains("krono"));
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn new_is_lazy_and_cache_hits_without_dictionaries() {
+        let mut sc = SpellChecker::new(Path::new("."));
+        assert!(!sc.loading_started);
+        assert!(!sc.is_ready());
+        assert!(sc.load_rx.is_none());
+
+        sc.ready = true;
+        sc.check_cache.insert("CachedTypo".to_string(), false);
+        assert!(!sc.is_word_correct("CachedTypo"));
     }
 }

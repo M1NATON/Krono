@@ -35,7 +35,10 @@ impl KronoApp {
     pub(super) fn render_workspace_frame(&mut self, root_ui: &mut egui::Ui) {
         let ctx = &root_ui.ctx().clone();
         self.poll_tmdb_events();
-        self.spellchecker.poll_ready();
+        if self.config.editor_spellcheck {
+            self.spellchecker.ensure_loaded();
+            self.spellchecker.poll_ready();
+        }
         let titlebar_sub = match self.view_mode {
             ViewMode::Editor => self.current_doc.frontmatter.title.clone(),
             ViewMode::Collection => self.active_collection.doc.title.clone(),

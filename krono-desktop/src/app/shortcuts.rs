@@ -13,7 +13,7 @@ use crate::ui::VaultAction;
 
 impl KronoApp {
     pub(super) fn handle_shortcuts(&mut self, ctx: &egui::Context) {
-        if self.view_mode == ViewMode::Settings && self.recording_shortcut.is_some() {
+        if self.view_mode == ViewMode::Settings && self.settings_ui.recording_shortcut.is_some() {
             return;
         }
         let title_focused = ctx.memory(|m| m.has_focus(egui::Id::unique("krono_doc_title_input")));
@@ -144,8 +144,8 @@ impl KronoApp {
             };
 
             if fires(ShortcutAction::CommandPalette) {
-                if self.palette_open {
-                    self.palette_open = false;
+                if self.cmd_palette.open {
+                    self.cmd_palette.open = false;
                 } else {
                     actions.push(ShellAction::OpenPalette.into());
                 }
@@ -221,7 +221,7 @@ impl KronoApp {
                 if self.view_mode == ViewMode::Settings {
                     actions.push(ShellAction::CloseSettings.into());
                 } else {
-                    actions.push(ShellAction::OpenSettings(self.settings_tab).into());
+                    actions.push(ShellAction::OpenSettings(self.settings_ui.tab).into());
                 }
             }
             if fires(ShortcutAction::ZoomIn) {
@@ -233,7 +233,7 @@ impl KronoApp {
             if fires(ShortcutAction::ZoomReset) {
                 actions.push(ShellAction::ResetUiZoom.into());
             }
-            let modal_open = self.palette_open
+            let modal_open = self.cmd_palette.open
                 || self.create_modal.open
                 || self.global_replace.open
                 || self.tag_rename.open
@@ -280,7 +280,7 @@ impl KronoApp {
             if fires(ShortcutAction::ToggleZenMode) {
                 actions.push(ShellAction::ToggleZenMode.into());
             }
-            if !self.palette_open
+            if !self.cmd_palette.open
                 && !self.create_modal.open
                 && !self.global_replace.open
                 && !self.tag_rename.open
@@ -289,7 +289,7 @@ impl KronoApp {
                 && self.vault_crypto.modal.is_none()
                 && self.create_subfolder_parent.is_none()
                 && !in_note_find_open
-                && self.ctrl_tab.is_none()
+                && self.nav.ctrl_tab.is_none()
                 && i.key_pressed(egui::Key::Escape)
             {
                 if self.zen_mode {
@@ -355,7 +355,7 @@ impl KronoApp {
                 self.switch_tab_relative(delta);
             }
         }
-        if self.ctrl_tab.is_some() {
+        if self.nav.ctrl_tab.is_some() {
             // The overlay owns the keyboard while it is open: these keys are swallowed whatever
             // modifiers are held, so the editor below cannot move its cursor.
             let mut step: Option<isize> = None;
@@ -397,7 +397,9 @@ impl KronoApp {
             } else if let Some(delta) = step {
                 self.ctrl_tab_press(ctx, delta);
             }
-            if self.ctrl_tab.is_some() && !ctx.input(|i| i.modifiers.ctrl || i.modifiers.command) {
+            if self.nav.ctrl_tab.is_some()
+                && !ctx.input(|i| i.modifiers.ctrl || i.modifiers.command)
+            {
                 self.ctrl_tab_commit();
             }
         }
@@ -443,7 +445,7 @@ impl KronoApp {
             self.handle_actions(ctx, actions);
         }
         if paste_image_requested
-            && !self.palette_open
+            && !self.cmd_palette.open
             && !self.create_modal.open
             && self.rename_target.is_none()
             && self.delete_target.is_none()

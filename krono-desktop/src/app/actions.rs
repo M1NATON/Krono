@@ -14,7 +14,7 @@ impl KronoApp {
     /// Remembers the caret/selection before the palette takes focus.
     pub(super) fn capture_palette_restore(&mut self, ctx: &egui::Context) {
         ctx.data_mut(|d| d.insert_temp(egui::Id::unique(PALETTE_CANCELLED_ID), false));
-        self.palette_restore = None;
+        self.cmd_palette.restore = None;
         if self.view_mode != ViewMode::Editor {
             return;
         }
@@ -23,7 +23,7 @@ impl KronoApp {
         };
         let ed_id = crate::ui::editor_view::editor_pane_id("");
         let (cursor, range) = crate::ui::editor_view::snapshot_editor_selection(ctx, ed_id);
-        self.palette_restore = Some(super::PaletteRestore {
+        self.cmd_palette.restore = Some(super::PaletteRestore {
             path,
             cursor,
             range,
@@ -39,7 +39,7 @@ impl KronoApp {
         if !cancelled || crate::ui::command_palette::peek_heading_jump(ctx).is_some() {
             return;
         }
-        let Some(restore) = self.palette_restore.take() else {
+        let Some(restore) = self.cmd_palette.restore.take() else {
             return;
         };
         if self.view_mode != ViewMode::Editor
@@ -78,16 +78,16 @@ impl KronoApp {
         match action {
             ShellAction::NavBack => {
                 if self.can_nav_back() {
-                    self.nav_cursor -= 1;
-                    if let Some(tgt) = self.nav_history.get(self.nav_cursor).cloned() {
+                    self.nav.cursor -= 1;
+                    if let Some(tgt) = self.nav.history.get(self.nav.cursor).cloned() {
                         self.navigate_to_target(tgt, false);
                     }
                 }
             }
             ShellAction::NavForward => {
                 if self.can_nav_forward() {
-                    self.nav_cursor += 1;
-                    if let Some(tgt) = self.nav_history.get(self.nav_cursor).cloned() {
+                    self.nav.cursor += 1;
+                    if let Some(tgt) = self.nav.history.get(self.nav.cursor).cloned() {
                         self.navigate_to_target(tgt, false);
                     }
                 }
@@ -207,9 +207,9 @@ impl KronoApp {
             }
             ShellAction::OpenPalette => {
                 self.capture_palette_restore(ctx);
-                self.palette_open = true;
-                self.palette_query.clear();
-                self.palette_selected = 0;
+                self.cmd_palette.open = true;
+                self.cmd_palette.query.clear();
+                self.cmd_palette.selected = 0;
                 self.refresh_palette_hits();
             }
             ShellAction::OpenScratchpad => {
@@ -220,14 +220,14 @@ impl KronoApp {
                     self.previous_view_mode = self.view_mode;
                     self.view_anim_at = Some(Instant::now());
                 }
-                if self.settings_tab != tab {
+                if self.settings_ui.tab != tab {
                     self.settings_tab_anim_at = Some(Instant::now());
                 }
                 self.view_mode = ViewMode::Settings;
-                self.settings_tab = tab;
+                self.settings_ui.tab = tab;
                 self.responsive.drawer_sidebar_open = false;
                 self.responsive.drawer_inspector_open = false;
-                self.vault_draft = self.config.vault_dir.to_string_lossy().to_string();
+                self.settings_ui.vault_draft = self.config.vault_dir.to_string_lossy().to_string();
                 if tab == SettingsTab::Storage {
                     self.refresh_asset_audit();
                 }

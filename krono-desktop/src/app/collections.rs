@@ -1002,7 +1002,7 @@ impl KronoApp {
 
     pub(super) fn start_tmdb_search(&mut self, ctx: &eframe::egui::Context, query: String) {
         let Ok(Some(token)) = load_tmdb_token() else {
-            self.has_saved_tmdb_token = false;
+            self.settings_ui.has_saved_tmdb_token = false;
             return;
         };
         self.active_collection.tmdb_ui.search_busy = true;
@@ -1020,11 +1020,11 @@ impl KronoApp {
     pub(super) fn start_tmdb_recommendations(&mut self, ctx: &eframe::egui::Context) {
         self.active_collection.tmdb_ui.recs_open = true;
         self.active_collection.tmdb_ui.recs_error = None;
-        if !self.has_saved_tmdb_token {
+        if !self.settings_ui.has_saved_tmdb_token {
             return;
         }
         let Ok(Some(token)) = load_tmdb_token() else {
-            self.has_saved_tmdb_token = false;
+            self.settings_ui.has_saved_tmdb_token = false;
             return;
         };
 
@@ -1260,7 +1260,7 @@ impl KronoApp {
         self.active_collection.tmdb_ui.recs_open = true;
         self.active_collection.tmdb_ui.recs_error = None;
         let Ok(Some(token)) = load_tmdb_token() else {
-            self.has_saved_tmdb_token = false;
+            self.settings_ui.has_saved_tmdb_token = false;
             return;
         };
         let existing_ids: std::collections::HashSet<String> = self
@@ -1293,7 +1293,7 @@ impl KronoApp {
         self.active_collection.tmdb_ui.recs_open = true;
         self.active_collection.tmdb_ui.recs_error = None;
         let Ok(Some(token)) = load_tmdb_token() else {
-            self.has_saved_tmdb_token = false;
+            self.settings_ui.has_saved_tmdb_token = false;
             return;
         };
         let existing_ids: std::collections::HashSet<String> = self

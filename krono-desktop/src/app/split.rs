@@ -170,6 +170,7 @@ impl KronoApp {
         }
         let primary = self.primary_active_file_path().map(str::to_string);
         let candidate = self
+            .nav
             .recent_tabs
             .iter()
             .rev()

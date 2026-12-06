@@ -72,13 +72,13 @@ impl KronoApp {
         self.last_local_save_at = None;
         if !self
             .config
-            .is_github_configured(self.has_saved_github_token)
+            .is_github_configured(self.settings_ui.has_saved_github_token)
         {
             if self.view_mode != ViewMode::Settings {
                 self.previous_view_mode = self.view_mode;
             }
             self.view_mode = ViewMode::Settings;
-            self.settings_tab = SettingsTab::GitHub;
+            self.settings_ui.tab = SettingsTab::GitHub;
             let s = strings(self.config.language);
             self.push_toast(s.sync_not_configured, ToastKind::Info);
             return;
@@ -86,11 +86,11 @@ impl KronoApp {
         let token = match load_github_token() {
             Ok(Some(t)) => t,
             Ok(None) => {
-                self.has_saved_github_token = false;
+                self.settings_ui.has_saved_github_token = false;
                 let s = strings(self.config.language);
                 self.push_toast(s.gh_token_missing_toast, ToastKind::Info);
                 self.view_mode = ViewMode::Settings;
-                self.settings_tab = SettingsTab::GitHub;
+                self.settings_ui.tab = SettingsTab::GitHub;
                 return;
             }
             Err(e) => {
@@ -219,11 +219,11 @@ impl KronoApp {
                             info.default_branch
                         ),
                     };
-                    self.test_feedback = Some((true, msg.clone()));
+                    self.settings_ui.test_feedback = Some((true, msg.clone()));
                     self.push_toast(msg, ToastKind::Success);
                 }
                 SyncEvent::TestResult(Err(err)) => {
-                    self.test_feedback = Some((false, err.clone()));
+                    self.settings_ui.test_feedback = Some((false, err.clone()));
                     self.push_toast(err, ToastKind::Error);
                 }
                 SyncEvent::SyncResult(Ok(summary)) => {
@@ -234,8 +234,8 @@ impl KronoApp {
                     let now = chrono::Utc::now().timestamp();
                     let _ = self.index.set_meta("last_sync_time", &now.to_string());
                     let _ = self.index.set_meta("last_sync_commit", &summary.head_sha);
-                    self.last_sync_ts = Some(now);
-                    self.last_sync_commit = Some(summary.head_sha.clone());
+                    self.sync_ui.last_sync_ts = Some(now);
+                    self.sync_ui.last_sync_commit = Some(summary.head_sha.clone());
 
                     let _ = self.index.sync_from_disk(&self.config.vault_dir);
                     self.reload_index_caches();
@@ -299,11 +299,11 @@ impl KronoApp {
                     } else {
                         ToastKind::Info
                     };
-                    self.test_feedback = Some((true, msg.clone()));
+                    self.settings_ui.test_feedback = Some((true, msg.clone()));
                     self.push_toast(msg, kind);
                 }
                 SyncEvent::SyncResult(Err(err)) => {
-                    self.test_feedback = Some((false, err.clone()));
+                    self.settings_ui.test_feedback = Some((false, err.clone()));
                     self.push_toast(err, ToastKind::Error);
                 }
             }
@@ -446,25 +446,26 @@ impl KronoApp {
                         );
                     }
                     Ok(None) => {
-                        self.has_saved_github_token = false;
+                        self.settings_ui.has_saved_github_token = false;
                         let s = strings(self.config.language);
-                        self.test_feedback = Some((false, s.gh_token_missing_toast.to_string()));
+                        self.settings_ui.test_feedback =
+                            Some((false, s.gh_token_missing_toast.to_string()));
                     }
                     Err(e) => {
-                        self.test_feedback = Some((false, e));
+                        self.settings_ui.test_feedback = Some((false, e));
                     }
                 }
             }
             SyncAction::SaveGitHubToken => {
-                let trimmed = self.token_draft.trim().to_string();
+                let trimmed = self.settings_ui.token_draft.trim().to_string();
                 if !trimmed.is_empty() {
                     match save_github_token(&trimmed) {
                         Ok(()) => {
-                            self.token_draft.zeroize();
-                            self.token_draft.clear();
-                            self.has_saved_github_token = true;
-                            self.token_replace_mode = false;
-                            self.test_feedback = None;
+                            self.settings_ui.token_draft.zeroize();
+                            self.settings_ui.token_draft.clear();
+                            self.settings_ui.has_saved_github_token = true;
+                            self.settings_ui.token_replace_mode = false;
+                            self.settings_ui.test_feedback = None;
                             self.reload_index_caches();
                             let s = strings(self.config.language);
                             self.push_toast(s.gh_token_saved_toast, ToastKind::Success);
@@ -477,11 +478,11 @@ impl KronoApp {
             }
             SyncAction::DeleteGitHubToken => match delete_github_token() {
                 Ok(()) => {
-                    self.token_draft.zeroize();
-                    self.token_draft.clear();
-                    self.has_saved_github_token = false;
-                    self.token_replace_mode = false;
-                    self.test_feedback = None;
+                    self.settings_ui.token_draft.zeroize();
+                    self.settings_ui.token_draft.clear();
+                    self.settings_ui.has_saved_github_token = false;
+                    self.settings_ui.token_replace_mode = false;
+                    self.settings_ui.test_feedback = None;
                     self.reload_index_caches();
                     let s = strings(self.config.language);
                     self.push_toast(s.gh_token_deleted_toast, ToastKind::Info);
@@ -491,14 +492,14 @@ impl KronoApp {
                 }
             },
             SyncAction::SaveTmdbToken => {
-                let trimmed = self.tmdb_token_draft.trim().to_string();
+                let trimmed = self.settings_ui.tmdb_token_draft.trim().to_string();
                 if !trimmed.is_empty() {
                     match crate::sync::secrets::save_tmdb_token(&trimmed) {
                         Ok(()) => {
-                            self.tmdb_token_draft.zeroize();
-                            self.tmdb_token_draft.clear();
-                            self.has_saved_tmdb_token = true;
-                            self.tmdb_token_replace_mode = false;
+                            self.settings_ui.tmdb_token_draft.zeroize();
+                            self.settings_ui.tmdb_token_draft.clear();
+                            self.settings_ui.has_saved_tmdb_token = true;
+                            self.settings_ui.tmdb_token_replace_mode = false;
                             let s = strings(self.config.language);
                             self.push_toast(s.tmdb_token_saved_toast, ToastKind::Success);
                         }
@@ -508,10 +509,10 @@ impl KronoApp {
             }
             SyncAction::DeleteTmdbToken => match crate::sync::secrets::delete_tmdb_token() {
                 Ok(()) => {
-                    self.tmdb_token_draft.zeroize();
-                    self.tmdb_token_draft.clear();
-                    self.has_saved_tmdb_token = false;
-                    self.tmdb_token_replace_mode = false;
+                    self.settings_ui.tmdb_token_draft.zeroize();
+                    self.settings_ui.tmdb_token_draft.clear();
+                    self.settings_ui.has_saved_tmdb_token = false;
+                    self.settings_ui.tmdb_token_replace_mode = false;
                     let s = strings(self.config.language);
                     self.push_toast(s.tmdb_token_deleted_toast, ToastKind::Info);
                 }

@@ -130,6 +130,47 @@ pub(crate) struct SnippetDraftState {
     pub(crate) content: String,
 }
 
+#[derive(Default)]
+pub(crate) struct CommandPaletteState {
+    pub(crate) open: bool,
+    pub(crate) query: String,
+    pub(crate) selected: usize,
+    pub(crate) hits: Vec<SearchHit>,
+    pub(super) restore: Option<PaletteRestore>,
+}
+
+pub(crate) struct SyncRuntimeState {
+    pub(crate) last_sync_ts: Option<i64>,
+    pub(crate) last_sync_commit: Option<String>,
+    pub(crate) last_auto_sync_check: Instant,
+    pub(crate) sync_angle: f32,
+    pub(crate) pending_sync_changes: usize,
+}
+
+pub(crate) struct SettingsUiState {
+    pub(crate) tab: SettingsTab,
+    pub(crate) recording_shortcut: Option<crate::keybindings::ShortcutAction>,
+    pub(crate) vault_draft: String,
+    pub(crate) has_saved_github_token: bool,
+    pub(crate) has_saved_tmdb_token: bool,
+    pub(crate) token_replace_mode: bool,
+    pub(crate) token_draft: Zeroizing<String>,
+    pub(crate) tmdb_token_replace_mode: bool,
+    pub(crate) tmdb_token_draft: Zeroizing<String>,
+    pub(crate) test_feedback: Option<(bool, String)>,
+    pub(crate) snippet_draft: SnippetDraftState,
+}
+
+#[derive(Default)]
+pub(crate) struct NavHistoryState {
+    pub(crate) history: Vec<NavTarget>,
+    pub(crate) cursor: usize,
+    pub(crate) suppress_push: bool,
+    pub(crate) recent_tabs: Vec<NavTarget>,
+    pub(crate) tab_mru: mru::TabMru,
+    pub(crate) ctrl_tab: Option<mru::CtrlTabState>,
+}
+
 pub(crate) struct ResponsiveDrawerState {
     pub(crate) last_layout_class: LayoutClass,
     pub(crate) drawer_sidebar_open: bool,
@@ -230,22 +271,10 @@ pub struct KronoApp {
     task_notifier: TaskNotificationTracker,
 
     // Command palette
-    pub(crate) palette_open: bool,
-    palette_query: String,
-    palette_selected: usize,
-    palette_hits: Vec<SearchHit>,
+    pub(crate) cmd_palette: CommandPaletteState,
 
     // Settings & Dialogs & Toasts
-    pub(crate) settings_tab: SettingsTab,
-    pub(crate) recording_shortcut: Option<crate::keybindings::ShortcutAction>,
-    vault_draft: String,
-    pub(crate) has_saved_github_token: bool,
-    pub(crate) has_saved_tmdb_token: bool,
-    token_replace_mode: bool,
-    token_draft: Zeroizing<String>,
-    tmdb_token_replace_mode: bool,
-    tmdb_token_draft: Zeroizing<String>,
-    test_feedback: Option<(bool, String)>,
+    pub(crate) settings_ui: SettingsUiState,
     pub(crate) rename_target: Option<String>,
     rename_draft: String,
     pub(crate) delete_target: Option<String>,
@@ -257,10 +286,7 @@ pub struct KronoApp {
     toasts: Vec<Toast>,
 
     // Sync & Clipboard indicators
-    last_sync_ts: Option<i64>,
-    last_sync_commit: Option<String>,
-    last_auto_sync_check: Instant,
-    sync_angle: f32,
+    pub(crate) sync_ui: SyncRuntimeState,
     fps_last_frame_at: Option<Instant>,
     fps_ema_ms: f32,
     fps_last_cpu_ms: f32,
@@ -269,13 +295,11 @@ pub struct KronoApp {
     pub(crate) calendar_year: i32,
     pub(crate) calendar_month: u32,
     pub(crate) daily_dates: HashSet<SimpleDate>,
-    pending_sync_changes: usize,
     pub(crate) external_conflict_open_note: bool,
     focus_title_next: bool,
     focus_body_next: bool,
     /// Reset the caret to char 0 and focus the body on the next editor frame.
     start_at_top_next: bool,
-    snippet_draft: SnippetDraftState,
     copied_code_hash: Option<u64>,
     copied_code_at: Option<Instant>,
 
@@ -283,13 +307,7 @@ pub struct KronoApp {
     pub(crate) responsive: ResponsiveDrawerState,
 
     // Mega sprint: History/Recent Tabs, Global Vault Map, Global Attachment Archive
-    pub(crate) nav_history: Vec<NavTarget>,
-    pub(crate) nav_cursor: usize,
-    nav_suppress_push: bool,
-    pub(crate) recent_tabs: Vec<NavTarget>,
-    pub(crate) tab_mru: mru::TabMru,
-    pub(crate) ctrl_tab: Option<mru::CtrlTabState>,
-    pub(super) palette_restore: Option<PaletteRestore>,
+    pub(crate) nav: NavHistoryState,
     pub(crate) vault_map: VaultMapState,
     pub(crate) asset_audit: Vec<AssetAuditEntry>,
     pub(crate) asset_audit_only_unused: bool,
@@ -513,20 +531,20 @@ impl KronoApp {
             kb_nav: crate::ui::KeyboardNavState::default(),
             tasks_view_state: TasksViewState::default(),
             task_notifier: TaskNotificationTracker::default(),
-            palette_open: false,
-            palette_query: String::new(),
-            palette_selected: 0,
-            palette_hits: Vec::new(),
-            settings_tab: SettingsTab::General,
-            recording_shortcut: None,
-            vault_draft,
-            has_saved_github_token,
-            has_saved_tmdb_token: has_tmdb_token(),
-            token_replace_mode: false,
-            token_draft: Zeroizing::new(String::new()),
-            tmdb_token_replace_mode: false,
-            tmdb_token_draft: Zeroizing::new(String::new()),
-            test_feedback: None,
+            cmd_palette: CommandPaletteState::default(),
+            settings_ui: SettingsUiState {
+                tab: SettingsTab::General,
+                recording_shortcut: None,
+                vault_draft,
+                has_saved_github_token,
+                has_saved_tmdb_token: has_tmdb_token(),
+                token_replace_mode: false,
+                token_draft: Zeroizing::new(String::new()),
+                tmdb_token_replace_mode: false,
+                tmdb_token_draft: Zeroizing::new(String::new()),
+                test_feedback: None,
+                snippet_draft: SnippetDraftState::default(),
+            },
             rename_target: None,
             rename_draft: String::new(),
             delete_target: None,
@@ -536,32 +554,27 @@ impl KronoApp {
             create_subfolder_parent: None,
             create_subfolder_draft: String::new(),
             toasts: Vec::new(),
-            last_sync_ts,
-            last_sync_commit,
-            last_auto_sync_check: Instant::now(),
-            sync_angle: 0.0,
+            sync_ui: SyncRuntimeState {
+                last_sync_ts,
+                last_sync_commit,
+                last_auto_sync_check: Instant::now(),
+                sync_angle: 0.0,
+                pending_sync_changes: 0,
+            },
             fps_last_frame_at: None,
             fps_ema_ms: 0.0,
             fps_last_cpu_ms: 0.0,
             calendar_year: today.year,
             calendar_month: today.month,
             daily_dates: HashSet::new(),
-            pending_sync_changes: 0,
             external_conflict_open_note: false,
             focus_title_next: false,
             focus_body_next: false,
             start_at_top_next: false,
-            snippet_draft: SnippetDraftState::default(),
             copied_code_hash: None,
             copied_code_at: None,
             responsive: ResponsiveDrawerState::default(),
-            nav_history: Vec::new(),
-            nav_cursor: 0,
-            nav_suppress_push: false,
-            recent_tabs: Vec::new(),
-            tab_mru: mru::TabMru::default(),
-            ctrl_tab: None,
-            palette_restore: None,
+            nav: NavHistoryState::default(),
             vault_map: VaultMapState::default(),
             asset_audit: Vec::new(),
             asset_audit_only_unused: false,
@@ -594,7 +607,7 @@ impl KronoApp {
         }
         match app.config.startup_mode {
             crate::config::StartupMode::EmptyScreen => {
-                app.recent_tabs.clear();
+                app.nav.recent_tabs.clear();
                 app.seed_tab_mru(None);
                 app.enter_empty_state();
             }
@@ -609,8 +622,8 @@ impl KronoApp {
                             }
                             NavTarget::View(_) => false,
                         };
-                        if exists && !app.recent_tabs.contains(&tgt) {
-                            app.recent_tabs.push(tgt);
+                        if exists && !app.nav.recent_tabs.contains(&tgt) {
+                            app.nav.recent_tabs.push(tgt);
                         }
                     }
                 }
@@ -620,8 +633,8 @@ impl KronoApp {
                     .last_active_tab_key
                     .as_deref()
                     .and_then(vault_ops::nav_target_from_key)
-                    .filter(|t| app.recent_tabs.contains(t))
-                    .or_else(|| app.recent_tabs.last().cloned());
+                    .filter(|t| app.nav.recent_tabs.contains(t))
+                    .or_else(|| app.nav.recent_tabs.last().cloned());
                 let active_for_seed = active_tgt.clone();
                 app.seed_tab_mru(active_for_seed.as_ref());
                 if let Some(tgt) = active_tgt {
@@ -693,9 +706,9 @@ impl KronoApp {
             self.tag_counts = self.index.tag_counts().unwrap_or_default();
         }
         if dirty.contains(DirtyCaches::SYNC) {
-            self.pending_sync_changes = if self
+            self.sync_ui.pending_sync_changes = if self
                 .config
-                .is_github_configured(self.has_saved_github_token)
+                .is_github_configured(self.settings_ui.has_saved_github_token)
             {
                 self.index.count_unsynced_changes()
             } else {
@@ -703,7 +716,7 @@ impl KronoApp {
             };
         }
         if dirty == DirtyCaches::ALL
-            || (self.palette_open
+            || (self.cmd_palette.open
                 && (dirty.contains(DirtyCaches::NOTES) || dirty.contains(DirtyCaches::COLLECTIONS)))
         {
             self.refresh_palette_hits();
@@ -760,13 +773,16 @@ impl KronoApp {
     }
 
     fn refresh_palette_hits(&mut self) {
-        if crate::ui::command_palette::parse_palette_mode(&self.palette_query)
+        if crate::ui::command_palette::parse_palette_mode(&self.cmd_palette.query)
             != crate::ui::command_palette::PaletteMode::All
         {
-            self.palette_hits.clear();
+            self.cmd_palette.hits.clear();
             return;
         }
-        self.palette_hits = self.index.search(&self.palette_query).unwrap_or_default();
+        self.cmd_palette.hits = self
+            .index
+            .search(&self.cmd_palette.query)
+            .unwrap_or_default();
     }
 }
 
@@ -815,7 +831,7 @@ impl eframe::App for KronoApp {
                         ui,
                         &palette,
                         lang,
-                        &mut self.vault_draft,
+                        &mut self.settings_ui.vault_draft,
                         &mut self.first_run_seed_examples,
                     );
                 });
@@ -826,7 +842,7 @@ impl eframe::App for KronoApp {
                         self.config.language = next_lang;
                     }
                     FirstRunAction::StartWorkspace | FirstRunAction::StartAndConfigureSync => {
-                        let target = self.vault_draft.trim().to_string();
+                        let target = self.settings_ui.vault_draft.trim().to_string();
                         if !target.is_empty() {
                             let target_path = std::path::PathBuf::from(&target);
                             let prep_res = if self.first_run_seed_examples {
@@ -841,7 +857,7 @@ impl eframe::App for KronoApp {
                                     let _ = self.config.save();
                                     if act == FirstRunAction::StartAndConfigureSync {
                                         self.view_mode = ViewMode::Settings;
-                                        self.settings_tab = SettingsTab::GitHub;
+                                        self.settings_ui.tab = SettingsTab::GitHub;
                                     }
                                 }
                                 Err(err) => {
@@ -936,15 +952,15 @@ impl eframe::App for KronoApp {
             && !self.sync_worker.is_busy()
             && self
                 .config
-                .is_github_configured(self.has_saved_github_token)
+                .is_github_configured(self.settings_ui.has_saved_github_token)
         {
             let interval_secs = u64::from(self.config.auto_sync_interval_mins) * 60;
-            let due = match self.last_sync_ts {
+            let due = match self.sync_ui.last_sync_ts {
                 Some(ts) => (chrono::Utc::now().timestamp() - ts).max(0) as u64 >= interval_secs,
-                None => self.last_auto_sync_check.elapsed().as_secs() >= interval_secs,
+                None => self.sync_ui.last_auto_sync_check.elapsed().as_secs() >= interval_secs,
             };
             if due {
-                self.last_auto_sync_check = Instant::now();
+                self.sync_ui.last_auto_sync_check = Instant::now();
                 self.trigger_sync(ctx);
             }
         }
@@ -954,10 +970,10 @@ impl eframe::App for KronoApp {
             && !self.active_collection.dirty
             && !self.active_canvas.dirty
             && !self.sync_worker.is_busy()
-            && self.pending_sync_changes > 0
+            && self.sync_ui.pending_sync_changes > 0
             && self
                 .config
-                .is_github_configured(self.has_saved_github_token)
+                .is_github_configured(self.settings_ui.has_saved_github_token)
         {
             if let Some(saved_at) = self.last_local_save_at {
                 if saved_at.elapsed() >= Duration::from_secs(15) {
@@ -978,10 +994,10 @@ impl eframe::App for KronoApp {
 
         if self.sync_worker.is_busy() {
             let dt = ctx.input(|i| i.stable_dt.min(0.1));
-            self.sync_angle = (self.sync_angle + dt * 5.2) % std::f32::consts::TAU;
+            self.sync_ui.sync_angle = (self.sync_ui.sync_angle + dt * 5.2) % std::f32::consts::TAU;
             ctx.request_repaint();
         } else {
-            self.sync_angle = 0.0;
+            self.sync_ui.sync_angle = 0.0;
         }
 
         self.render_workspace_frame(ui);

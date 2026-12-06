@@ -10,6 +10,7 @@ use serde::Serialize;
 use std::collections::HashSet;
 
 pub mod actions;
+pub mod bg_art;
 pub mod board_dnd;
 pub mod board_view;
 pub mod bulk_modals;

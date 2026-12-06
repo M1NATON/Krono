@@ -1,6 +1,7 @@
 use super::widgets::{section_intro, setting_row, settings_card, settings_group_heading};
-use crate::config::{AccentPreset, AppConfig, BgArtScope, ThemePreset};
+use crate::config::{AccentPreset, AppConfig, BgArtFit, BgArtPreset, BgArtScope, ThemePreset};
 use crate::i18n::{strings, Lang};
+use crate::ui::bg_art::{custom_bg_error, get_or_load_preset_thumbnail};
 use crate::ui::components::{
     hairline_h, primary_button, secondary_button, segmented_control, toggle_switch,
 };
@@ -67,10 +68,10 @@ pub(super) fn render_appearance_tab(
             170.0,
             |ui| {
                 ui.allocate_ui_with_layout(
-                    vec2(162.0, 26.0),
+                    vec2(262.0, 26.0),
                     Layout::left_to_right(Align::Center),
                     |ui| {
-                        ui.spacing_mut().item_spacing.x = 8.0;
+                        ui.spacing_mut().item_spacing.x = 6.0;
                         for acc in AccentPreset::ALL {
                             if accent_swatch_button(ui, p, lang, acc, cfg.accent == acc).clicked() {
                                 cfg.accent = acc;
@@ -104,6 +105,11 @@ pub(super) fn render_appearance_tab(
             hairline_h(ui, p);
             ui.add_space(12.0);
 
+            let blur_id = egui::Id::unique("krono_glass_blur_draft");
+            let mut draft_blur = ui
+                .ctx()
+                .data(|d| d.get_temp::<f32>(blur_id))
+                .unwrap_or(cfg.bg_art_blur_radius);
             setting_row(
                 ui,
                 p,
@@ -113,18 +119,25 @@ pub(super) fn render_appearance_tab(
                 |ui| {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().slider_width = 140.0;
-                        if ui
-                            .add(
-                                egui::Slider::new(&mut cfg.bg_art_blur_radius, 1.0..=14.0)
-                                    .step_by(0.5)
-                                    .show_value(false),
-                            )
-                            .changed()
+                        let resp = ui.add(
+                            egui::Slider::new(&mut draft_blur, 0.0..=14.0)
+                                .step_by(0.5)
+                                .show_value(false),
+                        );
+                        if resp.dragged() {
+                            ui.ctx().data_mut(|d| d.insert_temp(blur_id, draft_blur));
+                        } else if resp.drag_stopped()
+                            || resp.lost_focus()
+                            || (resp.changed() && !resp.dragged())
                         {
+                            cfg.bg_art_blur_radius = draft_blur;
+                            ui.ctx().data_mut(|d| d.remove::<f32>(blur_id));
                             actions.push(ShellAction::ConfigChanged.into());
+                        } else if !resp.has_focus() {
+                            ui.ctx().data_mut(|d| d.remove::<f32>(blur_id));
                         }
                         ui.label(
-                            egui::RichText::new(format!("{:.1} px", cfg.bg_art_blur_radius))
+                            egui::RichText::new(format!("{:.1} px", draft_blur))
                                 .font(font_mono(12.0))
                                 .color(p.text_secondary),
                         );
@@ -137,20 +150,96 @@ pub(super) fn render_appearance_tab(
         hairline_h(ui, p);
         ui.add_space(12.0);
 
+        ui.label(
+            egui::RichText::new(s.settings_bg_art_enabled)
+                .font(font_medium(13.5))
+                .color(p.text_primary),
+        );
+        ui.label(
+            egui::RichText::new(s.settings_bg_art_enabled_desc)
+                .font(font_body(12.0))
+                .color(p.text_secondary),
+        );
+        ui.add_space(10.0);
+
+        let active_preset = cfg.effective_bg_art_preset();
+        for row in BgArtPreset::GALLERY.chunks(4) {
+            ui.columns(4, |cols| {
+                for (idx, &preset) in row.iter().enumerate() {
+                    if bg_preset_tile(&mut cols[idx], p, lang, preset, active_preset == preset)
+                        .clicked()
+                    {
+                        cfg.set_bg_art_preset(preset);
+                        actions.push(ShellAction::ConfigChanged.into());
+                    }
+                }
+            });
+            ui.add_space(8.0);
+        }
+
+        ui.add_space(4.0);
+        let custom_selected = active_preset == BgArtPreset::Custom;
+        let custom_file_name: String = cfg
+            .bg_art_custom_path
+            .as_deref()
+            .and_then(|raw| std::path::Path::new(raw).file_name())
+            .and_then(|n| n.to_str())
+            .unwrap_or("")
+            .to_string();
         setting_row(
             ui,
             p,
-            s.settings_bg_art_enabled,
-            s.settings_bg_art_enabled_desc,
-            56.0,
+            s.bg_custom_title,
+            if custom_selected && !custom_file_name.is_empty() {
+                &custom_file_name
+            } else {
+                s.bg_custom_desc
+            },
+            210.0,
             |ui| {
-                if toggle_switch(ui, p, "sw_bg_art_enabled", &mut cfg.bg_art_enabled) {
-                    actions.push(ShellAction::ConfigChanged.into());
-                }
+                ui.horizontal(|ui| {
+                    let btn_label = if cfg.bg_art_custom_path.is_some() {
+                        s.bg_custom_replace
+                    } else {
+                        s.bg_custom_choose
+                    };
+                    if secondary_button(ui, p, Some(Icon::Image), btn_label).clicked() {
+                        if let Some(picked) = rfd::FileDialog::new()
+                            .add_filter("Images", &["png", "jpg", "jpeg", "webp"])
+                            .pick_file()
+                        {
+                            cfg.bg_art_custom_path = Some(picked.to_string_lossy().into_owned());
+                            cfg.set_bg_art_preset(BgArtPreset::Custom);
+                            actions.push(ShellAction::ConfigChanged.into());
+                        }
+                    }
+                    if custom_selected {
+                        if secondary_button(ui, p, Some(Icon::Close), s.bg_custom_clear).clicked() {
+                            cfg.bg_art_custom_path = None;
+                            cfg.set_bg_art_preset(BgArtPreset::None);
+                            actions.push(ShellAction::ConfigChanged.into());
+                        }
+                    } else if cfg.bg_art_custom_path.is_some()
+                        && secondary_button(ui, p, None, s.bg_custom_title).clicked()
+                    {
+                        cfg.set_bg_art_preset(BgArtPreset::Custom);
+                        actions.push(ShellAction::ConfigChanged.into());
+                    }
+                });
             },
         );
 
-        if cfg.bg_art_enabled {
+        let bg_settings = cfg.bg_art_settings();
+        if custom_bg_error(ui.ctx(), &bg_settings, p).is_some() {
+            ui.add_space(6.0);
+            ui.label(
+                egui::RichText::new(s.bg_custom_missing)
+                    .font(font_body(12.0))
+                    .color(p.warning),
+            );
+        }
+
+        if active_preset.is_active() {
             ui.add_space(12.0);
             hairline_h(ui, p);
             ui.add_space(12.0);
@@ -192,7 +281,7 @@ pub(super) fn render_appearance_tab(
                         ui.spacing_mut().slider_width = 140.0;
                         if ui
                             .add(
-                                egui::Slider::new(&mut cfg.bg_art_opacity, 0.05..=0.60)
+                                egui::Slider::new(&mut cfg.bg_art_opacity, 0.05..=1.00)
                                     .step_by(0.01)
                                     .show_value(false),
                             )
@@ -209,6 +298,81 @@ pub(super) fn render_appearance_tab(
                     });
                 },
             );
+
+            if custom_selected {
+                ui.add_space(12.0);
+                hairline_h(ui, p);
+                ui.add_space(12.0);
+
+                let blur_id = egui::Id::unique("krono_custom_blur_draft");
+                let mut draft_blur = ui
+                    .ctx()
+                    .data(|d| d.get_temp::<f32>(blur_id))
+                    .unwrap_or(cfg.bg_art_custom_blur);
+                setting_row(
+                    ui,
+                    p,
+                    s.bg_custom_blur,
+                    s.bg_custom_blur_desc,
+                    210.0,
+                    |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().slider_width = 140.0;
+                            let resp = ui.add(
+                                egui::Slider::new(&mut draft_blur, 0.0..=20.0)
+                                    .step_by(0.5)
+                                    .show_value(false),
+                            );
+                            if resp.dragged() {
+                                ui.ctx().data_mut(|d| d.insert_temp(blur_id, draft_blur));
+                            } else if resp.drag_stopped()
+                                || resp.lost_focus()
+                                || (resp.changed() && !resp.dragged())
+                            {
+                                cfg.bg_art_custom_blur = draft_blur;
+                                ui.ctx().data_mut(|d| d.remove::<f32>(blur_id));
+                                actions.push(ShellAction::ConfigChanged.into());
+                            } else if !resp.has_focus() {
+                                ui.ctx().data_mut(|d| d.remove::<f32>(blur_id));
+                            }
+                            ui.label(
+                                egui::RichText::new(format!("{:.1} px", draft_blur))
+                                    .font(font_mono(12.0))
+                                    .color(p.text_secondary),
+                            );
+                        });
+                    },
+                );
+
+                ui.add_space(12.0);
+                hairline_h(ui, p);
+                ui.add_space(12.0);
+
+                setting_row(ui, p, s.bg_custom_fit, s.bg_custom_fit_desc, 220.0, |ui| {
+                    if segmented_control(
+                        ui,
+                        p,
+                        "seg_bg_custom_fit",
+                        &mut cfg.bg_art_custom_fit,
+                        &[
+                            (BgArtFit::Cover, None, s.bg_fit_cover),
+                            (BgArtFit::Contain, None, s.bg_fit_contain),
+                        ],
+                    ) {
+                        actions.push(ShellAction::ConfigChanged.into());
+                    }
+                });
+
+                ui.add_space(12.0);
+                hairline_h(ui, p);
+                ui.add_space(12.0);
+
+                setting_row(ui, p, s.bg_custom_tint, s.bg_custom_tint_desc, 56.0, |ui| {
+                    if toggle_switch(ui, p, "sw_bg_custom_tint", &mut cfg.bg_art_custom_tint) {
+                        actions.push(ShellAction::ConfigChanged.into());
+                    }
+                });
+            }
         }
     });
 
@@ -363,8 +527,13 @@ fn theme_name(lang: Lang, preset: ThemePreset) -> &'static str {
         ThemePreset::Everforest => s.theme_everforest,
         ThemePreset::WarmEspresso => s.theme_espresso,
         ThemePreset::Chronos => s.theme_chronos,
+        ThemePreset::NordicNight => s.theme_nordic_night,
+        ThemePreset::MonochromeInk => s.theme_monochrome_ink,
         ThemePreset::Paper => s.theme_paper,
         ThemePreset::EditorialSand => s.theme_sand,
+        ThemePreset::NordicMist => s.theme_nordic_mist,
+        ThemePreset::SagePaper => s.theme_sage_paper,
+        ThemePreset::AthenaMarble => s.theme_athena_marble,
     }
 }
 
@@ -376,7 +545,103 @@ fn accent_name(lang: Lang, accent: AccentPreset) -> &'static str {
         AccentPreset::Amber => s.accent_amber,
         AccentPreset::Terracotta => s.accent_terracotta,
         AccentPreset::GraphiteMono => s.accent_mono,
+        AccentPreset::AntiqueBronze => s.accent_bronze,
+        AccentPreset::SlateBlue => s.accent_slate_blue,
+        AccentPreset::WarmClay => s.accent_warm_clay,
     }
+}
+
+fn bg_preset_name(lang: Lang, preset: BgArtPreset) -> &'static str {
+    let s = strings(lang);
+    match preset {
+        BgArtPreset::None => s.bg_preset_none,
+        BgArtPreset::Chronos => s.bg_preset_chronos,
+        BgArtPreset::Astrolabe => s.bg_preset_astrolabe,
+        BgArtPreset::Alexandria => s.bg_preset_alexandria,
+        BgArtPreset::Atlas => s.bg_preset_atlas,
+        BgArtPreset::Herbarium => s.bg_preset_herbarium,
+        BgArtPreset::Mountains => s.bg_preset_mountains,
+        BgArtPreset::Nightsky => s.bg_preset_nightsky,
+        BgArtPreset::Custom => s.bg_custom_title,
+    }
+}
+
+fn bg_preset_tile(
+    ui: &mut Ui,
+    p: &ThemePalette,
+    lang: Lang,
+    preset: BgArtPreset,
+    selected: bool,
+) -> egui::Response {
+    let w = ui.available_width().max(84.0);
+    let (rect, resp) = ui.allocate_exact_size(vec2(w, 66.0), Sense::click());
+    let hovered = ui.rect_contains_pointer(rect);
+    let bg = if selected {
+        p.bg_elevated
+    } else if hovered {
+        p.bg_hover
+    } else {
+        p.bg_input
+    };
+    let border = if selected {
+        Stroke::new(1.5, p.accent)
+    } else if hovered {
+        Stroke::new(1.0, p.border_strong)
+    } else {
+        Stroke::new(1.0, p.border_subtle)
+    };
+    ui.painter().rect(
+        rect,
+        CornerRadius::same(8),
+        bg,
+        border,
+        egui::StrokeKind::Inside,
+    );
+
+    let preview_rect = Rect::from_min_max(
+        rect.min + vec2(4.0, 4.0),
+        pos2(rect.right() - 4.0, rect.bottom() - 20.0),
+    );
+    ui.painter()
+        .rect_filled(preview_rect, CornerRadius::same(5), p.bg_canvas);
+    if preset == BgArtPreset::None {
+        draw_icon(
+            ui.painter(),
+            Rect::from_center_size(preview_rect.center(), vec2(14.0, 14.0)),
+            Icon::EyeOff,
+            p.text_muted,
+        );
+    } else if let Some(tex) = get_or_load_preset_thumbnail(ui.ctx(), preset) {
+        let tint = if p.is_dark {
+            lerp_color(p.text_secondary, p.accent_text, 0.25)
+        } else {
+            lerp_color(p.text_primary, p.text_muted, 0.35)
+        };
+        let alpha = if p.is_dark { 0.65 } else { 0.45 };
+        ui.painter().with_clip_rect(preview_rect).image(
+            tex.id(),
+            preview_rect,
+            Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+            with_alpha(tint, alpha),
+        );
+    } else {
+        ui.painter()
+            .rect_filled(preview_rect, CornerRadius::same(5), p.bg_elevated);
+    }
+
+    ui.painter().text(
+        pos2(rect.center().x, rect.bottom() - 10.0),
+        egui::Align2::CENTER_CENTER,
+        bg_preset_name(lang, preset),
+        font_body(10.5),
+        if selected {
+            p.text_primary
+        } else {
+            p.text_secondary
+        },
+    );
+
+    resp.on_hover_cursor(CursorIcon::PointingHand)
 }
 
 fn theme_preview_card(

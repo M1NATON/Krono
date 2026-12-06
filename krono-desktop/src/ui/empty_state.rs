@@ -1,5 +1,11 @@
-use crate::config::{BgArtScope, BgArtSettings};
+use crate::config::BgArtScope;
 use crate::i18n::{strings, Lang};
+use crate::ui::bg_art::{
+    aspect_fill_uv_biased, get_or_load_frosted_glass_bg, paint_bg_layer, paint_frosted_screen_layer,
+};
+pub use crate::ui::bg_art::{
+    get_frame_bg_art, paint_ambient_bg_if_everywhere, paint_sidebar_ambient_bg, set_frame_bg_art,
+};
 use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::motion::{anim_bool_eased, lerp_color, with_alpha};
 use crate::ui::theme::{font_body, font_medium, font_mono, font_semibold, ThemePalette};
@@ -10,228 +16,6 @@ use eframe::egui::{
     pos2, vec2, Color32, CornerRadius, CursorIcon, InnerResponse, Margin, Pos2, Rect, Sense, Shape,
     Stroke, TextureId,
 };
-use std::sync::OnceLock;
-
-const EMPTY_BG_CHRONOS_BYTES: &[u8] = include_bytes!("../../assets/empty_bg_chronos.jpg");
-const EMPTY_BG_TEX_KEY: &str = "krono_empty_chronos_bg_tex_v2";
-const GLASS_FROST_TEX_KEY: &str = "krono_glass_frost_bg_tex_v2";
-const BG_ART_SETTINGS_KEY: &str = "krono_bg_art_settings";
-
-struct DecodedChronosMask {
-    full_w: usize,
-    full_h: usize,
-    full_alpha: Vec<u8>,
-    half_w: usize,
-    half_h: usize,
-    half_alpha: Vec<u8>,
-}
-
-static DECODED_MASK: OnceLock<Option<DecodedChronosMask>> = OnceLock::new();
-
-pub fn set_frame_bg_art(ctx: &egui::Context, settings: BgArtSettings) {
-    ctx.data_mut(|d| d.insert_temp(egui::Id::unique(BG_ART_SETTINGS_KEY), settings));
-}
-
-pub fn get_frame_bg_art(ctx: &egui::Context) -> BgArtSettings {
-    ctx.data(|d| d.get_temp::<BgArtSettings>(egui::Id::unique(BG_ART_SETTINGS_KEY)))
-        .unwrap_or_default()
-}
-
-fn luminance_to_alpha(lum: u8) -> u8 {
-    const FLOOR: f32 = 18.0;
-    const CEIL: f32 = 235.0;
-    let l = lum as f32;
-    if l <= FLOOR {
-        return 0;
-    }
-    let norm = ((l - FLOOR) / (CEIL - FLOOR)).clamp(0.0, 1.0);
-    let curved = norm.powf(1.15);
-    (curved * 255.0).round().clamp(0.0, 255.0) as u8
-}
-
-fn decode_chronos_raw_mask(bytes: &[u8]) -> Option<DecodedChronosMask> {
-    let img = image::load_from_memory(bytes).ok()?;
-    let luma = img.to_luma8();
-    let full_w = luma.width() as usize;
-    let full_h = luma.height() as usize;
-    if full_w == 0 || full_h == 0 {
-        return None;
-    }
-    let full_alpha: Vec<u8> = luma
-        .as_raw()
-        .iter()
-        .map(|&l| luminance_to_alpha(l))
-        .collect();
-    let half_w = (full_w / 2).max(1);
-    let half_h = (full_h / 2).max(1);
-    let mut half_alpha = Vec::with_capacity(half_w * half_h);
-    for y in 0..half_h {
-        let y0 = (y * 2).min(full_h - 1);
-        let y1 = (y0 + 1).min(full_h - 1);
-        for x in 0..half_w {
-            let x0 = (x * 2).min(full_w - 1);
-            let x1 = (x0 + 1).min(full_w - 1);
-            let sum = full_alpha[y0 * full_w + x0] as u16
-                + full_alpha[y0 * full_w + x1] as u16
-                + full_alpha[y1 * full_w + x0] as u16
-                + full_alpha[y1 * full_w + x1] as u16;
-            half_alpha.push((sum / 4) as u8);
-        }
-    }
-    Some(DecodedChronosMask {
-        full_w,
-        full_h,
-        full_alpha,
-        half_w,
-        half_h,
-        half_alpha,
-    })
-}
-
-fn alpha_to_color_image(w: usize, h: usize, alpha: &[u8]) -> egui::ColorImage {
-    let mut rgba = Vec::with_capacity(w * h * 4);
-    for &a in alpha {
-        rgba.extend_from_slice(&[255, 255, 255, a]);
-    }
-    egui::ColorImage::from_rgba_unmultiplied([w, h], &rgba)
-}
-
-#[cfg(test)]
-fn decode_chronos_mask(bytes: &[u8]) -> Option<egui::ColorImage> {
-    let m = decode_chronos_raw_mask(bytes)?;
-    Some(alpha_to_color_image(m.full_w, m.full_h, &m.full_alpha))
-}
-
-fn box_blur_alpha_3pass(src: &[u8], w: usize, h: usize, radius: usize) -> Vec<u8> {
-    if radius == 0 || w == 0 || h == 0 || src.len() != w * h {
-        return src.to_vec();
-    }
-    let r = radius as isize;
-    let win = (radius * 2 + 1) as u32;
-    let mut cur = src.to_vec();
-    let mut tmp = vec![0u8; w * h];
-
-    for _ in 0..3 {
-        // Horizontal pass
-        for y in 0..h {
-            let row = y * w;
-            let mut sum: u32 = 0;
-            for k in -r..=r {
-                let x = k.clamp(0, w as isize - 1) as usize;
-                sum += cur[row + x] as u32;
-            }
-            tmp[row] = (sum / win).min(255) as u8;
-            for x in 1..w {
-                let add_x = (x as isize + r).clamp(0, w as isize - 1) as usize;
-                let rem_x = (x as isize - r - 1).clamp(0, w as isize - 1) as usize;
-                sum = sum + cur[row + add_x] as u32 - cur[row + rem_x] as u32;
-                tmp[row + x] = (sum / win).min(255) as u8;
-            }
-        }
-        // Vertical pass
-        for x in 0..w {
-            let mut sum: u32 = 0;
-            for k in -r..=r {
-                let y = k.clamp(0, h as isize - 1) as usize;
-                sum += tmp[y * w + x] as u32;
-            }
-            cur[x] = (sum / win).min(255) as u8;
-            for y in 1..h {
-                let add_y = (y as isize + r).clamp(0, h as isize - 1) as usize;
-                let rem_y = (y as isize - r - 1).clamp(0, h as isize - 1) as usize;
-                sum = sum + tmp[add_y * w + x] as u32 - tmp[rem_y * w + x] as u32;
-                cur[y * w + x] = (sum / win).min(255) as u8;
-            }
-        }
-    }
-    cur
-}
-
-fn get_or_load_frosted_glass_bg(
-    ctx: &egui::Context,
-    blur_radius: f32,
-) -> Option<egui::TextureHandle> {
-    let r = ((blur_radius.clamp(1.0, 14.0) * 2.5).round() as usize).clamp(3, 28);
-    let key = r as u16;
-    let id = egui::Id::unique(GLASS_FROST_TEX_KEY);
-    if let Some(cached) = ctx.data(|d| d.get_temp::<Vec<(u16, Option<egui::TextureHandle>)>>(id)) {
-        if let Some((_, tex)) = cached.iter().find(|(k, _)| *k == key) {
-            return tex.clone();
-        }
-    }
-
-    let mask = DECODED_MASK
-        .get_or_init(|| decode_chronos_raw_mask(EMPTY_BG_CHRONOS_BYTES))
-        .as_ref()?;
-    let blurred = box_blur_alpha_3pass(&mask.half_alpha, mask.half_w, mask.half_h, r);
-    let color_img = alpha_to_color_image(mask.half_w, mask.half_h, &blurred);
-    let tex = ctx.load_texture(
-        "krono_glass_frost_bg",
-        color_img,
-        egui::TextureOptions::LINEAR,
-    );
-    let out = Some(tex);
-    ctx.data_mut(|d| {
-        let mut entries = d
-            .get_temp::<Vec<(u16, Option<egui::TextureHandle>)>>(id)
-            .unwrap_or_default();
-        entries.retain(|(k, _)| *k != key);
-        if entries.len() >= 4 {
-            entries.remove(0);
-        }
-        entries.push((key, out.clone()));
-        d.insert_temp(id, entries);
-    });
-    out
-}
-
-fn get_or_load_chronos_bg(
-    ctx: &egui::Context,
-    settings: BgArtSettings,
-) -> Option<egui::TextureHandle> {
-    let blur_key: u16 = if settings.blur_enabled {
-        (settings.blur_radius.clamp(1.0, 14.0) * 2.0).round() as u16
-    } else {
-        0
-    };
-    let id = egui::Id::unique(EMPTY_BG_TEX_KEY);
-    if let Some(cached) = ctx.data(|d| d.get_temp::<Vec<(u16, Option<egui::TextureHandle>)>>(id)) {
-        if let Some((_, tex)) = cached.iter().find(|(k, _)| *k == blur_key) {
-            return tex.clone();
-        }
-    }
-
-    let mask = DECODED_MASK
-        .get_or_init(|| decode_chronos_raw_mask(EMPTY_BG_CHRONOS_BYTES))
-        .as_ref()?;
-
-    let color_img = if blur_key == 0 {
-        alpha_to_color_image(mask.full_w, mask.full_h, &mask.full_alpha)
-    } else {
-        let r = ((settings.blur_radius * 0.5).round() as usize).clamp(1, 24);
-        let blurred = box_blur_alpha_3pass(&mask.half_alpha, mask.half_w, mask.half_h, r);
-        alpha_to_color_image(mask.half_w, mask.half_h, &blurred)
-    };
-
-    let tex = ctx.load_texture(
-        "krono_empty_chronos_bg",
-        color_img,
-        egui::TextureOptions::LINEAR,
-    );
-    let out = Some(tex);
-    ctx.data_mut(|d| {
-        let mut entries = d
-            .get_temp::<Vec<(u16, Option<egui::TextureHandle>)>>(id)
-            .unwrap_or_default();
-        entries.retain(|(k, _)| *k != blur_key);
-        if entries.len() >= 4 {
-            entries.remove(0);
-        }
-        entries.push((blur_key, out.clone()));
-        d.insert_temp(id, entries);
-    });
-    out
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GlassTier {
@@ -336,7 +120,7 @@ fn build_rounded_image_mesh(
     mesh
 }
 
-fn build_top_sheen_mesh(rect: Rect, rounding: CornerRadius, top_color: Color32) -> Mesh {
+pub(super) fn build_top_sheen_mesh(rect: Rect, rounding: CornerRadius, top_color: Color32) -> Mesh {
     let mut mesh = Mesh::default();
     if !rect.is_positive() || top_color.a() == 0 {
         return mesh;
@@ -444,7 +228,7 @@ fn build_top_specular_glint(
     )
 }
 
-fn sub_uv_for_rect(screen: Rect, surface: Rect, full_uv: Rect) -> Rect {
+pub(super) fn sub_uv_for_rect(screen: Rect, surface: Rect, full_uv: Rect) -> Rect {
     let sw = screen.width().max(1.0);
     let sh = screen.height().max(1.0);
     let u0 = ((surface.left() - screen.left()) / sw).clamp(0.0, 1.0);
@@ -463,40 +247,6 @@ fn sub_uv_for_rect(screen: Rect, surface: Rect, full_uv: Rect) -> Rect {
     )
 }
 
-fn paint_frosted_screen_layer(
-    ui: &egui::Ui,
-    p: &ThemePalette,
-    rect: Rect,
-    settings: BgArtSettings,
-    intensity_scale: f32,
-) {
-    if !settings.enabled || !rect.is_positive() {
-        return;
-    }
-    let Some(tex) = get_or_load_frosted_glass_bg(ui.ctx(), settings.blur_radius) else {
-        return;
-    };
-    let screen = ui.ctx().viewport_rect();
-    let full_uv = aspect_fill_uv_biased(tex.size(), screen.size(), 0.5);
-    let uv = sub_uv_for_rect(screen, rect, full_uv);
-    let frost_alpha = if p.is_dark {
-        (settings.opacity * 0.72 * intensity_scale).clamp(0.10, 0.30)
-    } else {
-        (settings.opacity * 0.25 * intensity_scale).clamp(0.03, 0.10)
-    };
-    let frost_base = if p.is_dark {
-        lerp_color(p.text_secondary, p.accent_text, 0.30)
-    } else {
-        p.text_muted
-    };
-    ui.painter().with_clip_rect(rect).image(
-        tex.id(),
-        rect,
-        uv,
-        with_alpha(frost_base, frost_alpha),
-    );
-}
-
 pub fn paint_chrome_glass_overlay(
     ui: &egui::Ui,
     p: &ThemePalette,
@@ -509,7 +259,7 @@ pub fn paint_chrome_glass_overlay(
     }
     let painter = ui.painter().with_clip_rect(rect);
 
-    paint_frosted_screen_layer(ui, p, rect, settings, 1.0);
+    paint_frosted_screen_layer(ui, p, rect, &settings, 1.0);
 
     let sheen_h = (rect.height() * 0.32).clamp(14.0, 56.0);
     let sheen_rect = Rect::from_min_size(rect.min, vec2(rect.width(), sheen_h));
@@ -606,7 +356,7 @@ pub fn glass_frame<R>(
     ));
 
     if settings.enabled {
-        if let Some(tex) = get_or_load_frosted_glass_bg(ui.ctx(), settings.blur_radius) {
+        if let Some(tex) = get_or_load_frosted_glass_bg(ui.ctx(), &settings, p) {
             let screen = ui.ctx().viewport_rect();
             let full_uv = aspect_fill_uv_biased(tex.size(), screen.size(), 0.5);
             let uv = sub_uv_for_rect(screen, rect, full_uv);
@@ -678,95 +428,6 @@ pub fn glass_frame<R>(
     inner
 }
 
-fn aspect_fill_uv_biased(tex_size: [usize; 2], target: egui::Vec2, x_bias: f32) -> Rect {
-    let tw = tex_size[0].max(1) as f32;
-    let th = tex_size[1].max(1) as f32;
-    let tex_aspect = tw / th;
-    let box_aspect = (target.x / target.y.max(1.0)).max(0.01);
-    if tex_aspect > box_aspect {
-        let keep = box_aspect / tex_aspect;
-        let dx = (1.0 - keep) * x_bias.clamp(0.0, 1.0);
-        Rect::from_min_max(pos2(dx, 0.0), pos2(dx + keep, 1.0))
-    } else {
-        let keep = tex_aspect / box_aspect;
-        let dy = (1.0 - keep) * 0.5;
-        Rect::from_min_max(pos2(0.0, dy), pos2(1.0, 1.0 - dy))
-    }
-}
-
-#[cfg(test)]
-fn aspect_fill_uv(tex_size: [usize; 2], target: egui::Vec2) -> Rect {
-    aspect_fill_uv_biased(tex_size, target, 0.5)
-}
-
-fn paint_chronos_layer(
-    ui: &egui::Ui,
-    p: &ThemePalette,
-    rect: Rect,
-    settings: BgArtSettings,
-    intensity_scale: f32,
-    x_bias: f32,
-) {
-    if !settings.enabled || !rect.is_positive() {
-        return;
-    }
-    let Some(tex) = get_or_load_chronos_bg(ui.ctx(), settings) else {
-        return;
-    };
-    let uv = aspect_fill_uv_biased(tex.size(), rect.size(), x_bias);
-    let alpha = if p.is_dark {
-        (settings.opacity * intensity_scale).clamp(0.02, 0.75)
-    } else {
-        (settings.opacity * 0.36 * intensity_scale).clamp(0.015, 0.26)
-    };
-    let base = if p.is_dark {
-        lerp_color(p.text_secondary, p.accent_text, 0.28)
-    } else {
-        lerp_color(p.text_primary, p.text_muted, 0.35)
-    };
-    ui.painter()
-        .with_clip_rect(rect)
-        .image(tex.id(), rect, uv, with_alpha(base, alpha));
-}
-
-pub fn paint_ambient_bg_if_everywhere(
-    ui: &egui::Ui,
-    p: &ThemePalette,
-    rect: Rect,
-    intensity_scale: f32,
-) {
-    let settings = get_frame_bg_art(ui.ctx());
-    if settings.enabled && settings.scope == BgArtScope::Everywhere {
-        if settings.glass_ui && rect.is_positive() {
-            let scale = intensity_scale.clamp(0.72, 1.0);
-            paint_frosted_screen_layer(ui, p, rect, settings, scale);
-            let sheen_h = (rect.height() * 0.24).clamp(18.0, 64.0);
-            let sheen_rect = Rect::from_min_size(rect.min, vec2(rect.width(), sheen_h));
-            let sheen_alpha = if p.is_dark { 0.035 } else { 0.18 };
-            ui.painter()
-                .with_clip_rect(rect)
-                .add(Shape::mesh(build_top_sheen_mesh(
-                    sheen_rect,
-                    CornerRadius::ZERO,
-                    with_alpha(Color32::WHITE, sheen_alpha),
-                )));
-        } else {
-            paint_chronos_layer(ui, p, rect, settings, intensity_scale, 0.5);
-        }
-    }
-}
-
-pub fn paint_sidebar_ambient_bg(ui: &egui::Ui, p: &ThemePalette, rect: Rect) {
-    let settings = get_frame_bg_art(ui.ctx());
-    if settings.glass_ui {
-        // Liquid Glass chrome overlay renders the single frosted layer; skip sharp double-layering.
-        return;
-    }
-    if settings.enabled && settings.scope == BgArtScope::Everywhere {
-        paint_chronos_layer(ui, p, rect, settings, 0.62, 0.88);
-    }
-}
-
 fn paint_empty_background(ui: &egui::Ui, p: &ThemePalette, bg_rect: Rect, menu_rect: Rect) {
     let settings = get_frame_bg_art(ui.ctx());
     if !settings.enabled || !bg_rect.is_positive() {
@@ -774,9 +435,9 @@ fn paint_empty_background(ui: &egui::Ui, p: &ThemePalette, bg_rect: Rect, menu_r
     }
     if settings.scope == BgArtScope::EmptyOnly {
         if settings.glass_ui {
-            paint_frosted_screen_layer(ui, p, bg_rect, settings, 1.0);
+            paint_frosted_screen_layer(ui, p, bg_rect, &settings, 1.0);
         } else {
-            paint_chronos_layer(ui, p, bg_rect, settings, 1.0, 0.5);
+            paint_bg_layer(ui, p, bg_rect, &settings, 1.0, 0.5);
         }
     }
 
@@ -1086,62 +747,6 @@ pub fn render_empty_state(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn luminance_to_alpha_maps_floor_and_ceiling() {
-        assert_eq!(luminance_to_alpha(0), 0);
-        assert_eq!(luminance_to_alpha(18), 0);
-        assert!(luminance_to_alpha(19) <= 2);
-        assert_eq!(luminance_to_alpha(235), 255);
-        assert_eq!(luminance_to_alpha(255), 255);
-
-        let a1 = luminance_to_alpha(64);
-        let a2 = luminance_to_alpha(128);
-        let a3 = luminance_to_alpha(192);
-        assert!(a1 < a2 && a2 < a3);
-    }
-
-    #[test]
-    fn aspect_fill_uv_handles_wide_and_tall_boxes() {
-        let wide = aspect_fill_uv([1600, 900], vec2(1200.0, 400.0));
-        assert!(wide.min.x >= 0.0 && wide.max.x <= 1.0);
-        assert!(wide.min.y > 0.0 && wide.max.y < 1.0);
-
-        let tall = aspect_fill_uv([1600, 900], vec2(400.0, 900.0));
-        assert!(tall.min.x > 0.0 && tall.max.x < 1.0);
-        assert!(tall.min.y >= 0.0 && tall.max.y <= 1.0);
-
-        let zero = aspect_fill_uv([0, 0], vec2(0.0, 0.0));
-        assert!(!zero.min.x.is_nan() && !zero.min.y.is_nan());
-        assert!(!zero.max.x.is_nan() && !zero.max.y.is_nan());
-    }
-
-    #[test]
-    fn embedded_chronos_bg_decodes_to_valid_mask() {
-        let img = decode_chronos_mask(EMPTY_BG_CHRONOS_BYTES)
-            .expect("embedded Chronos engraving should decode");
-        assert!(img.size[0] >= 800 && img.size[1] >= 450);
-        let has_transparent = img.pixels.iter().any(|c| c.a() == 0);
-        let has_visible = img.pixels.iter().any(|c| c.a() > 40);
-        assert!(
-            has_transparent,
-            "mask should keep dark background transparent"
-        );
-        assert!(has_visible, "mask should contain visible engraving strokes");
-    }
-
-    #[test]
-    fn box_blur_3pass_softens_impulse_and_preserves_bounds() {
-        let w = 15;
-        let h = 15;
-        let mut src = vec![0u8; w * h];
-        src[7 * w + 7] = 255;
-        let out = box_blur_alpha_3pass(&src, w, h, 2);
-        assert_eq!(out.len(), w * h);
-        assert!(out[7 * w + 7] < 255 && out[7 * w + 7] > 0);
-        assert!(out[7 * w + 8] > 0);
-        assert_eq!(out[0], 0);
-    }
 
     #[test]
     fn rounded_rect_mesh_generates_valid_triangles_and_uvs() {

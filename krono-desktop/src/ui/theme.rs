@@ -95,8 +95,13 @@ impl ThemePalette {
             ThemePreset::Everforest => Self::everforest(),
             ThemePreset::WarmEspresso => Self::warm_espresso(),
             ThemePreset::Chronos => Self::chronos(),
+            ThemePreset::NordicNight => Self::nordic_night(),
+            ThemePreset::MonochromeInk => Self::monochrome_ink(),
             ThemePreset::Paper => Self::paper(),
             ThemePreset::EditorialSand => Self::editorial_sand(),
+            ThemePreset::NordicMist => Self::nordic_mist(),
+            ThemePreset::SagePaper => Self::sage_paper(),
+            ThemePreset::AthenaMarble => Self::athena_marble(),
         };
         apply_accent(&mut p, accent);
         p
@@ -474,6 +479,226 @@ impl ThemePalette {
         }
     }
 
+    /// "Nordic Night" — calm Scandinavian slate-blue dark theme.
+    pub fn nordic_night() -> Self {
+        let (
+            danger,
+            danger_soft,
+            warning,
+            warning_soft,
+            success,
+            success_soft,
+            shadow_elevated,
+            shadow_floating,
+        ) = Self::dark_semantics();
+        Self {
+            is_dark: true,
+            bg_sidebar: Color32::from_rgb(27, 32, 40), // #1B2028
+            bg_canvas: Color32::from_rgb(32, 38, 48),  // #202630
+            bg_elevated: Color32::from_rgb(43, 51, 64), // #2B3340
+            bg_card: Color32::from_rgb(37, 44, 55),    // #252C37
+            bg_input: Color32::from_rgb(29, 35, 44),   // #1D232C
+            bg_hover: Color32::from_rgb(47, 56, 70),   // #2F3846
+            bg_selected: Color32::from_rgb(55, 66, 82), // #374252
+            bg_code: Color32::from_rgb(24, 29, 36),    // #181D24
+            border_hairline: Color32::from_rgb(45, 53, 66), // #2D3542
+            border_subtle: Color32::from_rgb(58, 69, 86), // #3A4556
+            border_strong: Color32::from_rgb(78, 92, 114), // #4E5C72
+            text_primary: Color32::from_rgb(228, 233, 240), // #E4E9F0
+            text_secondary: Color32::from_rgb(154, 166, 184), // #9AA6B8
+            text_muted: Color32::from_rgb(110, 123, 143), // #6E7B8F
+            accent: Color32::from_rgb(90, 139, 224),
+            accent_hover: Color32::from_rgb(110, 155, 236),
+            accent_soft: Color32::from_rgba_unmultiplied(90, 139, 224, 34),
+            accent_text: Color32::from_rgb(132, 174, 245),
+            accent_on_fill: Color32::WHITE,
+            danger,
+            danger_soft,
+            warning,
+            warning_soft,
+            success,
+            success_soft,
+            shadow_elevated,
+            shadow_floating,
+        }
+    }
+
+    /// "Monochrome Ink" — strict architectural charcoal-graphite dark theme.
+    pub fn monochrome_ink() -> Self {
+        let (
+            danger,
+            danger_soft,
+            warning,
+            warning_soft,
+            success,
+            success_soft,
+            shadow_elevated,
+            shadow_floating,
+        ) = Self::dark_semantics();
+        Self {
+            is_dark: true,
+            bg_sidebar: Color32::from_rgb(18, 18, 19), // #121213
+            bg_canvas: Color32::from_rgb(22, 22, 23),  // #161617
+            bg_elevated: Color32::from_rgb(34, 34, 36), // #222224
+            bg_card: Color32::from_rgb(27, 27, 29),    // #1B1B1D
+            bg_input: Color32::from_rgb(20, 20, 21),   // #141415
+            bg_hover: Color32::from_rgb(38, 38, 41),   // #262629
+            bg_selected: Color32::from_rgb(46, 46, 50), // #2E2E32
+            bg_code: Color32::from_rgb(16, 16, 17),    // #101011
+            border_hairline: Color32::from_rgb(37, 37, 39), // #252527
+            border_subtle: Color32::from_rgb(51, 51, 54), // #333336
+            border_strong: Color32::from_rgb(72, 72, 77), // #48484D
+            text_primary: Color32::from_rgb(236, 236, 238), // #ECECEE
+            text_secondary: Color32::from_rgb(157, 157, 163), // #9D9DA3
+            text_muted: Color32::from_rgb(109, 109, 115), // #6D6D73
+            accent: Color32::from_rgb(214, 212, 206),
+            accent_hover: Color32::from_rgb(230, 228, 222),
+            accent_soft: Color32::from_rgba_unmultiplied(214, 212, 206, 26),
+            accent_text: Color32::from_rgb(229, 227, 220),
+            accent_on_fill: Color32::from_rgb(22, 22, 20),
+            danger,
+            danger_soft,
+            warning,
+            warning_soft,
+            success,
+            success_soft,
+            shadow_elevated,
+            shadow_floating,
+        }
+    }
+
+    /// "Nordic Mist" — cool light stone theme with crisp high contrast.
+    pub fn nordic_mist() -> Self {
+        let (
+            danger,
+            danger_soft,
+            warning,
+            warning_soft,
+            success,
+            success_soft,
+            shadow_elevated,
+            shadow_floating,
+        ) = Self::light_semantics();
+        Self {
+            is_dark: false,
+            bg_sidebar: Color32::from_rgb(232, 236, 241), // #E8ECF1
+            bg_canvas: Color32::from_rgb(244, 246, 249),  // #F4F6F9
+            bg_elevated: Color32::from_rgb(255, 255, 255), // #FFFFFF
+            bg_card: Color32::from_rgb(250, 251, 253),    // #FAFBFD
+            bg_input: Color32::from_rgb(237, 240, 245),   // #EDF0F5
+            bg_hover: Color32::from_rgb(226, 231, 238),   // #E2E7EE
+            bg_selected: Color32::from_rgb(215, 222, 232), // #D7DEE8
+            bg_code: Color32::from_rgb(234, 239, 245),    // #EAEFF5
+            border_hairline: Color32::from_rgb(220, 226, 234), // #DCE2EA
+            border_subtle: Color32::from_rgb(203, 211, 223), // #CBD3DF
+            border_strong: Color32::from_rgb(176, 188, 203), // #B0BCCB
+            text_primary: Color32::from_rgb(24, 32, 44),  // #18202C
+            text_secondary: Color32::from_rgb(75, 88, 107), // #4B586B
+            text_muted: Color32::from_rgb(122, 135, 153), // #7A8799
+            accent: Color32::from_rgb(45, 99, 196),
+            accent_hover: Color32::from_rgb(35, 82, 168),
+            accent_soft: Color32::from_rgba_unmultiplied(45, 99, 196, 22),
+            accent_text: Color32::from_rgb(38, 86, 174),
+            accent_on_fill: Color32::WHITE,
+            danger,
+            danger_soft,
+            warning,
+            warning_soft,
+            success,
+            success_soft,
+            shadow_elevated,
+            shadow_floating,
+        }
+    }
+
+    /// "Sage Paper" — calm botanical sage light counterpart to Everforest.
+    pub fn sage_paper() -> Self {
+        let (
+            danger,
+            danger_soft,
+            warning,
+            warning_soft,
+            success,
+            success_soft,
+            shadow_elevated,
+            shadow_floating,
+        ) = Self::light_semantics();
+        Self {
+            is_dark: false,
+            bg_sidebar: Color32::from_rgb(231, 236, 228), // #E7ECE4
+            bg_canvas: Color32::from_rgb(243, 246, 240),  // #F3F6F0
+            bg_elevated: Color32::from_rgb(252, 253, 251), // #FCFDFB
+            bg_card: Color32::from_rgb(248, 250, 246),    // #F8FAF6
+            bg_input: Color32::from_rgb(235, 240, 232),   // #EBF0E8
+            bg_hover: Color32::from_rgb(223, 231, 219),   // #DFE7DB
+            bg_selected: Color32::from_rgb(211, 223, 206), // #D3DFCE
+            bg_code: Color32::from_rgb(232, 238, 229),    // #E8EEE5
+            border_hairline: Color32::from_rgb(216, 225, 212), // #D8E1D4
+            border_subtle: Color32::from_rgb(197, 210, 191), // #C5D2BF
+            border_strong: Color32::from_rgb(169, 186, 162), // #A9BAA2
+            text_primary: Color32::from_rgb(29, 39, 30),  // #1D271E
+            text_secondary: Color32::from_rgb(78, 94, 80), // #4E5E50
+            text_muted: Color32::from_rgb(124, 140, 126), // #7C8C7E
+            accent: Color32::from_rgb(47, 125, 78),
+            accent_hover: Color32::from_rgb(37, 102, 63),
+            accent_soft: Color32::from_rgba_unmultiplied(47, 125, 78, 22),
+            accent_text: Color32::from_rgb(39, 107, 66),
+            accent_on_fill: Color32::WHITE,
+            danger,
+            danger_soft,
+            warning,
+            warning_soft,
+            success,
+            success_soft,
+            shadow_elevated,
+            shadow_floating,
+        }
+    }
+
+    /// "Athena Marble" — warm antique ivory with deep graphite typography.
+    pub fn athena_marble() -> Self {
+        let (
+            danger,
+            danger_soft,
+            warning,
+            warning_soft,
+            success,
+            success_soft,
+            shadow_elevated,
+            shadow_floating,
+        ) = Self::light_semantics();
+        Self {
+            is_dark: false,
+            bg_sidebar: Color32::from_rgb(237, 232, 222), // #EDE8DE
+            bg_canvas: Color32::from_rgb(248, 245, 238),  // #F8F5EE
+            bg_elevated: Color32::from_rgb(255, 253, 249), // #FFFDF9
+            bg_card: Color32::from_rgb(252, 249, 242),    // #FCF9F2
+            bg_input: Color32::from_rgb(241, 236, 225),   // #F1ECE1
+            bg_hover: Color32::from_rgb(231, 225, 212),   // #E7E1D4
+            bg_selected: Color32::from_rgb(221, 213, 197), // #DDD5C5
+            bg_code: Color32::from_rgb(239, 234, 224),    // #EFEAE0
+            border_hairline: Color32::from_rgb(226, 218, 203), // #E2DACB
+            border_subtle: Color32::from_rgb(210, 200, 182), // #D2C8B6
+            border_strong: Color32::from_rgb(184, 172, 151), // #B8AC97
+            text_primary: Color32::from_rgb(34, 32, 30),  // #22201E
+            text_secondary: Color32::from_rgb(92, 87, 80), // #5C5750
+            text_muted: Color32::from_rgb(140, 133, 123), // #8C857B
+            accent: Color32::from_rgb(154, 111, 56),
+            accent_hover: Color32::from_rgb(130, 92, 43),
+            accent_soft: Color32::from_rgba_unmultiplied(154, 111, 56, 22),
+            accent_text: Color32::from_rgb(134, 95, 45),
+            accent_on_fill: Color32::WHITE,
+            danger,
+            danger_soft,
+            warning,
+            warning_soft,
+            success,
+            success_soft,
+            shadow_elevated,
+            shadow_floating,
+        }
+    }
+
     /// Returns `(pill_bg, dot_color, text_color)`.
     pub fn status_colors(&self, status: NoteStatus) -> (Color32, Color32, Color32) {
         if self.is_dark {
@@ -710,6 +935,27 @@ fn apply_accent(p: &mut ThemePalette, accent: AccentPreset) {
                 Color32::from_rgb(229, 227, 220),
                 Color32::from_rgb(22, 22, 20),
             ),
+            AccentPreset::AntiqueBronze => (
+                Color32::from_rgb(196, 155, 102),
+                Color32::from_rgb(212, 172, 120),
+                Color32::from_rgba_unmultiplied(196, 155, 102, 32),
+                Color32::from_rgb(222, 185, 136),
+                Color32::from_rgb(26, 20, 11),
+            ),
+            AccentPreset::SlateBlue => (
+                Color32::from_rgb(123, 149, 181),
+                Color32::from_rgb(142, 167, 198),
+                Color32::from_rgba_unmultiplied(123, 149, 181, 32),
+                Color32::from_rgb(162, 185, 214),
+                Color32::from_rgb(15, 22, 31),
+            ),
+            AccentPreset::WarmClay => (
+                Color32::from_rgb(194, 131, 139),
+                Color32::from_rgb(210, 149, 157),
+                Color32::from_rgba_unmultiplied(194, 131, 139, 32),
+                Color32::from_rgb(222, 166, 173),
+                Color32::from_rgb(28, 16, 18),
+            ),
         }
     } else {
         match accent {
@@ -748,6 +994,27 @@ fn apply_accent(p: &mut ThemePalette, accent: AccentPreset) {
                 Color32::from_rgb(43, 42, 39),
                 Color32::WHITE,
             ),
+            AccentPreset::AntiqueBronze => (
+                Color32::from_rgb(154, 111, 56),
+                Color32::from_rgb(130, 92, 43),
+                Color32::from_rgba_unmultiplied(154, 111, 56, 22),
+                Color32::from_rgb(134, 95, 45),
+                Color32::WHITE,
+            ),
+            AccentPreset::SlateBlue => (
+                Color32::from_rgb(77, 103, 135),
+                Color32::from_rgb(61, 84, 113),
+                Color32::from_rgba_unmultiplied(77, 103, 135, 22),
+                Color32::from_rgb(65, 89, 118),
+                Color32::WHITE,
+            ),
+            AccentPreset::WarmClay => (
+                Color32::from_rgb(155, 86, 96),
+                Color32::from_rgb(132, 70, 79),
+                Color32::from_rgba_unmultiplied(155, 86, 96, 22),
+                Color32::from_rgb(136, 73, 82),
+                Color32::WHITE,
+            ),
         }
     };
     p.accent = acc;
@@ -765,6 +1032,9 @@ pub fn accent_swatch_color(accent: AccentPreset, is_dark: bool) -> Color32 {
             AccentPreset::Amber => Color32::from_rgb(212, 152, 66),
             AccentPreset::Terracotta => Color32::from_rgb(206, 117, 94),
             AccentPreset::GraphiteMono => Color32::from_rgb(214, 212, 206),
+            AccentPreset::AntiqueBronze => Color32::from_rgb(196, 155, 102),
+            AccentPreset::SlateBlue => Color32::from_rgb(123, 149, 181),
+            AccentPreset::WarmClay => Color32::from_rgb(194, 131, 139),
         }
     } else {
         match accent {
@@ -773,6 +1043,9 @@ pub fn accent_swatch_color(accent: AccentPreset, is_dark: bool) -> Color32 {
             AccentPreset::Amber => Color32::from_rgb(181, 114, 20),
             AccentPreset::Terracotta => Color32::from_rgb(184, 81, 56),
             AccentPreset::GraphiteMono => Color32::from_rgb(43, 42, 39),
+            AccentPreset::AntiqueBronze => Color32::from_rgb(154, 111, 56),
+            AccentPreset::SlateBlue => Color32::from_rgb(77, 103, 135),
+            AccentPreset::WarmClay => Color32::from_rgb(155, 86, 96),
         }
     }
 }
@@ -1098,5 +1371,41 @@ mod tests {
         assert_ne!(p5.bg_canvas, a.bg_canvas);
         assert_ne!(p5.bg_canvas, b.bg_canvas);
         assert_eq!(p1.bg_canvas, b.bg_canvas);
+    }
+
+    fn relative_luminance(c: Color32) -> f32 {
+        let lin = |u: u8| {
+            let s = u as f32 / 255.0;
+            if s <= 0.04045 {
+                s / 12.92
+            } else {
+                ((s + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * lin(c.r()) + 0.7152 * lin(c.g()) + 0.0722 * lin(c.b())
+    }
+
+    fn contrast_ratio(a: Color32, b: Color32) -> f32 {
+        let la = relative_luminance(a);
+        let lb = relative_luminance(b);
+        let (hi, lo) = if la >= lb { (la, lb) } else { (lb, la) };
+        (hi + 0.05) / (lo + 0.05)
+    }
+
+    #[test]
+    fn all_themes_meet_wcag_aa_contrast() {
+        for preset in ThemePreset::ALL {
+            let p = ThemePalette::for_preset(preset, AccentPreset::SteelBlue);
+            let cr_canvas = contrast_ratio(p.text_primary, p.bg_canvas);
+            let cr_elevated = contrast_ratio(p.text_primary, p.bg_elevated);
+            assert!(
+                cr_canvas >= 4.5,
+                "{preset:?} bg_canvas contrast {cr_canvas:.2} < 4.5"
+            );
+            assert!(
+                cr_elevated >= 4.5,
+                "{preset:?} bg_elevated contrast {cr_elevated:.2} < 4.5"
+            );
+        }
     }
 }

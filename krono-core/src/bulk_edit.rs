@@ -232,7 +232,10 @@ fn collect_frontmatter_existing_tags(fm_lines: &[&str]) -> HashSet<String> {
 pub fn rename_tag_in_markdown(content: &str, old_tag: &str, new_tag: &str) -> (String, usize) {
     let old_norm = normalize_tag_name(old_tag);
     let new_norm = normalize_tag_name(new_tag);
-    if old_norm.is_empty() || new_norm.is_empty() || old_norm.eq_ignore_ascii_case(&new_norm) {
+    if old_norm.is_empty()
+        || new_norm.is_empty()
+        || old_norm.to_lowercase() == new_norm.to_lowercase()
+    {
         return (content.to_string(), 0);
     }
 
@@ -412,7 +415,10 @@ pub fn preview_tag_rename_markdown(
 pub fn rename_tag_in_collection(doc: &mut CollectionDoc, old_tag: &str, new_tag: &str) -> usize {
     let old_norm = normalize_tag_name(old_tag);
     let new_norm = normalize_tag_name(new_tag);
-    if old_norm.is_empty() || new_norm.is_empty() || old_norm.eq_ignore_ascii_case(&new_norm) {
+    if old_norm.is_empty()
+        || new_norm.is_empty()
+        || old_norm.to_lowercase() == new_norm.to_lowercase()
+    {
         return 0;
     }
     let old_lower = old_norm.to_lowercase();
@@ -441,7 +447,10 @@ pub fn preview_tag_rename_collection(
 ) -> Option<FileReplacePreview> {
     let old_norm = normalize_tag_name(old_tag);
     let new_norm = normalize_tag_name(new_tag);
-    if old_norm.is_empty() || new_norm.is_empty() || old_norm.eq_ignore_ascii_case(&new_norm) {
+    if old_norm.is_empty()
+        || new_norm.is_empty()
+        || old_norm.to_lowercase() == new_norm.to_lowercase()
+    {
         return None;
     }
     let old_lower = old_norm.to_lowercase();

@@ -125,10 +125,12 @@ pub fn encrypt_note_str(plaintext: &str, password: &str) -> Result<String, Strin
 }
 
 pub fn decrypt_note_str(envelope_str: &str, password: &str) -> Result<Zeroizing<String>, String> {
-    let plain = decrypt_note_bytes(envelope_str.as_bytes(), password)?;
-    let s = String::from_utf8(plain.to_vec())
-        .map_err(|_| "Decrypted content is not valid UTF-8".to_string())?;
-    Ok(Zeroizing::new(s))
+    let mut plain = decrypt_note_bytes(envelope_str.as_bytes(), password)?;
+    let raw = std::mem::take(&mut *plain);
+    String::from_utf8(raw).map(Zeroizing::new).map_err(|e| {
+        let _bad = Zeroizing::new(e.into_bytes());
+        "Decrypted content is not valid UTF-8".to_string()
+    })
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -269,5 +271,12 @@ mod tests {
         let d2 = decrypt_note_bytes(&b2, "session-pass").unwrap();
         assert_eq!(&*d1, b"first draft");
         assert_eq!(&*d2, b"second draft");
+    }
+
+    #[test]
+    fn decrypt_note_str_rejects_invalid_utf8() {
+        let enc = encrypt_note_bytes(&[0xFF, 0xFE, 0xFD], "pw").unwrap();
+        let enc_str = String::from_utf8(enc).unwrap();
+        assert!(decrypt_note_str(&enc_str, "pw").is_err());
     }
 }

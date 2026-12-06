@@ -92,6 +92,7 @@ pub fn generate_weekly_review(
                 continue;
             }
             if task.done {
+                open_map.remove(&clean.to_lowercase());
                 completed.push((clean.to_string(), entry.title.clone()));
             } else {
                 let key = clean.to_lowercase();
@@ -279,5 +280,33 @@ mod tests {
         assert_eq!(res.open_count, 0);
         assert!(res.body.contains("## Completed Tasks"));
         assert!(res.body.contains("No completed tasks found"));
+    }
+
+    #[test]
+    fn completed_task_later_in_week_is_removed_from_open_tasks() {
+        let end = d(2026, 11, 21);
+        let entries = vec![
+            DailyReviewInput {
+                date: d(2026, 11, 16),
+                rel_path: "daily/2026/11/2026-11-16.md".into(),
+                title: "16 ноя".into(),
+                tags: vec![],
+                body: "- [ ] Подготовить релиз\n".into(),
+            },
+            DailyReviewInput {
+                date: d(2026, 11, 18),
+                rel_path: "daily/2026/11/2026-11-18.md".into(),
+                title: "18 ноя".into(),
+                tags: vec![],
+                body: "- [x] Подготовить релиз\n".into(),
+            },
+        ];
+        let res = generate_weekly_review(end, &entries, true);
+        assert_eq!(res.completed_count, 1);
+        assert_eq!(
+            res.open_count, 0,
+            "completed task leaked into open:\n{}",
+            res.body
+        );
     }
 }

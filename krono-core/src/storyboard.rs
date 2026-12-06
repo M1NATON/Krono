@@ -113,17 +113,44 @@ impl StoryboardDoc {
         if doc.wpm == 0 {
             doc.wpm = DEFAULT_WPM;
         }
+        let mut used_scene_ids: std::collections::HashSet<String> = doc
+            .scenes
+            .iter()
+            .map(|s| s.id.trim())
+            .filter(|id| !id.is_empty())
+            .map(str::to_string)
+            .collect();
+        let mut used_shot_ids: std::collections::HashSet<String> = doc
+            .scenes
+            .iter()
+            .flat_map(|s| s.shots.iter().map(|sh| sh.id.trim()))
+            .filter(|id| !id.is_empty())
+            .map(str::to_string)
+            .collect();
+
         let mut scene_counter = doc.scenes.len();
         let mut shot_counter = 0usize;
         for scene in &mut doc.scenes {
             if scene.id.trim().is_empty() {
-                scene_counter += 1;
-                scene.id = format!("sc_{scene_counter}");
+                loop {
+                    scene_counter += 1;
+                    let cand = format!("sc_{scene_counter}");
+                    if used_scene_ids.insert(cand.clone()) {
+                        scene.id = cand;
+                        break;
+                    }
+                }
             }
             for shot in &mut scene.shots {
                 if shot.id.trim().is_empty() {
-                    shot_counter += 1;
-                    shot.id = format!("sh_{shot_counter}");
+                    loop {
+                        shot_counter += 1;
+                        let cand = format!("sh_{shot_counter}");
+                        if used_shot_ids.insert(cand.clone()) {
+                            shot.id = cand;
+                            break;
+                        }
+                    }
                 }
             }
         }
@@ -423,5 +450,25 @@ mod tests {
         assert_eq!(compat.scenes[0].id, "sc_2");
         assert!(compat.scenes[0].shots.is_empty());
         assert!(compat.scenes[0].speech.is_empty());
+    }
+
+    #[test]
+    fn parse_assigns_unique_scene_and_shot_ids_without_collisions() {
+        let raw = r#"{
+            "scenes": [
+                { "id": "sc_2", "title": "First", "shots": [{ "id": "sh_1", "kind": "a_roll" }, { "kind": "b_roll" }] },
+                { "title": "Second", "shots": [{ "kind": "b_roll" }] }
+            ]
+        }"#;
+        let doc = StoryboardDoc::parse(raw, "SB").unwrap();
+        let sc_ids: std::collections::HashSet<_> =
+            doc.scenes.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(sc_ids.len(), 2, "duplicate scene ids: {:?}", doc.scenes);
+        let sh_ids: std::collections::HashSet<_> = doc
+            .scenes
+            .iter()
+            .flat_map(|s| s.shots.iter().map(|sh| sh.id.as_str()))
+            .collect();
+        assert_eq!(sh_ids.len(), 3, "duplicate shot ids: {:?}", doc.scenes);
     }
 }

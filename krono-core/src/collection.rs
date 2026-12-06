@@ -1851,8 +1851,10 @@ impl CollectionDoc {
                         None => (trimmed, None),
                     },
                 };
+                let raw_lower = raw_target.to_lowercase();
                 let matched = old_targets.iter().any(|old| {
-                    !old.trim().is_empty() && raw_target.eq_ignore_ascii_case(old.trim())
+                    let o = old.trim();
+                    !o.is_empty() && raw_lower == o.to_lowercase()
                 });
                 if matched {
                     let replacement = match (inner.is_some(), alias) {

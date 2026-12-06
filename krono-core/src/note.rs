@@ -234,8 +234,9 @@ impl NoteDocument {
                         if let Some(item) = trimmed.strip_prefix("- ") {
                             let tag = unescape_yaml_scalar(item);
                             let tag = tag.trim().trim_start_matches('#').trim();
+                            let tag_lower = tag.to_lowercase();
                             if !tag.is_empty()
-                                && !fm.tags.iter().any(|t| t.eq_ignore_ascii_case(tag))
+                                && !fm.tags.iter().any(|t| t.to_lowercase() == tag_lower)
                             {
                                 fm.tags.push(tag.to_string());
                             }

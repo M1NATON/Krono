@@ -56,8 +56,8 @@ pub fn append_timestamped_entry(markdown: &str, hh_mm: &str, text: &str) -> Stri
 
     let lines: Vec<&str> = normalized.lines().collect();
     let notes_heading_idx = lines.iter().position(|line| {
-        let t = line.trim();
-        t.eq_ignore_ascii_case("## Заметки") || t.eq_ignore_ascii_case("## Notes")
+        let tl = line.trim().to_lowercase();
+        tl == "## заметки" || tl == "## notes"
     });
 
     if let Some(h_idx) = notes_heading_idx {
@@ -166,6 +166,13 @@ mod tests {
         assert!(updated_en.contains(
             "## Notes\n- **09:00** — Morning sync\n- **10:15** — Line 1\n  Line 2\n\n## Daily Reflection"
         ));
+
+        let ru_upper = "# День\n\n## ЗАМЕТКИ\n\n## Итоги\n";
+        let updated_upper = append_timestamped_entry(ru_upper, "12:00", "Запись");
+        assert!(
+            updated_upper.contains("## ЗАМЕТКИ\n- **12:00** — Запись\n\n## Итоги"),
+            "{updated_upper}"
+        );
     }
 
     #[test]

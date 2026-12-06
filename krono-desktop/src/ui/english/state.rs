@@ -116,6 +116,8 @@ pub struct EnglishHubState {
     pub lessons_query: String,
     pub lessons_sort: LessonsSort,
     pub lesson_vocab_cache: HashMap<String, (i64, Vec<ImportRow>)>,
+    pub vocab_cache_key: u64,
+    pub vocab_filtered_indices: Vec<usize>,
 }
 
 impl EnglishHubState {

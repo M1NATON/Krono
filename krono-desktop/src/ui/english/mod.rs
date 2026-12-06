@@ -285,15 +285,7 @@ pub fn render_english_hub(
                             vocab::render_vocab(ui, p, lang, state, &mut actions);
                         }
                         EnglishTab::Lessons => {
-                            lessons::render_lessons(
-                                ui,
-                                p,
-                                lang,
-                                hub.vault_dir,
-                                state,
-                                hub.notes,
-                                &mut actions,
-                            );
+                            lessons::render_lessons(ui, p, lang, state, hub.notes, &mut actions);
                         }
                         EnglishTab::Map => {}
                     },

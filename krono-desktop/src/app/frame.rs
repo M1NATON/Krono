@@ -853,6 +853,9 @@ impl KronoApp {
                         }
                     }
                     ViewMode::Storyboard => {
+                        if self.active_storyboard.path.is_none() {
+                            self.ensure_storyboard_library_summaries();
+                        }
                         let storyboards: Vec<&crate::storage::index::CollectionMeta> = self
                             .collections
                             .iter()
@@ -862,12 +865,15 @@ impl KronoApp {
                             ui,
                             &palette,
                             lang,
-                            &self.config.vault_dir,
                             &mut self.active_storyboard,
                             &storyboards,
                         ));
                     }
                     ViewMode::English => {
+                        if self.active_english.tab == crate::ui::english::state::EnglishTab::Lessons
+                        {
+                            self.ensure_english_lesson_vocab_cache();
+                        }
                         let study_title = self.config.localized_study_language();
                         let canvas_md_ctx = crate::ui::canvas_view::CanvasMarkdownCtx {
                             today,
@@ -899,6 +905,15 @@ impl KronoApp {
                     }
                     ViewMode::Settings => {
                         let prev_tab = self.settings_ui.tab;
+                        let custom_templates: &[crate::storage::vault::CustomTemplateInfo] =
+                            if self.settings_ui.tab == SettingsTab::Editor {
+                                let vault_dir = &self.config.vault_dir;
+                                self.cached_custom_templates
+                                    .get_or_insert_with(|| list_custom_templates(vault_dir))
+                                    .as_slice()
+                            } else {
+                                &[]
+                            };
                         actions.extend(render_settings_view(
                             ui,
                             &palette,
@@ -922,6 +937,7 @@ impl KronoApp {
                             &self.asset_audit,
                             &mut self.asset_audit_only_unused,
                             &vault_dir_snap,
+                            custom_templates,
                             &mut self.image_cache,
                             &mut self.settings_ui.recording_shortcut,
                             UpdateUiState {
@@ -1421,8 +1437,6 @@ impl KronoApp {
             ) {
                 actions.push(act);
             }
-        } else {
-            self.cached_custom_templates = None;
         }
 
         if let Some((parent, name)) = render_create_subfolder_modal(

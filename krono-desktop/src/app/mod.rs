@@ -737,6 +737,7 @@ impl KronoApp {
         }
         if dirty != DirtyCaches::SYNC {
             self.vault_revision = self.vault_revision.wrapping_add(1).max(1);
+            self.cached_custom_templates = None;
         }
     }
 

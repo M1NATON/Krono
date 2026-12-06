@@ -12,19 +12,16 @@ use eframe::egui::{
     Sense, Stroke, Ui, Vec2,
 };
 use krono_core::storyboard::format_duration_mmss;
-use std::path::Path;
 
 pub(super) fn render_library(
     ui: &mut Ui,
     p: &ThemePalette,
     lang: Lang,
-    vault_dir: &Path,
     state: &mut StoryboardEditorState,
     storyboards: &[&CollectionMeta],
     actions: &mut Vec<UiAction>,
 ) {
     let s = strings(lang);
-    state.ensure_library_summaries(vault_dir, storyboards);
 
     // Library header
     ui.horizontal_wrapped(|ui| {
@@ -166,7 +163,10 @@ pub(super) fn render_library(
                 ui.horizontal_top(|ui| {
                     ui.spacing_mut().item_spacing.x = gap;
                     for sb in row_chunk {
-                        let summary = state.library_cache.get(&sb.path).map(|(_, sum)| sum);
+                        let summary = state
+                            .library_cache
+                            .get(&sb.path)
+                            .and_then(|(_, sum)| sum.as_ref());
                         let card_ctx = LibraryCardCtx {
                             lang,
                             s,

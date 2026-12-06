@@ -2,7 +2,6 @@ use super::widgets::{section_intro, setting_row, settings_card, settings_group_h
 use super::SettingsCtx;
 use crate::config::{CustomSlashSnippet, EditorWidth, SlashTrigger};
 use crate::i18n::strings;
-use crate::storage::vault::list_custom_templates;
 use crate::ui::components::{
     hairline_h, icon_button, keycap_badge, primary_button, segmented_control, styled_text_input,
     toggle_switch,
@@ -18,7 +17,7 @@ pub(super) fn render_editor_tab(ui: &mut Ui, p: &ThemePalette, sctx: &mut Settin
     let snippet_trigger = &mut *sctx.snippet_trigger;
     let snippet_label = &mut *sctx.snippet_label;
     let snippet_content = &mut *sctx.snippet_content;
-    let vault_dir = sctx.vault_dir;
+    let custom_tpls = sctx.custom_templates;
     let actions = &mut *sctx.actions;
     let lang = cfg.language;
     let s = strings(lang);
@@ -293,7 +292,6 @@ pub(super) fn render_editor_tab(ui: &mut Ui, p: &ThemePalette, sctx: &mut Settin
             .wrap(),
         );
         ui.add_space(8.0);
-        let custom_tpls = list_custom_templates(vault_dir);
         let current_label = if cfg.daily_template.is_empty() {
             s.settings_daily_template_builtin.to_string()
         } else {
@@ -316,7 +314,7 @@ pub(super) fn render_editor_tab(ui: &mut Ui, p: &ThemePalette, sctx: &mut Settin
                     cfg.daily_template.clear();
                     actions.push(ShellAction::ConfigChanged.into());
                 }
-                for tpl in &custom_tpls {
+                for tpl in custom_tpls {
                     let active = cfg.daily_template == tpl.id;
                     if ui.selectable_label(active, &tpl.name).clicked() {
                         cfg.daily_template = tpl.id.clone();

@@ -984,6 +984,43 @@ impl KronoApp {
         self.active_english.tab = EnglishTab::Vocab;
         self.open_or_create_english_workspace();
     }
+
+    pub(super) fn ensure_english_lesson_vocab_cache(&mut self) {
+        let prefix = format!("{}/", self.active_english.base_dir.trim_end_matches('/'))
+            .replace('\\', "/")
+            .to_lowercase();
+        let matching_paths: std::collections::HashSet<&str> = self
+            .notes
+            .iter()
+            .filter(|n| {
+                let norm = n.path.replace('\\', "/").to_lowercase();
+                norm.starts_with(&prefix) && is_english_lesson_path(&n.path)
+            })
+            .map(|n| n.path.as_str())
+            .collect();
+        self.active_english
+            .lesson_vocab_cache
+            .retain(|path, _| matching_paths.contains(path.as_str()));
+
+        for n in &self.notes {
+            if !matching_paths.contains(n.path.as_str()) {
+                continue;
+            }
+            let needs_read = self
+                .active_english
+                .lesson_vocab_cache
+                .get(&n.path)
+                .is_none_or(|(m, _)| *m != n.modified);
+            if needs_read {
+                let rows = read_note(&self.config.vault_dir, &n.path)
+                    .map(|(doc, _, _)| extract_vocab_from_markdown(&doc.body))
+                    .unwrap_or_default();
+                self.active_english
+                    .lesson_vocab_cache
+                    .insert(n.path.clone(), (n.modified, rows));
+            }
+        }
+    }
 }
 
 #[cfg(test)]

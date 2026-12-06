@@ -1,7 +1,6 @@
 use super::lessons_preview::{clean_markdown_preview, format_epoch_ymd};
 use super::state::{EnglishHubState, LessonsSort};
 use crate::i18n::{strings, Lang};
-use crate::storage::vault::read_note;
 use crate::ui::components::{hairline_h, icon_button, styled_text_input};
 use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::motion::{anim_bool_eased, lerp_color, with_alpha};
@@ -11,16 +10,13 @@ use eframe::egui::{
     self, vec2, Align, Color32, CornerRadius, CursorIcon, Layout, Margin, RichText, Sense, Stroke,
     Ui,
 };
-use krono_core::english::extract_vocab_from_markdown;
 use krono_core::note::NoteMeta;
 use std::collections::HashSet;
-use std::path::Path;
 
 pub(super) fn render_lessons(
     ui: &mut Ui,
     p: &ThemePalette,
     lang: Lang,
-    vault_dir: &Path,
     state: &mut EnglishHubState,
     notes: &[NoteMeta],
     actions: &mut Vec<UiAction>,
@@ -152,18 +148,6 @@ pub(super) fn render_lessons(
     let new_counts: std::collections::HashMap<String, usize> = matching
         .iter()
         .map(|n| {
-            let needs_read = state
-                .lesson_vocab_cache
-                .get(&n.path)
-                .is_none_or(|(m, _)| *m != n.modified);
-            if needs_read {
-                let rows = read_note(vault_dir, &n.path)
-                    .map(|(doc, _, _)| extract_vocab_from_markdown(&doc.body))
-                    .unwrap_or_default();
-                state
-                    .lesson_vocab_cache
-                    .insert(n.path.clone(), (n.modified, rows));
-            }
             let cnt = state
                 .lesson_vocab_cache
                 .get(&n.path)

@@ -5,7 +5,10 @@ use crate::storage::vault::{
 };
 use crate::ui::{components::ToastKind, NavTarget, StoryboardAction, ViewMode};
 use krono_core::path::{unique_vault_path, vault_file_stem, VaultFileKind};
-use krono_core::storyboard::export_to_markdown;
+use krono_core::storyboard::{
+    dominant_shot_kind, effective_scene_duration, export_to_markdown, total_duration_sec,
+};
+use std::collections::HashSet;
 use std::time::Instant;
 
 impl KronoApp {
@@ -208,6 +211,71 @@ impl KronoApp {
             StoryboardAction::ExportStoryboardToMarkdown => {
                 self.export_active_storyboard_to_markdown();
             }
+        }
+    }
+
+    pub(super) fn ensure_storyboard_library_summaries(&mut self) {
+        let active_paths: HashSet<&str> = self
+            .collections
+            .iter()
+            .filter(|c| c.kind == VaultFileKind::Storyboard)
+            .map(|c| c.path.as_str())
+            .collect();
+        self.active_storyboard
+            .library_cache
+            .retain(|path, _| active_paths.contains(path.as_str()));
+
+        for sb in self
+            .collections
+            .iter()
+            .filter(|c| c.kind == VaultFileKind::Storyboard)
+        {
+            if self
+                .active_storyboard
+                .library_cache
+                .get(&sb.path)
+                .is_some_and(|(m, _)| *m == sb.modified)
+            {
+                continue;
+            }
+            let summary =
+                read_storyboard(&self.config.vault_dir, &sb.path)
+                    .ok()
+                    .map(|(doc, _, _)| {
+                        let preview = doc
+                            .scenes
+                            .iter()
+                            .find_map(|sc| {
+                                let sp = sc.speech.trim();
+                                if !sp.is_empty() {
+                                    Some(sp.to_string())
+                                } else if !sc.title.trim().is_empty() {
+                                    Some(sc.title.trim().to_string())
+                                } else {
+                                    None
+                                }
+                            })
+                            .unwrap_or_default();
+                        let rhythm = doc
+                            .scenes
+                            .iter()
+                            .map(|sc| {
+                                (
+                                    dominant_shot_kind(sc),
+                                    effective_scene_duration(sc, doc.wpm).max(3),
+                                )
+                            })
+                            .collect();
+                        crate::ui::storyboard::state::StoryboardCardSummary {
+                            total_sec: total_duration_sec(&doc),
+                            scene_count: doc.scenes.len(),
+                            preview,
+                            rhythm,
+                        }
+                    });
+            self.active_storyboard
+                .library_cache
+                .insert(sb.path.clone(), (sb.modified, summary));
         }
     }
 }

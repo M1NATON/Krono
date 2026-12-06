@@ -683,11 +683,7 @@ impl KronoApp {
         }
     }
 
-    pub(super) fn handle_window_lifecycle(
-        &mut self,
-        focused: Option<bool>,
-        close_requested: bool,
-    ) {
+    pub(super) fn handle_window_lifecycle(&mut self, focused: Option<bool>, close_requested: bool) {
         let lost_focus = self.input.last_window_focused == Some(true) && focused == Some(false);
         self.input.last_window_focused = focused;
         if lost_focus || close_requested {

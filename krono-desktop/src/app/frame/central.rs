@@ -808,11 +808,10 @@ impl KronoApp {
             };
             ui.horizontal(|ui| {
                 ui.set_height(26.0);
-                let (r_icon, r_title, r_dirty) = match right_content {
+                let (r_icon, r_title) = match right_content {
                     crate::app::split::SplitContent::Note(n) => (
                         crate::ui::icons::Icon::Document,
                         n.doc.frontmatter.title.clone(),
-                        n.dirty,
                     ),
                     crate::app::split::SplitContent::Collection(c) => (
                         match c.active_view {
@@ -827,7 +826,6 @@ impl KronoApp {
                             }
                         },
                         c.doc.title.clone(),
-                        c.dirty,
                     ),
                 };
                 let (ir, _) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
@@ -845,13 +843,6 @@ impl KronoApp {
                     )
                     .truncate(),
                 );
-                if r_dirty {
-                    crate::ui::components::paint_badge_dot(
-                        ui.painter(),
-                        ui.cursor().left_center() + egui::vec2(4.0, 0.0),
-                        palette.warning,
-                    );
-                }
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if crate::ui::components::icon_button(

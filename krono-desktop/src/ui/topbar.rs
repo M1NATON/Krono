@@ -77,14 +77,6 @@ pub fn render_topbar(
             let screen_w = ctx.viewport_rect().width();
             let compact = layout == LayoutClass::Compact;
             let show_sidebar_btn = !sidebar_open || compact;
-            let active_dirty = match view_mode {
-                ViewMode::Collection => {
-                    doc.collection_dirty && doc.active_collection_path.is_some()
-                }
-                ViewMode::Canvas => doc.canvas_dirty && doc.active_canvas_path.is_some(),
-                ViewMode::Editor => doc.note_dirty && doc.selected_note_path.is_some(),
-                _ => false,
-            };
             let compact_sync = compact || screen_w < 1180.0;
             let sync_w = if compact_sync {
                 34.0
@@ -96,7 +88,6 @@ pub fn render_topbar(
             let right_reserve = match view_mode {
                 ViewMode::Editor => {
                     let base = 104.0 + sync_w + 24.0;
-                    let save_w = if active_dirty { 92.0 } else { 0.0 };
                     let mode_w = if doc.selected_note_path.is_some() {
                         if layout.is_desktop() {
                             256.0
@@ -106,17 +97,9 @@ pub fn render_topbar(
                     } else {
                         0.0
                     };
-                    base + save_w + mode_w
+                    base + mode_w
                 }
-                ViewMode::Collection => {
-                    let base = 36.0 + sync_w + 24.0;
-                    let save_w = if active_dirty { 92.0 } else { 0.0 };
-                    base + save_w + 184.0
-                }
-                ViewMode::Canvas => {
-                    let save_w = if active_dirty { 92.0 } else { 0.0 };
-                    sync_w + 24.0 + save_w
-                }
+                ViewMode::Collection => 36.0 + sync_w + 24.0 + 184.0,
                 _ => sync_w + 24.0,
             };
             let left_max_w = (ui.available_width() - right_reserve).max(90.0);
@@ -192,13 +175,6 @@ pub fn render_topbar(
                                         )
                                         .truncate(),
                                     );
-                                    if active_dirty {
-                                        ui.add_space(6.0);
-                                        let (dr, dresp) =
-                                            ui.allocate_exact_size(vec2(6.0, 12.0), Sense::hover());
-                                        paint_badge_dot(ui.painter(), dr.center(), p.warning);
-                                        dresp.on_hover_text(s.unsaved_label);
-                                    }
                                 } else {
                                     ui.label(
                                         egui::RichText::new(s.nav_notes)
@@ -242,13 +218,6 @@ pub fn render_topbar(
                                         )
                                         .truncate(),
                                     );
-                                    if active_dirty {
-                                        ui.add_space(6.0);
-                                        let (dr, dresp) =
-                                            ui.allocate_exact_size(vec2(6.0, 12.0), Sense::hover());
-                                        paint_badge_dot(ui.painter(), dr.center(), p.warning);
-                                        dresp.on_hover_text(s.unsaved_label);
-                                    }
                                 }
                             }
                             ViewMode::Table => {
@@ -328,13 +297,6 @@ pub fn render_topbar(
                                         )
                                         .truncate(),
                                     );
-                                    if active_dirty {
-                                        ui.add_space(6.0);
-                                        let (dr, dresp) =
-                                            ui.allocate_exact_size(vec2(6.0, 12.0), Sense::hover());
-                                        paint_badge_dot(ui.painter(), dr.center(), p.warning);
-                                        dresp.on_hover_text(s.unsaved_label);
-                                    }
                                 }
                             }
                             ViewMode::Storyboard => {
@@ -438,14 +400,6 @@ pub fn render_topbar(
                         } else {
                             actions.push(ShellAction::OpenSettings(SettingsTab::GitHub).into());
                         }
-                    }
-
-                    if active_dirty && compact_save_button(ui, p, s.save_btn).clicked() {
-                        actions.push(match view_mode {
-                            ViewMode::Collection => CollectionAction::SaveCurrentCollection.into(),
-                            ViewMode::Canvas => CanvasAction::SaveCurrentCanvas.into(),
-                            _ => NoteAction::SaveCurrentNote.into(),
-                        });
                     }
 
                     if view_mode == ViewMode::Editor && doc.selected_note_path.is_some() {
@@ -832,28 +786,13 @@ fn render_mobile_topbar(
             let mut r = 68.0;
             if doc.selected_note_path.is_some() {
                 r += 66.0;
-                if doc.note_dirty {
-                    r += 72.0;
-                }
             }
             r
         }
-        ViewMode::Collection => {
-            let mut r = 104.0;
-            if doc.collection_dirty {
-                r += 72.0;
-            }
-            r
-        }
-        ViewMode::Canvas => {
-            if doc.canvas_dirty {
-                112.0
-            } else {
-                40.0
-            }
-        }
+        ViewMode::Collection => 104.0,
         ViewMode::Table | ViewMode::Board => 104.0,
-        ViewMode::Tasks
+        ViewMode::Canvas
+        | ViewMode::Tasks
         | ViewMode::Graph
         | ViewMode::Overview
         | ViewMode::Storyboard
@@ -898,11 +837,6 @@ fn render_mobile_topbar(
                             )
                             .truncate(),
                         );
-                        if doc.note_dirty && doc.selected_note_path.is_some() {
-                            let (dot_r, _) =
-                                ui.allocate_exact_size(vec2(8.0, 12.0), Sense::hover());
-                            paint_badge_dot(ui.painter(), dot_r.center(), p.warning);
-                        }
                     }
                     ViewMode::Collection => {
                         if icon_button(ui, p, Icon::ArrowLeft, s.back_btn, false).clicked() {
@@ -921,11 +855,6 @@ fn render_mobile_topbar(
                             )
                             .truncate(),
                         );
-                        if doc.collection_dirty {
-                            let (dot_r, _) =
-                                ui.allocate_exact_size(vec2(8.0, 12.0), Sense::hover());
-                            paint_badge_dot(ui.painter(), dot_r.center(), p.warning);
-                        }
                     }
                     ViewMode::Table => {
                         ui.label(
@@ -979,11 +908,6 @@ fn render_mobile_topbar(
                             )
                             .truncate(),
                         );
-                        if doc.canvas_dirty {
-                            let (dot_r, _) =
-                                ui.allocate_exact_size(vec2(8.0, 12.0), Sense::hover());
-                            paint_badge_dot(ui.painter(), dot_r.center(), p.warning);
-                        }
                     }
                     ViewMode::Storyboard => {
                         if icon_button(ui, p, Icon::ArrowLeft, s.back_btn, false).clicked() {
@@ -1044,12 +968,6 @@ fn render_mobile_topbar(
                         actions.push(ShellAction::ToggleInspector.into());
                     }
                     render_mob_sync(ui, actions);
-                    if doc.note_dirty
-                        && doc.selected_note_path.is_some()
-                        && compact_save_button(ui, p, s.save_btn).clicked()
-                    {
-                        actions.push(NoteAction::SaveCurrentNote.into());
-                    }
                     if doc.selected_note_path.is_some() {
                         let mut mode = *editor_mode;
                         if mode == EditorMode::Split {
@@ -1072,9 +990,6 @@ fn render_mobile_topbar(
                 }
                 ViewMode::Collection => {
                     render_mob_sync(ui, actions);
-                    if doc.collection_dirty && compact_save_button(ui, p, s.save_btn).clicked() {
-                        actions.push(CollectionAction::SaveCurrentCollection.into());
-                    }
                     let mut cview = doc.collection_view;
                     if segmented_control(
                         ui,
@@ -1108,42 +1023,10 @@ fn render_mobile_topbar(
                 }
                 ViewMode::Canvas => {
                     render_mob_sync(ui, actions);
-                    if doc.canvas_dirty && compact_save_button(ui, p, s.save_btn).clicked() {
-                        actions.push(CanvasAction::SaveCurrentCanvas.into());
-                    }
                 }
             }
         });
     });
-}
-
-fn compact_save_button(ui: &mut egui::Ui, p: &ThemePalette, label: &str) -> egui::Response {
-    let g = ui
-        .painter()
-        .layout_no_wrap(label.to_string(), font_medium(12.0), p.accent_text);
-    let (brect, bresp) = ui.allocate_exact_size(vec2(g.size().x + 14.0, 24.0), Sense::click());
-    ui.painter().rect_filled(
-        brect,
-        CornerRadius::same(5),
-        if bresp.hovered() {
-            p.accent_hover
-        } else {
-            p.accent_soft
-        },
-    );
-    ui.painter().galley(
-        pos2(
-            brect.center().x - g.size().x * 0.5,
-            brect.center().y - g.size().y * 0.5,
-        ),
-        g,
-        if bresp.hovered() {
-            egui::Color32::WHITE
-        } else {
-            p.accent_text
-        },
-    );
-    bresp.on_hover_cursor(CursorIcon::PointingHand)
 }
 
 fn back_pill_button(
@@ -1319,11 +1202,10 @@ pub fn render_recent_tabs_bar(
                         let g = ui
                             .painter()
                             .layout_no_wrap(title_show, font_medium(11.5), fg);
-                        let dot_w = if tab.dirty { 9.0 } else { 0.0 };
                         let pin_w = if tab.pinned { 13.0 } else { 0.0 };
                         let right_pad = if tab.pinned { 10.0 } else { 22.0 };
                         let min_w = if tab.pinned { 56.0 } else { 76.0 };
-                        let pill_w = (22.0 + pin_w + dot_w + g.size().x + right_pad).max(min_w);
+                        let pill_w = (22.0 + pin_w + g.size().x + right_pad).max(min_w);
                         let (base_rect, resp) =
                             ui.allocate_exact_size(vec2(pill_w, 23.0), Sense::click_and_drag());
                         tab_rects.push((idx, tab.pinned, base_rect));
@@ -1428,14 +1310,6 @@ pub fn render_recent_tabs_bar(
                                     p.accent_text,
                                 );
                                 text_x += 13.0;
-                            }
-                            if tab.dirty {
-                                paint_badge_dot(
-                                    ui.painter(),
-                                    pos2(text_x + 3.0, rect.center().y),
-                                    p.warning,
-                                );
-                                text_x += 9.0;
                             }
                             ui.painter().galley(
                                 pos2(text_x, rect.center().y - g.size().y * 0.5),

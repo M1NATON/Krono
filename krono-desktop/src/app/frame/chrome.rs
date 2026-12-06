@@ -81,14 +81,11 @@ impl KronoApp {
         let topbar_doc = TopbarDocContext {
             selected_note_path: self.note.selected_path.as_deref(),
             note_title: &self.note.current_doc.frontmatter.title,
-            note_dirty: self.note.dirty,
             active_collection_path: self.active_collection.path.as_deref(),
             collection_title: &self.active_collection.doc.title,
-            collection_dirty: self.active_collection.dirty,
             collection_view: self.active_collection.active_view,
             active_canvas_path: self.active_canvas.path.as_deref(),
             canvas_title: &self.active_canvas.doc.title,
-            canvas_dirty: self.active_canvas.dirty,
             notes: &self.vault.notes,
             collections: &self.vault.collections,
         };

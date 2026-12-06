@@ -75,23 +75,6 @@ pub(super) fn render_general_tab(
         setting_row(
             ui,
             p,
-            s.settings_auto_save,
-            s.settings_auto_save_desc,
-            56.0,
-            |ui| {
-                if toggle_switch(ui, p, "sw_auto_save", &mut cfg.auto_save_enabled) {
-                    actions.push(ShellAction::ConfigChanged.into());
-                }
-            },
-        );
-
-        ui.add_space(12.0);
-        hairline_h(ui, p);
-        ui.add_space(12.0);
-
-        setting_row(
-            ui,
-            p,
             s.settings_task_notifications,
             s.settings_task_notifications_desc,
             56.0,

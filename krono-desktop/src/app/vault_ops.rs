@@ -976,7 +976,6 @@ impl KronoApp {
                         target: t.clone(),
                         title,
                         kind: VaultFileKind::Markdown,
-                        dirty: is_cur && self.note.dirty,
                         active: self.view_mode == ViewMode::Editor && is_cur,
                         pinned: self.is_tab_pinned(t),
                     });
@@ -996,7 +995,6 @@ impl KronoApp {
                         target: t.clone(),
                         title,
                         kind,
-                        dirty: is_cur && self.active_collection.dirty,
                         active: self.view_mode == ViewMode::Collection && is_cur,
                         pinned: self.is_tab_pinned(t),
                     });
@@ -1015,7 +1013,6 @@ impl KronoApp {
                         target: t.clone(),
                         title,
                         kind: VaultFileKind::Canvas,
-                        dirty: is_cur && self.active_canvas.dirty,
                         active: self.view_mode == ViewMode::Canvas && is_cur,
                         pinned: self.is_tab_pinned(t),
                     });
@@ -1034,7 +1031,6 @@ impl KronoApp {
                         target: t.clone(),
                         title,
                         kind: VaultFileKind::Storyboard,
-                        dirty: is_cur && self.active_storyboard.dirty,
                         active: self.view_mode == ViewMode::Storyboard && is_cur,
                         pinned: self.is_tab_pinned(t),
                     });

@@ -130,12 +130,6 @@ pub(super) fn settings_search_catalog(s: &Strings) -> Vec<SettingsSearchEntry> {
             tab_label: s.settings_tab_general,
         },
         SettingsSearchEntry {
-            title: s.settings_auto_save,
-            keywords: "autosave автосохранение сохранение",
-            tab: SettingsTab::General,
-            tab_label: s.settings_tab_general,
-        },
-        SettingsSearchEntry {
             title: s.settings_task_notifications,
             keywords: "notifications уведомления задачи",
             tab: SettingsTab::General,

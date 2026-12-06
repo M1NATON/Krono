@@ -2058,8 +2058,10 @@ mod tests {
                     cb: u32,
                 ) -> i32;
             }
+            // SAFETY: ProcessMemoryCountersEx is a repr(C) POD struct of integer fields where all-zero is a valid representation.
             let mut pmc: ProcessMemoryCountersEx = unsafe { std::mem::zeroed() };
             pmc.cb = std::mem::size_of::<ProcessMemoryCountersEx>() as u32;
+            // SAFETY: GetCurrentProcess() returns a valid pseudo-handle and &mut pmc points to a valid initialized ProcessMemoryCountersEx with pmc.cb set to its byte size.
             let ok = unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut pmc, pmc.cb) };
             if ok != 0 {
                 let mb = 1024.0 * 1024.0;

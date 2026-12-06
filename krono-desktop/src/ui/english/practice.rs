@@ -245,8 +245,7 @@ pub(super) fn render_practice(
             .show(ui, |ui| {
                 ui.set_width(card_w - 48.0);
 
-                let (pbar_r, _) =
-                    ui.allocate_exact_size(vec2(card_w - 48.0, 3.0), Sense::hover());
+                let (pbar_r, _) = ui.allocate_exact_size(vec2(card_w - 48.0, 3.0), Sense::hover());
                 ui.painter()
                     .rect_filled(pbar_r, CornerRadius::same(2), p.bg_canvas);
                 let fill_r = egui::Rect::from_min_size(
@@ -389,10 +388,34 @@ pub(super) fn render_rating_buttons(
 ) {
     let s = strings(lang);
     let specs = [
-        (ReviewRating::Again, s.eng_rate_again, p.danger, Key::Num1, "1"),
-        (ReviewRating::Hard, s.eng_rate_hard, p.warning, Key::Num2, "2"),
-        (ReviewRating::Good, s.eng_rate_good, p.accent, Key::Num3, "3"),
-        (ReviewRating::Easy, s.eng_rate_easy, p.success, Key::Num4, "4"),
+        (
+            ReviewRating::Again,
+            s.eng_rate_again,
+            p.danger,
+            Key::Num1,
+            "1",
+        ),
+        (
+            ReviewRating::Hard,
+            s.eng_rate_hard,
+            p.warning,
+            Key::Num2,
+            "2",
+        ),
+        (
+            ReviewRating::Good,
+            s.eng_rate_good,
+            p.accent,
+            Key::Num3,
+            "3",
+        ),
+        (
+            ReviewRating::Easy,
+            s.eng_rate_easy,
+            p.success,
+            Key::Num4,
+            "4",
+        ),
     ];
 
     ui.horizontal_wrapped(|ui| {
@@ -406,12 +429,11 @@ pub(super) fn render_rating_buttons(
                 s.eng_rate_days_short.replace("{}", &days.to_string())
             };
             let full_lbl = format!("{label} ({interval_lbl}) · [{key_lbl}]");
-            let btn =
-                egui::Button::new(RichText::new(full_lbl).font(font_medium(11.5)).color(col))
-                    .fill(p.bg_canvas)
-                    .stroke(Stroke::new(1.0, col))
-                    .corner_radius(CornerRadius::same(8))
-                    .min_size(vec2(btn_w, 36.0));
+            let btn = egui::Button::new(RichText::new(full_lbl).font(font_medium(11.5)).color(col))
+                .fill(p.bg_canvas)
+                .stroke(Stroke::new(1.0, col))
+                .corner_radius(CornerRadius::same(8))
+                .min_size(vec2(btn_w, 36.0));
             let hotkey = allow_hotkeys && ui.input(|i| i.key_pressed(key));
             if ui
                 .add(btn)

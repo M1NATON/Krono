@@ -346,7 +346,9 @@ pub(super) fn render_all_done(
                         ui.label(
                             RichText::new(format!(
                                 "{} {} · {} {acc}%",
-                                s.eng_session_summary, state.session_reviewed, s.eng_session_accuracy
+                                s.eng_session_summary,
+                                state.session_reviewed,
+                                s.eng_session_accuracy
                             ))
                             .font(font_medium(12.5))
                             .color(p.accent_text),

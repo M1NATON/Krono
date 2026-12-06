@@ -4,7 +4,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use krono_core::index_schema::{DirScope, NOTES_FTS_SELECT, NOTES_TABLE, SQLITE_BUSY_TIMEOUT_MS};
 use krono_core::mcp_policy::{
@@ -25,6 +25,7 @@ const MAX_READ_FILE_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_READ_RETURN_BYTES: usize = 64 * 1024;
 const DEFAULT_SEARCH_LIMIT: usize = 15;
 const HARD_SEARCH_LIMIT: usize = 50;
+const STALE_SCAN_TTL: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone)]
 struct DiskNoteStamp {
@@ -50,10 +51,21 @@ pub struct SearchResultItem {
     pub snippet: String,
 }
 
+struct StaleScanCache {
+    checked_at: Instant,
+    db_stamp: (u64, u64),
+    folder_filter: Option<String>,
+    stale_paths: Vec<String>,
+}
+
 pub struct VaultSandbox {
     canonical_vault: PathBuf,
     policy: McpPolicy,
     index_conn: Mutex<Option<Connection>>,
+    dirty_written_paths: Mutex<HashSet<String>>,
+    stale_scan_cache: Mutex<Option<StaleScanCache>>,
+    #[cfg(test)]
+    disk_walk_count: AtomicU64,
 }
 
 impl VaultSandbox {
@@ -70,6 +82,10 @@ impl VaultSandbox {
             canonical_vault,
             policy,
             index_conn: Mutex::new(None),
+            dirty_written_paths: Mutex::new(HashSet::new()),
+            stale_scan_cache: Mutex::new(None),
+            #[cfg(test)]
+            disk_walk_count: AtomicU64::new(0),
         })
     }
 
@@ -300,6 +316,9 @@ impl VaultSandbox {
         };
         let updated = append_to_markdown(&existing, content, heading);
         write_file_atomic(&target, updated.as_bytes())?;
+        if let Ok(mut dirty) = self.dirty_written_paths.lock() {
+            dirty.insert(rel.clone());
+        }
         Ok(json!({
             "path": rel,
             "bytes_written": updated.len(),
@@ -460,6 +479,24 @@ impl VaultSandbox {
         res
     }
 
+    fn index_db_stamp(&self) -> (u64, u64) {
+        let krono_dir = self.canonical_vault.join(".krono");
+        let file_stamp = |name: &str| -> (u64, u64) {
+            let Ok(meta) = fs::metadata(krono_dir.join(name)) else {
+                return (0, 0);
+            };
+            let mtime = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_millis() as u64);
+            (mtime, meta.len())
+        };
+        let (m1, s1) = file_stamp("index.db");
+        let (m2, s2) = file_stamp("index.db-wal");
+        (m1.max(m2), s1.wrapping_add(s2))
+    }
+
     fn run_index_query(
         &self,
         conn: &Connection,
@@ -487,28 +524,77 @@ impl VaultSandbox {
             .map(rusqlite::types::Value::Text)
             .collect();
 
-        let disk_stamps = self.collect_allowed_file_stamps(folder_filter).ok()?;
-        let db_stamps = Self::load_db_note_stamps(conn, &dir_scope.clause, &dir_params);
+        let db_stamp = self.index_db_stamp();
+        let cached_stale: Option<Vec<String>> = self.stale_scan_cache.lock().ok().and_then(|g| {
+            let c = g.as_ref()?;
+            if c.db_stamp == db_stamp
+                && c.folder_filter.as_deref() == folder_filter
+                && c.checked_at.elapsed() < STALE_SCAN_TTL
+            {
+                Some(c.stale_paths.clone())
+            } else {
+                None
+            }
+        });
 
         let mut stale_paths = HashSet::new();
         let mut hits = Vec::new();
         let mut seen_paths = HashSet::new();
 
-        for f in &disk_stamps {
-            let is_stale = match db_stamps.get(&f.path) {
-                None => true,
-                Some(&(db_mod, db_size)) => {
-                    f.modified_ms > db_mod || db_size.is_some_and(|s| s != f.size)
-                }
-            };
-            if is_stale {
-                stale_paths.insert(f.path.clone());
-                if hits.len() < limit {
-                    if let Some(item) = self.match_disk_file(&f.path, parsed) {
-                        seen_paths.insert(item.path.clone());
-                        hits.push(item);
+        if let Some(cached_list) = cached_stale {
+            for p in cached_list {
+                stale_paths.insert(p);
+            }
+            if let Ok(dirty) = self.dirty_written_paths.lock() {
+                for p in dirty.iter() {
+                    if folder_filter.is_none_or(|dir| path_in_dir(p, dir)) {
+                        stale_paths.insert(p.clone());
                     }
                 }
+            }
+            for path in &stale_paths {
+                if hits.len() >= limit {
+                    break;
+                }
+                if let Some(item) = self.match_disk_file(path, parsed) {
+                    seen_paths.insert(item.path.clone());
+                    hits.push(item);
+                }
+            }
+        } else {
+            #[cfg(test)]
+            self.disk_walk_count.fetch_add(1, Ordering::Relaxed);
+            let disk_stamps = self.collect_allowed_file_stamps(folder_filter).ok()?;
+            let db_stamps = Self::load_db_note_stamps(conn, &dir_scope.clause, &dir_params);
+
+            for f in &disk_stamps {
+                let is_stale = match db_stamps.get(&f.path) {
+                    None => true,
+                    Some(&(db_mod, db_size)) => {
+                        f.modified_ms > db_mod || db_size.is_some_and(|s| s != f.size)
+                    }
+                };
+                if is_stale {
+                    stale_paths.insert(f.path.clone());
+                    if hits.len() < limit {
+                        if let Some(item) = self.match_disk_file(&f.path, parsed) {
+                            seen_paths.insert(item.path.clone());
+                            hits.push(item);
+                        }
+                    }
+                }
+            }
+
+            if let Ok(mut dirty) = self.dirty_written_paths.lock() {
+                dirty.retain(|p| stale_paths.contains(p));
+            }
+            if let Ok(mut cache) = self.stale_scan_cache.lock() {
+                *cache = Some(StaleScanCache {
+                    checked_at: Instant::now(),
+                    db_stamp,
+                    folder_filter: folder_filter.map(str::to_string),
+                    stale_paths: stale_paths.iter().cloned().collect(),
+                });
             }
         }
 
@@ -1199,6 +1285,64 @@ mod tests {
         let hits = res["hits"].as_array().unwrap();
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0]["snippet"], "fallback excerpt for huge");
+
+        let _ = fs::remove_dir_all(&vault);
+    }
+
+    #[test]
+    fn repeated_search_reuses_freshness_cache_while_append_surfaces_immediately() {
+        use krono_core::index_schema::{NOTES_DDL, NOTES_FTS_DDL};
+
+        let vault = temp_vault();
+        let note_path = vault.join("notes/alpha.md");
+        fs::write(&note_path, "# Alpha\n\ninitial body").unwrap();
+
+        let db_path = vault.join(".krono").join("index.db");
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute_batch(NOTES_DDL).unwrap();
+        conn.execute_batch(NOTES_FTS_DDL).unwrap();
+
+        let meta = fs::metadata(&note_path).unwrap();
+        let modified = meta
+            .modified()
+            .unwrap()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as i64;
+        conn.execute(
+            &format!(
+                "INSERT INTO {NOTES_TABLE} (path, title, status, tags, excerpt, modified, size, word_count, pinned, board_order, blob_sha, encrypted)
+                 VALUES (?1, 'Alpha', '', '[]', 'initial body', ?2, ?3, 2, 0, 0, '', 0)"
+            ),
+            rusqlite::params!["notes/alpha.md", modified, meta.len() as i64],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO notes_fts (path, title, tags, body) VALUES ('notes/alpha.md', 'Alpha', '', 'initial body')",
+            [],
+        )
+        .unwrap();
+        drop(conn);
+
+        let policy = McpPolicy::new(&["notes".to_string()], false, true).unwrap();
+        let sb = VaultSandbox::new(vault.clone(), policy).unwrap();
+
+        let r1 = sb.search("initial", None, None).unwrap();
+        assert_eq!(r1["hits"].as_array().unwrap().len(), 1);
+        assert_eq!(sb.disk_walk_count.load(Ordering::Relaxed), 1);
+
+        let r2 = sb.search("initial", None, None).unwrap();
+        assert_eq!(r2["hits"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            sb.disk_walk_count.load(Ordering::Relaxed),
+            1,
+            "second search within TTL must reuse freshness scan cache"
+        );
+
+        sb.append("notes/alpha.md", "fresh_mcp_append_token", None)
+            .unwrap();
+        let r3 = sb.search("fresh_mcp_append_token", None, None).unwrap();
+        assert_eq!(r3["hits"].as_array().unwrap().len(), 1);
 
         let _ = fs::remove_dir_all(&vault);
     }

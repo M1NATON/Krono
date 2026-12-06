@@ -25,12 +25,37 @@ impl Default for SmoothCaretState {
     }
 }
 
+const CARET_BREATH_STOP_SECS: f64 = 8.0;
+const CARET_STATIC_SECS: f64 = 30.0;
+const CARET_BLINK_PERIOD_SECS: f64 = 0.53;
+
 pub(super) fn caret_breath_alpha(idle_secs: f64) -> f32 {
     if idle_secs < 0.45 {
         1.0
-    } else {
+    } else if idle_secs < CARET_BREATH_STOP_SECS {
         let phase = (idle_secs - 0.45) * std::f64::consts::TAU / 1.15;
         0.22 + 0.78 * (0.5 + 0.5 * phase.cos()) as f32
+    } else if idle_secs < CARET_STATIC_SECS {
+        let step = ((idle_secs - CARET_BREATH_STOP_SECS) / CARET_BLINK_PERIOD_SECS).floor() as u64;
+        if step.is_multiple_of(2) {
+            1.0
+        } else {
+            0.18
+        }
+    } else {
+        1.0
+    }
+}
+
+pub(super) fn caret_repaint_delay(moving: bool, idle_secs: f64) -> Option<Duration> {
+    if moving {
+        Some(Duration::ZERO)
+    } else if idle_secs < CARET_BREATH_STOP_SECS {
+        Some(Duration::from_millis(33))
+    } else if idle_secs < CARET_STATIC_SECS {
+        Some(Duration::from_millis(530))
+    } else {
+        None
     }
 }
 
@@ -114,9 +139,43 @@ pub fn paint_smooth_caret(
         with_alpha(p.accent, alpha),
     );
 
-    if moving {
-        ui.ctx().request_repaint();
-    } else {
-        ui.ctx().request_repaint_after(Duration::from_millis(33));
+    let idle_secs = (now_secs - state.last_move_t).max(0.0);
+    match caret_repaint_delay(moving, idle_secs) {
+        Some(d) if d.is_zero() => ui.ctx().request_repaint(),
+        Some(d) => ui.ctx().request_repaint_after(d),
+        None => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn caret_alpha_transitions_across_idle_phases() {
+        assert_eq!(caret_breath_alpha(0.0), 1.0);
+        assert_eq!(caret_breath_alpha(0.44), 1.0);
+        let breath = caret_breath_alpha(1.0);
+        assert!((0.22..=1.0).contains(&breath));
+        // Blink phase [8s..30s): toggles between 1.0 and 0.18 every 530ms.
+        assert_eq!(caret_breath_alpha(8.1), 1.0);
+        assert!((caret_breath_alpha(8.6) - 0.18).abs() < f32::EPSILON);
+        // Deep idle (>=30s): static solid caret.
+        assert_eq!(caret_breath_alpha(30.0), 1.0);
+        assert_eq!(caret_breath_alpha(120.0), 1.0);
+    }
+
+    #[test]
+    fn caret_repaint_delay_throttles_to_zero_in_deep_idle() {
+        assert_eq!(caret_repaint_delay(true, 100.0), Some(Duration::ZERO));
+        assert_eq!(
+            caret_repaint_delay(false, 2.0),
+            Some(Duration::from_millis(33))
+        );
+        assert_eq!(
+            caret_repaint_delay(false, 10.0),
+            Some(Duration::from_millis(530))
+        );
+        assert_eq!(caret_repaint_delay(false, 30.0), None);
     }
 }

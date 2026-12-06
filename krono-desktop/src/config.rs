@@ -772,21 +772,32 @@ fn replace_file_atomic(tmp: &Path, target: &Path) -> std::io::Result<()> {
     src_w.push(0);
     dst_w.push(0);
 
-    // SAFETY: Both pointers refer to valid, NUL-terminated UTF-16 buffers with
-    // no interior NULs that stay alive for the duration of `MoveFileExW`, and
-    // Win32 `MoveFileExW` does not retain either pointer after returning.
-    let ok = unsafe {
-        MoveFileExW(
-            src_w.as_ptr(),
-            dst_w.as_ptr(),
-            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
-        )
-    };
-    if ok == 0 {
-        Err(std::io::Error::last_os_error())
-    } else {
-        Ok(())
+    const MAX_ATTEMPTS: u32 = 12;
+    for attempt in 0..MAX_ATTEMPTS {
+        // SAFETY: Both pointers refer to valid, NUL-terminated UTF-16 buffers with
+        // no interior NULs that stay alive for the duration of `MoveFileExW`, and
+        // Win32 `MoveFileExW` does not retain either pointer after returning.
+        let ok = unsafe {
+            MoveFileExW(
+                src_w.as_ptr(),
+                dst_w.as_ptr(),
+                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+            )
+        };
+        if ok != 0 {
+            return Ok(());
+        }
+        let err = std::io::Error::last_os_error();
+        let retryable = err.kind() == std::io::ErrorKind::PermissionDenied
+            || matches!(err.raw_os_error(), Some(5 | 32));
+        if retryable && attempt + 1 < MAX_ATTEMPTS {
+            let backoff_ms = 5 * (attempt + 1).min(5) as u64;
+            std::thread::sleep(std::time::Duration::from_millis(backoff_ms));
+            continue;
+        }
+        return Err(err);
     }
+    Err(std::io::Error::other("MoveFileExW retry exhausted"))
 }
 
 #[cfg(not(target_os = "windows"))]

@@ -137,6 +137,16 @@ impl KronoApp {
                 }
             }
         }
+        if let Some(rx) = self.pending_export.take() {
+            match rx.try_recv() {
+                Ok(Ok(msg)) => self.push_toast(msg, ToastKind::Success),
+                Ok(Err(err)) => self.push_toast(err, ToastKind::Error),
+                Err(mpsc::TryRecvError::Disconnected) => {}
+                Err(mpsc::TryRecvError::Empty) => {
+                    self.pending_export = Some(rx);
+                }
+            }
+        }
         if self.watcher.poll_changed() {
             if let Ok(report) = self.index.sync_from_disk(&self.config.vault_dir) {
                 if !report.is_empty() {

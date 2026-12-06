@@ -1945,7 +1945,7 @@ impl KronoApp {
 }
 
 impl KronoApp {
-    pub(super) fn handle_vault_action(&mut self, _ctx: &egui::Context, action: VaultAction) {
+    pub(super) fn handle_vault_action(&mut self, ctx: &egui::Context, action: VaultAction) {
         match action {
             VaultAction::MoveItemToFolder {
                 path,
@@ -2089,13 +2089,13 @@ impl KronoApp {
                 self.move_folder_to_folder(&src_folder, &dest_parent);
             }
             VaultAction::ExportNoteHtml => {
-                self.export_current_note_html();
+                self.export_current_note_html(ctx);
             }
             VaultAction::ExportNotePdf => {
-                self.export_current_note_pdf();
+                self.export_current_note_pdf(ctx);
             }
-            VaultAction::ExportNoteAsPdf(path) => self.export_note_pdf(&path),
-            VaultAction::ExportNoteAsMarkdown(path) => self.export_note_markdown(&path),
+            VaultAction::ExportNoteAsPdf(path) => self.export_note_pdf(ctx, &path),
+            VaultAction::ExportNoteAsMarkdown(path) => self.export_note_markdown(ctx, &path),
         }
     }
 }

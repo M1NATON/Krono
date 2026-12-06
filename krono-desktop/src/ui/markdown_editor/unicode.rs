@@ -15,6 +15,11 @@ pub fn handle_unicode_text_shortcuts(
     editor_id: egui::Id,
     text: &mut String,
 ) -> (bool, bool) {
+    let had_focus = ui.ctx().memory(|m| m.has_focus(editor_id));
+    if !had_focus {
+        return (false, false);
+    }
+
     let undo_hist_id = editor_id.with("undo_history");
     let aux_prev_id = editor_id.with("aux_prev");
 
@@ -22,14 +27,24 @@ pub fn handle_unicode_text_shortcuts(
     let pre_cursor = raw_state_selection_range(ui, editor_id, text).0;
     undo_hist.sync_external(text, pre_cursor);
 
-    let had_focus = ui.ctx().memory(|m| m.has_focus(editor_id));
     let mut undo_dir: i8 = 0;
     let mut word_del_dir: i8 = 0;
     let mut word_nav_dir: i8 = 0;
     let mut word_nav_select = false;
 
-    if had_focus {
+    let mut has_edit_event = false;
+    {
         ui.input_mut(|i| {
+            has_edit_event = i.events.iter().any(|ev| {
+                matches!(
+                    ev,
+                    egui::Event::Text(_)
+                        | egui::Event::Key { pressed: true, .. }
+                        | egui::Event::Paste(_)
+                        | egui::Event::Cut
+                        | egui::Event::Ime(_)
+                )
+            });
             let mut has_undo = false;
             let mut has_redo = false;
             let mut has_word_back = false;
@@ -182,9 +197,11 @@ pub fn handle_unicode_text_shortcuts(
         }
     }
 
-    ui.data_mut(|d| {
-        d.insert_temp(aux_prev_id, (text.clone(), pre_cursor));
-    });
+    if has_edit_event {
+        ui.data_mut(|d| {
+            d.insert_temp(aux_prev_id, (text.clone(), pre_cursor));
+        });
+    }
     (mutated, did_undo_redo)
 }
 

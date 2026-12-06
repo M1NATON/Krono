@@ -711,7 +711,7 @@ pub fn render_live_table(
     lang: Lang,
     table_id: egui::Id,
     raw_slice: &str,
-    table: &mut EditableMdTable,
+    table: &EditableMdTable,
     body_sz: f32,
     heading_serif: bool,
     resolved_titles: &HashSet<String>,
@@ -936,6 +936,7 @@ pub fn render_live_table(
         });
     }
 
+    let mut mutated_table: Option<EditableMdTable> = None;
     let mut pending_mutation = false;
     let mut cell_typed = false;
     let mut ctx_action: Option<CellContextAction> = None;
@@ -1008,7 +1009,9 @@ pub fn render_live_table(
                                                     }
                                                     if sc_changed || te_resp.changed() {
                                                         let new_cell = edit_text_to_cell(&state.edit_buf);
-                                                        table.set_cell(r_idx, c, new_cell);
+                                                        let t = mutated_table
+                                                            .get_or_insert_with(|| table.clone());
+                                                        t.set_cell(r_idx, c, new_cell);
                                                         cell_typed = true;
                                                     }
                                                     if te_resp.lost_focus() && tab_nav.is_none() {
@@ -1242,8 +1245,9 @@ pub fn render_live_table(
             .on_hover_cursor(CursorIcon::PointingHand)
             .clicked()
         {
-            let new_r = table.total_rows();
-            table.insert_row(table.rows.len());
+            let t = mutated_table.get_or_insert_with(|| table.clone());
+            let new_r = t.total_rows();
+            t.insert_row(t.rows.len());
             state.editing_cell = Some((new_r, 0));
             state.edit_buf.clear();
             state.focus_requested = true;
@@ -1263,10 +1267,11 @@ pub fn render_live_table(
             .on_hover_cursor(CursorIcon::PointingHand)
             .clicked()
         {
-            let new_c = table.col_count();
-            table.insert_col(new_c);
+            let t = mutated_table.get_or_insert_with(|| table.clone());
+            let new_c = t.col_count();
+            t.insert_col(new_c);
             state.editing_cell = Some((0, new_c));
-            state.edit_buf = cell_to_edit_text(table.get_cell(0, new_c));
+            state.edit_buf = cell_to_edit_text(t.get_cell(0, new_c));
             state.focus_requested = true;
             pending_mutation = true;
         }
@@ -1292,26 +1297,32 @@ pub fn render_live_table(
     if let Some(act) = ctx_action {
         state.editing_cell = None;
         match act {
-            CellContextAction::InsertRow(idx) => table.insert_row(idx),
-            CellContextAction::DeleteRow(idx) => table.delete_row(idx),
-            CellContextAction::InsertCol(idx) => table.insert_col(idx),
-            CellContextAction::DeleteCol(idx) => table.delete_col(idx),
-            CellContextAction::AlignCol(c, al) => table.set_alignment(c, al),
             CellContextAction::DeleteTable => {
                 ui.ctx()
                     .data_mut(|d| d.remove::<LiveTableUiState>(table_id));
                 return Some(LiveTableOutcome::Delete);
+            }
+            other => {
+                let t = mutated_table.get_or_insert_with(|| table.clone());
+                match other {
+                    CellContextAction::InsertRow(idx) => t.insert_row(idx),
+                    CellContextAction::DeleteRow(idx) => t.delete_row(idx),
+                    CellContextAction::InsertCol(idx) => t.insert_col(idx),
+                    CellContextAction::DeleteCol(idx) => t.delete_col(idx),
+                    CellContextAction::AlignCol(c, al) => t.set_alignment(c, al),
+                    CellContextAction::DeleteTable => {}
+                }
             }
         }
         pending_mutation = true;
     }
 
     if pending_mutation {
-        let md = table.to_markdown();
+        let md = mutated_table.as_ref().unwrap_or(table).to_markdown();
         state.last_raw_hash = hash_str(&md);
         replacement = Some(LiveTableOutcome::Replace(md));
     } else if cell_typed {
-        let md = table.to_markdown();
+        let md = mutated_table.as_ref().unwrap_or(table).to_markdown();
         state.last_raw_hash = hash_str(&md);
         replacement = Some(LiveTableOutcome::ReplaceTyping(md));
     }

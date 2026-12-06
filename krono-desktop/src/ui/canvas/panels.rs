@@ -3,7 +3,8 @@ use crate::ui::components::{
     context_menu_row, focus_once, icon_button, primary_button, reset_focus_gate, secondary_button,
     styled_text_input,
 };
-use crate::ui::icons::Icon;
+use crate::ui::icons::{draw_icon, Icon};
+use crate::ui::motion::{anim_bool_eased, with_alpha};
 use crate::ui::theme::{font_medium, font_mono, font_semibold, ThemePalette};
 use crate::ui::{CanvasAction, LayoutClass, NoteAction, UiAction};
 use eframe::egui::{
@@ -64,231 +65,32 @@ pub(super) fn render_canvas_hud_panels(
             });
     }
 
-    // 6. Floating Top-Center Canvas Toolbar
+    // 6. FigCraft Bottom HUD: compact center dock + bottom-left zoom pill + upward "..." popup
     let has_sel_node = !state.selected_node_ids_vec().is_empty();
     let has_sel_edge = state.selected_edge_id.is_some();
     let compact_tb = layout.is_mobile() || canvas_rect.width() < 620.0;
-    let tb_max_w = (canvas_rect.width() - 24.0).max(220.0);
-    let tb_w = tb_max_w.min(760.0);
-    let tb_rect = Rect::from_center_size(
-        pos2(canvas_rect.center().x, canvas_rect.bottom() - 36.0),
-        vec2(tb_w, 68.0),
-    );
-    let mut tb_ui = ui.new_child(
-        egui::UiBuilder::new()
-            .max_rect(tb_rect)
-            .layout(Layout::top_down(Align::Center)),
-    );
-    tb_ui.set_clip_rect(ui.clip_rect().intersect(canvas_rect));
-    tb_ui.spacing_mut().item_spacing.x = 5.0;
 
-    let tb_frame_resp = egui::Frame::NONE
+    // 6a. Bottom-left compact zoom pill: `- | 73% | + | Fit | Minimap`
+    let zoom_pill_area = Rect::from_min_size(
+        pos2(canvas_rect.left() + 14.0, canvas_rect.bottom() - 48.0),
+        vec2(210.0, 42.0),
+    );
+    let mut zoom_ui = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(zoom_pill_area)
+            .layout(Layout::left_to_right(Align::Center)),
+    );
+    zoom_ui.set_clip_rect(ui.clip_rect().intersect(canvas_rect));
+    let zoom_frame_resp = egui::Frame::NONE
         .fill(p.bg_elevated)
         .stroke(Stroke::new(1.0_f32, p.border_subtle))
         .corner_radius(CornerRadius::same(10))
         .shadow(p.shadow_elevated)
-        .inner_margin(Margin::symmetric(8, 5))
-        .show(&mut tb_ui, |ui| {
+        .inner_margin(Margin::symmetric(6, 4))
+        .show(&mut zoom_ui, |ui| {
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 5.0;
-                let center_world = state.viewport.pan;
-                if compact_tb {
-                    if icon_button(ui, p, Icon::StickyNote, s.canvas_add_text, false).clicked() {
-                        state.push_undo();
-                        let id = state.doc.add_text_node(
-                            snap(center_world.x - 124.0, state.snap_to_grid),
-                            snap(center_world.y - 66.0, state.snap_to_grid),
-                            if lang == Lang::Ru {
-                                "Новая карточка"
-                            } else {
-                                "New card"
-                            },
-                            Some("5"),
-                        );
-                        state.selected_node_id = Some(id.clone());
-                        state.editing_node_id = Some(id);
-                        dirty = true;
-                    }
-                    if icon_button(ui, p, Icon::FilePlus, s.canvas_add_file, false).clicked() {
-                        state.file_picker_open = true;
-                        state.file_picker_world = None;
-                        state.file_picker_query.clear();
-                    }
-                    if icon_button(ui, p, Icon::Image, s.canvas_add_image, false).clicked() {
-                        actions.push(CanvasAction::PickImageForCanvas.into());
-                    }
-                    if icon_button(ui, p, Icon::Group, s.canvas_add_group, false).clicked() {
-                        state.push_undo();
-                        let id = state.doc.add_group_node(
-                            snap(center_world.x - 160.0, state.snap_to_grid),
-                            snap(center_world.y - 110.0, state.snap_to_grid),
-                            320.0,
-                            220.0,
-                            if lang == Lang::Ru {
-                                "Секция"
-                            } else {
-                                "Section"
-                            },
-                            Some("6"),
-                        );
-                        state.selected_node_id = Some(id);
-                        dirty = true;
-                    }
-                } else {
-                    if secondary_button(ui, p, Some(Icon::StickyNote), s.canvas_add_text).clicked()
-                    {
-                        state.push_undo();
-                        let id = state.doc.add_text_node(
-                            snap(center_world.x - 124.0, state.snap_to_grid),
-                            snap(center_world.y - 66.0, state.snap_to_grid),
-                            if lang == Lang::Ru {
-                                "Новая карточка"
-                            } else {
-                                "New card"
-                            },
-                            Some("5"),
-                        );
-                        state.selected_node_id = Some(id.clone());
-                        state.editing_node_id = Some(id);
-                        dirty = true;
-                    }
-                    if secondary_button(ui, p, Some(Icon::FilePlus), s.canvas_add_file).clicked() {
-                        state.file_picker_open = true;
-                        state.file_picker_world = None;
-                        state.file_picker_query.clear();
-                    }
-                    if secondary_button(ui, p, Some(Icon::Image), s.canvas_add_image).clicked() {
-                        actions.push(CanvasAction::PickImageForCanvas.into());
-                    }
-                    if secondary_button(ui, p, Some(Icon::Group), s.canvas_add_group).clicked() {
-                        state.push_undo();
-                        let id = state.doc.add_group_node(
-                            snap(center_world.x - 160.0, state.snap_to_grid),
-                            snap(center_world.y - 110.0, state.snap_to_grid),
-                            320.0,
-                            220.0,
-                            if lang == Lang::Ru {
-                                "Секция"
-                            } else {
-                                "Section"
-                            },
-                            Some("6"),
-                        );
-                        state.selected_node_id = Some(id);
-                        dirty = true;
-                    }
-                }
-
-                if icon_button(ui, p, Icon::Search, s.canvas_search_hint, state.search_open)
-                    .clicked()
-                {
-                    state.search_open = !state.search_open;
-                }
-                if icon_button(
-                    ui,
-                    p,
-                    Icon::SelectBox,
-                    s.canvas_marquee_tool,
-                    state.marquee_mode && !state.hand_mode,
-                )
-                .clicked()
-                {
-                    state.marquee_mode = !state.marquee_mode;
-                    if state.marquee_mode {
-                        state.hand_mode = false;
-                    }
-                }
-                if icon_button(ui, p, Icon::Hand, s.canvas_hand, state.hand_mode).clicked() {
-                    state.hand_mode = !state.hand_mode;
-                    if state.hand_mode {
-                        state.marquee_mode = false;
-                    }
-                }
-                if state
-                    .path
-                    .as_deref()
-                    .is_some_and(crate::app::english::is_english_canvas_path)
-                {
-                    if primary_button(ui, p, Some(Icon::Plus), s.eng_new_lesson_btn, false)
-                        .clicked()
-                    {
-                        actions
-                            .push(NoteAction::CreateNextEnglishLesson { open_note: false }.into());
-                    }
-                    if secondary_button(ui, p, Some(Icon::Table), s.eng_vocab_btn).clicked() {
-                        actions.push(NoteAction::OpenEnglishVocabulary.into());
-                    }
-                }
-                if icon_button(ui, p, Icon::Magnet, s.canvas_snap_grid, state.snap_to_grid)
-                    .clicked()
-                {
-                    state.snap_to_grid = !state.snap_to_grid;
-                }
-                ui.add_enabled_ui(!state.undo_stack.is_empty(), |ui| {
-                    if icon_button(ui, p, Icon::Undo, s.canvas_undo, false).clicked()
-                        && state.undo()
-                    {
-                        dirty = true;
-                    }
-                });
-                ui.add_enabled_ui(!state.redo_stack.is_empty(), |ui| {
-                    if icon_button(ui, p, Icon::Redo, s.canvas_redo, false).clicked()
-                        && state.redo()
-                    {
-                        dirty = true;
-                    }
-                });
-                if icon_button(ui, p, Icon::Sparkles, s.canvas_tidy, false).clicked()
-                    && state.auto_layout()
-                {
-                    dirty = true;
-                }
-                if !compact_tb
-                    && icon_button(ui, p, Icon::Map, s.canvas_minimap, state.show_minimap).clicked()
-                {
-                    state.show_minimap = !state.show_minimap;
-                }
-
-                if !compact_tb {
-                    ui.add_enabled_ui(state.selected_node_id.is_some(), |ui| {
-                        if icon_button(ui, p, Icon::Copy, s.canvas_duplicate, false).clicked()
-                            && state.duplicate_selected()
-                        {
-                            dirty = true;
-                        }
-                    });
-                }
-
-                if !compact_tb
-                    && (has_sel_node || has_sel_edge)
-                    && icon_button(ui, p, Icon::Trash, s.delete_btn, false).clicked()
-                {
-                    state.push_undo();
-                    let sel_ids = state.selected_node_ids_vec();
-                    if !sel_ids.is_empty() {
-                        state.clear_selection();
-                        for nid in sel_ids {
-                            state.doc.remove_node(&nid);
-                        }
-                        dirty = true;
-                    } else if let Some(eid) = state.selected_edge_id.take() {
-                        state.doc.remove_edge(&eid);
-                        dirty = true;
-                    }
-                }
-
-                if compact_tb {
-                    if icon_button(ui, p, Icon::FileOutput, s.canvas_export_md, false).clicked() {
-                        actions.push(CanvasAction::ExportCanvasToMarkdown.into());
-                    }
-                } else if primary_button(ui, p, Some(Icon::FileOutput), s.canvas_export_md, false)
-                    .clicked()
-                {
-                    actions.push(CanvasAction::ExportCanvasToMarkdown.into());
-                }
-
-                ui.add_space(2.0);
-                if icon_button(ui, p, Icon::ZoomOut, "-", false).clicked() {
+                ui.spacing_mut().item_spacing.x = 3.0;
+                if dock_icon_btn(ui, p, Icon::ZoomOut, "-", false).clicked() {
                     state
                         .viewport
                         .zoom_at(canvas_rect, canvas_rect.center(), 1.0 / 1.2, false);
@@ -304,17 +106,160 @@ pub(super) fn render_canvas_hud_panels(
                         .sense(Sense::click()),
                     )
                     .on_hover_cursor(CursorIcon::PointingHand)
+                    .on_hover_text("100%")
                     .clicked()
                 {
                     state.viewport.target_zoom = 1.0;
                 }
-                if icon_button(ui, p, Icon::ZoomIn, "+", false).clicked() {
+                if dock_icon_btn(ui, p, Icon::ZoomIn, "+", false).clicked() {
                     state
                         .viewport
                         .zoom_at(canvas_rect, canvas_rect.center(), 1.2, false);
                 }
-                if icon_button(ui, p, Icon::Maximize, s.canvas_fit_all, false).clicked() {
+                if dock_icon_btn(ui, p, Icon::Maximize, s.canvas_fit_all, false).clicked() {
                     state.needs_fit = true;
+                }
+                if dock_icon_btn(ui, p, Icon::Map, s.canvas_minimap, state.show_minimap).clicked() {
+                    state.show_minimap = !state.show_minimap;
+                }
+            });
+        });
+    let zoom_rect = zoom_frame_resp.response.rect;
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("c_hud_block_zoom"), zoom_rect));
+
+    // 6b. Compact center bottom dock (icon-only 32x32 buttons + "..." overflow menu)
+    let dock_max_w = (canvas_rect.width() - 24.0).max(220.0);
+    let dock_w = dock_max_w.min(368.0);
+    let mut dock_center_x = canvas_rect.center().x;
+    let min_center_x = zoom_rect.right() + 10.0 + dock_w * 0.5;
+    if dock_center_x < min_center_x {
+        dock_center_x = min_center_x.min(canvas_rect.right() - 12.0 - dock_w * 0.5);
+    }
+    let tb_rect = Rect::from_center_size(
+        pos2(dock_center_x, canvas_rect.bottom() - 28.0),
+        vec2(dock_w, 44.0),
+    );
+    let mut tb_ui = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(tb_rect)
+            .layout(Layout::top_down(Align::Center)),
+    );
+    tb_ui.set_clip_rect(ui.clip_rect().intersect(canvas_rect));
+
+    let more_open_id = egui::Id::unique("c_hud_more_open");
+    let mut more_open = ctx
+        .data(|d| d.get_temp::<bool>(more_open_id))
+        .unwrap_or(false);
+    let mut more_btn_rect = Rect::NOTHING;
+    let mut toggled_more_this_frame = false;
+
+    let tb_frame_resp = egui::Frame::NONE
+        .fill(p.bg_elevated)
+        .stroke(Stroke::new(1.0_f32, p.border_subtle))
+        .corner_radius(CornerRadius::same(10))
+        .shadow(p.shadow_elevated)
+        .inner_margin(Margin::symmetric(6, 4))
+        .show(&mut tb_ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 3.0;
+                let center_world = state.viewport.pan;
+
+                // 1. Mode tools: Select/Marquee | Hand
+                let marquee_tip = format!("{} (M)", s.canvas_marquee_tool);
+                if dock_icon_btn(
+                    ui,
+                    p,
+                    Icon::SelectBox,
+                    &marquee_tip,
+                    state.marquee_mode && !state.hand_mode,
+                )
+                .clicked()
+                {
+                    state.marquee_mode = !state.marquee_mode;
+                    if state.marquee_mode {
+                        state.hand_mode = false;
+                    }
+                }
+                let hand_tip = format!("{} (Space)", s.canvas_hand);
+                if dock_icon_btn(ui, p, Icon::Hand, &hand_tip, state.hand_mode).clicked() {
+                    state.hand_mode = !state.hand_mode;
+                    if state.hand_mode {
+                        state.marquee_mode = false;
+                    }
+                }
+
+                dock_sep(ui, p);
+
+                // 2. Create: Card | Note | Image | Group
+                if dock_icon_btn(ui, p, Icon::StickyNote, s.canvas_add_text, false).clicked() {
+                    state.push_undo();
+                    let id = state.doc.add_text_node(
+                        snap(center_world.x - 124.0, state.snap_to_grid),
+                        snap(center_world.y - 66.0, state.snap_to_grid),
+                        if lang == Lang::Ru {
+                            "Новая карточка"
+                        } else {
+                            "New card"
+                        },
+                        Some("5"),
+                    );
+                    state.selected_node_id = Some(id.clone());
+                    state.editing_node_id = Some(id);
+                    dirty = true;
+                }
+                if dock_icon_btn(ui, p, Icon::FilePlus, s.canvas_add_file, false).clicked() {
+                    state.file_picker_open = true;
+                    state.file_picker_world = None;
+                    state.file_picker_query.clear();
+                }
+                if dock_icon_btn(ui, p, Icon::Image, s.canvas_add_image, false).clicked() {
+                    actions.push(CanvasAction::PickImageForCanvas.into());
+                }
+                if dock_icon_btn(ui, p, Icon::Group, s.canvas_add_group, false).clicked() {
+                    state.push_undo();
+                    let id = state.doc.add_group_node(
+                        snap(center_world.x - 160.0, state.snap_to_grid),
+                        snap(center_world.y - 110.0, state.snap_to_grid),
+                        320.0,
+                        220.0,
+                        if lang == Lang::Ru {
+                            "Секция"
+                        } else {
+                            "Section"
+                        },
+                        Some("6"),
+                    );
+                    state.selected_node_id = Some(id);
+                    dirty = true;
+                }
+
+                dock_sep(ui, p);
+
+                // 3. History: Undo | Redo
+                let undo_tip = format!("{} (Ctrl+Z)", s.canvas_undo);
+                ui.add_enabled_ui(!state.undo_stack.is_empty(), |ui| {
+                    if dock_icon_btn(ui, p, Icon::Undo, &undo_tip, false).clicked() && state.undo()
+                    {
+                        dirty = true;
+                    }
+                });
+                let redo_tip = format!("{} (Ctrl+Y)", s.canvas_redo);
+                ui.add_enabled_ui(!state.redo_stack.is_empty(), |ui| {
+                    if dock_icon_btn(ui, p, Icon::Redo, &redo_tip, false).clicked() && state.redo()
+                    {
+                        dirty = true;
+                    }
+                });
+
+                dock_sep(ui, p);
+
+                // 4. Overflow "..." button
+                let more_tip = if lang == Lang::Ru { "Ещё" } else { "More" };
+                let m_resp = dock_more_btn(ui, p, more_tip, more_open);
+                more_btn_rect = m_resp.rect;
+                if m_resp.clicked() {
+                    more_open = !more_open;
+                    toggled_more_this_frame = true;
                 }
             });
         });
@@ -325,14 +270,127 @@ pub(super) fn render_canvas_hud_panels(
         )
     });
 
-    // 6b. Compact/Mobile floating selection action pill below toolbar
+    // 6c. Upward "..." overflow popup
+    if more_open {
+        let pop_w = 216.0_f32.min((canvas_rect.width() - 24.0).max(160.0));
+        let anchor_x = (more_btn_rect.right() - pop_w).clamp(
+            canvas_rect.left() + 12.0,
+            (canvas_rect.right() - pop_w - 12.0).max(canvas_rect.left() + 12.0),
+        );
+        let anchor_y = (tb_frame_resp.response.rect.top() - 8.0).max(canvas_rect.top() + 8.0);
+        let area_resp = egui::Area::new(egui::Id::unique("canvas_more_popup"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(pos2(anchor_x, anchor_y))
+            .pivot(Align2::LEFT_BOTTOM)
+            .show(&ctx, |ui| {
+                ui.set_min_width(pop_w);
+                ui.set_max_width(pop_w);
+                egui::Frame::NONE
+                    .fill(p.bg_elevated)
+                    .stroke(Stroke::new(1.0_f32, p.border_subtle))
+                    .corner_radius(CornerRadius::same(10))
+                    .shadow(p.shadow_elevated)
+                    .inner_margin(Margin::same(6))
+                    .show(ui, |ui| {
+                        let search_lbl = format!("{} (Ctrl+F)", s.canvas_search_hint);
+                        if context_menu_row(ui, p, Icon::Search, &search_lbl, false).clicked() {
+                            state.search_open = !state.search_open;
+                            more_open = false;
+                        }
+                        let snap_lbl = if state.snap_to_grid {
+                            format!("✓ {}", s.canvas_snap_grid)
+                        } else {
+                            s.canvas_snap_grid.to_string()
+                        };
+                        if context_menu_row(ui, p, Icon::Magnet, &snap_lbl, false).clicked() {
+                            state.snap_to_grid = !state.snap_to_grid;
+                            more_open = false;
+                        }
+                        if context_menu_row(ui, p, Icon::Sparkles, s.canvas_tidy, false).clicked() {
+                            if state.auto_layout() {
+                                dirty = true;
+                            }
+                            more_open = false;
+                        }
+                        if state.selected_node_id.is_some() {
+                            let dup_lbl = format!("{} (Ctrl+D)", s.canvas_duplicate);
+                            if context_menu_row(ui, p, Icon::Copy, &dup_lbl, false).clicked() {
+                                if state.duplicate_selected() {
+                                    dirty = true;
+                                }
+                                more_open = false;
+                            }
+                        }
+                        if (has_sel_node || has_sel_edge)
+                            && context_menu_row(ui, p, Icon::Trash, s.delete_btn, true).clicked()
+                        {
+                            state.push_undo();
+                            let sel_ids = state.selected_node_ids_vec();
+                            if !sel_ids.is_empty() {
+                                state.clear_selection();
+                                for nid in sel_ids {
+                                    state.doc.remove_node(&nid);
+                                }
+                                dirty = true;
+                            } else if let Some(eid) = state.selected_edge_id.take() {
+                                state.doc.remove_edge(&eid);
+                                dirty = true;
+                            }
+                            more_open = false;
+                        }
+                        if context_menu_row(ui, p, Icon::FileOutput, s.canvas_export_md, false)
+                            .clicked()
+                        {
+                            actions.push(CanvasAction::ExportCanvasToMarkdown.into());
+                            more_open = false;
+                        }
+                        if state
+                            .path
+                            .as_deref()
+                            .is_some_and(crate::app::english::is_english_canvas_path)
+                        {
+                            if context_menu_row(ui, p, Icon::Plus, s.eng_new_lesson_btn, false)
+                                .clicked()
+                            {
+                                actions.push(
+                                    NoteAction::CreateNextEnglishLesson { open_note: false }.into(),
+                                );
+                                more_open = false;
+                            }
+                            if context_menu_row(ui, p, Icon::Table, s.eng_vocab_btn, false)
+                                .clicked()
+                            {
+                                actions.push(NoteAction::OpenEnglishVocabulary.into());
+                                more_open = false;
+                            }
+                        }
+                    });
+            });
+        let pop_rect = area_resp.response.rect;
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique("c_hud_block_more"), pop_rect));
+
+        let esc_hit = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+        let outside_click = !toggled_more_this_frame
+            && ctx.input(|i| i.pointer.primary_pressed())
+            && ctx
+                .pointer_interact_pos()
+                .is_some_and(|mp| !pop_rect.contains(mp) && !more_btn_rect.contains(mp));
+        if esc_hit || outside_click {
+            more_open = false;
+        }
+    } else {
+        ctx.data_mut(|d| d.remove::<Rect>(egui::Id::unique("c_hud_block_more")));
+    }
+    ctx.data_mut(|d| d.insert_temp(more_open_id, more_open));
+
+    // 6d. Compact/Mobile floating selection action pill above toolbar
     if compact_tb && (has_sel_node || has_sel_edge) {
         let sel_r = Rect::from_min_size(
             pos2(
                 canvas_rect.left() + 12.0,
                 (tb_frame_resp.response.rect.top() - 44.0).max(canvas_rect.top() + 8.0),
             ),
-            vec2(tb_max_w, 38.0),
+            vec2(dock_max_w, 38.0),
         );
         let mut sel_ui = ui.new_child(egui::UiBuilder::new().max_rect(sel_r));
         sel_ui.set_clip_rect(ui.clip_rect().intersect(canvas_rect));
@@ -421,10 +479,11 @@ pub(super) fn render_canvas_hud_panels(
         let ep_w = (canvas_rect.width() - 210.0).clamp(220.0, 468.0);
         let mut ep_y = (canvas_rect.bottom() - 52.0).max(canvas_rect.top() + 54.0);
         let dock_r = tb_frame_resp.response.rect;
-        if Rect::from_min_size(pos2(canvas_rect.left() + 14.0, ep_y), vec2(ep_w, 40.0))
-            .intersects(dock_r.expand2(vec2(8.0, 8.0)))
+        let ep_cand = Rect::from_min_size(pos2(canvas_rect.left() + 14.0, ep_y), vec2(ep_w, 40.0));
+        if ep_cand.intersects(dock_r.expand2(vec2(8.0, 8.0)))
+            || ep_cand.intersects(zoom_rect.expand2(vec2(8.0, 8.0)))
         {
-            ep_y = (dock_r.top() - 46.0).max(canvas_rect.top() + 8.0);
+            ep_y = (dock_r.top().min(zoom_rect.top()) - 46.0).max(canvas_rect.top() + 8.0);
         }
         let ep_rect = Rect::from_min_size(pos2(canvas_rect.left() + 14.0, ep_y), vec2(ep_w, 40.0));
         let mut ep_ui = ui.new_child(egui::UiBuilder::new().max_rect(ep_rect));
@@ -1115,4 +1174,69 @@ pub(super) fn render_convert_to_note_modal(
     } else {
         reset_focus_gate(ctx, convert_gate_id);
     }
+}
+
+fn dock_icon_btn(
+    ui: &mut Ui,
+    p: &ThemePalette,
+    icon: Icon,
+    tooltip: &str,
+    active: bool,
+) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(vec2(32.0, 32.0), Sense::click());
+    let hov_t = anim_bool_eased(ui.ctx(), resp.id.with("hov"), resp.hovered(), 0.09);
+    if active {
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(7), p.accent_soft);
+    } else if hov_t > 0.01 {
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(7), with_alpha(p.bg_hover, hov_t));
+    }
+    let fg = if active {
+        p.accent_text
+    } else if resp.hovered() {
+        p.text_primary
+    } else {
+        p.text_secondary
+    };
+    let ic_r = Rect::from_center_size(rect.center(), vec2(16.0, 16.0));
+    draw_icon(ui.painter(), ic_r, icon, fg);
+    resp.on_hover_text(tooltip)
+        .on_hover_cursor(CursorIcon::PointingHand)
+}
+
+fn dock_more_btn(ui: &mut Ui, p: &ThemePalette, tooltip: &str, active: bool) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(vec2(32.0, 32.0), Sense::click());
+    let hov_t = anim_bool_eased(ui.ctx(), resp.id.with("hov"), resp.hovered(), 0.09);
+    if active {
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(7), p.accent_soft);
+    } else if hov_t > 0.01 {
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(7), with_alpha(p.bg_hover, hov_t));
+    }
+    let fg = if active {
+        p.accent_text
+    } else if resp.hovered() {
+        p.text_primary
+    } else {
+        p.text_secondary
+    };
+    let c = rect.center();
+    for dx in [-5.0_f32, 0.0, 5.0] {
+        ui.painter().circle_filled(pos2(c.x + dx, c.y), 1.6, fg);
+    }
+    resp.on_hover_text(tooltip)
+        .on_hover_cursor(CursorIcon::PointingHand)
+}
+
+fn dock_sep(ui: &mut Ui, p: &ThemePalette) {
+    let (rect, _) = ui.allocate_exact_size(vec2(6.0, 20.0), Sense::hover());
+    ui.painter().line_segment(
+        [
+            pos2(rect.center().x, rect.top() + 2.0),
+            pos2(rect.center().x, rect.bottom() - 2.0),
+        ],
+        Stroke::new(1.0_f32, p.border_hairline),
+    );
 }

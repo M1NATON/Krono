@@ -15,26 +15,28 @@ pub(super) const PALETTE_SWATCHES: [(&str, ColorToken); 6] = [
 ];
 
 /// Body text base size at zoom 1.0.
-pub(super) const TEXT_BASE_PX: f32 = 12.5;
-/// Below this zoom the body is unreadable, so cards fall back to the compact title.
-pub(super) const TEXT_LOD_ZOOM: f32 = 0.45;
+pub(super) const TEXT_BASE_PX: f32 = 15.0;
+/// Below this zoom (or when scaled size drops below `TEXT_MIN_SCALED_PX`), cards use compact readable LOD.
+pub(super) const TEXT_LOD_ZOOM: f32 = 0.50;
+pub(super) const TEXT_MIN_SCALED_PX: f32 = 8.5;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum TextLod {
     /// Proportional multi-line body, still readable.
     Full { px: f32 },
-    /// Small title with a readable floor, wrapped over the card height.
+    /// Fixed readable screen-space text, wrapped over the card height.
     Compact { px: f32 },
 }
 
 pub(super) fn text_lod(zoom: f32) -> TextLod {
-    if zoom >= TEXT_LOD_ZOOM {
+    let scaled = TEXT_BASE_PX * zoom;
+    if zoom >= TEXT_LOD_ZOOM && scaled >= TEXT_MIN_SCALED_PX {
         TextLod::Full {
-            px: (TEXT_BASE_PX * zoom).clamp(6.0, 16.5),
+            px: scaled.clamp(TEXT_MIN_SCALED_PX, 24.0),
         }
     } else {
         TextLod::Compact {
-            px: (11.0 * zoom).clamp(8.5, 9.5),
+            px: (11.5 + zoom * 2.0).clamp(11.5, 12.5),
         }
     }
 }
@@ -297,22 +299,34 @@ mod tests {
     }
 
     #[test]
-    fn lod_keeps_multi_line_body_until_045_then_uses_readable_title() {
+    fn lod_keeps_multi_line_body_until_min_readable_then_uses_compact_floor() {
         match text_lod(1.0) {
-            TextLod::Full { px } => assert!((px - 12.5).abs() < 0.01),
-            other => panic!("expected full body, got {other:?}"),
+            TextLod::Full { px } => assert!((px - 15.0).abs() < 0.01),
+            other => panic!("expected full body at 1.0, got {other:?}"),
         }
-        match text_lod(0.45) {
-            TextLod::Full { px } => assert!((px - 6.0).abs() < 0.51),
-            other => panic!("expected full body at the threshold, got {other:?}"),
+        match text_lod(1.35) {
+            TextLod::Full { px } => assert!((px - 20.25).abs() < 0.01),
+            other => panic!("expected scaled full body at 1.35, got {other:?}"),
         }
-        match text_lod(0.44) {
-            TextLod::Compact { px } => assert!((8.5..=9.5).contains(&px)),
-            other => panic!("expected compact title, got {other:?}"),
+        match text_lod(2.0) {
+            TextLod::Full { px } => assert!((px - 24.0).abs() < 0.01),
+            other => panic!("expected clamped 24px at 2.0, got {other:?}"),
+        }
+        match text_lod(0.57) {
+            TextLod::Full { px } => assert!(px >= 8.5),
+            other => panic!("expected full body at 0.57, got {other:?}"),
+        }
+        match text_lod(0.50) {
+            TextLod::Compact { px } => assert!((11.5..=12.5).contains(&px)),
+            other => panic!("expected compact LOD when scaled < 8.5px, got {other:?}"),
+        }
+        match text_lod(0.49) {
+            TextLod::Compact { px } => assert!((11.5..=12.5).contains(&px)),
+            other => panic!("expected compact LOD at 0.49, got {other:?}"),
         }
         match text_lod(0.1) {
-            TextLod::Compact { px } => assert!((px - 8.5).abs() < 0.01),
-            other => panic!("expected compact floor, got {other:?}"),
+            TextLod::Compact { px } => assert!((11.5..=12.5).contains(&px)),
+            other => panic!("expected compact floor at 0.1, got {other:?}"),
         }
     }
 

@@ -19,6 +19,15 @@ pub enum InspectorTab {
     History,
 }
 
+fn fnv1a_str(s: &str) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for &b in s.as_bytes() {
+        hash ^= u64::from(b);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    hash
+}
+
 fn format_commit_date(iso: &str) -> String {
     // e.g. "2026-11-21T14:32:10Z" -> "2026-11-21 14:32"
     if iso.is_ascii() && iso.len() >= 16 {
@@ -184,7 +193,7 @@ pub fn render_history_panel(
         return;
     }
 
-    let Some(hist_content) = state.selected_content.clone() else {
+    let Some(hist_content) = state.selected_content.as_deref() else {
         ui.label(
             egui::RichText::new(s.history_select_hint)
                 .font(font_body(12.0))
@@ -193,7 +202,19 @@ pub fn render_history_panel(
         return;
     };
 
-    let (diff, stats) = diff_lines(current_full_md, &hist_content);
+    let diff_key = (
+        fnv1a_str(current_full_md),
+        current_full_md.len(),
+        fnv1a_str(hist_content),
+        hist_content.len(),
+    );
+    if state.cached_diff_key != Some(diff_key) {
+        let (diff, stats) = diff_lines(current_full_md, hist_content);
+        state.cached_diff_lines = diff;
+        state.cached_diff_stats = stats;
+        state.cached_diff_key = Some(diff_key);
+    }
+    let stats = state.cached_diff_stats;
     ui.horizontal(|ui| {
         ui.label(
             egui::RichText::new(s.history_diff_title)
@@ -214,18 +235,19 @@ pub fn render_history_panel(
         .corner_radius(CornerRadius::same(6))
         .inner_margin(Margin::same(6))
         .show(ui, |ui| {
+            let row_h = 18.0_f32;
             egui::ScrollArea::vertical()
                 .id_salt("history_diff_scroll")
                 .max_height(240.0)
-                .show(ui, |ui| {
+                .show_rows(ui, row_h, state.cached_diff_lines.len(), |ui, range| {
                     ui.set_width(ui.available_width());
-                    for line in &diff {
+                    for line in &state.cached_diff_lines[range] {
                         let (prefix, bg, fg) = match line.op {
                             DiffOp::Insert => ("+", with_alpha(p.success, 0.16), p.text_primary),
                             DiffOp::Delete => ("-", with_alpha(p.danger, 0.16), p.text_primary),
                             DiffOp::Equal => (" ", egui::Color32::TRANSPARENT, p.text_muted),
                         };
-                        egui::Frame::NONE
+                        let resp = egui::Frame::NONE
                             .fill(bg)
                             .inner_margin(Margin::symmetric(4, 1))
                             .show(ui, |ui| {
@@ -236,9 +258,12 @@ pub fn render_history_panel(
                                             .font(font_mono(11.0))
                                             .color(fg),
                                     )
-                                    .wrap(),
+                                    .truncate(),
                                 );
                             });
+                        if !line.text.is_empty() {
+                            resp.response.on_hover_text(&line.text);
+                        }
                     }
                 });
         });
@@ -268,7 +293,7 @@ pub fn render_history_panel(
                 actions.push(
                     SyncAction::RestoreHistoryVersion {
                         path: path.to_string(),
-                        content: hist_content,
+                        content: hist_content.to_string(),
                     }
                     .into(),
                 );

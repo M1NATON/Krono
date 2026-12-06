@@ -1607,7 +1607,34 @@ pub fn render_editor_view(
                                                 .unwrap_or(0)
                                                 + leading_sep.chars().count();
                                             let editable_chars = editable.chars().count();
-                                            let mut chunk = editable.to_string();
+                                            let chunk_ed_id = ed_id.with(("live_chunk", text_chunk_idx));
+                                            let chunk_buf_id = chunk_ed_id.with("chunk_buf");
+                                            let chunk_arc = ui
+                                                .data(|d| {
+                                                    d.get_temp::<std::sync::Arc<std::sync::Mutex<String>>>(
+                                                        chunk_buf_id,
+                                                    )
+                                                })
+                                                .unwrap_or_else(|| {
+                                                    let arc = std::sync::Arc::new(
+                                                        std::sync::Mutex::new(String::new()),
+                                                    );
+                                                    ui.data_mut(|d| {
+                                                        d.insert_temp(
+                                                            chunk_buf_id,
+                                                            std::sync::Arc::clone(&arc),
+                                                        )
+                                                    });
+                                                    arc
+                                                });
+                                            let mut chunk_guard = chunk_arc
+                                                .lock()
+                                                .unwrap_or_else(|e| e.into_inner());
+                                            if chunk_guard.as_str() != editable {
+                                                chunk_guard.clear();
+                                                chunk_guard.push_str(editable);
+                                            }
+                                            let chunk: &mut String = &mut chunk_guard;
                                             let mut chunk_prefs = prefs;
                                             if text_chunk_idx > 0 {
                                                 chunk_prefs.md_show_toolbar = false;
@@ -1615,7 +1642,6 @@ pub fn render_editor_view(
                                             let is_last_seg = seg_idx + 1 == total_segments;
                                             let is_last_text_chunk =
                                                 text_chunk_idx + 1 == total_text_chunks;
-                                            let chunk_ed_id = ed_id.with(("live_chunk", text_chunk_idx));
                                             chunk_ids_this_frame.push(chunk_ed_id);
                                             chunk_offsets_this_frame.push(chunk_char_offset);
                                             if let Some((rs, re)) = pending_range {
@@ -1700,7 +1726,7 @@ pub fn render_editor_view(
                                                 p,
                                                 lang,
                                                 today,
-                                                &mut chunk,
+                                                chunk,
                                                 chunk_ed_id,
                                                 chunk_prefs,
                                                 custom_snippets,
@@ -1724,7 +1750,7 @@ pub fn render_editor_view(
                                                 && pending_table_delete.is_none()
                                             {
                                                 let replacement = reassemble_chunk(
-                                                    &chunk,
+                                                    chunk,
                                                     leading_sep,
                                                     trailing_sep,
                                                     after_table,
@@ -1750,7 +1776,6 @@ pub fn render_editor_view(
                                             // so a 2-byte margin is what "caret is at the block" means.
                                             let caret_inside =
                                                 caret_byte + 2 >= start && caret_byte <= end + 2;
-                                            let mut table_owned = table.clone();
                                             ui.add_space(4.0);
                                             let hit_top = ui.cursor().top();
                                             let tbl_id = ed_id.with(("live_table", rel_path, table_idx));
@@ -1760,7 +1785,7 @@ pub fn render_editor_view(
                                                 lang,
                                                 tbl_id,
                                                 raw_slice,
-                                                &mut table_owned,
+                                                table,
                                                 prefs.font_size,
                                                 prefs.heading_serif,
                                                 resolved_titles,

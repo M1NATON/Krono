@@ -25,6 +25,9 @@ pub struct HistoryState {
     pub content_error: Option<String>,
     pub selected_content: Option<String>,
     pub confirm_restore_sha: Option<String>,
+    pub cached_diff_key: Option<(u64, usize, u64, usize)>,
+    pub cached_diff_lines: Vec<krono_core::diff::DiffLine>,
+    pub cached_diff_stats: krono_core::diff::DiffStats,
     commits_rx: Option<CommitsRx>,
     content_rx: Option<ContentRx>,
 }
@@ -41,6 +44,9 @@ impl HistoryState {
             self.content_error = None;
             self.selected_content = None;
             self.confirm_restore_sha = None;
+            self.cached_diff_key = None;
+            self.cached_diff_lines.clear();
+            self.cached_diff_stats = Default::default();
             self.commits_rx = None;
             self.content_rx = None;
         }
@@ -80,6 +86,8 @@ impl KronoApp {
                         Ok(text) => {
                             self.history.selected_content = Some(text);
                             self.history.content_error = None;
+                            self.history.cached_diff_key = None;
+                            self.history.cached_diff_lines.clear();
                         }
                         Err(e) => {
                             self.history.selected_content = None;

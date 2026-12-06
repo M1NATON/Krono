@@ -159,6 +159,7 @@ impl KronoApp {
         if !self.zen_mode && layout.is_desktop() && desktop_sidebar_t > 0.02 {
             let mut sb_w = self.config.sidebar_width;
             let mut pages_ui = PagesTreeUiState {
+                vault_revision: self.vault_revision,
                 filter: &mut self.pages_filter,
                 sort: &mut self.pages_sort,
                 filter_open: &mut self.pages_filter_open,
@@ -605,6 +606,7 @@ impl KronoApp {
                     ViewMode::Editor => {
                         if layout.is_mobile() && self.responsive.mobile_showing_list {
                             let mut pages_ui = PagesTreeUiState {
+                                vault_revision: self.vault_revision,
                                 filter: &mut self.pages_filter,
                                 sort: &mut self.pages_sort,
                                 filter_open: &mut self.pages_filter_open,
@@ -1256,6 +1258,7 @@ impl KronoApp {
         // 6. Overlay Drawers for Compact & Mobile viewports (AFTER CentralPanel)
         if layout == LayoutClass::Compact && drawer_sidebar_t > 0.02 {
             let mut pages_ui = PagesTreeUiState {
+                vault_revision: self.vault_revision,
                 filter: &mut self.pages_filter,
                 sort: &mut self.pages_sort,
                 filter_open: &mut self.pages_filter_open,

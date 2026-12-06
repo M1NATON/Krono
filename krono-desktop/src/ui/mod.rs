@@ -189,6 +189,7 @@ pub fn note_matches_tag_filters(
 }
 
 pub struct PagesTreeUiState<'a> {
+    pub vault_revision: u64,
     pub filter: &'a mut PagesKindFilter,
     pub sort: &'a mut PagesSortOrder,
     pub filter_open: &'a mut bool,

@@ -1082,14 +1082,16 @@ pub fn font_lucide(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("lucide".into()))
 }
 
+pub const FONT_PLEX_SANS_REGULAR: &[u8] =
+    include_bytes!("../../assets/fonts/IBMPlexSans-Regular.ttf");
+pub const FONT_PLEX_SANS_BOLD: &[u8] = include_bytes!("../../assets/fonts/IBMPlexSans-Bold.ttf");
+
 pub fn setup_fonts(ctx: &egui::Context) {
     let mut fonts = FontDefinitions::default();
 
     fonts.font_data.insert(
         "plex_sans_regular".to_owned(),
-        std::sync::Arc::new(FontData::from_static(include_bytes!(
-            "../../assets/fonts/IBMPlexSans-Regular.ttf"
-        ))),
+        std::sync::Arc::new(FontData::from_static(FONT_PLEX_SANS_REGULAR)),
     );
     fonts.font_data.insert(
         "plex_sans_medium".to_owned(),
@@ -1105,9 +1107,7 @@ pub fn setup_fonts(ctx: &egui::Context) {
     );
     fonts.font_data.insert(
         "plex_sans_bold".to_owned(),
-        std::sync::Arc::new(FontData::from_static(include_bytes!(
-            "../../assets/fonts/IBMPlexSans-Bold.ttf"
-        ))),
+        std::sync::Arc::new(FontData::from_static(FONT_PLEX_SANS_BOLD)),
     );
     fonts.font_data.insert(
         "plex_serif_semibold".to_owned(),

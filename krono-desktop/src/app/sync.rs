@@ -152,91 +152,7 @@ impl KronoApp {
                 if !report.is_empty() {
                     self.image_cache.invalidate_stat_checks();
                     self.reload_index_caches();
-                    if self
-                        .selected_path
-                        .as_deref()
-                        .is_some_and(|sel| report.touches(sel))
-                    {
-                        self.reload_selected_note_from_disk();
-                    }
-                    if let Some(col_path) = self.active_collection.path.clone() {
-                        if report.touches(&col_path) {
-                            if self.active_collection.dirty {
-                                self.active_collection.external_conflict = true;
-                            } else if let Ok((doc, modified, _, _)) =
-                                read_collection(&self.config.vault_dir, &col_path)
-                            {
-                                self.active_collection.doc = doc;
-                                self.active_collection.modified = modified;
-                                self.active_collection.external_conflict = false;
-                            } else {
-                                self.active_collection.path = None;
-                                if self.view_mode == ViewMode::Collection {
-                                    self.view_mode = ViewMode::Editor;
-                                }
-                            }
-                        }
-                    }
-                    if let Some(canvas_path) = self.active_canvas.path.clone() {
-                        if report.touches(&canvas_path) {
-                            if self.active_canvas.dirty {
-                                self.active_canvas.external_conflict = true;
-                            } else if let Ok((doc, modified, _)) =
-                                read_canvas(&self.config.vault_dir, &canvas_path)
-                            {
-                                self.active_canvas.doc = doc;
-                                self.active_canvas.modified = modified;
-                                self.active_canvas.external_conflict = false;
-                            } else {
-                                self.active_canvas.path = None;
-                                if self.view_mode == ViewMode::Canvas {
-                                    self.view_mode = ViewMode::Editor;
-                                }
-                            }
-                        }
-                    }
-                    if let Some(sb_path) = self.active_storyboard.path.clone() {
-                        if report.touches(&sb_path) {
-                            if self.active_storyboard.dirty {
-                                self.active_storyboard.external_conflict = true;
-                            } else if let Ok((doc, modified, _)) =
-                                read_storyboard(&self.config.vault_dir, &sb_path)
-                            {
-                                self.active_storyboard.doc = doc;
-                                self.active_storyboard.modified = modified;
-                                self.active_storyboard.external_conflict = false;
-                            } else {
-                                self.active_storyboard.path = None;
-                                if self.view_mode == ViewMode::Storyboard {
-                                    self.view_mode = ViewMode::Editor;
-                                }
-                            }
-                        }
-                    }
-                    if let Some(eng_path) = self.active_english.vocab_path.clone() {
-                        if report.touches(&eng_path) {
-                            if self.active_english.dirty {
-                                self.active_english.external_conflict = true;
-                            } else if let Ok(doc) = crate::storage::vault::read_english_vocab(
-                                &self.config.vault_dir,
-                                &eng_path,
-                            ) {
-                                self.active_english.doc = doc;
-                                self.active_english.external_conflict = false;
-                            }
-                        }
-                    }
-                    if self
-                        .split
-                        .right
-                        .as_ref()
-                        .and_then(|r| r.path())
-                        .is_some_and(|p| report.touches(p))
-                    {
-                        self.reload_split_pane_from_disk();
-                    }
-                    self.refresh_document_derivations();
-                    self.refresh_embedded_boards();
+                    self.reload_active_documents_from_disk(|p| report.touches(p));
                 }
             }
         }
@@ -282,69 +198,7 @@ impl KronoApp {
 
                     let _ = self.index.sync_from_disk(&self.config.vault_dir);
                     self.reload_index_caches();
-                    self.reload_selected_note_from_disk();
-                    if let Some(col_path) = self.active_collection.path.clone() {
-                        if self.active_collection.dirty {
-                            self.active_collection.external_conflict = true;
-                        } else if let Ok((doc, modified, _, _)) =
-                            read_collection(&self.config.vault_dir, &col_path)
-                        {
-                            self.active_collection.doc = doc;
-                            self.active_collection.modified = modified;
-                            self.active_collection.external_conflict = false;
-                        } else {
-                            self.active_collection.path = None;
-                            if self.view_mode == ViewMode::Collection {
-                                self.view_mode = ViewMode::Editor;
-                            }
-                        }
-                    }
-                    if let Some(canvas_path) = self.active_canvas.path.clone() {
-                        if self.active_canvas.dirty {
-                            self.active_canvas.external_conflict = true;
-                        } else if let Ok((doc, modified, _)) =
-                            read_canvas(&self.config.vault_dir, &canvas_path)
-                        {
-                            self.active_canvas.doc = doc;
-                            self.active_canvas.modified = modified;
-                            self.active_canvas.external_conflict = false;
-                        } else {
-                            self.active_canvas.path = None;
-                            if self.view_mode == ViewMode::Canvas {
-                                self.view_mode = ViewMode::Editor;
-                            }
-                        }
-                    }
-                    if let Some(sb_path) = self.active_storyboard.path.clone() {
-                        if self.active_storyboard.dirty {
-                            self.active_storyboard.external_conflict = true;
-                        } else if let Ok((doc, modified, _)) =
-                            read_storyboard(&self.config.vault_dir, &sb_path)
-                        {
-                            self.active_storyboard.doc = doc;
-                            self.active_storyboard.modified = modified;
-                            self.active_storyboard.external_conflict = false;
-                        } else {
-                            self.active_storyboard.path = None;
-                            if self.view_mode == ViewMode::Storyboard {
-                                self.view_mode = ViewMode::Editor;
-                            }
-                        }
-                    }
-                    if let Some(eng_path) = self.active_english.vocab_path.clone() {
-                        if self.active_english.dirty {
-                            self.active_english.external_conflict = true;
-                        } else if let Ok(doc) = crate::storage::vault::read_english_vocab(
-                            &self.config.vault_dir,
-                            &eng_path,
-                        ) {
-                            self.active_english.doc = doc;
-                            self.active_english.external_conflict = false;
-                        }
-                    }
-                    self.reload_split_pane_from_disk();
-                    self.refresh_document_derivations();
-                    self.refresh_embedded_boards();
+                    self.reload_active_documents_from_disk(|_| true);
                     self.last_local_save_at = None;
 
                     let removed = summary.deleted_local + summary.deleted_remote;
@@ -428,6 +282,89 @@ impl KronoApp {
                 }
             }
         }
+    }
+
+    fn reload_active_documents_from_disk(&mut self, touches: impl Fn(&str) -> bool) {
+        if self.selected_path.as_deref().is_some_and(&touches) {
+            self.reload_selected_note_from_disk();
+        }
+        if let Some(col_path) = self.active_collection.path.clone() {
+            if touches(&col_path) {
+                if self.active_collection.dirty {
+                    self.active_collection.external_conflict = true;
+                } else if let Ok((doc, modified, _, _)) =
+                    read_collection(&self.config.vault_dir, &col_path)
+                {
+                    self.active_collection.doc = doc;
+                    self.active_collection.modified = modified;
+                    self.active_collection.external_conflict = false;
+                } else {
+                    self.active_collection.path = None;
+                    if self.view_mode == ViewMode::Collection {
+                        self.view_mode = ViewMode::Editor;
+                    }
+                }
+            }
+        }
+        if let Some(canvas_path) = self.active_canvas.path.clone() {
+            if touches(&canvas_path) {
+                if self.active_canvas.dirty {
+                    self.active_canvas.external_conflict = true;
+                } else if let Ok((doc, modified, _)) =
+                    read_canvas(&self.config.vault_dir, &canvas_path)
+                {
+                    self.active_canvas.doc = doc;
+                    self.active_canvas.modified = modified;
+                    self.active_canvas.external_conflict = false;
+                } else {
+                    self.active_canvas.path = None;
+                    if self.view_mode == ViewMode::Canvas {
+                        self.view_mode = ViewMode::Editor;
+                    }
+                }
+            }
+        }
+        if let Some(sb_path) = self.active_storyboard.path.clone() {
+            if touches(&sb_path) {
+                if self.active_storyboard.dirty {
+                    self.active_storyboard.external_conflict = true;
+                } else if let Ok((doc, modified, _)) =
+                    read_storyboard(&self.config.vault_dir, &sb_path)
+                {
+                    self.active_storyboard.doc = doc;
+                    self.active_storyboard.modified = modified;
+                    self.active_storyboard.external_conflict = false;
+                } else {
+                    self.active_storyboard.path = None;
+                    if self.view_mode == ViewMode::Storyboard {
+                        self.view_mode = ViewMode::Editor;
+                    }
+                }
+            }
+        }
+        if let Some(eng_path) = self.active_english.vocab_path.clone() {
+            if touches(&eng_path) {
+                if self.active_english.dirty {
+                    self.active_english.external_conflict = true;
+                } else if let Ok(doc) =
+                    crate::storage::vault::read_english_vocab(&self.config.vault_dir, &eng_path)
+                {
+                    self.active_english.doc = doc;
+                    self.active_english.external_conflict = false;
+                }
+            }
+        }
+        if self
+            .split
+            .right
+            .as_ref()
+            .and_then(|r| r.path())
+            .is_some_and(&touches)
+        {
+            self.reload_split_pane_from_disk();
+        }
+        self.refresh_document_derivations();
+        self.refresh_embedded_boards();
     }
 
     fn reload_selected_note_from_disk(&mut self) {

@@ -6,10 +6,8 @@
 
 use std::time::{Duration, Instant};
 
+use crate::ui::theme::{FONT_PLEX_SANS_BOLD, FONT_PLEX_SANS_REGULAR};
 use krono_core::markdown::{extract_embedded_boards, extract_headings};
-
-const FONT_REGULAR: &[u8] = include_bytes!("../assets/fonts/IBMPlexSans-Regular.ttf");
-const FONT_BOLD: &[u8] = include_bytes!("../assets/fonts/IBMPlexSans-Bold.ttf");
 
 fn sample_body(blocks: usize) -> String {
     let mut b = String::with_capacity(blocks * 60);
@@ -246,11 +244,11 @@ fn perf_probe() {
         per_call(20, || {
             let mut w = Vec::new();
             std::hint::black_box(
-                printpdf::ParsedFont::from_bytes(FONT_REGULAR, 0, &mut w).is_some(),
+                printpdf::ParsedFont::from_bytes(FONT_PLEX_SANS_REGULAR, 0, &mut w).is_some(),
             );
         }),
     );
-    let _ = FONT_BOLD;
+    let _ = FONT_PLEX_SANS_BOLD;
 
     let png = encoded(
         image::DynamicImage::ImageRgb8(big_rgb()),

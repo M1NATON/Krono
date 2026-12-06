@@ -132,17 +132,7 @@ pub fn is_v4_bearer_token(token: &str) -> bool {
 }
 
 pub fn encode_query_component(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    for &b in input.as_bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(b as char);
-            }
-            b' ' => out.push_str("%20"),
-            other => out.push_str(&format!("%{:02X}", other)),
-        }
-    }
-    out
+    super::percent_encode_query_component(input)
 }
 
 pub fn deduplicate_recommendations(

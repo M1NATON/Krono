@@ -12,7 +12,7 @@ use eframe::egui::{
     Sense, Stroke, Ui,
 };
 use krono_core::{
-    canvas::{suggest_note_title_from_card, CanvasEnd, CanvasNodeKind},
+    canvas::{suggest_note_title_from_card, CanvasEnd, CanvasNode, CanvasNodeKind},
     note::NoteMeta,
     path::VaultFileKind,
 };
@@ -36,6 +36,9 @@ pub(super) fn render_text_card_body(
     let base_px = match text_lod(zoom) {
         TextLod::Full { px } | TextLod::Compact { px } => px,
     };
+    let wrap_w = (inner.width() - 2.0).max(16.0);
+    let line_gap = (base_px * 0.35).clamp(2.5, 8.5);
+    let empty_gap = (base_px * 0.55).clamp(4.0, 12.0);
     let mut y = inner.top();
     for (li, raw_line) in body.lines().enumerate() {
         if y > inner.bottom() - (6.0 * zoom).max(2.0) {
@@ -43,7 +46,7 @@ pub(super) fn render_text_card_body(
         }
         let trimmed = raw_line.trim();
         if trimmed.is_empty() {
-            y += (7.0 * zoom).clamp(2.5, 10.0);
+            y += empty_gap;
             continue;
         }
 
@@ -54,8 +57,8 @@ pub(super) fn render_text_card_body(
             .or_else(|| trimmed.strip_prefix("- [x] ").map(|r| (true, r)))
             .or_else(|| trimmed.strip_prefix("- [X] ").map(|r| (true, r)))
         {
-            let font_sz = (base_px * 0.94).clamp(5.5, 15.5);
-            let box_sz = (11.0 * zoom).clamp(4.5, 14.0);
+            let font_sz = (base_px * 0.96).clamp(8.5, 23.0);
+            let box_sz = (12.0 * zoom).clamp(6.0, 18.0);
             let box_r =
                 Rect::from_min_size(pos2(inner.left(), y + 2.0 * zoom), vec2(box_sz, box_sz));
             if done {
@@ -69,17 +72,17 @@ pub(super) fn render_text_card_body(
                     egui::StrokeKind::Inside,
                 );
             }
-            let text_col = if done { p.text_muted } else { p.text_secondary };
+            let text_col = if done { p.text_muted } else { p.text_primary };
             let indent_x = box_sz + 6.0 * zoom;
             let g = painter.layout(
                 rest.to_string(),
                 font_body(font_sz),
                 text_col,
-                (inner.width() - indent_x).max(32.0),
+                (inner.width() - indent_x - 2.0).max(16.0),
             );
             let gh = g.size().y.max(box_sz);
             painter.galley(pos2(inner.left() + indent_x, y), g, text_col);
-            y += gh + (3.0 * zoom).clamp(1.2, 5.0);
+            y += gh + line_gap;
             continue;
         }
 
@@ -90,7 +93,7 @@ pub(super) fn render_text_card_body(
             trimmed.to_string()
         };
         let font_sz = if is_h || li == 0 {
-            (base_px * 1.08).clamp(6.0, 17.0)
+            (base_px * 1.10).clamp(9.5, 26.4)
         } else {
             base_px
         };
@@ -99,16 +102,101 @@ pub(super) fn render_text_card_body(
         } else {
             font_body(font_sz)
         };
-        let col = if is_h || li == 0 {
-            p.text_primary
-        } else {
-            p.text_secondary
-        };
-        let g = painter.layout(display, font, col, inner.width().max(40.0));
+        let col = p.text_primary;
+        let g = painter.layout(display, font, col, wrap_w);
         let gh = g.size().y;
         painter.galley(pos2(inner.left(), y), g, col);
-        y += gh + (3.0 * zoom).clamp(1.2, 5.0);
+        y += gh + line_gap;
     }
+}
+
+pub(super) fn render_compact_card_text(
+    painter: &egui::Painter,
+    inner: Rect,
+    srect: Rect,
+    base_px: f32,
+    p: &ThemePalette,
+    node: &CanvasNode,
+) {
+    let px = if srect.height() < 34.0 {
+        10.0
+    } else {
+        base_px.clamp(11.5, 12.5)
+    };
+    let row_h = (px * 1.35).max(1.0);
+    let max_rows = ((inner.height() / row_h).floor() as usize).max(1);
+    let mut job = egui::text::LayoutJob::default();
+    if node.kind == CanvasNodeKind::Text {
+        let mut lines = node
+            .text
+            .as_deref()
+            .unwrap_or("")
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty());
+        if let Some(first) = lines.next() {
+            let head = first.trim_start_matches('#').trim();
+            let head_str = if head.is_empty() { first } else { head };
+            job.append(
+                head_str,
+                0.0,
+                egui::TextFormat {
+                    font_id: font_semibold(px),
+                    color: p.text_primary,
+                    ..Default::default()
+                },
+            );
+            let rest: Vec<&str> = lines
+                .map(|l| {
+                    let s = l.trim_start_matches('#').trim();
+                    if s.is_empty() {
+                        l
+                    } else {
+                        s
+                    }
+                })
+                .collect();
+            if !rest.is_empty() {
+                job.append(
+                    &format!("\n{}", rest.join("\n")),
+                    0.0,
+                    egui::TextFormat {
+                        font_id: font_body(px),
+                        color: p.text_primary,
+                        ..Default::default()
+                    },
+                );
+            }
+        } else {
+            job.append(
+                &node.display_title(),
+                0.0,
+                egui::TextFormat {
+                    font_id: font_semibold(px),
+                    color: p.text_primary,
+                    ..Default::default()
+                },
+            );
+        }
+    } else {
+        job.append(
+            &node.display_title(),
+            0.0,
+            egui::TextFormat {
+                font_id: font_semibold(px),
+                color: p.text_primary,
+                ..Default::default()
+            },
+        );
+    }
+    job.wrap = egui::text::TextWrapping {
+        max_width: (inner.width() - 2.0).max(16.0),
+        max_rows,
+        break_anywhere: false,
+        overflow_character: Some('…'),
+    };
+    let g = painter.layout_job(job);
+    painter.galley(inner.min, g, p.text_primary);
 }
 
 pub(super) fn render_canvas_minimap(

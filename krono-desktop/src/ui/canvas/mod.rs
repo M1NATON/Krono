@@ -33,8 +33,10 @@ use geometry::snap;
 use geometry::text_lod;
 use geometry::truncated_line_job;
 use geometry::TextLod;
+use geometry::TEXT_BASE_PX;
 use overlays::render_canvas_context_menu;
 use overlays::render_canvas_minimap;
+use overlays::render_compact_card_text;
 use overlays::render_file_picker_modal;
 use overlays::render_text_card_body;
 
@@ -305,24 +307,23 @@ pub fn render_canvas_view(
         .map(|(i, _)| i)
         .collect();
 
-    let zoom_hud_block = Rect::from_min_max(
-        pos2(canvas_rect.right() - 210.0, canvas_rect.bottom() - 54.0),
-        canvas_rect.max,
-    );
     let edge_pill_block = ctx.data(|d| d.get_temp::<Rect>(egui::Id::unique("c_hud_block_edge")));
     let minimap_block = ctx.data(|d| d.get_temp::<Rect>(egui::Id::unique("c_hud_block_minimap")));
     let ctx_menu_block = ctx.data(|d| d.get_temp::<Rect>(egui::Id::unique("c_hud_block_ctx")));
     let prev_tb_block = ctx.data(|d| d.get_temp::<Rect>(egui::Id::unique("c_hud_block_tb")));
+    let zoom_block = ctx.data(|d| d.get_temp::<Rect>(egui::Id::unique("c_hud_block_zoom")));
+    let more_block = ctx.data(|d| d.get_temp::<Rect>(egui::Id::unique("c_hud_block_more")));
     let capsule_block = ctx.data(|d| d.get_temp::<Rect>(egui::Id::unique("c_hud_block_capsule")));
     let search_block = ctx.data(|d| d.get_temp::<Rect>(egui::Id::unique("c_hud_block_search")));
     let pointer_blocked_by_hud = |mp: Pos2| -> bool {
         state.file_picker_open
             || state.convert_card_modal.is_some()
-            || zoom_hud_block.contains(mp)
             || edge_pill_block.is_some_and(|r| r.contains(mp))
             || minimap_block.is_some_and(|r| r.contains(mp))
             || ctx_menu_block.is_some_and(|r| r.contains(mp))
             || prev_tb_block.is_some_and(|r| r.contains(mp))
+            || zoom_block.is_some_and(|r| r.contains(mp))
+            || more_block.is_some_and(|r| r.contains(mp))
             || capsule_block.is_some_and(|r| r.contains(mp))
             || search_block.is_some_and(|r| r.contains(mp))
     };
@@ -926,26 +927,9 @@ pub fn render_canvas_view(
             reset_focus_gate(ui.ctx(), card_foc_gate);
             let px = match text_lod(zoom) {
                 TextLod::Compact { px } => px,
-                TextLod::Full { px } => px.min(11.0),
+                TextLod::Full { px } => px.clamp(11.5, 12.5),
             };
-            let row_h = (px * 1.35).max(1.0);
-            let max_rows = ((inner.height() / row_h).floor() as usize).max(1);
-            let mut job = egui::text::LayoutJob::single_section(
-                node.display_title(),
-                egui::TextFormat {
-                    font_id: font_semibold(px),
-                    color: p.text_primary,
-                    ..Default::default()
-                },
-            );
-            job.wrap = egui::text::TextWrapping {
-                max_width: inner.width().max(16.0),
-                max_rows,
-                break_anywhere: true,
-                overflow_character: Some('…'),
-            };
-            let g = card_painter.layout_job(job);
-            card_painter.galley(inner.min, g, p.text_primary);
+            render_compact_card_text(&card_painter, inner, srect, px, p, &node);
         } else if is_editing && node.kind == CanvasNodeKind::Text {
             let mut child = ui.new_child(
                 egui::UiBuilder::new()
@@ -961,7 +945,7 @@ pub fn render_canvas_view(
                 egui::TextEdit::multiline(text_buf)
                     .id(ed_id)
                     .frame(egui::Frame::NONE)
-                    .font(font_body((12.5 * zoom).clamp(11.0, 16.0)))
+                    .font(font_body((TEXT_BASE_PX * zoom).clamp(11.5, 24.0)))
                     .text_color(p.text_primary)
                     .desired_width(inner.width().max(40.0)),
             );

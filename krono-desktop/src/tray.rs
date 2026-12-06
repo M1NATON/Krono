@@ -21,6 +21,21 @@ pub struct SystemTrayHandle {
     _tray: Option<tray_icon::TrayIcon>,
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     _hotkey_mgr: Option<global_hotkey::GlobalHotKeyManager>,
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    native_handlers_installed: bool,
+}
+
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+impl Drop for SystemTrayHandle {
+    fn drop(&mut self) {
+        if self.native_handlers_installed {
+            tray_icon::menu::MenuEvent::set_event_handler::<fn(tray_icon::menu::MenuEvent)>(None);
+            tray_icon::TrayIconEvent::set_event_handler::<fn(tray_icon::TrayIconEvent)>(None);
+            global_hotkey::GlobalHotKeyEvent::set_event_handler::<
+                fn(global_hotkey::GlobalHotKeyEvent),
+            >(None);
+        }
+    }
 }
 
 impl SystemTrayHandle {
@@ -54,6 +69,8 @@ impl SystemTrayHandle {
             _tray: None,
             #[cfg(any(target_os = "windows", target_os = "macos"))]
             _hotkey_mgr: None,
+            #[cfg(any(target_os = "windows", target_os = "macos"))]
+            native_handlers_installed: false,
         }
     }
 
@@ -141,76 +158,68 @@ impl SystemTrayHandle {
                 .ok()
         });
 
-        std::thread::spawn(move || {
-            let menu_rx = MenuEvent::receiver();
-            let tray_rx = TrayIconEvent::receiver();
-            let hk_rx = GlobalHotKeyEvent::receiver();
+        let notify_ui = |ctx: &egui::Context| {
+            ctx.request_repaint();
+            ctx.request_repaint_of(crate::ui::scratchpad::scratchpad_viewport_id());
+        };
 
-            loop {
-                let mut woke = false;
-                while let Ok(ev) = menu_rx.try_recv() {
-                    let cmd = if ev.id == id_scratch {
-                        Some(TrayCommand::OpenScratchpad)
-                    } else if ev.id == id_daily {
-                        Some(TrayCommand::OpenTodayDaily)
-                    } else if ev.id == id_show {
-                        Some(TrayCommand::ShowMainWindow)
-                    } else if ev.id == id_quit {
-                        Some(TrayCommand::Quit)
-                    } else {
-                        None
-                    };
-                    if let Some(c) = cmd {
-                        if tx.send(c).is_err() {
-                            return;
-                        }
-                        woke = true;
-                    }
+        let tx_menu = tx.clone();
+        let ctx_menu = ctx.clone();
+        MenuEvent::set_event_handler(Some(move |ev: MenuEvent| {
+            let cmd = if ev.id == id_scratch {
+                Some(TrayCommand::OpenScratchpad)
+            } else if ev.id == id_daily {
+                Some(TrayCommand::OpenTodayDaily)
+            } else if ev.id == id_show {
+                Some(TrayCommand::ShowMainWindow)
+            } else if ev.id == id_quit {
+                Some(TrayCommand::Quit)
+            } else {
+                None
+            };
+            if let Some(c) = cmd {
+                if tx_menu.send(c).is_ok() {
+                    notify_ui(&ctx_menu);
                 }
-
-                while let Ok(ev) = tray_rx.try_recv() {
-                    let clicked = matches!(
-                        ev,
-                        TrayIconEvent::Click {
-                            button: MouseButton::Left,
-                            button_state: MouseButtonState::Up,
-                            ..
-                        } | TrayIconEvent::DoubleClick {
-                            button: MouseButton::Left,
-                            ..
-                        }
-                    );
-                    if clicked {
-                        if tx.send(TrayCommand::ShowMainWindow).is_err() {
-                            return;
-                        }
-                        woke = true;
-                    }
-                }
-
-                while let Ok(ev) = hk_rx.try_recv() {
-                    if ev.state == HotKeyState::Pressed && hotkey_id.is_some_and(|id| ev.id == id) {
-                        if tx.send(TrayCommand::ToggleScratchpad).is_err() {
-                            return;
-                        }
-                        woke = true;
-                    }
-                }
-
-                if woke {
-                    ctx.request_repaint();
-                    ctx.request_repaint_of(crate::ui::scratchpad::scratchpad_viewport_id());
-                }
-
-                std::thread::sleep(std::time::Duration::from_millis(30));
             }
-        });
+        }));
+
+        let tx_tray = tx.clone();
+        let ctx_tray = ctx.clone();
+        TrayIconEvent::set_event_handler(Some(move |ev: TrayIconEvent| {
+            let clicked = matches!(
+                ev,
+                TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    ..
+                } | TrayIconEvent::DoubleClick {
+                    button: MouseButton::Left,
+                    ..
+                }
+            );
+            if clicked && tx_tray.send(TrayCommand::ShowMainWindow).is_ok() {
+                notify_ui(&ctx_tray);
+            }
+        }));
+
+        let tx_hk = tx;
+        let ctx_hk = ctx;
+        GlobalHotKeyEvent::set_event_handler(Some(move |ev: GlobalHotKeyEvent| {
+            if ev.state == HotKeyState::Pressed
+                && hotkey_id.is_some_and(|id| ev.id == id)
+                && tx_hk.send(TrayCommand::ToggleScratchpad).is_ok()
+            {
+                notify_ui(&ctx_hk);
+            }
+        }));
 
         Self {
             rx,
             hotkey_label,
             _tray: tray,
             _hotkey_mgr: hotkey_mgr,
+            native_handlers_installed: true,
         }
     }
 }

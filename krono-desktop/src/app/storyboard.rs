@@ -25,7 +25,7 @@ impl KronoApp {
                 self.active_storyboard.reset_transient();
                 self.expand_parents(rel_path);
                 if self.view_mode != ViewMode::Storyboard {
-                    self.view_anim_at = Some(Instant::now());
+                    self.input.view_anim_at = Some(Instant::now());
                 }
                 self.view_mode = ViewMode::Storyboard;
                 self.previous_view_mode = ViewMode::Storyboard;
@@ -68,7 +68,7 @@ impl KronoApp {
                     size,
                 );
                 self.reload_dirty_caches(super::DirtyCaches::CANVAS_SAVE);
-                self.last_local_save_at = Some(Instant::now());
+                self.input.last_local_save_at = Some(Instant::now());
             }
             Err(e) => self.push_toast(e, ToastKind::Error),
         }

@@ -193,10 +193,7 @@ impl Default for ResponsiveDrawerState {
 
 pub struct KronoApp {
     pub(crate) config: AppConfig,
-    palette_from: ThemePalette,
-    palette_target: ThemePalette,
     pub(crate) palette: ThemePalette,
-    palette_anim_at: Option<Instant>,
     index: VaultIndex,
     watcher: VaultWatcher,
     sync_worker: SyncWorker,
@@ -205,6 +202,7 @@ pub struct KronoApp {
     pub(crate) note: ActiveNoteState,
     pub(crate) sidebar: SidebarFilterState,
     pub(crate) modals: ModalDialogsState,
+    pub(crate) input: InputTelemetryState,
 
     pub(crate) active_collection: CollectionEditorState,
     pub(crate) active_canvas: CanvasEditorState,
@@ -215,20 +213,11 @@ pub struct KronoApp {
     pub(crate) spellchecker: crate::spellcheck::SpellChecker,
     pending_image_pick: Option<(ImagePickTarget, mpsc::Receiver<Option<PathBuf>>)>,
     pending_export: Option<mpsc::Receiver<Result<String, String>>>,
-    last_local_save_at: Option<Instant>,
-    last_cmd_modifier_at: Option<Instant>,
-    v_key_pressed_unmodified: bool,
-    insert_key_pressed_unmodified: bool,
-    saw_text_paste_at: Option<Instant>,
-    saw_press_paste_at: Option<Instant>,
 
     pub(crate) graph_state: GraphState,
 
     pub(crate) view_mode: ViewMode,
     previous_view_mode: ViewMode,
-    view_anim_at: Option<Instant>,
-    note_anim_at: Option<Instant>,
-    settings_tab_anim_at: Option<Instant>,
     pub(crate) editor_mode: EditorMode,
     pub(crate) vault_ui_state: crate::config::VaultUiState,
 
@@ -246,9 +235,6 @@ pub struct KronoApp {
 
     // Sync & Clipboard indicators
     pub(crate) sync_ui: SyncRuntimeState,
-    fps_last_frame_at: Option<Instant>,
-    fps_ema_ms: f32,
-    fps_last_cpu_ms: f32,
 
     // Responsive layout & mobile navigation state
     pub(crate) responsive: ResponsiveDrawerState,
@@ -403,10 +389,7 @@ impl KronoApp {
 
         let mut app = Self {
             config,
-            palette_from: palette,
-            palette_target: palette,
             palette,
-            palette_anim_at: None,
             index,
             watcher,
             sync_worker,
@@ -427,6 +410,7 @@ impl KronoApp {
                 first_run_seed_examples: true,
                 ..Default::default()
             },
+            input: InputTelemetryState::for_palette(palette),
             active_collection: CollectionEditorState::default(),
             active_canvas: CanvasEditorState::default(),
             active_storyboard: StoryboardEditorState::default(),
@@ -436,18 +420,9 @@ impl KronoApp {
             spellchecker,
             pending_image_pick: None,
             pending_export: None,
-            last_local_save_at: None,
-            last_cmd_modifier_at: None,
-            v_key_pressed_unmodified: false,
-            insert_key_pressed_unmodified: false,
-            saw_text_paste_at: None,
-            saw_press_paste_at: None,
             graph_state: GraphState::default(),
             view_mode: ViewMode::Editor,
             previous_view_mode: ViewMode::Editor,
-            view_anim_at: None,
-            note_anim_at: None,
-            settings_tab_anim_at: None,
             editor_mode: EditorMode::Edit,
             table_ui: TableFilterUiState {
                 filter_query: vault_ui_state.table.filter_query.clone(),
@@ -483,9 +458,6 @@ impl KronoApp {
                 sync_angle: 0.0,
                 pending_sync_changes: 0,
             },
-            fps_last_frame_at: None,
-            fps_ema_ms: 0.0,
-            fps_last_cpu_ms: 0.0,
             responsive: ResponsiveDrawerState::default(),
             nav: NavHistoryState::default(),
             vault_map: VaultMapState::default(),
@@ -666,18 +638,18 @@ impl KronoApp {
     pub(crate) fn set_target_palette(&mut self, ctx: &egui::Context, snap: bool) {
         let next = ThemePalette::for_preset(self.config.theme, self.config.accent);
         if snap {
-            self.palette_from = next;
-            self.palette_target = next;
+            self.input.palette_from = next;
+            self.input.palette_target = next;
             self.palette = next;
-            self.palette_anim_at = None;
+            self.input.palette_anim_at = None;
             apply_palette(ctx, &next);
-        } else if self.palette_target.is_dark != next.is_dark
-            || self.palette_target.bg_canvas != next.bg_canvas
-            || self.palette_target.accent != next.accent
+        } else if self.input.palette_target.is_dark != next.is_dark
+            || self.input.palette_target.bg_canvas != next.bg_canvas
+            || self.input.palette_target.accent != next.accent
         {
-            self.palette_from = self.palette;
-            self.palette_target = next;
-            self.palette_anim_at = Some(Instant::now());
+            self.input.palette_from = self.palette;
+            self.input.palette_target = next;
+            self.input.palette_anim_at = Some(Instant::now());
         }
     }
 
@@ -721,17 +693,17 @@ impl KronoApp {
 impl eframe::App for KronoApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let frame_start = Instant::now();
-        if let Some(prev) = self.fps_last_frame_at {
+        if let Some(prev) = self.input.fps_last_frame_at {
             let dt_ms = prev.elapsed().as_secs_f32() * 1000.0;
             if dt_ms > 0.1 && dt_ms < 250.0 {
-                self.fps_ema_ms = if self.fps_ema_ms <= 0.01 {
+                self.input.fps_ema_ms = if self.input.fps_ema_ms <= 0.01 {
                     dt_ms
                 } else {
-                    self.fps_ema_ms * 0.9 + dt_ms * 0.1
+                    self.input.fps_ema_ms * 0.9 + dt_ms * 0.1
                 };
             }
         }
-        self.fps_last_frame_at = Some(frame_start);
+        self.input.fps_last_frame_at = Some(frame_start);
 
         let ctx = &ui.ctx().clone();
         self.poll_background_events(ctx);
@@ -805,15 +777,16 @@ impl eframe::App for KronoApp {
         }
 
         // Smooth 60fps cross-fade between themes and accent presets
-        if let Some(at) = self.palette_anim_at {
+        if let Some(at) = self.input.palette_anim_at {
             let raw = (at.elapsed().as_secs_f32() / 0.24).clamp(0.0, 1.0);
             let t = ease_in_out_cubic(raw);
-            self.palette = ThemePalette::lerp(&self.palette_from, &self.palette_target, t);
+            self.palette =
+                ThemePalette::lerp(&self.input.palette_from, &self.input.palette_target, t);
             apply_palette(ctx, &self.palette);
             if raw >= 0.999 {
-                self.palette = self.palette_target;
+                self.palette = self.input.palette_target;
                 apply_palette(ctx, &self.palette);
-                self.palette_anim_at = None;
+                self.input.palette_anim_at = None;
             } else {
                 ctx.request_repaint();
             }
@@ -925,9 +898,9 @@ impl eframe::App for KronoApp {
                 .config
                 .is_github_configured(self.settings_ui.has_saved_github_token)
         {
-            if let Some(saved_at) = self.last_local_save_at {
+            if let Some(saved_at) = self.input.last_local_save_at {
                 if saved_at.elapsed() >= Duration::from_secs(15) {
-                    self.last_local_save_at = None;
+                    self.input.last_local_save_at = None;
                     self.trigger_sync(ctx);
                 } else {
                     ctx.request_repaint_after(Duration::from_secs(2));
@@ -952,14 +925,14 @@ impl eframe::App for KronoApp {
 
         self.render_workspace_frame(ui);
 
-        self.fps_last_cpu_ms = frame_start.elapsed().as_secs_f32() * 1000.0;
+        self.input.fps_last_cpu_ms = frame_start.elapsed().as_secs_f32() * 1000.0;
         if self.config.show_fps_overlay {
-            let fps = if self.fps_ema_ms > 0.01 {
-                1000.0 / self.fps_ema_ms
+            let fps = if self.input.fps_ema_ms > 0.01 {
+                1000.0 / self.input.fps_ema_ms
             } else {
                 0.0
             };
-            let label = format!("{fps:.0} FPS · {:.1} ms", self.fps_last_cpu_ms);
+            let label = format!("{fps:.0} FPS · {:.1} ms", self.input.fps_last_cpu_ms);
             egui::Area::new(egui::Id::unique("krono_fps_overlay"))
                 .order(egui::Order::Foreground)
                 .interactable(false)
@@ -1086,10 +1059,7 @@ mod tests {
             let today = today_local();
             let mut app = Self {
                 config,
-                palette_from: palette,
-                palette_target: palette,
                 palette,
-                palette_anim_at: None,
                 index,
                 watcher,
                 sync_worker: SyncWorker::new(),
@@ -1101,6 +1071,7 @@ mod tests {
                     ..Default::default()
                 },
                 modals: ModalDialogsState::default(),
+                input: InputTelemetryState::for_palette(palette),
                 active_collection: CollectionEditorState::default(),
                 active_canvas: CanvasEditorState::default(),
                 active_storyboard: StoryboardEditorState::default(),
@@ -1110,18 +1081,9 @@ mod tests {
                 spellchecker: crate::spellcheck::SpellChecker::new(&vault_dir),
                 pending_image_pick: None,
                 pending_export: None,
-                last_local_save_at: None,
-                last_cmd_modifier_at: None,
-                v_key_pressed_unmodified: false,
-                insert_key_pressed_unmodified: false,
-                saw_text_paste_at: None,
-                saw_press_paste_at: None,
                 graph_state: GraphState::default(),
                 view_mode: ViewMode::Editor,
                 previous_view_mode: ViewMode::Editor,
-                view_anim_at: None,
-                note_anim_at: None,
-                settings_tab_anim_at: None,
                 editor_mode: EditorMode::Edit,
                 vault_ui_state: crate::config::VaultUiState::default(),
                 table_ui: TableFilterUiState::default(),
@@ -1149,9 +1111,6 @@ mod tests {
                     sync_angle: 0.0,
                     pending_sync_changes: 0,
                 },
-                fps_last_frame_at: None,
-                fps_ema_ms: 0.0,
-                fps_last_cpu_ms: 0.0,
                 responsive: ResponsiveDrawerState::default(),
                 nav: NavHistoryState::default(),
                 vault_map: VaultMapState::default(),

@@ -132,7 +132,7 @@ impl KronoApp {
                         .upsert_collection(board_path, kind, &doc, modified, size);
                     self.reload_index_caches();
                     self.refresh_embedded_boards();
-                    self.last_local_save_at = Some(Instant::now());
+                    self.input.last_local_save_at = Some(Instant::now());
                 }
                 Err(e) => {
                     self.push_toast(e, ToastKind::Error);
@@ -188,7 +188,7 @@ impl KronoApp {
                 }
                 self.expand_parents(rel_path);
                 if self.view_mode != ViewMode::Collection {
-                    self.view_anim_at = Some(Instant::now());
+                    self.input.view_anim_at = Some(Instant::now());
                 }
                 self.view_mode = ViewMode::Collection;
                 self.previous_view_mode = ViewMode::Collection;
@@ -234,7 +234,7 @@ impl KronoApp {
                 self.reload_dirty_caches(super::DirtyCaches::COLLECTION_SAVE);
                 self.refresh_document_derivations();
                 self.refresh_embedded_boards();
-                self.last_local_save_at = Some(Instant::now());
+                self.input.last_local_save_at = Some(Instant::now());
             }
             Err(e) => self.push_toast(e, ToastKind::Error),
         }
@@ -267,7 +267,7 @@ impl KronoApp {
                 self.previous_view_mode = ViewMode::Collection;
                 self.responsive.last_notes_tab_mode = ViewMode::Collection;
                 self.responsive.last_notes_showing_list = false;
-                self.view_anim_at = Some(Instant::now());
+                self.input.view_anim_at = Some(Instant::now());
             }
             Err(e) => self.push_toast(e, ToastKind::Error),
         }
@@ -426,7 +426,7 @@ impl KronoApp {
                 self.reload_index_caches();
                 self.refresh_document_derivations();
                 self.refresh_embedded_boards();
-                self.last_local_save_at = Some(Instant::now());
+                self.input.last_local_save_at = Some(Instant::now());
                 self.push_toast(
                     if is_ru {
                         format!("Создана и привязана доска: {}", doc.title)
@@ -536,7 +536,7 @@ impl KronoApp {
                             self.reload_index_caches();
                             self.refresh_document_derivations();
                             self.refresh_embedded_boards();
-                            self.last_local_save_at = Some(Instant::now());
+                            self.input.last_local_save_at = Some(Instant::now());
                         }
                     }
                     Err(e) => self.push_toast(e, ToastKind::Error),
@@ -568,7 +568,7 @@ impl KronoApp {
                                     modified,
                                 );
                                 self.reload_index_caches();
-                                self.last_local_save_at = Some(Instant::now());
+                                self.input.last_local_save_at = Some(Instant::now());
                             }
                         }
                     }
@@ -601,7 +601,7 @@ impl KronoApp {
                                         modified,
                                     );
                                     self.reload_index_caches();
-                                    self.last_local_save_at = Some(Instant::now());
+                                    self.input.last_local_save_at = Some(Instant::now());
                                 }
                             }
                         }
@@ -633,7 +633,7 @@ impl KronoApp {
                                 modified,
                             );
                             self.reload_index_caches();
-                            self.last_local_save_at = Some(Instant::now());
+                            self.input.last_local_save_at = Some(Instant::now());
                         }
                     }
                     Err(e) => self.push_toast(e, ToastKind::Error),
@@ -702,7 +702,7 @@ impl KronoApp {
             &existing,
         ) {
             Ok((new_rel_path, new_doc, modified, size)) => {
-                self.last_local_save_at = Some(Instant::now());
+                self.input.last_local_save_at = Some(Instant::now());
                 let _ = self
                     .index
                     .upsert_note(&new_rel_path, &new_doc, modified, size);
@@ -871,7 +871,7 @@ impl KronoApp {
             &existing,
         ) {
             Ok((new_rel_path, new_doc, modified, size)) => {
-                self.last_local_save_at = Some(Instant::now());
+                self.input.last_local_save_at = Some(Instant::now());
                 let _ = self
                     .index
                     .upsert_note(&new_rel_path, &new_doc, modified, size);
@@ -1381,7 +1381,7 @@ impl KronoApp {
                 self.active_storyboard.path = None;
                 self.active_storyboard.reset_transient();
                 if self.view_mode != ViewMode::Storyboard {
-                    self.view_anim_at = Some(std::time::Instant::now());
+                    self.input.view_anim_at = Some(std::time::Instant::now());
                 }
                 self.view_mode = ViewMode::Storyboard;
                 self.previous_view_mode = ViewMode::Storyboard;

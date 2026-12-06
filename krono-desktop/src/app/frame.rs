@@ -377,9 +377,9 @@ impl KronoApp {
             }
         });
 
-        let view_t = anim_since(ctx, self.view_anim_at, 0.15);
-        let note_t = anim_since(ctx, self.note_anim_at, 0.15);
-        let tab_anim_t = anim_since(ctx, self.settings_tab_anim_at, 0.15);
+        let view_t = anim_since(ctx, self.input.view_anim_at, 0.15);
+        let note_t = anim_since(ctx, self.input.note_anim_at, 0.15);
+        let tab_anim_t = anim_since(ctx, self.input.settings_tab_anim_at, 0.15);
 
         let today = today_local();
         let available_boards: Vec<(String, String)> = self
@@ -955,7 +955,7 @@ impl KronoApp {
                             },
                         ));
                         if self.settings_ui.tab != prev_tab {
-                            self.settings_tab_anim_at = Some(Instant::now());
+                            self.input.settings_tab_anim_at = Some(Instant::now());
                             if self.settings_ui.tab == SettingsTab::Storage {
                                 actions.push(VaultAction::RefreshAssetAudit.into());
                             }

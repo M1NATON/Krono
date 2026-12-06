@@ -51,7 +51,7 @@ impl KronoApp {
             doc.body.push('\n');
             let _write_guard = self.watcher.scoped_write();
             if let Ok((modified, size)) = save_note(&self.config.vault_dir, &rel_path, &doc) {
-                self.last_local_save_at = Some(Instant::now());
+                self.input.last_local_save_at = Some(Instant::now());
                 let _ = self.index.upsert_note(&rel_path, &doc, modified, size);
                 self.reload_dirty_caches(super::DirtyCaches::TASK_TOGGLE);
             }
@@ -75,7 +75,7 @@ impl KronoApp {
                 doc.body.push_str(&task_line);
                 doc.body.push('\n');
                 if let Ok((modified, size)) = save_note(&self.config.vault_dir, &rel_path, &doc) {
-                    self.last_local_save_at = Some(Instant::now());
+                    self.input.last_local_save_at = Some(Instant::now());
                     let _ = self.index.upsert_note(&rel_path, &doc, modified, size);
                     self.reload_dirty_caches(super::DirtyCaches::TASK_TOGGLE);
                 }
@@ -114,7 +114,7 @@ impl KronoApp {
                     let _write_guard = self.watcher.scoped_write();
                     match save_note(&self.config.vault_dir, path, &doc) {
                         Ok((modified, size)) => {
-                            self.last_local_save_at = Some(Instant::now());
+                            self.input.last_local_save_at = Some(Instant::now());
                             if let Err(e) = self.index.upsert_note(path, &doc, modified, size) {
                                 self.push_toast(e, ToastKind::Error);
                             } else {
@@ -260,7 +260,7 @@ impl KronoApp {
             &existing,
         ) {
             Ok((new_rel_path, new_doc, modified, size)) => {
-                self.last_local_save_at = Some(Instant::now());
+                self.input.last_local_save_at = Some(Instant::now());
                 let _ = self
                     .index
                     .upsert_note(&new_rel_path, &new_doc, modified, size);
@@ -277,7 +277,7 @@ impl KronoApp {
                     } else if let Ok((sm, ss)) =
                         save_note(&self.config.vault_dir, source_path, &src_doc)
                     {
-                        self.last_local_save_at = Some(Instant::now());
+                        self.input.last_local_save_at = Some(Instant::now());
                         let _ = self.index.upsert_note(source_path, &src_doc, sm, ss);
                     }
                 }

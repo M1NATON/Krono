@@ -102,7 +102,7 @@ impl KronoApp {
             }
             ShellAction::SetViewMode(mode) => {
                 if self.view_mode != mode {
-                    self.view_anim_at = Some(Instant::now());
+                    self.input.view_anim_at = Some(Instant::now());
                 }
                 if mode != ViewMode::Settings {
                     self.previous_view_mode = mode;
@@ -134,7 +134,7 @@ impl KronoApp {
                     && self.split.right.is_none();
                 self.enter_empty_state();
                 if !was_empty {
-                    self.view_anim_at = Some(Instant::now());
+                    self.input.view_anim_at = Some(Instant::now());
                 }
                 self.previous_view_mode = ViewMode::Editor;
                 self.responsive.last_notes_tab_mode = ViewMode::Editor;
@@ -144,7 +144,7 @@ impl KronoApp {
             }
             ShellAction::SetEditorMode(mode) => {
                 self.editor_mode = mode;
-                self.note_anim_at = Some(Instant::now());
+                self.input.note_anim_at = Some(Instant::now());
             }
             ShellAction::MobileShowNotesList => {
                 self.view_mode = ViewMode::Editor;
@@ -221,10 +221,10 @@ impl KronoApp {
             ShellAction::OpenSettings(tab) => {
                 if self.view_mode != ViewMode::Settings {
                     self.previous_view_mode = self.view_mode;
-                    self.view_anim_at = Some(Instant::now());
+                    self.input.view_anim_at = Some(Instant::now());
                 }
                 if self.settings_ui.tab != tab {
-                    self.settings_tab_anim_at = Some(Instant::now());
+                    self.input.settings_tab_anim_at = Some(Instant::now());
                 }
                 self.view_mode = ViewMode::Settings;
                 self.settings_ui.tab = tab;
@@ -237,7 +237,7 @@ impl KronoApp {
             }
             ShellAction::CloseSettings => {
                 if self.view_mode == ViewMode::Settings {
-                    self.view_anim_at = Some(Instant::now());
+                    self.input.view_anim_at = Some(Instant::now());
                     self.view_mode = if self.previous_view_mode == ViewMode::Settings {
                         ViewMode::Editor
                     } else {
@@ -325,7 +325,7 @@ impl KronoApp {
                 );
                 self.graph_state.focus_node(&path, ctx.viewport_rect());
                 if self.view_mode != ViewMode::Graph {
-                    self.view_anim_at = Some(Instant::now());
+                    self.input.view_anim_at = Some(Instant::now());
                 }
                 self.view_mode = ViewMode::Graph;
                 self.previous_view_mode = ViewMode::Graph;

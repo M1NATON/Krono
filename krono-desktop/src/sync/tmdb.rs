@@ -2,12 +2,47 @@ use crate::i18n::Lang;
 use eframe::egui;
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
+use zeroize::Zeroizing;
 
 const TMDB_API_BASE: &str = "https://api.themoviedb.org/3";
 const TMDB_IMAGE_W342_BASE: &str = "https://image.tmdb.org/t/p/w342";
+const MAX_TMDB_CONCURRENT: usize = 4;
+
+static TMDB_ACTIVE_REQUESTS: AtomicUsize = AtomicUsize::new(0);
+static TMDB_SEARCH_GEN: AtomicU64 = AtomicU64::new(0);
+static BOOK_SEARCH_GEN: AtomicU64 = AtomicU64::new(0);
+
+struct TmdbSlotGuard;
+
+impl TmdbSlotGuard {
+    fn try_acquire() -> Option<Self> {
+        let mut cur = TMDB_ACTIVE_REQUESTS.load(Ordering::Relaxed);
+        loop {
+            if cur >= MAX_TMDB_CONCURRENT {
+                return None;
+            }
+            match TMDB_ACTIVE_REQUESTS.compare_exchange_weak(
+                cur,
+                cur + 1,
+                Ordering::AcqRel,
+                Ordering::Relaxed,
+            ) {
+                Ok(_) => return Some(Self),
+                Err(next) => cur = next,
+            }
+        }
+    }
+}
+
+impl Drop for TmdbSlotGuard {
+    fn drop(&mut self) {
+        TMDB_ACTIVE_REQUESTS.fetch_sub(1, Ordering::AcqRel);
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TmdbMediaKind {
@@ -139,37 +174,86 @@ pub fn deduplicate_recommendations(
     result
 }
 
+fn busy_tmdb_err(lang: Lang) -> String {
+    if lang == Lang::Ru {
+        "Слишком много одновременных запросов к TMDB, попробуйте ещё раз.".into()
+    } else {
+        "Too many concurrent TMDB requests, please try again.".into()
+    }
+}
+
 pub fn spawn_search_multi(
     ctx: egui::Context,
     tx: mpsc::Sender<TmdbEvent>,
-    token: String,
+    token: Zeroizing<String>,
     query: String,
     lang: Lang,
     tmdb_lang: &'static str,
 ) {
-    let _ = thread::Builder::new()
+    let gen = TMDB_SEARCH_GEN.fetch_add(1, Ordering::AcqRel) + 1;
+    let Some(slot) = TmdbSlotGuard::try_acquire() else {
+        let _ = tx.send(TmdbEvent::Search {
+            query,
+            result: Err(busy_tmdb_err(lang)),
+        });
+        ctx.request_repaint();
+        return;
+    };
+    let (tx_err, ctx_err, query_err) = (tx.clone(), ctx.clone(), query.clone());
+    if thread::Builder::new()
         .name("krono-tmdb-search".into())
         .spawn(move || {
+            let _guard = slot;
+            if TMDB_SEARCH_GEN.load(Ordering::Acquire) != gen {
+                return;
+            }
             let res = search_multi_sync(&token, &query, lang, tmdb_lang);
-            let _ = tx.send(TmdbEvent::Search { query, result: res });
-            ctx.request_repaint();
+            if TMDB_SEARCH_GEN.load(Ordering::Acquire) == gen {
+                let _ = tx.send(TmdbEvent::Search { query, result: res });
+                ctx.request_repaint();
+            }
+        })
+        .is_err()
+    {
+        let _ = tx_err.send(TmdbEvent::Search {
+            query: query_err,
+            result: Err(busy_tmdb_err(lang)),
         });
+        ctx_err.request_repaint();
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
 pub fn spawn_fetch_details(
     ctx: egui::Context,
     tx: mpsc::Sender<TmdbEvent>,
-    token: String,
+    token: Zeroizing<String>,
     item: TmdbSearchItem,
     target_collection_path: Option<String>,
     target_status: String,
     lang: Lang,
     tmdb_lang: &'static str,
 ) {
-    let _ = thread::Builder::new()
+    let Some(slot) = TmdbSlotGuard::try_acquire() else {
+        let _ = tx.send(TmdbEvent::Details {
+            target_collection_path,
+            target_status,
+            fallback: Box::new(item),
+            result: Err(busy_tmdb_err(lang)),
+        });
+        ctx.request_repaint();
+        return;
+    };
+    let (tx_err, ctx_err) = (tx.clone(), ctx.clone());
+    let (tcp_err, ts_err, item_err) = (
+        target_collection_path.clone(),
+        target_status.clone(),
+        item.clone(),
+    );
+    if thread::Builder::new()
         .name("krono-tmdb-details".into())
         .spawn(move || {
+            let _guard = slot;
             let res = fetch_details_sync(&token, &item, lang, tmdb_lang);
             let _ = tx.send(TmdbEvent::Details {
                 target_collection_path,
@@ -178,25 +262,47 @@ pub fn spawn_fetch_details(
                 result: res.map(Box::new),
             });
             ctx.request_repaint();
+        })
+        .is_err()
+    {
+        let _ = tx_err.send(TmdbEvent::Details {
+            target_collection_path: tcp_err,
+            target_status: ts_err,
+            fallback: Box::new(item_err),
+            result: Err(busy_tmdb_err(lang)),
         });
+        ctx_err.request_repaint();
+    }
 }
 
 pub fn spawn_fetch_recommendations(
     ctx: egui::Context,
     tx: mpsc::Sender<TmdbEvent>,
-    token: String,
+    token: Zeroizing<String>,
     seeds: Vec<(TmdbMediaKind, String)>,
     existing_ids: HashSet<String>,
     lang: Lang,
     tmdb_lang: &'static str,
 ) {
-    let _ = thread::Builder::new()
+    let Some(slot) = TmdbSlotGuard::try_acquire() else {
+        let _ = tx.send(TmdbEvent::Recommendations(Err(busy_tmdb_err(lang))));
+        ctx.request_repaint();
+        return;
+    };
+    let (tx_err, ctx_err) = (tx.clone(), ctx.clone());
+    if thread::Builder::new()
         .name("krono-tmdb-recs".into())
         .spawn(move || {
+            let _guard = slot;
             let res = fetch_recommendations_sync(&token, &seeds, &existing_ids, lang, tmdb_lang);
             let _ = tx.send(TmdbEvent::Recommendations(res));
             ctx.request_repaint();
-        });
+        })
+        .is_err()
+    {
+        let _ = tx_err.send(TmdbEvent::Recommendations(Err(busy_tmdb_err(lang))));
+        ctx_err.request_repaint();
+    }
 }
 
 pub fn spawn_search_books(
@@ -205,13 +311,37 @@ pub fn spawn_search_books(
     query: String,
     lang: Lang,
 ) {
-    let _ = thread::Builder::new()
+    let gen = BOOK_SEARCH_GEN.fetch_add(1, Ordering::AcqRel) + 1;
+    let Some(slot) = TmdbSlotGuard::try_acquire() else {
+        let _ = tx.send(TmdbEvent::BookSearch {
+            query,
+            result: Err(busy_tmdb_err(lang)),
+        });
+        ctx.request_repaint();
+        return;
+    };
+    let (tx_err, ctx_err, query_err) = (tx.clone(), ctx.clone(), query.clone());
+    if thread::Builder::new()
         .name("krono-openlib-search".into())
         .spawn(move || {
+            let _guard = slot;
+            if BOOK_SEARCH_GEN.load(Ordering::Acquire) != gen {
+                return;
+            }
             let res = search_books_sync(&query, lang);
-            let _ = tx.send(TmdbEvent::BookSearch { query, result: res });
-            ctx.request_repaint();
+            if BOOK_SEARCH_GEN.load(Ordering::Acquire) == gen {
+                let _ = tx.send(TmdbEvent::BookSearch { query, result: res });
+                ctx.request_repaint();
+            }
+        })
+        .is_err()
+    {
+        let _ = tx_err.send(TmdbEvent::BookSearch {
+            query: query_err,
+            result: Err(busy_tmdb_err(lang)),
         });
+        ctx_err.request_repaint();
+    }
 }
 
 fn build_agent() -> ureq::Agent {
@@ -256,6 +386,25 @@ fn tmdb_get_json<T: serde::de::DeserializeOwned>(
         .map_err(|e| format!("TMDB parse error: {e}"))
 }
 
+fn sanitize_url_secrets(input: &str) -> String {
+    let mut out = input.to_string();
+    for needle in ["api_key=", "Bearer "] {
+        let mut search_from = 0usize;
+        while let Some(rel_idx) = out[search_from..].find(needle) {
+            let val_start = search_from + rel_idx + needle.len();
+            let val_end = out[val_start..]
+                .find(|c: char| {
+                    matches!(c, '&' | ' ' | '\t' | '\r' | '\n' | ')' | '"' | '\'' | ',')
+                })
+                .map(|i| val_start + i)
+                .unwrap_or(out.len());
+            out.replace_range(val_start..val_end, "***");
+            search_from = val_start + 3;
+        }
+    }
+    out
+}
+
 fn format_ureq_error(err: ureq::Error, lang: Lang) -> String {
     match err {
         ureq::Error::Status(401, _) => {
@@ -273,10 +422,11 @@ fn format_ureq_error(err: ureq::Error, lang: Lang) -> String {
             }
         }
         ureq::Error::Transport(t) => {
+            let clean = sanitize_url_secrets(&t.to_string());
             if lang == Lang::Ru {
-                format!("Сеть TMDB недоступна: {t}")
+                format!("Сеть TMDB недоступна: {clean}")
             } else {
-                format!("TMDB network error: {t}")
+                format!("TMDB network error: {clean}")
             }
         }
     }
@@ -615,7 +765,7 @@ pub fn build_discover_path(kind: TmdbMediaKind, tmdb_genre_ids: &[u32], tmdb_lan
 }
 
 pub struct DiscoverGenresReq {
-    pub token: String,
+    pub token: Zeroizing<String>,
     pub kind: TmdbMediaKind,
     pub selected_genre_keys: Vec<u32>,
     pub existing_ids: HashSet<String>,
@@ -628,9 +778,17 @@ pub fn spawn_discover_by_genres(
     tx: mpsc::Sender<TmdbEvent>,
     req: DiscoverGenresReq,
 ) {
-    let _ = thread::Builder::new()
+    let lang = req.lang;
+    let Some(slot) = TmdbSlotGuard::try_acquire() else {
+        let _ = tx.send(TmdbEvent::Recommendations(Err(busy_tmdb_err(lang))));
+        ctx.request_repaint();
+        return;
+    };
+    let (tx_err, ctx_err) = (tx.clone(), ctx.clone());
+    if thread::Builder::new()
         .name("krono-tmdb-discover".into())
         .spawn(move || {
+            let _guard = slot;
             let res = discover_by_genres_sync(
                 &req.token,
                 req.kind,
@@ -641,7 +799,12 @@ pub fn spawn_discover_by_genres(
             );
             let _ = tx.send(TmdbEvent::Recommendations(res));
             ctx.request_repaint();
-        });
+        })
+        .is_err()
+    {
+        let _ = tx_err.send(TmdbEvent::Recommendations(Err(busy_tmdb_err(lang))));
+        ctx_err.request_repaint();
+    }
 }
 
 fn discover_by_genres_sync(
@@ -873,5 +1036,18 @@ mod tests {
         assert_eq!(items[0].summary, "Science fiction, Desert");
         assert_eq!(items[1].cover_url, None);
         assert_eq!(items[1].author, "");
+    }
+
+    #[test]
+    fn sanitize_url_secrets_redacts_api_key_and_bearer() {
+        let msg = "https://api.themoviedb.org/3/search/multi?query=dune&api_key=SECRET_KEY_123&language=ru";
+        let clean = sanitize_url_secrets(msg);
+        assert!(!clean.contains("SECRET_KEY_123"), "{clean}");
+        assert!(clean.contains("api_key=***&language=ru"), "{clean}");
+
+        let auth = "header Authorization: Bearer tok_super_secret failed";
+        let clean_auth = sanitize_url_secrets(auth);
+        assert!(!clean_auth.contains("tok_super_secret"), "{clean_auth}");
+        assert!(clean_auth.contains("Bearer ***"), "{clean_auth}");
     }
 }

@@ -53,25 +53,29 @@ impl SyncWorker {
         if self.busy {
             return;
         }
-        self.busy = true;
         let tx = self.tx.clone();
-        std::thread::Builder::new()
+        match std::thread::Builder::new()
             .name("krono-github-test".into())
             .spawn(move || {
                 let res = test_connection(&repo, &token, lang);
                 let _ = tx.send(SyncEvent::TestResult(res));
                 ctx.request_repaint();
-            })
-            .ok();
+            }) {
+            Ok(_) => self.busy = true,
+            Err(e) => {
+                let _ = self
+                    .tx
+                    .send(SyncEvent::TestResult(Err(format!("spawn thread: {e}"))));
+            }
+        }
     }
 
     pub fn start_sync(&mut self, req: SyncRequest, ctx: egui::Context) {
         if self.busy {
             return;
         }
-        self.busy = true;
         let tx = self.tx.clone();
-        std::thread::Builder::new()
+        match std::thread::Builder::new()
             .name("krono-github-sync".into())
             .spawn(move || {
                 let res = sync_with_github(
@@ -84,8 +88,14 @@ impl SyncWorker {
                 );
                 let _ = tx.send(SyncEvent::SyncResult(res));
                 ctx.request_repaint();
-            })
-            .ok();
+            }) {
+            Ok(_) => self.busy = true,
+            Err(e) => {
+                let _ = self
+                    .tx
+                    .send(SyncEvent::SyncResult(Err(format!("spawn thread: {e}"))));
+            }
+        }
     }
 
     pub fn poll(&mut self) -> Vec<SyncEvent> {

@@ -185,21 +185,7 @@ pub fn highlight_snippet(snippet: &str, terms: &[String]) -> Vec<SnippetPart> {
         }];
     }
 
-    let mut lower_buf = String::with_capacity(snippet.len());
-    // For every byte in `lower_buf`, store the original byte range `[start, end)` in `snippet`.
-    let mut byte_map: Vec<(usize, usize)> = Vec::with_capacity(snippet.len());
-
-    for (orig_start, ch) in snippet.char_indices() {
-        let orig_end = orig_start + ch.len_utf8();
-        for lch in ch.to_lowercase() {
-            let mut enc = [0u8; 4];
-            let s = lch.encode_utf8(&mut enc);
-            lower_buf.push_str(s);
-            for _ in 0..s.len() {
-                byte_map.push((orig_start, orig_end));
-            }
-        }
-    }
+    let (lower_buf, byte_map) = build_lower_byte_map(snippet);
 
     let mut raw_ranges: Vec<Range<usize>> = Vec::new();
     for term in &clean_terms {
@@ -216,6 +202,9 @@ pub fn highlight_snippet(snippet: &str, terms: &[String]) -> Vec<SnippetPart> {
                     }
                 }
                 search_from = l_end.max(search_from + 1);
+                while search_from < lower_buf.len() && !lower_buf.is_char_boundary(search_from) {
+                    search_from += 1;
+                }
             } else {
                 break;
             }
@@ -265,6 +254,23 @@ pub fn highlight_snippet(snippet: &str, terms: &[String]) -> Vec<SnippetPart> {
         });
     }
     parts
+}
+
+pub(crate) fn build_lower_byte_map(input: &str) -> (String, Vec<(usize, usize)>) {
+    let mut lower_buf = String::with_capacity(input.len());
+    let mut byte_map: Vec<(usize, usize)> = Vec::with_capacity(input.len());
+    for (orig_start, ch) in input.char_indices() {
+        let orig_end = orig_start + ch.len_utf8();
+        for lch in ch.to_lowercase() {
+            let mut enc = [0u8; 4];
+            let s = lch.encode_utf8(&mut enc);
+            lower_buf.push_str(s);
+            for _ in 0..s.len() {
+                byte_map.push((orig_start, orig_end));
+            }
+        }
+    }
+    (lower_buf, byte_map)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

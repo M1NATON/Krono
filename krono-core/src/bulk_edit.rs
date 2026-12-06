@@ -59,19 +59,7 @@ pub fn apply_find_replace(
         return (content.to_string(), 0);
     }
 
-    let mut lower_buf = String::with_capacity(content.len());
-    let mut byte_map: Vec<(usize, usize)> = Vec::with_capacity(content.len());
-    for (orig_start, ch) in content.char_indices() {
-        let orig_end = orig_start + ch.len_utf8();
-        for lch in ch.to_lowercase() {
-            let mut enc = [0u8; 4];
-            let s = lch.encode_utf8(&mut enc);
-            lower_buf.push_str(s);
-            for _ in 0..s.len() {
-                byte_map.push((orig_start, orig_end));
-            }
-        }
-    }
+    let (lower_buf, byte_map) = crate::search::build_lower_byte_map(content);
 
     let mut out = String::with_capacity(content.len());
     let mut count = 0usize;
@@ -91,6 +79,9 @@ pub fn apply_find_replace(
         let orig_end = byte_map[l_end - 1].1;
         if orig_start < orig_cursor || orig_end <= orig_start {
             lower_cursor = l_start + 1;
+            while lower_cursor < lower_buf.len() && !lower_buf.is_char_boundary(lower_cursor) {
+                lower_cursor += 1;
+            }
             continue;
         }
         out.push_str(&content[orig_cursor..orig_start]);
@@ -572,5 +563,11 @@ Body #work";
         let changed = rename_tag_in_collection(&mut doc, "work", "job");
         assert_eq!(changed, 1);
         assert_eq!(doc.records[0].tags, vec!["job"]);
+    }
+
+    #[test]
+    fn apply_find_replace_handles_combining_dot_and_turkish_i_without_panic() {
+        let (out, count) = apply_find_replace("\u{0307}İi", "\u{0307}i", "X", false);
+        assert_eq!((out, count), ("Xi".to_string(), 1));
     }
 }

@@ -1305,6 +1305,21 @@ impl CollectionDoc {
         fallback_title: &str,
         fallback_view: CollectionViewKind,
     ) -> Result<Self, String> {
+        if raw.trim().is_empty() {
+            let title = if fallback_title.trim().is_empty() {
+                "Untitled"
+            } else {
+                fallback_title.trim()
+            };
+            let mut doc = match fallback_view {
+                CollectionViewKind::Board => Self::new_board(title, false),
+                CollectionViewKind::Table | CollectionViewKind::Gallery => {
+                    Self::new_table(title, false)
+                }
+            };
+            doc.default_view = fallback_view;
+            return Ok(doc);
+        }
         let mut doc: CollectionDoc =
             serde_json::from_str(raw).map_err(|e| format!("invalid collection json: {e}"))?;
         if doc.schema_version == 0 {
@@ -1316,9 +1331,6 @@ impl CollectionDoc {
             } else {
                 fallback_title.trim().to_string()
             };
-        }
-        if raw.trim().is_empty() {
-            doc.default_view = fallback_view;
         }
         for rec in &mut doc.records {
             rec.tags = normalize_tags(std::mem::take(&mut rec.tags));
@@ -2683,5 +2695,12 @@ mod tests {
                 .as_deref(),
             Some("Drama, Sci-Fi")
         );
+    }
+
+    #[test]
+    fn parse_whitespace_only_returns_default_doc_with_fallback_view() {
+        let doc = CollectionDoc::parse("   ", "My Board", CollectionViewKind::Board).unwrap();
+        assert_eq!(doc.title, "My Board");
+        assert_eq!(doc.default_view, CollectionViewKind::Board);
     }
 }

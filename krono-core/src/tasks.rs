@@ -251,12 +251,12 @@ fn replace_or_append_due_date(raw_rest: &str, next_due: SimpleDate) -> String {
     let mut parts: Vec<String> = Vec::new();
 
     for token in raw_rest.split_whitespace() {
-        let lower = token.to_lowercase();
-        let trimmed_punct = lower.trim_end_matches([',', '.', ';', ':']);
-        let trailing_punct = &token[trimmed_punct.len().min(token.len())..];
+        let trimmed_token = token.trim_end_matches([',', '.', ';', ':']);
+        let trailing_punct = &token[trimmed_token.len()..];
+        let trimmed_punct = trimmed_token.to_lowercase();
 
         let is_date_token = matches!(
-            trimmed_punct,
+            trimmed_punct.as_str(),
             "@today" | "@сегодня" | "@tomorrow" | "@завтра"
         ) || token
             .strip_prefix('@')
@@ -511,5 +511,12 @@ mod tests {
             updated,
             "- [ ] Design API !high [[Design API]]\n- [ ] Next\n"
         );
+    }
+
+    #[test]
+    fn toggle_task_handles_kelvin_sign_without_utf8_panic() {
+        let today = SimpleDate::from_ymd(2026, 1, 1).unwrap();
+        let updated = toggle_task_in_markdown("- [ ] \u{212A} @every day", 0, today).unwrap();
+        assert!(updated.contains("@2026-01-02"), "got: {updated}");
     }
 }

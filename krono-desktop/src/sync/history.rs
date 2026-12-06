@@ -150,19 +150,58 @@ pub fn fetch_file_at_ref(
         Lang::En => format!("Failed to parse GitHub contents response: {e}"),
     })?;
 
-    if let Some(enc) = body.encoding.as_deref() {
-        if enc != "base64" {
+    decode_gh_contents_response(body, lang)
+}
+
+fn decode_gh_contents_response(body: GhContentsResp, lang: Lang) -> Result<Vec<u8>, String> {
+    match body.encoding.as_deref() {
+        Some("base64") => {}
+        Some(enc) => {
             return Err(match lang {
                 Lang::Ru => format!("Неподдерживаемая кодировка GitHub: {enc}"),
                 Lang::En => format!("Unsupported GitHub encoding: {enc}"),
             });
         }
+        None => {
+            return Err(match lang {
+                Lang::Ru => "Отсутствует кодировка содержимого файла GitHub.".into(),
+                Lang::En => "Missing GitHub file content encoding.".into(),
+            });
+        }
     }
 
-    let raw_b64 = body.content.unwrap_or_default();
+    let raw_b64 = body.content.ok_or_else(|| match lang {
+        Lang::Ru => {
+            "Содержимое файла GitHub отсутствует (возможно, файл превышает 1 МБ).".to_string()
+        }
+        Lang::En => "GitHub file content is missing (file may exceed 1 MiB).".to_string(),
+    })?;
     let clean_b64 = raw_b64.replace(['\n', '\r'], "");
     BASE64.decode(clean_b64.as_bytes()).map_err(|e| match lang {
         Lang::Ru => format!("Ошибка декодирования base64: {e}"),
         Lang::En => format!("Base64 decode failed: {e}"),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decode_gh_contents_rejects_null_content_and_missing_encoding() {
+        let null_body: GhContentsResp =
+            serde_json::from_str(r#"{"encoding": null, "content": null}"#).unwrap();
+        assert!(decode_gh_contents_response(null_body, Lang::En).is_err());
+
+        let none_enc: GhContentsResp =
+            serde_json::from_str(r#"{"encoding": "none", "content": ""}"#).unwrap();
+        assert!(decode_gh_contents_response(none_enc, Lang::En).is_err());
+
+        let valid: GhContentsResp =
+            serde_json::from_str(r#"{"encoding": "base64", "content": "aGVsbG8=\n"}"#).unwrap();
+        assert_eq!(
+            decode_gh_contents_response(valid, Lang::En).unwrap(),
+            b"hello"
+        );
+    }
 }

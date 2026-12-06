@@ -21,7 +21,7 @@ pub enum InspectorTab {
 
 fn format_commit_date(iso: &str) -> String {
     // e.g. "2026-11-21T14:32:10Z" -> "2026-11-21 14:32"
-    if iso.len() >= 16 {
+    if iso.is_ascii() && iso.len() >= 16 {
         let d = &iso[..10];
         let t = &iso[11..16];
         format!("{d} {t}")
@@ -279,5 +279,19 @@ pub fn render_history_panel(
         });
     } else if secondary_button(ui, p, Some(Icon::RotateCcw), s.history_restore_btn).clicked() {
         state.confirm_restore_sha = Some(sel_sha.to_string());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::format_commit_date;
+
+    #[test]
+    fn format_commit_date_handles_non_ascii_without_panic() {
+        assert_eq!(
+            format_commit_date("2026-11-21T14:32:10Z"),
+            "2026-11-21 14:32"
+        );
+        assert_eq!(format_commit_date("Дата: 2026-12-06"), "Дата: 2026-12-06");
     }
 }

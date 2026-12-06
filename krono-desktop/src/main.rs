@@ -78,7 +78,7 @@ fn main() -> eframe::Result<()> {
     let res = eframe::run_native(
         "Krono",
         options,
-        Box::new(|cc| Ok(Box::new(KronoApp::new(cc)))),
+        Box::new(|cc| Ok(Box::new(KronoApp::new(cc).map_err(std::io::Error::other)?))),
     );
     if let Err(ref err) = res {
         append_crash_log("EFRAME_ERROR", &format!("{err:?}"));

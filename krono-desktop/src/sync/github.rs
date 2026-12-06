@@ -547,13 +547,7 @@ pub fn sync_with_github(
 
     // 1. Collect local vault file hashes (normalized LF for text; raw bytes for binary assets).
     // Each file is read, hashed and released one at a time so the whole vault never sits in RAM.
-    let mut local_hashes: HashMap<String, String> = HashMap::new();
-    for info in list_vault_files(vault_dir) {
-        if let Ok(raw) = fs::read(&info.full_path) {
-            let prepared = normalize_blob(raw, info.kind.is_binary());
-            local_hashes.insert(info.rel_path.clone(), git_blob_sha1(&prepared));
-        }
-    }
+    let mut local_hashes = collect_local_hashes_from(&list_vault_files(vault_dir))?;
 
     let encoded_branch = encode_url_path(branch);
     let conflict_ts = chrono::Utc::now().format("%Y%m%d-%H%M%S").to_string();
@@ -1157,6 +1151,19 @@ fn fetch_blob(
     }
 }
 
+fn collect_local_hashes_from(
+    files: &[crate::storage::vault::DiskFileInfo],
+) -> Result<HashMap<String, String>, String> {
+    let mut local_hashes: HashMap<String, String> = HashMap::new();
+    for info in files {
+        let raw =
+            fs::read(&info.full_path).map_err(|e| format!("read '{}': {e}", info.rel_path))?;
+        let prepared = normalize_blob(raw, info.kind.is_binary());
+        local_hashes.insert(info.rel_path.clone(), git_blob_sha1(&prepared));
+    }
+    Ok(local_hashes)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1519,5 +1526,20 @@ mod tests {
 
         drop(staging);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn collect_local_hashes_returns_err_on_unreadable_file() {
+        let missing = crate::storage::vault::DiskFileInfo {
+            rel_path: "a.md".to_string(),
+            full_path: PathBuf::from("nonexistent_dir_krono_test_12345/a.md"),
+            modified: 0,
+            size: 0,
+            kind: VaultFileKind::Markdown,
+        };
+        assert!(
+            collect_local_hashes_from(&[missing]).is_err(),
+            "unreadable local file must fail instead of producing DeleteRemote"
+        );
     }
 }

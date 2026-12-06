@@ -549,11 +549,58 @@ pub fn delete_vault_folder(
         .map(|f| (f.rel_path, f.kind))
         .collect();
 
-    for (rel_path, _) in &files {
-        delete_note(vault_dir, rel_path)?;
+    if fs::read_dir(&full_dir)
+        .map_err(|e| format!("read folder '{clean}': {e}"))?
+        .next()
+        .is_none()
+    {
+        fs::remove_dir(&full_dir).map_err(|e| format!("delete folder '{clean}': {e}"))?;
+        return Ok(files);
     }
-    fs::remove_dir_all(&full_dir).map_err(|e| format!("delete folder '{clean}': {e}"))?;
+
+    for entry in WalkDir::new(&full_dir).into_iter().filter_map(Result::ok) {
+        if entry.file_type().is_symlink() {
+            return Err(format!(
+                "refusing to delete folder containing symlink: '{}'",
+                entry.path().display()
+            ));
+        }
+    }
+
+    let trash_dir = vault_dir.join(".trash");
+    fs::create_dir_all(&trash_dir).map_err(|e| format!("create .trash dir for '{clean}': {e}"))?;
+    let ts = chrono::Utc::now().format("%Y%m%d-%H%M%S-%3f");
+    let flat = clean.replace('/', "__");
+    let mut trash_dest = trash_dir.join(format!("{ts}_{flat}"));
+    let mut seq = 1u32;
+    while trash_dest.exists() {
+        trash_dest = trash_dir.join(format!("{ts}_{seq}_{flat}"));
+        seq += 1;
+    }
+    if let Err(rename_err) = fs::rename(&full_dir, &trash_dest) {
+        copy_dir_recursive(&full_dir, &trash_dest).map_err(|copy_err| {
+            let _ = fs::remove_dir_all(&trash_dest);
+            format!(
+                "backup folder '{clean}' to .trash failed (rename: {rename_err}; copy: {copy_err})"
+            )
+        })?;
+        fs::remove_dir_all(&full_dir).map_err(|e| format!("delete folder '{clean}': {e}"))?;
+    }
     Ok(files)
+}
+
+fn copy_dir_recursive(src: &Path, dst: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(dst)?;
+    for entry in fs::read_dir(src)? {
+        let entry = entry?;
+        let target = dst.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_dir_recursive(&entry.path(), &target)?;
+        } else {
+            fs::copy(entry.path(), &target)?;
+        }
+    }
+    Ok(())
 }
 
 pub fn ensure_starter_vault(vault_dir: &Path, lang: Lang) -> Result<(), String> {
@@ -2094,5 +2141,32 @@ mod move_tests {
         assert!(purge_vault_file(&dir, "../escape.md").is_err());
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn delete_vault_folder_preserves_non_vault_files_in_trash() {
+        let id = MOVE_TEST_ID.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "krono_del_folder_test_{}_{}",
+            std::process::id(),
+            id
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("docs")).unwrap();
+        fs::write(dir.join("docs/note.md"), "# Note\n").unwrap();
+        fs::write(dir.join("docs/report.pdf"), b"%PDF-1.4").unwrap();
+
+        let removed = delete_vault_folder(&dir, "docs").unwrap();
+        assert!(!dir.join("docs").exists());
+        assert!(removed
+            .iter()
+            .any(|(p, k)| p == "docs/note.md" && *k == VaultFileKind::Markdown));
+
+        let found_pdf = walkdir::WalkDir::new(dir.join(".trash"))
+            .into_iter()
+            .filter_map(Result::ok)
+            .any(|e| e.file_name().to_str() == Some("report.pdf"));
+        let _ = fs::remove_dir_all(&dir);
+        assert!(found_pdf, "non-vault report.pdf must be moved to .trash");
     }
 }

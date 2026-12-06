@@ -1402,7 +1402,13 @@ impl KronoApp {
             return;
         }
         let _ = migrate_diary_hierarchy(&new_dir, self.config.language);
-        let (mut new_idx, recovered) = VaultIndex::open_or_recover(&new_dir);
+        let (mut new_idx, recovered) = match VaultIndex::open_or_recover(&new_dir) {
+            Ok(v) => v,
+            Err(e) => {
+                self.push_toast(e, ToastKind::Error);
+                return;
+            }
+        };
         let _ = new_idx.sync_from_disk(&new_dir);
         self.index = new_idx;
         self.config.vault_dir = new_dir.clone();

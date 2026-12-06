@@ -67,7 +67,7 @@ pub(super) fn truncated_line_job(
 
 pub(super) fn parse_hex_color(raw: &str) -> Option<Color32> {
     let hex = raw.trim().strip_prefix('#')?;
-    if hex.len() != 6 {
+    if hex.len() != 6 || !hex.is_ascii() {
         return None;
     }
     let r = u8::from_str_radix(&hex[0..2], 16).ok()?;
@@ -433,6 +433,15 @@ mod tests {
         assert_eq!(
             choose_best_sides(&a, &c),
             (CanvasSide::Bottom, CanvasSide::Top)
+        );
+    }
+
+    #[test]
+    fn parse_hex_color_rejects_non_ascii_without_panic() {
+        assert_eq!(parse_hex_color("#€€"), None);
+        assert_eq!(
+            parse_hex_color("#ff8800"),
+            Some(Color32::from_rgb(255, 136, 0))
         );
     }
 }

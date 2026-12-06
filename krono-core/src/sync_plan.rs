@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SyncOp {
@@ -96,6 +96,57 @@ pub fn count_local_changes(
         }
     }
     changes
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TransferOptimization {
+    /// `Push(path)` -> existing remote blob SHA-1 that can be reused directly in `POST /git/trees` without uploading.
+    pub reusable_push_shas: HashMap<String, String>,
+    /// `Pull { path, remote_sha }` -> existing local path with identical SHA-1 that can be copied/staged locally without downloading.
+    pub local_copy_pulls: HashMap<String, String>,
+}
+
+/// Detects renames/duplicates so identical blobs are neither re-uploaded nor re-downloaded.
+pub fn optimize_plan_transfers(
+    plan: &SyncPlan,
+    local: &HashMap<String, String>,
+    remote: &HashMap<String, String>,
+) -> TransferOptimization {
+    let remote_shas: HashSet<&str> = remote.values().map(String::as_str).collect();
+    let mut local_by_sha: HashMap<&str, &str> = HashMap::with_capacity(local.len());
+    for (path, sha) in local {
+        local_by_sha
+            .entry(sha.as_str())
+            .and_modify(|existing| {
+                if path.as_str() < *existing {
+                    *existing = path.as_str();
+                }
+            })
+            .or_insert(path.as_str());
+    }
+
+    let mut out = TransferOptimization::default();
+    for op in &plan.ops {
+        match op {
+            SyncOp::Push(path) => {
+                if let Some(sha) = local.get(path) {
+                    if remote_shas.contains(sha.as_str()) {
+                        out.reusable_push_shas.insert(path.clone(), sha.clone());
+                    }
+                }
+            }
+            SyncOp::Pull { path, remote_sha } => {
+                if let Some(&src_path) = local_by_sha.get(remote_sha.as_str()) {
+                    if src_path != path.as_str() {
+                        out.local_copy_pulls
+                            .insert(path.clone(), src_path.to_string());
+                    }
+                }
+            }
+            SyncOp::DeleteLocal(_) | SyncOp::DeleteRemote(_) | SyncOp::Conflict { .. } => {}
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -224,6 +275,33 @@ mod tests {
                 SyncOp::DeleteLocal("notes/b.md".into()),
                 SyncOp::DeleteRemote("old.md".into()),
             ]
+        );
+    }
+
+    #[test]
+    fn optimizes_local_and_remote_renames_by_sha() {
+        // Local rename: old.md -> new.md (same SHA h1); modified_rename.md changed SHA
+        let base = map(&[("old.md", "h1"), ("remote_old.md", "hr")]);
+        let local = map(&[
+            ("new.md", "h1"),
+            ("remote_old.md", "hr"),
+            ("edited_move.md", "h_new"),
+        ]);
+        let remote = map(&[("old.md", "h1"), ("remote_new.md", "hr")]);
+
+        let plan = plan_sync(&base, &local, &remote);
+        let opt = optimize_plan_transfers(&plan, &local, &remote);
+
+        assert_eq!(
+            opt.reusable_push_shas.get("new.md").map(String::as_str),
+            Some("h1")
+        );
+        assert!(!opt.reusable_push_shas.contains_key("edited_move.md"));
+        assert_eq!(
+            opt.local_copy_pulls
+                .get("remote_new.md")
+                .map(String::as_str),
+            Some("remote_old.md")
         );
     }
 }

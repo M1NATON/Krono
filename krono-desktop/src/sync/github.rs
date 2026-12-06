@@ -5,11 +5,11 @@ use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use krono_core::{
     hash::{git_blob_sha1, normalize_lf_bytes},
     path::{conflict_path, encode_url_path, is_syncable, validate_vault_path, VaultFileKind},
-    sync_plan::{plan_sync, SyncOp},
+    sync_plan::{optimize_plan_transfers, plan_sync, SyncOp},
 };
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{BTreeSet, HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet, VecDeque},
     fs,
     path::{Path, PathBuf},
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -621,30 +621,12 @@ pub fn sync_with_github(
         let base_tree_sha = commit_resp.tree.sha;
 
         let tree_url = format!("{api_base}/git/trees/{base_tree_sha}?recursive=1");
-        let tree_resp: GhTreeResp = apply_headers(agent.get(&tree_url), token)
-            .call()
-            .map_err(|e| format_ureq_err(e, lang))?
-            .into_json()
-            .map_err(|e| e.to_string())?;
-
-        if tree_resp.truncated {
-            return Err(match lang {
-                Lang::Ru => "Репозиторий слишком велик (GitHub API обрезал дерево файлов).".into(),
-                Lang::En => "Repository tree was truncated by GitHub API.".into(),
-            });
-        }
-
-        let mut remote_hashes: HashMap<String, String> = HashMap::new();
-        for entry in tree_resp.tree {
-            if entry.entry_type == "blob" && is_syncable(&entry.path) {
-                if let Ok((clean_path, _kind)) = validate_vault_path(&entry.path) {
-                    remote_hashes.insert(clean_path, entry.sha);
-                }
-            }
-        }
+        let remote_hashes =
+            fetch_remote_tree(&agent, &api_base, &base_tree_sha, &tree_url, token, lang)?;
 
         // 4. Plan 3-way merge
         let plan = plan_sync(base_hashes, &local_hashes, &remote_hashes);
+        let transfer_opt = optimize_plan_transfers(&plan, &local_hashes, &remote_hashes);
         let mut committed_base = plan.unchanged.clone();
 
         // Guard against case-insensitive collisions on Windows / macOS
@@ -667,15 +649,35 @@ pub fn sync_with_github(
             HashMap::new()
         };
 
-        // 5. Download remote blobs to the staging directory (parallel across up to 4 threads)
+        // 5. Download remote blobs to the staging directory (reusing local renames where SHA matches)
         let staging = SyncStaging::create(vault_dir)?;
+        let mut local_staged_by_sha: HashMap<String, PathBuf> = HashMap::new();
+        for op in &plan.ops {
+            if let SyncOp::Pull { path, remote_sha } = op {
+                if local_staged_by_sha.contains_key(remote_sha) {
+                    continue;
+                }
+                if let Some(src_path) = transfer_opt.local_copy_pulls.get(path) {
+                    if let Ok((staged, actual_sha)) =
+                        stage_local_file(vault_dir, &staging, src_path)
+                    {
+                        if actual_sha == *remote_sha {
+                            local_staged_by_sha.insert(remote_sha.clone(), staged.path);
+                        }
+                    }
+                }
+            }
+        }
+
         let mut needed_shas = BTreeSet::new();
         for op in &plan.ops {
             if let SyncOp::Pull { remote_sha, .. } | SyncOp::Conflict { remote_sha, .. } = op {
-                needed_shas.insert(remote_sha.clone());
+                if !local_staged_by_sha.contains_key(remote_sha) {
+                    needed_shas.insert(remote_sha.clone());
+                }
             }
         }
-        let downloaded = fetch_blobs_parallel(
+        let mut downloaded = fetch_blobs_parallel(
             &agent,
             &api_base,
             &needed_shas.into_iter().collect::<Vec<_>>(),
@@ -683,12 +685,14 @@ pub fn sync_with_github(
             lang,
             &staging,
         )?;
+        downloaded.extend(local_staged_by_sha);
 
         // Prepare buffered disk operations + remote push/delete queues
         let mut pulled = 0usize;
         let mut deleted_local = 0usize;
         let mut conflicts = Vec::new();
         let mut push_queue: Vec<PushItem> = Vec::new();
+        let mut reused_blobs: Vec<(String, String)> = Vec::new();
         let mut delete_remote_queue: Vec<String> = Vec::new();
         let mut pending_disk: Vec<PendingDiskOp> = Vec::new();
 
@@ -696,15 +700,23 @@ pub fn sync_with_github(
             match op {
                 SyncOp::Push(path) => {
                     if let Some(expected_sha) = local_hashes.get(&path) {
-                        let is_binary =
-                            VaultFileKind::from_path(&path).is_some_and(VaultFileKind::is_binary);
-                        push_queue.push(PushItem {
-                            rel_path: path,
-                            payload: PushPayload::Local {
-                                expected_sha: expected_sha.clone(),
-                                is_binary,
-                            },
-                        });
+                        if let Some(reused_sha) = transfer_opt.reusable_push_shas.get(&path) {
+                            let disk_sha = current_disk_blob_sha(vault_dir, &path);
+                            if disk_sha.as_deref() != Some(reused_sha.as_str()) {
+                                return Err(local_changed_error(&path, lang));
+                            }
+                            reused_blobs.push((path, reused_sha.clone()));
+                        } else {
+                            let is_binary = VaultFileKind::from_path(&path)
+                                .is_some_and(VaultFileKind::is_binary);
+                            push_queue.push(PushItem {
+                                rel_path: path,
+                                payload: PushPayload::Local {
+                                    expected_sha: expected_sha.clone(),
+                                    is_binary,
+                                },
+                            });
+                        }
                     }
                 }
                 SyncOp::Pull { path, remote_sha } => {
@@ -794,13 +806,14 @@ pub fn sync_with_github(
         let mut final_head = head_commit_sha.clone();
         let mut did_remote_commit = false;
 
-        if !push_queue.is_empty() || !delete_remote_queue.is_empty() {
-            let created_blobs =
+        if !push_queue.is_empty() || !reused_blobs.is_empty() || !delete_remote_queue.is_empty() {
+            let mut all_pushed_blobs =
                 upload_blobs_parallel(&agent, &api_base, vault_dir, &push_queue, token, lang)?;
-            pushed = created_blobs.len();
+            all_pushed_blobs.extend(reused_blobs);
+            pushed = all_pushed_blobs.len();
 
             let mut tree_entries: Vec<GhTreeUpdateEntry<'_>> = Vec::new();
-            for (path, sha) in &created_blobs {
+            for (path, sha) in &all_pushed_blobs {
                 tree_entries.push(GhTreeUpdateEntry {
                     path: path.as_str(),
                     mode: "100644",
@@ -854,7 +867,7 @@ pub fn sync_with_github(
                             PendingDiskOp::SoftDelete { .. } => None,
                         })
                         .collect();
-                    for (path, sha) in &created_blobs {
+                    for (path, sha) in &all_pushed_blobs {
                         if !pending_write_paths.contains(path.as_str()) {
                             committed_base.insert(path.clone(), sha.clone());
                         }
@@ -894,6 +907,87 @@ pub fn sync_with_github(
         Lang::Ru => "Ветка на GitHub изменилась во время синхронизации. Повторите попытку.".into(),
         Lang::En => "GitHub branch moved concurrently during sync. Please retry.".into(),
     })
+}
+
+fn collect_tree_entries(
+    prefix: &str,
+    entries: Vec<GhTreeEntry>,
+    blobs: &mut HashMap<String, String>,
+    subtrees: &mut Vec<(String, String)>,
+) {
+    for entry in entries {
+        let full_path = if prefix.is_empty() {
+            entry.path
+        } else {
+            format!("{prefix}/{}", entry.path)
+        };
+        if entry.entry_type == "blob" && is_syncable(&full_path) {
+            if let Ok((clean_path, _kind)) = validate_vault_path(&full_path) {
+                blobs.insert(clean_path, entry.sha);
+            }
+        } else if entry.entry_type == "tree" {
+            let name = full_path.rsplit('/').next().unwrap_or("");
+            if !name.is_empty() && !name.starts_with('.') {
+                subtrees.push((full_path, entry.sha));
+            }
+        }
+    }
+}
+
+fn fetch_remote_tree(
+    agent: &ureq::Agent,
+    api_base: &str,
+    root_tree_sha: &str,
+    recursive_url: &str,
+    token: &str,
+    lang: Lang,
+) -> Result<HashMap<String, String>, String> {
+    let tree_resp: GhTreeResp = apply_headers(agent.get(recursive_url), token)
+        .call()
+        .map_err(|e| format_ureq_err(e, lang))?
+        .into_json()
+        .map_err(|e| e.to_string())?;
+
+    let mut remote_hashes: HashMap<String, String> = HashMap::new();
+    if !tree_resp.truncated {
+        let mut ignored = Vec::new();
+        collect_tree_entries("", tree_resp.tree, &mut remote_hashes, &mut ignored);
+        return Ok(remote_hashes);
+    }
+
+    // Fallback when `?recursive=1` is truncated on large repos: BFS per directory tree.
+    const MAX_TREE_DEPTH: usize = 64;
+    let mut queue: VecDeque<(String, String)> = VecDeque::new();
+    let mut visited: HashSet<String> = HashSet::new();
+    queue.push_back((String::new(), root_tree_sha.to_string()));
+    visited.insert(root_tree_sha.to_string());
+
+    while let Some((prefix, sha)) = queue.pop_front() {
+        let dir_url = format!("{api_base}/git/trees/{sha}");
+        let resp: GhTreeResp = apply_headers(agent.get(&dir_url), token)
+            .call()
+            .map_err(|e| format_ureq_err(e, lang))?
+            .into_json()
+            .map_err(|e| e.to_string())?;
+        if resp.truncated {
+            return Err(match lang {
+                Lang::Ru => {
+                    "Каталог в репозитории слишком велик (GitHub API обрезал дерево файлов).".into()
+                }
+                Lang::En => "Repository directory tree was truncated by GitHub API.".into(),
+            });
+        }
+        let mut subtrees = Vec::new();
+        collect_tree_entries(&prefix, resp.tree, &mut remote_hashes, &mut subtrees);
+        for (sub_prefix, sub_sha) in subtrees {
+            if sub_prefix.matches('/').count() <= MAX_TREE_DEPTH && visited.insert(sub_sha.clone())
+            {
+                queue.push_back((sub_prefix, sub_sha));
+            }
+        }
+    }
+
+    Ok(remote_hashes)
 }
 
 fn fetch_blobs_parallel(
@@ -954,11 +1048,33 @@ fn upload_blobs_parallel(
     if items.is_empty() {
         return Ok(Vec::new());
     }
-    let workers = BLOB_CONCURRENCY.min(items.len());
-    let chunk_sz = items.len().div_ceil(workers);
+
+    // Deduplicate identical local blobs so duplicate files only upload once.
+    let mut unique_items: Vec<&PushItem> = Vec::with_capacity(items.len());
+    let mut dup_by_sha: HashMap<&str, Vec<&str>> = HashMap::new();
+    let mut seen_local_sha: HashMap<&str, &str> = HashMap::new();
+    for item in items {
+        match &item.payload {
+            PushPayload::Local { expected_sha, .. } => {
+                if let Some(&primary_path) = seen_local_sha.get(expected_sha.as_str()) {
+                    dup_by_sha
+                        .entry(primary_path)
+                        .or_default()
+                        .push(item.rel_path.as_str());
+                } else {
+                    seen_local_sha.insert(expected_sha.as_str(), item.rel_path.as_str());
+                    unique_items.push(item);
+                }
+            }
+            PushPayload::Staged(_) => unique_items.push(item),
+        }
+    }
+
+    let workers = BLOB_CONCURRENCY.min(unique_items.len());
+    let chunk_sz = unique_items.len().div_ceil(workers);
     let results: Vec<Result<Vec<(String, String)>, String>> = std::thread::scope(|scope| {
         let mut handles = Vec::new();
-        for chunk in items.chunks(chunk_sz) {
+        for chunk in unique_items.chunks(chunk_sz) {
             handles.push(scope.spawn(move || {
                 let blob_url = format!("{api_base}/git/blobs");
                 let mut local = Vec::with_capacity(chunk.len());
@@ -1001,7 +1117,14 @@ fn upload_blobs_parallel(
 
     let mut out = Vec::with_capacity(items.len());
     for res in results {
-        out.extend(res?);
+        for (path, sha) in res? {
+            if let Some(dups) = dup_by_sha.get(path.as_str()) {
+                for dup_path in dups {
+                    out.push(((*dup_path).to_string(), sha.clone()));
+                }
+            }
+            out.push((path, sha));
+        }
     }
     Ok(out)
 }
@@ -1281,6 +1404,120 @@ mod tests {
         assert!(staging.dir.exists());
         drop(staging);
 
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn collects_nested_tree_entries_and_skips_hidden_dirs() {
+        let entries = vec![
+            GhTreeEntry {
+                path: "note.md".into(),
+                entry_type: "blob".into(),
+                sha: "sha1".into(),
+            },
+            GhTreeEntry {
+                path: ".git".into(),
+                entry_type: "tree".into(),
+                sha: "t_git".into(),
+            },
+            GhTreeEntry {
+                path: "projects".into(),
+                entry_type: "tree".into(),
+                sha: "t_proj".into(),
+            },
+            GhTreeEntry {
+                path: "ignored.exe".into(),
+                entry_type: "blob".into(),
+                sha: "sha_exe".into(),
+            },
+        ];
+        let mut blobs = HashMap::new();
+        let mut subtrees = Vec::new();
+        collect_tree_entries("work", entries, &mut blobs, &mut subtrees);
+
+        assert_eq!(blobs.get("work/note.md").map(String::as_str), Some("sha1"));
+        assert_eq!(blobs.len(), 1);
+        assert_eq!(subtrees, vec![("work/projects".into(), "t_proj".into())]);
+    }
+
+    #[test]
+    fn pull_rename_stages_before_soft_delete_even_when_delete_runs_first() {
+        let dir = std::env::temp_dir().join(format!(
+            "krono_sync_pull_rename_test_{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let content = b"hello\nrename\n";
+        fs::write(dir.join("a.md"), content).unwrap();
+        let sha = git_blob_sha1(content);
+
+        let base = HashMap::from([("a.md".to_string(), sha.clone())]);
+        let local = HashMap::from([("a.md".to_string(), sha.clone())]);
+        let remote = HashMap::from([("b.md".to_string(), sha.clone())]);
+
+        let plan = plan_sync(&base, &local, &remote);
+        let opt = optimize_plan_transfers(&plan, &local, &remote);
+        assert_eq!(
+            opt.local_copy_pulls.get("b.md").map(String::as_str),
+            Some("a.md")
+        );
+
+        // Stage BEFORE pending_disk runs (mirrors sync_with_github step 5 -> step 7).
+        let staging = SyncStaging::create(&dir).unwrap();
+        let src = opt.local_copy_pulls.get("b.md").unwrap();
+        let (staged_blob, actual_sha) = stage_local_file(&dir, &staging, src).unwrap();
+        assert_eq!(actual_sha, sha);
+
+        // Execute in BTreeSet plan.ops order: DeleteLocal("a.md") runs BEFORE Pull("b.md").
+        let mut committed_base = plan.unchanged.clone();
+        let mut pending_disk = Vec::new();
+        for op in &plan.ops {
+            match op {
+                SyncOp::DeleteLocal(p) => {
+                    committed_base.insert(p.clone(), sha.clone());
+                    pending_disk.push(PendingDiskOp::SoftDelete {
+                        rel_path: p.clone(),
+                    });
+                }
+                SyncOp::Pull { path, .. } => {
+                    pending_disk.push(PendingDiskOp::Write {
+                        rel_path: path.clone(),
+                        blob: staged_blob.clone(),
+                        committed_sha: Some(sha.clone()),
+                        check_local_race: true,
+                    });
+                }
+                _ => {}
+            }
+        }
+
+        let mut conflicts = Vec::new();
+        apply_pending_disk_ops_with_checkpoint(
+            &dir,
+            pending_disk,
+            &mut committed_base,
+            &local,
+            "20261206-000000",
+            &mut conflicts,
+            false,
+        )
+        .unwrap();
+
+        assert!(!dir.join("a.md").exists(), "a.md should be moved to .trash");
+        assert_eq!(
+            fs::read_to_string(dir.join("b.md")).unwrap(),
+            "hello\nrename\n"
+        );
+        assert_eq!(
+            committed_base.get("b.md").map(String::as_str),
+            Some(sha.as_str())
+        );
+        assert!(!committed_base.contains_key("a.md"));
+        assert!(conflicts.is_empty());
+
+        drop(staging);
         let _ = fs::remove_dir_all(&dir);
     }
 }

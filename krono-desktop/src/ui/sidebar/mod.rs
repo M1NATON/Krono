@@ -5,7 +5,7 @@ mod rows;
 mod search;
 mod shell;
 mod tags;
-mod tree;
+pub(crate) mod tree;
 
 pub(crate) use search::render_search_trigger;
 pub use shell::render_sidebar;

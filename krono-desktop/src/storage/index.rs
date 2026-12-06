@@ -433,6 +433,7 @@ impl VaultIndex {
                         storyboards_to_upsert.push(f);
                     }
                 }
+                VaultFileKind::EnglishVocab => {}
                 VaultFileKind::Asset => {
                     asset_disk_set.insert(f.rel_path.clone());
                     let unchanged = existing_assets.get(&f.rel_path).is_some_and(|(m, s, sha)| {
@@ -1705,6 +1706,7 @@ fn kind_to_db_str(kind: VaultFileKind) -> &'static str {
         VaultFileKind::Table => "table",
         VaultFileKind::Canvas => "canvas",
         VaultFileKind::Storyboard => "storyboard",
+        VaultFileKind::EnglishVocab => "english_vocab",
         VaultFileKind::Asset => "asset",
         VaultFileKind::EncryptedMarkdown => "encrypted_markdown",
         VaultFileKind::Markdown => "markdown",
@@ -1717,6 +1719,7 @@ fn db_str_to_kind(raw: &str) -> VaultFileKind {
         "table" => VaultFileKind::Table,
         "canvas" => VaultFileKind::Canvas,
         "storyboard" => VaultFileKind::Storyboard,
+        "english_vocab" => VaultFileKind::EnglishVocab,
         "encrypted_markdown" => VaultFileKind::EncryptedMarkdown,
         _ => VaultFileKind::Markdown,
     }

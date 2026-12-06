@@ -224,6 +224,7 @@ pub struct KronoApp {
     pub(crate) active_collection: CollectionEditorState,
     pub(crate) active_canvas: CanvasEditorState,
     pub(crate) active_storyboard: StoryboardEditorState,
+    pub(crate) active_english: crate::ui::english::state::EnglishHubState,
     pub(crate) create_modal: CreateModalState,
     pub(crate) image_cache: ImageTextureCache,
     pub(crate) cover_cache: CoverCache,
@@ -485,6 +486,7 @@ impl KronoApp {
             active_collection: CollectionEditorState::default(),
             active_canvas: CanvasEditorState::default(),
             active_storyboard: StoryboardEditorState::default(),
+            active_english: crate::ui::english::state::EnglishHubState::default(),
             create_modal: CreateModalState::default(),
             image_cache: ImageTextureCache::default(),
             cover_cache,
@@ -742,7 +744,8 @@ impl KronoApp {
                 VaultFileKind::Table => counts.tables += 1,
                 VaultFileKind::Canvas => counts.canvases += 1,
                 VaultFileKind::Storyboard => {}
-                VaultFileKind::Asset
+                VaultFileKind::EnglishVocab
+                | VaultFileKind::Asset
                 | VaultFileKind::Markdown
                 | VaultFileKind::EncryptedMarkdown => {}
             }
@@ -780,6 +783,9 @@ impl KronoApp {
         }
         if self.active_storyboard.dirty {
             self.save_current_storyboard();
+        }
+        if self.active_english.dirty {
+            self.save_current_english_vocab();
         }
         self.save_split_pane();
     }

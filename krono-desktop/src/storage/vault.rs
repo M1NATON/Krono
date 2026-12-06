@@ -1102,6 +1102,33 @@ pub fn save_storyboard(
     write_note_bytes_atomic(vault_dir, rel_path, serialized.as_bytes())
 }
 
+pub fn read_english_vocab(
+    vault_dir: &Path,
+    rel_path: &str,
+) -> Result<krono_core::english::EnglishVocabDoc, String> {
+    let (clean, kind) = validate_vault_path(rel_path)?;
+    if kind != VaultFileKind::EnglishVocab {
+        return Err(format!("not an english vocab file: {rel_path}"));
+    }
+    let full = full_vault_path(vault_dir, &clean)?;
+    let raw = fs::read_to_string(&full).map_err(|e| format!("read '{clean}': {e}"))?;
+    serde_json::from_str(&raw).map_err(|e| format!("parse '{clean}': {e}"))
+}
+
+pub fn save_english_vocab(
+    vault_dir: &Path,
+    rel_path: &str,
+    doc: &krono_core::english::EnglishVocabDoc,
+) -> Result<(i64, u64), String> {
+    let (clean, kind) = validate_vault_path(rel_path)?;
+    if kind != VaultFileKind::EnglishVocab {
+        return Err(format!("not an english vocab file: {rel_path}"));
+    }
+    let serialized =
+        serde_json::to_string_pretty(doc).map_err(|e| format!("serialize '{clean}': {e}"))?;
+    write_note_bytes_atomic(vault_dir, &clean, serialized.as_bytes())
+}
+
 pub fn create_storyboard(
     vault_dir: &Path,
     raw_title_or_path: &str,

@@ -593,6 +593,7 @@ fn node_color(p: &ThemePalette, node: &GraphNode, mode: GraphColorMode) -> Color
     match node.kind {
         VaultFileKind::Canvas => p.token_colors(ColorToken::Violet).1,
         VaultFileKind::Storyboard => p.token_colors(ColorToken::Amber).1,
+        VaultFileKind::EnglishVocab => p.token_colors(ColorToken::Green).1,
         VaultFileKind::Board => p.token_colors(ColorToken::Blue).1,
         VaultFileKind::Table => p.token_colors(ColorToken::Teal).1,
         VaultFileKind::Asset => p.text_muted,
@@ -626,6 +627,9 @@ fn open_action_for_node(path: &str, kind: VaultFileKind) -> UiAction {
         }
         VaultFileKind::Canvas => CanvasAction::OpenCanvas(path.to_string()).into(),
         VaultFileKind::Storyboard => StoryboardAction::OpenStoryboard(path.to_string()).into(),
+        VaultFileKind::EnglishVocab => {
+            ShellAction::OpenSidebarModule(crate::ui::SidebarModule::English).into()
+        }
         VaultFileKind::Asset => ShellAction::OpenImageLightbox(path.to_string()).into(),
     }
 }
@@ -868,7 +872,7 @@ pub fn render_graph_view(
             VaultFileKind::Board => vis_boards += 1,
             VaultFileKind::Table => vis_tables += 1,
             VaultFileKind::Canvas => vis_canvases += 1,
-            VaultFileKind::Storyboard | VaultFileKind::Asset => {}
+            VaultFileKind::Storyboard | VaultFileKind::EnglishVocab | VaultFileKind::Asset => {}
         }
     }
     let layout_visible_nodes = layout_mask.iter().filter(|&&v| v).count();

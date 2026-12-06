@@ -8,6 +8,7 @@ pub enum VaultFileKind {
     Table,
     Canvas,
     Storyboard,
+    EnglishVocab,
     Asset,
 }
 
@@ -23,6 +24,8 @@ impl VaultFileKind {
         let lower = path.trim().to_lowercase();
         if lower.ends_with(".storyboard.json") {
             Some(Self::Storyboard)
+        } else if lower.ends_with(".english.json") {
+            Some(Self::EnglishVocab)
         } else if lower.ends_with(".board.json") {
             Some(Self::Board)
         } else if lower.ends_with(".table.json") {
@@ -52,6 +55,7 @@ impl VaultFileKind {
             Self::Table => ".table.json",
             Self::Canvas => ".canvas",
             Self::Storyboard => ".storyboard.json",
+            Self::EnglishVocab => ".english.json",
             Self::Asset => ".png",
         }
     }
@@ -63,6 +67,7 @@ pub fn vault_file_stem(path: &str) -> &str {
     let lower = norm.to_lowercase();
     for ext in [
         ".storyboard.json",
+        ".english.json",
         ".board.json",
         ".table.json",
         ".canvas",
@@ -194,6 +199,7 @@ pub fn slugify_title(title: &str) -> String {
     let lower = trimmed_input.to_lowercase();
     let stripped = [
         ".storyboard.json",
+        ".english.json",
         ".board.json",
         ".table.json",
         ".canvas",
@@ -349,6 +355,7 @@ pub fn conflict_path(rel_path: &str, timestamp: &str) -> String {
     let lower = norm.to_lowercase();
     for ext in [
         ".storyboard.json",
+        ".english.json",
         ".board.json",
         ".table.json",
         ".canvas",
@@ -440,6 +447,27 @@ mod tests {
             )
         );
         assert!(is_syncable("scripts/ep1.storyboard.json"));
+    }
+
+    #[test]
+    fn english_vocab_double_extension_is_handled_consistently() {
+        assert_eq!(
+            VaultFileKind::from_path("английский/vocab.english.json"),
+            Some(VaultFileKind::EnglishVocab)
+        );
+        assert_eq!(vault_file_stem("английский/vocab.english.json"), "vocab");
+        assert_eq!(
+            validate_vault_path("английский\\vocab.english.json").unwrap(),
+            (
+                "английский/vocab.english.json".into(),
+                VaultFileKind::EnglishVocab
+            )
+        );
+        assert_eq!(
+            conflict_path("английский/vocab.english.json", "20261206-1200"),
+            "английский/vocab.conflict-20261206-1200.english.json"
+        );
+        assert!(is_syncable("английский/vocab.english.json"));
     }
 
     #[test]

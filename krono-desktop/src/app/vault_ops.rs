@@ -16,8 +16,11 @@ use crate::storage::{
     },
 };
 use crate::ui::{
-    components::ToastKind, empty_state::EmptyRecentEntry, icons::Icon, CreateItemKind, NavTarget,
-    RecentTabItem, VaultAction, ViewMode,
+    components::ToastKind,
+    empty_state::EmptyRecentEntry,
+    icons::Icon,
+    sidebar::tree::{compute_reordered_siblings, is_folder_move_allowed, FolderDropZone},
+    CreateItemKind, NavTarget, RecentTabItem, VaultAction, ViewMode,
 };
 use krono_core::{
     note::NoteDocument,
@@ -178,21 +181,37 @@ impl KronoApp {
         }
     }
 
-    pub(super) fn reorder_folder_in_config(
+    pub(super) fn reorder_folder_relative(
         &mut self,
         parent_prefix: &str,
         folder_path: &str,
-        to_index: usize,
+        target_folder: &str,
+        place_after: bool,
     ) {
         let mut siblings: Vec<String> = Vec::new();
-        for f in &self.vault_folders {
-            let parent = f.rsplit_once('/').map(|(p, _)| p).unwrap_or("");
-            if parent == parent_prefix && !f.starts_with("daily/") {
-                siblings.push(f.clone());
+        let mut push_if_sibling = |candidate: &str| {
+            let parent = candidate.rsplit_once('/').map(|(p, _)| p).unwrap_or("");
+            if parent == parent_prefix
+                && !candidate.starts_with("daily/")
+                && !siblings.iter().any(|s| s == candidate)
+            {
+                siblings.push(candidate.to_string());
             }
+        };
+        for f in &self.vault_folders {
+            push_if_sibling(f);
         }
-        if !siblings.contains(&folder_path.to_string()) {
-            return;
+        for p in self
+            .notes
+            .iter()
+            .map(|n| n.path.as_str())
+            .chain(self.collections.iter().map(|c| c.path.as_str()))
+        {
+            let mut cur = p.rsplit_once('/').map(|(dir, _)| dir).unwrap_or("");
+            while !cur.is_empty() {
+                push_if_sibling(cur);
+                cur = cur.rsplit_once('/').map(|(parent, _)| parent).unwrap_or("");
+            }
         }
         siblings.sort_by(|a, b| {
             let ap = self.config.pinned_folders.contains(a);
@@ -213,32 +232,73 @@ impl KronoApp {
                 .then_with(|| ao.cmp(&bo))
                 .then_with(|| a.to_lowercase().cmp(&b.to_lowercase()))
         });
-        let Some(from_idx) = siblings.iter().position(|s| s == folder_path) else {
-            return;
+        let zone = if place_after {
+            FolderDropZone::After
+        } else {
+            FolderDropZone::Before
         };
-        let is_pinned = self
+        if let Some(updated) =
+            compute_reordered_siblings(&siblings, folder_path, target_folder, zone)
+        {
+            self.config
+                .folder_order
+                .retain(|x| !updated.iter().any(|s| s == x));
+            self.config.folder_order.extend(updated);
+            let _ = self.config.save();
+        }
+    }
+
+    pub(super) fn move_folder_to_folder(&mut self, src_folder: &str, dest_parent: &str) {
+        let src = src_folder.trim().trim_matches('/');
+        let dest = dest_parent.trim().trim_matches('/');
+        if !is_folder_move_allowed(src, dest) {
+            return;
+        }
+        let leaf = src.rsplit('/').next().unwrap_or(src);
+        let new_path = if dest.is_empty() {
+            leaf.to_string()
+        } else {
+            format!("{dest}/{leaf}")
+        };
+        let old_abs = self.config.vault_dir.join(src);
+        let new_abs = self.config.vault_dir.join(&new_path);
+        if !old_abs.is_dir() || new_abs.exists() {
+            return;
+        }
+        self.flush_unsaved_documents();
+        {
+            let _wg = self.watcher.scoped_write();
+            if let Err(e) = std::fs::rename(&old_abs, &new_abs) {
+                self.push_toast(
+                    format!("Не удалось переместить папку: {e}"),
+                    ToastKind::Error,
+                );
+                return;
+            }
+        }
+        let remap = |p: &str| -> String {
+            if p == src {
+                new_path.clone()
+            } else if let Some(rest) = p.strip_prefix(&format!("{src}/")) {
+                format!("{new_path}/{rest}")
+            } else {
+                p.to_string()
+            }
+        };
+        self.expanded_folders = self.expanded_folders.iter().map(|p| remap(p)).collect();
+        if !dest.is_empty() {
+            self.expanded_folders.insert(dest.to_string());
+        }
+        self.config.pinned_folders = self
             .config
             .pinned_folders
-            .contains(&folder_path.to_string());
-        let pinned_cnt = siblings
             .iter()
-            .filter(|s| self.config.pinned_folders.contains(s))
-            .count();
-        let (min_i, max_i) = if is_pinned {
-            (0usize, pinned_cnt.saturating_sub(1))
-        } else {
-            (pinned_cnt, siblings.len().saturating_sub(1))
-        };
-        let dest = to_index.clamp(min_i, max_i);
-        if dest != from_idx {
-            let item = siblings.remove(from_idx);
-            siblings.insert(dest, item);
-        }
-        self.config
-            .folder_order
-            .retain(|x| !siblings.iter().any(|s| s == x));
-        self.config.folder_order.extend(siblings);
+            .map(|p| remap(p))
+            .collect();
+        self.config.folder_order = self.config.folder_order.iter().map(|p| remap(p)).collect();
         let _ = self.config.save();
+        let _ = self.index.sync_from_disk(&self.config.vault_dir);
+        self.reload_index_caches();
     }
 
     pub(super) fn persist_open_tabs_state(&mut self) {
@@ -1258,7 +1318,8 @@ impl KronoApp {
                         VaultFileKind::Board
                         | VaultFileKind::Table
                         | VaultFileKind::Canvas
-                        | VaultFileKind::Storyboard => {
+                        | VaultFileKind::Storyboard
+                        | VaultFileKind::EnglishVocab => {
                             let _ = self.index.remove_collection(path);
                             self.nav.recent_tabs.retain(|t| {
                                 !matches!(
@@ -1463,7 +1524,7 @@ impl KronoApp {
                     self.active_storyboard.path = Some(new_path.clone());
                 }
             }
-            VaultFileKind::Asset => return,
+            VaultFileKind::EnglishVocab | VaultFileKind::Asset => return,
         }
 
         if self.selected_path.as_deref() == Some(old_path) {
@@ -1620,12 +1681,24 @@ impl KronoApp {
             VaultAction::CollapseAllFolders => {
                 self.expanded_folders.clear();
             }
-            VaultAction::ReorderFolder {
+            VaultAction::ReorderFolderRelative {
                 parent_prefix,
                 folder_path,
-                to_index,
+                target_folder,
+                place_after,
             } => {
-                self.reorder_folder_in_config(&parent_prefix, &folder_path, to_index);
+                self.reorder_folder_relative(
+                    &parent_prefix,
+                    &folder_path,
+                    &target_folder,
+                    place_after,
+                );
+            }
+            VaultAction::MoveFolderToFolder {
+                src_folder,
+                dest_parent,
+            } => {
+                self.move_folder_to_folder(&src_folder, &dest_parent);
             }
             VaultAction::ExportNoteHtml => {
                 self.export_current_note_html();

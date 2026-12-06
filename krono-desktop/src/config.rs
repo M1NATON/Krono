@@ -248,6 +248,7 @@ pub struct AppConfig {
     pub heading_serif: bool,
     pub editor_width: EditorWidth,
     pub show_editor_footer: bool,
+    #[serde(default = "default_true")]
     pub auto_save_enabled: bool,
     pub md_slash_menu: bool,
     pub md_wikilink_autocomplete: bool,

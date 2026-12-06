@@ -654,26 +654,45 @@ impl KronoApp {
     }
 
     pub(super) fn should_auto_save_note(&self) -> bool {
-        self.note.dirty && !self.note.external_conflict && self.config.auto_save_enabled
+        self.note.dirty && !self.note.external_conflict
     }
 
     pub(super) fn flush_unsaved_documents(&mut self) {
-        if self.note.dirty {
+        if self.note.dirty && !self.note.external_conflict {
             self.save_current_note();
         }
-        if self.active_collection.dirty {
+        if self.active_collection.dirty && !self.active_collection.external_conflict {
             self.save_current_collection();
         }
-        if self.active_canvas.dirty {
+        if self.active_canvas.dirty && !self.active_canvas.external_conflict {
             self.save_current_canvas();
         }
-        if self.active_storyboard.dirty {
+        if self.active_storyboard.dirty && !self.active_storyboard.external_conflict {
             self.save_current_storyboard();
         }
-        if self.active_english.dirty {
+        if self.active_english.dirty && !self.active_english.external_conflict {
             self.save_current_english_vocab();
         }
-        self.save_split_pane();
+        if self
+            .split
+            .right
+            .as_ref()
+            .is_some_and(|r| r.is_dirty() && !r.has_external_conflict())
+        {
+            self.save_split_pane();
+        }
+    }
+
+    pub(super) fn handle_window_lifecycle(
+        &mut self,
+        focused: Option<bool>,
+        close_requested: bool,
+    ) {
+        let lost_focus = self.input.last_window_focused == Some(true) && focused == Some(false);
+        self.input.last_window_focused = focused;
+        if lost_focus || close_requested {
+            self.flush_unsaved_documents();
+        }
     }
 
     fn refresh_palette_hits(&mut self) {
@@ -706,6 +725,9 @@ impl eframe::App for KronoApp {
         self.input.fps_last_frame_at = Some(frame_start);
 
         let ctx = &ui.ctx().clone();
+        let (window_focused, close_requested) =
+            ctx.input(|i| (i.viewport().focused, i.viewport().close_requested()));
+        self.handle_window_lifecycle(window_focused, close_requested);
         self.poll_background_events(ctx);
         self.history
             .reset_for_path(self.note.selected_path.as_deref());
@@ -803,10 +825,7 @@ impl eframe::App for KronoApp {
                 }
             }
         }
-        if self.active_collection.dirty
-            && !self.active_collection.external_conflict
-            && self.config.auto_save_enabled
-        {
+        if self.active_collection.dirty && !self.active_collection.external_conflict {
             if let Some(t) = self.active_collection.last_edit_at {
                 if t.elapsed() >= Duration::from_millis(1200) {
                     self.save_current_collection();
@@ -815,10 +834,7 @@ impl eframe::App for KronoApp {
                 }
             }
         }
-        if self.active_canvas.dirty
-            && !self.active_canvas.external_conflict
-            && self.config.auto_save_enabled
-        {
+        if self.active_canvas.dirty && !self.active_canvas.external_conflict {
             if let Some(t) = self.active_canvas.last_edit_at {
                 if t.elapsed() >= Duration::from_millis(1200) {
                     self.save_current_canvas();
@@ -827,10 +843,7 @@ impl eframe::App for KronoApp {
                 }
             }
         }
-        if self.active_storyboard.dirty
-            && !self.active_storyboard.external_conflict
-            && self.config.auto_save_enabled
-        {
+        if self.active_storyboard.dirty && !self.active_storyboard.external_conflict {
             if let Some(t) = self.active_storyboard.last_edit_at {
                 if t.elapsed() >= Duration::from_millis(1200) {
                     self.save_current_storyboard();
@@ -839,12 +852,11 @@ impl eframe::App for KronoApp {
                 }
             }
         }
-        if self.config.auto_save_enabled
-            && self
-                .split
-                .right
-                .as_ref()
-                .is_some_and(|r| r.is_dirty() && !r.has_external_conflict())
+        if self
+            .split
+            .right
+            .as_ref()
+            .is_some_and(|r| r.is_dirty() && !r.has_external_conflict())
         {
             if let Some(t) = self.split.right.as_ref().and_then(|r| r.last_edit_at()) {
                 if t.elapsed() >= Duration::from_millis(1200) {
@@ -1142,9 +1154,81 @@ mod tests {
         let dir = test_vault_dir("c07");
         let mut app = super::KronoApp::new_for_test(dir.clone());
         app.note.dirty = true;
-        app.config.auto_save_enabled = true;
         app.note.external_conflict = true;
         assert!(!app.should_auto_save_note());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn autosave_runs_even_when_legacy_config_has_auto_save_disabled() {
+        let cfg: crate::config::AppConfig =
+            serde_json::from_str(r#"{"auto_save_enabled": false}"#).unwrap();
+        assert!(!cfg.auto_save_enabled);
+
+        let dir = test_vault_dir("seamless_legacy_cfg");
+        let mut app = super::KronoApp::new_for_test(dir.clone());
+        app.config = cfg;
+        app.note.dirty = true;
+        app.note.external_conflict = false;
+        assert!(app.should_auto_save_note());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn focus_loss_flushes_dirty_note_but_respects_external_conflict() {
+        let dir = test_vault_dir("seamless_focus_loss");
+        std::fs::write(dir.join("n.md"), "---\ntitle: N\n---\n\ninitial\n").unwrap();
+        let mut app = super::KronoApp::new_for_test(dir.clone());
+        app.open_note("n.md");
+
+        app.note.current_doc.body = "FOCUS_FLUSHED_BODY".to_string();
+        app.note.dirty = true;
+        app.note.external_conflict = false;
+
+        app.handle_window_lifecycle(Some(true), false);
+        app.handle_window_lifecycle(Some(false), false);
+
+        let disk = std::fs::read_to_string(dir.join("n.md")).unwrap();
+        assert!(disk.contains("FOCUS_FLUSHED_BODY"));
+        assert!(!app.note.dirty);
+
+        std::fs::write(
+            dir.join("n.md"),
+            "---\ntitle: N\n---\n\nEXTERNAL_DISK_VERSION\n",
+        )
+        .unwrap();
+        app.note.current_doc.body = "LOCAL_CONFLICT_EDIT".to_string();
+        app.note.dirty = true;
+        app.note.external_conflict = true;
+
+        app.handle_window_lifecycle(Some(true), false);
+        app.handle_window_lifecycle(Some(false), false);
+
+        let disk_after = std::fs::read_to_string(dir.join("n.md")).unwrap();
+        assert!(disk_after.contains("EXTERNAL_DISK_VERSION"));
+        assert!(!disk_after.contains("LOCAL_CONFLICT_EDIT"));
+        assert!(app.note.dirty);
+        assert!(app.note.external_conflict);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn autosave_updates_pending_sync_changes() {
+        let dir = test_vault_dir("seamless_sync_count");
+        std::fs::write(dir.join("sync.md"), "---\ntitle: Sync\n---\n\nv1\n").unwrap();
+        let mut app = super::KronoApp::new_for_test(dir.clone());
+        app.config.github_repo = "owner/repo".to_string();
+        app.settings_ui.has_saved_github_token = true;
+
+        app.open_note("sync.md");
+        app.note.current_doc.body = "v2_edited".to_string();
+        app.note.dirty = true;
+        app.save_current_note();
+
+        assert!(app.sync_ui.pending_sync_changes > 0);
+        assert!(app.input.last_local_save_at.is_some());
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 

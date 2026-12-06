@@ -694,15 +694,20 @@ impl CanvasDoc {
         old_targets: &[&str],
         new_target: &str,
     ) -> usize {
+        let old_path_lower = old_path.to_lowercase();
+        let old_targets_lower: Vec<String> = old_targets
+            .iter()
+            .map(|t| t.trim().to_lowercase())
+            .filter(|t| !t.is_empty())
+            .collect();
         let mut total = 0usize;
         for node in &mut self.nodes {
             if node.kind == CanvasNodeKind::File {
                 if let Some(file) = node.file.as_mut() {
                     let cur = file.trim();
-                    let matches = cur.eq_ignore_ascii_case(old_path)
-                        || old_targets
-                            .iter()
-                            .any(|t| !t.trim().is_empty() && cur.eq_ignore_ascii_case(t.trim()));
+                    let cur_lower = cur.to_lowercase();
+                    let matches =
+                        cur_lower == old_path_lower || old_targets_lower.contains(&cur_lower);
                     if matches && !new_path.trim().is_empty() && cur != new_path.trim() {
                         *file = new_path.trim().to_string();
                         total += 1;

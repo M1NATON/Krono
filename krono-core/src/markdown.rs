@@ -44,32 +44,59 @@ pub fn extract_wikilinks(body: &str) -> Vec<WikiLink> {
         }
 
         let context = raw_line.trim().to_string();
-        let mut rest = raw_line;
-        while let Some(start) = rest.find("[[") {
-            let after = &rest[start + 2..];
-            if let Some(end) = after.find("]]") {
-                let inner = after[..end].trim();
-                if !inner.is_empty() && !inner.contains('\n') {
-                    let (target, alias) = match inner.split_once('|') {
-                        Some((t, a)) => (t.trim(), Some(a.trim().to_string())),
-                        None => (inner, None),
-                    };
-                    if !target.is_empty() {
-                        links.push(WikiLink {
-                            target: target.to_string(),
-                            alias: alias.filter(|a| !a.is_empty()),
-                            context: context.clone(),
-                        });
-                    }
-                }
-                rest = &after[end + 2..];
-            } else {
-                break;
+        let bytes = raw_line.as_bytes();
+        let mut i = 0usize;
+        while i < bytes.len() {
+            if bytes[i] == b'`' {
+                i = skip_inline_code_end(raw_line, i);
+                continue;
             }
+            if raw_line[i..].starts_with("[[") {
+                let after = &raw_line[i + 2..];
+                if let Some(end) = after.find("]]") {
+                    let inner = after[..end].trim();
+                    if !inner.is_empty() && !inner.contains('\n') {
+                        let (target, alias) = match inner.split_once('|') {
+                            Some((t, a)) => (t.trim(), Some(a.trim().to_string())),
+                            None => (inner, None),
+                        };
+                        if !target.is_empty() {
+                            links.push(WikiLink {
+                                target: target.to_string(),
+                                alias: alias.filter(|a| !a.is_empty()),
+                                context: context.clone(),
+                            });
+                        }
+                    }
+                    i += 2 + end + 2;
+                    continue;
+                } else {
+                    break;
+                }
+            }
+            i += raw_line[i..]
+                .chars()
+                .next()
+                .map(char::len_utf8)
+                .unwrap_or(1);
         }
     }
 
     links
+}
+
+fn skip_inline_code_end(line: &str, start: usize) -> usize {
+    let bytes = line.as_bytes();
+    let mut ticks = 0usize;
+    while start + ticks < bytes.len() && bytes[start + ticks] == b'`' {
+        ticks += 1;
+    }
+    let closer = "`".repeat(ticks);
+    if let Some(rel_end) = line[start + ticks..].find(&closer) {
+        start + ticks + rel_end + ticks
+    } else {
+        start + ticks
+    }
 }
 
 /// Maximum recursive depth for note transclusion (`![[note]]`).
@@ -507,19 +534,9 @@ fn rewrite_line_outside_code(
 
     while i < bytes.len() {
         if bytes[i] == b'`' {
-            let mut ticks = 0usize;
-            while i + ticks < bytes.len() && bytes[i + ticks] == b'`' {
-                ticks += 1;
-            }
-            let closer = "`".repeat(ticks);
-            if let Some(rel_end) = line[i + ticks..].find(&closer) {
-                let end = i + ticks + rel_end + ticks;
-                out.push_str(&line[i..end]);
-                i = end;
-                continue;
-            }
-            out.push_str(&line[i..i + ticks]);
-            i += ticks;
+            let end = skip_inline_code_end(line, i);
+            out.push_str(&line[i..end]);
+            i = end;
             continue;
         }
 
@@ -908,5 +925,14 @@ mod tests {
             check_transclusion_guard("notes/b.md", &visited, MAX_TRANSCLUSION_DEPTH),
             TransclusionGuard::MaxDepth
         );
+    }
+
+    #[test]
+    fn extract_wikilinks_skips_inline_code_spans() {
+        let md =
+            "Real [[Alpha]] and inline `[[CodeIgnored]]` and ``[[AlsoIgnored]]`` and [[Beta|B]].";
+        let links = extract_wikilinks(md);
+        let targets: Vec<_> = links.iter().map(|l| l.target.as_str()).collect();
+        assert_eq!(targets, vec!["Alpha", "Beta"]);
     }
 }

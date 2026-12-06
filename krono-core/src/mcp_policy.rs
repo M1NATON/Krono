@@ -291,7 +291,21 @@ pub fn append_to_markdown(existing: &str, addition: &str, heading: Option<&str>)
         base.lines().map(str::to_string).collect()
     };
 
+    let mut active_fence: Option<char> = None;
     let matched = lines.iter().enumerate().find_map(|(idx, line)| {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+            let ch = trimmed.chars().next()?;
+            if active_fence == Some(ch) {
+                active_fence = None;
+            } else if active_fence.is_none() {
+                active_fence = Some(ch);
+            }
+            return None;
+        }
+        if active_fence.is_some() {
+            return None;
+        }
         let (lvl, title) = parse_atx_heading(line)?;
         if title.eq_ignore_ascii_case(&req_title)
             || title.to_lowercase() == req_title.to_lowercase()
@@ -304,7 +318,22 @@ pub fn append_to_markdown(existing: &str, addition: &str, heading: Option<&str>)
 
     if let Some((start_idx, section_lvl)) = matched {
         let mut insert_idx = lines.len();
+        let mut inner_fence: Option<char> = None;
         for (idx, line) in lines.iter().enumerate().skip(start_idx + 1) {
+            let trimmed = line.trim_start();
+            if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+                if let Some(ch) = trimmed.chars().next() {
+                    if inner_fence == Some(ch) {
+                        inner_fence = None;
+                    } else if inner_fence.is_none() {
+                        inner_fence = Some(ch);
+                    }
+                }
+                continue;
+            }
+            if inner_fence.is_some() {
+                continue;
+            }
             if let Some((lvl, _)) = parse_atx_heading(line) {
                 if lvl <= section_lvl {
                     insert_idx = idx;
@@ -476,6 +505,16 @@ mod tests {
 
         let created = append_to_markdown("# Note\n", "Новая запись", Some("Лог"));
         assert_eq!(created, "# Note\n\n## Лог\nНовая запись\n");
+    }
+
+    #[test]
+    fn append_ignores_headings_inside_fenced_code_blocks() {
+        let doc = "# Note\n\n```markdown\n## Лог\nпример\n```\n";
+        let updated = append_to_markdown(doc, "Реальная запись", Some("Лог"));
+        assert_eq!(
+            updated,
+            "# Note\n\n```markdown\n## Лог\nпример\n```\n\n## Лог\nРеальная запись\n"
+        );
     }
 
     #[test]

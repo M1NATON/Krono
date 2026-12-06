@@ -114,6 +114,7 @@ where
                     id,
                 }));
             }
+            Event::Html(raw) | Event::InlineHtml(raw) => events.push(Event::Text(raw)),
             other => events.push(other),
         }
     }
@@ -226,10 +227,11 @@ pub fn parse_markdown_to_export_blocks(body_md: &str) -> Vec<ExportBlock> {
     let mut table_headers: Vec<String> = Vec::new();
     let mut table_rows: Vec<Vec<String>> = Vec::new();
     let mut current_row: Vec<String> = Vec::new();
-    let mut in_cell = false;
 
     let mut text_buf = String::new();
     let mut img_path: Option<String> = None;
+    let mut img_depth: usize = 0;
+    let mut img_alt_buf = String::new();
 
     for ev in parser {
         match ev {
@@ -364,34 +366,39 @@ pub fn parse_markdown_to_export_blocks(body_md: &str) -> Vec<ExportBlock> {
                 }
             }
             Event::Start(Tag::TableCell) => {
-                in_cell = true;
                 text_buf.clear();
             }
             Event::End(TagEnd::TableCell) => {
-                in_cell = false;
                 current_row.push(text_buf.trim().to_string());
                 text_buf.clear();
             }
             Event::Start(Tag::Image { dest_url, .. }) => {
-                img_path = Some(dest_url.to_string());
-                if !in_paragraph && !in_item && !in_cell {
-                    text_buf.clear();
+                if img_depth == 0 {
+                    img_path = Some(dest_url.to_string());
+                    img_alt_buf.clear();
                 }
+                img_depth += 1;
             }
             Event::End(TagEnd::Image) => {
-                if let Some(path) = img_path.take() {
-                    blocks.push(ExportBlock::Image {
-                        path,
-                        alt: text_buf.trim().to_string(),
-                    });
-                    text_buf.clear();
+                img_depth = img_depth.saturating_sub(1);
+                if img_depth == 0 {
+                    if let Some(path) = img_path.take() {
+                        blocks.push(ExportBlock::Image {
+                            path,
+                            alt: std::mem::take(&mut img_alt_buf).trim().to_string(),
+                        });
+                    }
                 }
             }
             Event::Rule => {
                 blocks.push(ExportBlock::Rule);
             }
             Event::Text(t) | Event::Code(t) => {
-                text_buf.push_str(&t);
+                if img_depth > 0 {
+                    img_alt_buf.push_str(&t);
+                } else {
+                    text_buf.push_str(&t);
+                }
             }
             Event::SoftBreak | Event::HardBreak => {
                 if in_code.is_some() {
@@ -547,5 +554,28 @@ mod tests {
             }
         ));
         assert!(matches!(blocks[3], ExportBlock::Table { .. }));
+    }
+
+    #[test]
+    fn html_export_escapes_raw_html_blocks_and_inline_html() {
+        let md = "Text <script>alert(1)</script> and <img src=x onerror=alert(1)>";
+        let html = export_note_to_html("XSS", md, |_| None, |_| None);
+        assert!(!html.contains("<script>"), "{html}");
+        assert!(!html.contains("<img src=x"), "{html}");
+        assert!(html.contains("&lt;script&gt;"), "{html}");
+    }
+
+    #[test]
+    fn pdf_blocks_preserve_paragraph_text_around_inline_image() {
+        let md = "Текст до ![подпись](pic.png) и после";
+        let blocks = parse_markdown_to_export_blocks(md);
+        let has_image = blocks
+            .iter()
+            .any(|b| matches!(b, ExportBlock::Image { path, alt } if path == "pic.png" && alt == "подпись"));
+        let has_text = blocks
+            .iter()
+            .any(|b| matches!(b, ExportBlock::Paragraph(t) if t.contains("Текст до") && t.contains("и после")));
+        assert!(has_image, "{blocks:?}");
+        assert!(has_text, "{blocks:?}");
     }
 }

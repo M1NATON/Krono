@@ -255,49 +255,55 @@ pub(super) fn render_vocab(
     hairline_h(ui, p);
     ui.add_space(8.0);
 
-    let q = state.vocab_query.trim().to_lowercase();
-    let mut filtered_indices: Vec<usize> = state
-        .doc
-        .entries
-        .iter()
-        .enumerate()
-        .filter(|(_, e)| match state.vocab_filter {
-            VocabFilter::All => true,
-            VocabFilter::Due => is_entry_due(e, today),
-            VocabFilter::New => e.status == WordStatus::New,
-            VocabFilter::Learning => e.status == WordStatus::Learning,
-            VocabFilter::Known => e.status == WordStatus::Known,
-            VocabFilter::Phrases => e.tag.eq_ignore_ascii_case("phrase") || e.en.contains(' '),
-        })
-        .filter(|(_, e)| {
-            q.is_empty()
-                || e.en.to_lowercase().contains(&q)
-                || e.ru.to_lowercase().contains(&q)
-                || e.tag.to_lowercase().contains(&q)
-        })
-        .map(|(i, _)| i)
-        .collect();
+    let cache_key = vocab_filter_cache_key(state, today);
+    if state.vocab_cache_key != cache_key {
+        let q = state.vocab_query.trim().to_lowercase();
+        let mut indices: Vec<usize> = state
+            .doc
+            .entries
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| match state.vocab_filter {
+                VocabFilter::All => true,
+                VocabFilter::Due => is_entry_due(e, today),
+                VocabFilter::New => e.status == WordStatus::New,
+                VocabFilter::Learning => e.status == WordStatus::Learning,
+                VocabFilter::Known => e.status == WordStatus::Known,
+                VocabFilter::Phrases => e.tag.eq_ignore_ascii_case("phrase") || e.en.contains(' '),
+            })
+            .filter(|(_, e)| {
+                q.is_empty()
+                    || e.en.to_lowercase().contains(&q)
+                    || e.ru.to_lowercase().contains(&q)
+                    || e.tag.to_lowercase().contains(&q)
+            })
+            .map(|(i, _)| i)
+            .collect();
 
-    match state.vocab_sort {
-        VocabSort::DueFirst => filtered_indices.sort_by_key(|&i| {
-            let e = &state.doc.entries[i];
-            let due_rank = i32::from(!is_entry_due(e, today));
-            (due_rank, e.next_review_epoch_day, i)
-        }),
-        VocabSort::Newest => filtered_indices.reverse(),
-        VocabSort::Alpha => filtered_indices.sort_by(|&a, &b| {
-            state.doc.entries[a]
-                .en
-                .to_lowercase()
-                .cmp(&state.doc.entries[b].en.to_lowercase())
-        }),
-        VocabSort::Hardest => filtered_indices.sort_by(|&a, &b| {
-            state.doc.entries[a]
-                .ease
-                .total_cmp(&state.doc.entries[b].ease)
-                .then_with(|| a.cmp(&b))
-        }),
+        match state.vocab_sort {
+            VocabSort::DueFirst => indices.sort_by_key(|&i| {
+                let e = &state.doc.entries[i];
+                let due_rank = i32::from(!is_entry_due(e, today));
+                (due_rank, e.next_review_epoch_day, i)
+            }),
+            VocabSort::Newest => indices.reverse(),
+            VocabSort::Alpha => indices.sort_by(|&a, &b| {
+                state.doc.entries[a]
+                    .en
+                    .to_lowercase()
+                    .cmp(&state.doc.entries[b].en.to_lowercase())
+            }),
+            VocabSort::Hardest => indices.sort_by(|&a, &b| {
+                state.doc.entries[a]
+                    .ease
+                    .total_cmp(&state.doc.entries[b].ease)
+                    .then_with(|| a.cmp(&b))
+            }),
+        }
+        state.vocab_filtered_indices = indices;
+        state.vocab_cache_key = cache_key;
     }
+    let filtered_indices = state.vocab_filtered_indices.clone();
 
     if filtered_indices.is_empty() {
         ui.add_space(32.0);
@@ -354,6 +360,7 @@ pub(super) fn render_vocab(
 
     if state.editing_id.is_none() {
         egui::ScrollArea::vertical()
+            .id_salt("eng_vocab_scroll")
             .auto_shrink([false, false])
             .show_rows(ui, 64.0, filtered_indices.len(), |ui, row_range| {
                 ui.spacing_mut().item_spacing.y = 6.0;
@@ -364,12 +371,33 @@ pub(super) fn render_vocab(
             });
     } else {
         egui::ScrollArea::vertical()
+            .id_salt("eng_vocab_scroll")
             .auto_shrink([false, false])
-            .show(ui, |ui| {
+            .show_viewport(ui, |ui, viewport| {
                 ui.spacing_mut().item_spacing.y = 6.0;
+                let vis_top = (viewport.min.y - 120.0).max(0.0);
+                let vis_bot = viewport.max.y + 120.0;
+                let mut cur_y = 0.0_f32;
+                let mut skipped_h = 0.0_f32;
                 for &idx in &filtered_indices {
+                    let is_editing =
+                        state.editing_id.as_deref() == Some(state.doc.entries[idx].id.as_str());
+                    let est_h = if is_editing { 220.0 } else { 70.0 };
+                    if !is_editing && (cur_y + est_h < vis_top || cur_y > vis_bot) {
+                        skipped_h += est_h;
+                        cur_y += est_h;
+                        continue;
+                    }
+                    if skipped_h > 0.0 {
+                        ui.add_space(skipped_h);
+                        skipped_h = 0.0;
+                    }
                     let entry = state.doc.entries[idx].clone();
                     render_vocab_row(ui, p, lang, today, state, &entry, actions);
+                    cur_y += est_h;
+                }
+                if skipped_h > 0.0 {
+                    ui.add_space(skipped_h);
                 }
             });
     }
@@ -589,4 +617,29 @@ fn render_vocab_row(
         state.edit_example_ru = entry.example_ru.clone();
         state.edit_tag = entry.tag.clone();
     }
+}
+
+fn vocab_filter_cache_key(state: &EnglishHubState, today: i64) -> u64 {
+    let mut h: u64 = 14695981039346656037;
+    let mut mix = |bytes: &[u8]| {
+        for &b in bytes {
+            h ^= b as u64;
+            h = h.wrapping_mul(1099511628211);
+        }
+    };
+    mix(&today.to_le_bytes());
+    mix(&(state.vocab_filter as u8).to_le_bytes());
+    mix(&(state.vocab_sort as u8).to_le_bytes());
+    mix(state.vocab_query.trim().as_bytes());
+    mix(&state.doc.entries.len().to_le_bytes());
+    for e in &state.doc.entries {
+        mix(e.id.as_bytes());
+        mix(e.en.as_bytes());
+        mix(e.ru.as_bytes());
+        mix(e.tag.as_bytes());
+        mix(&[e.status as u8]);
+        mix(&e.next_review_epoch_day.to_le_bytes());
+        mix(&e.ease.to_bits().to_le_bytes());
+    }
+    h
 }

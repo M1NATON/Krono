@@ -205,87 +205,111 @@ pub fn render_custom_gallery(
     }
     let kb_selected_id = state.kb_selected_record_id.clone();
 
-    egui::ScrollArea::vertical()
+    let total_rows = records.len().div_ceil(cols);
+    let card_h = poster_h + 118.0;
+    let row_h = card_h + gap;
+
+    let mut sa = egui::ScrollArea::vertical()
         .id_salt("c_gallery_scroll")
-        .auto_shrink([false, false])
-        .show(ui, |ui| {
-            for row in records.chunks(cols) {
-                ui.horizontal_top(|ui| {
-                    ui.spacing_mut().item_spacing.x = gap;
-                    for rec in row {
-                        let media_type = rec
-                            .values
-                            .get("media_type")
-                            .map(FieldValue::as_text)
-                            .unwrap_or_default();
-                        let meta = GalleryCardMeta {
-                            poster: poster_col
-                                .as_deref()
-                                .and_then(|c| rec.values.get(c))
-                                .map(|v| v.as_text())
-                                .unwrap_or_default(),
-                            rating: rating_col
-                                .as_deref()
-                                .and_then(|c| rec.values.get(c))
-                                .and_then(|v| v.as_number()),
-                            year: year_col
-                                .as_deref()
-                                .and_then(|c| rec.values.get(c))
-                                .map(|v| v.as_text())
-                                .unwrap_or_default(),
-                            progress: if media_type == "movie" {
-                                String::new()
-                            } else {
-                                progress_col
+        .auto_shrink([false, false]);
+    if kb_moved {
+        if let Some(sel_idx) = kb_selected_id
+            .as_deref()
+            .and_then(|id| records.iter().position(|r| r.id == id))
+        {
+            let target_row = sel_idx / cols;
+            sa = sa.vertical_scroll_offset((target_row as f32 * row_h - 80.0).max(0.0));
+        }
+    }
+
+    sa.show_rows(ui, row_h, total_rows, |ui, row_range| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        for row_idx in row_range {
+            let start = row_idx * cols;
+            let end = (start + cols).min(records.len());
+            let row = &records[start..end];
+            ui.allocate_ui_with_layout(
+                vec2(ui.available_width(), row_h),
+                egui::Layout::top_down(egui::Align::LEFT),
+                |ui| {
+                    ui.horizontal_top(|ui| {
+                        ui.spacing_mut().item_spacing.x = gap;
+                        for rec in row {
+                            let media_type = rec
+                                .values
+                                .get("media_type")
+                                .map(FieldValue::as_text)
+                                .unwrap_or_default();
+                            let meta = GalleryCardMeta {
+                                poster: poster_col
                                     .as_deref()
                                     .and_then(|c| rec.values.get(c))
                                     .map(|v| v.as_text())
-                                    .unwrap_or_default()
-                            },
-                            review: review_col
-                                .as_deref()
-                                .and_then(|c| rec.values.get(c))
-                                .map(|v| v.as_text())
-                                .filter(|t| !t.trim().is_empty())
-                                .unwrap_or_else(|| rec.description.clone()),
-                            status_opt: status_col
-                                .as_deref()
-                                .and_then(|cid| resolve_select_label(&state.doc, rec, cid)),
-                            note_path: note_col
-                                .as_deref()
-                                .and_then(|cid| rec.values.get(cid))
-                                .map(|v| strip_link_target(&v.as_text()).to_string())
-                                .filter(|s| !s.trim().is_empty()),
-                        };
-                        let ctx_cfg = GalleryCardCtxConfig {
-                            status_col: status_col.as_deref(),
-                            status_options: &status_options,
-                            rating_col: rating_col.as_deref(),
-                        };
-                        let is_kb_sel = kb_selected_id.as_deref() == Some(rec.id.as_str());
-                        if render_gallery_card(
-                            ctx,
-                            ui,
-                            p,
-                            lang,
-                            card_w,
-                            poster_h,
-                            rec,
-                            &meta,
-                            &ctx_cfg,
-                            cover_cache,
-                            is_kb_sel,
-                            kb_moved && is_kb_sel,
-                            actions,
-                            &mut ctx_action,
-                        ) {
-                            open_record_id = Some(rec.id.clone());
+                                    .unwrap_or_default(),
+                                rating: rating_col
+                                    .as_deref()
+                                    .and_then(|c| rec.values.get(c))
+                                    .and_then(|v| v.as_number()),
+                                year: year_col
+                                    .as_deref()
+                                    .and_then(|c| rec.values.get(c))
+                                    .map(|v| v.as_text())
+                                    .unwrap_or_default(),
+                                progress: if media_type == "movie" {
+                                    String::new()
+                                } else {
+                                    progress_col
+                                        .as_deref()
+                                        .and_then(|c| rec.values.get(c))
+                                        .map(|v| v.as_text())
+                                        .unwrap_or_default()
+                                },
+                                review: review_col
+                                    .as_deref()
+                                    .and_then(|c| rec.values.get(c))
+                                    .map(|v| v.as_text())
+                                    .filter(|t| !t.trim().is_empty())
+                                    .unwrap_or_else(|| rec.description.clone()),
+                                status_opt: status_col
+                                    .as_deref()
+                                    .and_then(|cid| resolve_select_label(&state.doc, rec, cid)),
+                                note_path: note_col
+                                    .as_deref()
+                                    .and_then(|cid| rec.values.get(cid))
+                                    .map(|v| strip_link_target(&v.as_text()).to_string())
+                                    .filter(|s| !s.trim().is_empty()),
+                            };
+                            let ctx_cfg = GalleryCardCtxConfig {
+                                status_col: status_col.as_deref(),
+                                status_options: &status_options,
+                                rating_col: rating_col.as_deref(),
+                            };
+                            let is_kb_sel = kb_selected_id.as_deref() == Some(rec.id.as_str());
+                            if render_gallery_card(
+                                ctx,
+                                ui,
+                                p,
+                                lang,
+                                card_w,
+                                poster_h,
+                                rec,
+                                &meta,
+                                &ctx_cfg,
+                                cover_cache,
+                                is_kb_sel,
+                                kb_moved && is_kb_sel,
+                                actions,
+                                &mut ctx_action,
+                            ) {
+                                open_record_id = Some(rec.id.clone());
+                            }
                         }
-                    }
-                });
-                ui.add_space(gap);
-            }
-        });
+                    });
+                    ui.add_space(gap);
+                },
+            );
+        }
+    });
 
     if let Some(id) = open_record_id {
         state.editing_record_id = Some(id);

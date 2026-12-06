@@ -189,7 +189,7 @@ impl KronoApp {
             if fires(ShortcutAction::ToggleSplitView) {
                 actions.push(ShellAction::ToggleSplitRight.into());
             }
-            if self.view_mode == ViewMode::Editor && self.selected_path.is_some() {
+            if self.view_mode == ViewMode::Editor && self.note.selected_path.is_some() {
                 if fires(ShortcutAction::ModeEdit) {
                     actions.push(ShellAction::SetEditorMode(crate::ui::EditorMode::Edit).into());
                 } else if fires(ShortcutAction::ModeSplit) {
@@ -414,7 +414,7 @@ impl KronoApp {
                 crate::ui::FocusZone::Editor => {
                     self.kb_nav.focus_zone = crate::ui::FocusZone::Editor;
                     if self.view_mode == ViewMode::Editor {
-                        self.focus_body_next = true;
+                        self.note.focus_body_next = true;
                     }
                 }
                 crate::ui::FocusZone::Inspector => {
@@ -462,9 +462,9 @@ impl KronoApp {
             && self.rename_target.is_none()
             && self.delete_target.is_none()
             && !title_focused
-            && !self.adding_tag
+            && !self.note.adding_tag
             && (canvas_paste_ready
-                || (self.view_mode == ViewMode::Editor && self.selected_path.is_some()))
+                || (self.view_mode == ViewMode::Editor && self.note.selected_path.is_some()))
         {
             self.try_paste_image_from_clipboard(ctx, false);
         }

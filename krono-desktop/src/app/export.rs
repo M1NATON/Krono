@@ -115,15 +115,15 @@ impl KronoApp {
     }
 
     pub(crate) fn export_current_note_html(&mut self, ctx: &egui::Context) {
-        if self.selected_path.is_none() || self.is_current_note_locked() {
+        if self.note.selected_path.is_none() || self.is_current_note_locked() {
             return;
         }
         let lang = self.config.language;
-        let title = self.current_doc.frontmatter.title.clone();
-        let body = self.current_doc.body.clone();
+        let title = self.note.current_doc.frontmatter.title.clone();
+        let body = self.note.current_doc.body.clone();
         let slug = slugify_title(&title);
         let vault_dir = self.config.vault_dir.clone();
-        let cur_rel = self.selected_path.clone();
+        let cur_rel = self.note.selected_path.clone();
         let note_pairs = self.note_pairs_for_export();
 
         self.spawn_export_job(ctx, move || {
@@ -147,15 +147,15 @@ impl KronoApp {
     }
 
     pub(crate) fn export_current_note_pdf(&mut self, ctx: &egui::Context) {
-        if self.selected_path.is_none() || self.is_current_note_locked() {
+        if self.note.selected_path.is_none() || self.is_current_note_locked() {
             return;
         }
         let lang = self.config.language;
-        let title = self.current_doc.frontmatter.title.clone();
-        let body = self.current_doc.body.clone();
+        let title = self.note.current_doc.frontmatter.title.clone();
+        let body = self.note.current_doc.body.clone();
         let slug = slugify_title(&title);
         let vault_dir = self.config.vault_dir.clone();
-        let cur_rel = self.selected_path.clone();
+        let cur_rel = self.note.selected_path.clone();
         let note_pairs = self.note_pairs_for_export();
 
         self.spawn_export_job(ctx, move || {
@@ -187,8 +187,8 @@ impl KronoApp {
         if is_encrypted_note(rel_path) {
             return None;
         }
-        if self.selected_path.as_deref() == Some(rel_path) && !self.is_current_note_locked() {
-            return Some(self.current_doc.clone());
+        if self.note.selected_path.as_deref() == Some(rel_path) && !self.is_current_note_locked() {
+            return Some(self.note.current_doc.clone());
         }
         read_note(&self.config.vault_dir, rel_path)
             .ok()

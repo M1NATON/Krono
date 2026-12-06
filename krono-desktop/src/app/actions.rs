@@ -18,7 +18,7 @@ impl KronoApp {
         if self.view_mode != ViewMode::Editor {
             return;
         }
-        let Some(path) = self.selected_path.clone() else {
+        let Some(path) = self.note.selected_path.clone() else {
             return;
         };
         let ed_id = crate::ui::editor_view::editor_pane_id("");
@@ -43,7 +43,7 @@ impl KronoApp {
             return;
         };
         if self.view_mode != ViewMode::Editor
-            || self.selected_path.as_deref() != Some(restore.path.as_str())
+            || self.note.selected_path.as_deref() != Some(restore.path.as_str())
         {
             return;
         }
@@ -130,7 +130,7 @@ impl KronoApp {
             ShellAction::ReturnToNotesTab => {
                 self.save_current_note();
                 let was_empty = self.view_mode == ViewMode::Editor
-                    && self.selected_path.is_none()
+                    && self.note.selected_path.is_none()
                     && self.split.right.is_none();
                 self.enter_empty_state();
                 if !was_empty {
@@ -248,17 +248,17 @@ impl KronoApp {
                 self.push_toast(msg, ToastKind::Info);
             }
             ShellAction::MarkDirty => {
-                self.dirty = true;
-                self.last_edit_at = Some(Instant::now());
+                self.note.dirty = true;
+                self.note.last_edit_at = Some(Instant::now());
                 // Both derivations scan the whole note, so on every keystroke they are only
                 // worth running when the markers they look for can actually have changed.
-                if self.current_doc.body.contains('#') {
-                    self.cached_headings = extract_headings(&self.current_doc.body);
-                } else if !self.cached_headings.is_empty() {
-                    self.cached_headings.clear();
+                if self.note.current_doc.body.contains('#') {
+                    self.note.cached_headings = extract_headings(&self.note.current_doc.body);
+                } else if !self.note.cached_headings.is_empty() {
+                    self.note.cached_headings.clear();
                 }
-                if self.current_doc.body.contains("![[") {
-                    let refs = extract_embedded_boards(&self.current_doc.body);
+                if self.note.current_doc.body.contains("![[") {
+                    let refs = extract_embedded_boards(&self.note.current_doc.body);
                     if refs.len() != self.vault.embedded_boards.len() {
                         self.refresh_embedded_boards();
                     }
@@ -281,8 +281,8 @@ impl KronoApp {
                 let _ = self.config.save();
             }
             ShellAction::CopyText(text) => {
-                self.copied_code_hash = Some(hash_str(&text));
-                self.copied_code_at = Some(Instant::now());
+                self.note.copied_code_hash = Some(hash_str(&text));
+                self.note.copied_code_at = Some(Instant::now());
                 ctx.copy_text(text);
             }
             ShellAction::ConfigChanged => {
@@ -370,7 +370,7 @@ impl KronoApp {
             ShellAction::ToggleZenMode => {
                 self.zen_mode = !self.zen_mode;
                 if self.zen_mode {
-                    if self.selected_path.is_none() {
+                    if self.note.selected_path.is_none() {
                         if let Some(first) = self.vault.notes.first().map(|n| n.path.clone()) {
                             self.open_note(&first);
                         }

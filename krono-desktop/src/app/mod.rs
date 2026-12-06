@@ -4,7 +4,7 @@ use crate::notifications::TaskNotificationTracker;
 #[cfg(debug_assertions)]
 use crate::shot_runner::ShotRunner;
 use crate::storage::cover_cache::CoverCache;
-use crate::storage::index::{BacklinkHit, SearchHit, VaultIndex};
+use crate::storage::index::{SearchHit, VaultIndex};
 use crate::storage::vault::{
     ensure_starter_vault, list_vault_folders, migrate_diary_hierarchy, AssetAuditEntry,
 };
@@ -21,9 +21,8 @@ use crate::ui::canvas_view::CanvasEditorState;
 use crate::ui::collection_view::CollectionEditorState;
 use crate::ui::components::{render_toasts, Toast, ToastKind};
 use crate::ui::dialogs::{render_first_run_screen, CreateModalState, FirstRunAction};
-use crate::ui::graph_view::{GraphState, LocalGraphData};
+use crate::ui::graph_view::GraphState;
 use crate::ui::image_cache::ImageTextureCache;
-use crate::ui::inspector::OutgoingLinkInfo;
 use crate::ui::motion::ease_in_out_cubic;
 use crate::ui::scratchpad::ScratchpadState;
 use crate::ui::storyboard::state::StoryboardEditorState;
@@ -44,8 +43,7 @@ use crate::ui::ViewMode;
 use chrono::Datelike;
 use eframe::egui;
 use krono_core::daily::{parse_daily_note_path, SimpleDate};
-use krono_core::markdown::Heading;
-use krono_core::note::{NoteDocument, NoteStatus};
+use krono_core::note::NoteStatus;
 use krono_core::path::VaultFileKind;
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -208,12 +206,7 @@ pub struct KronoApp {
     sync_worker: SyncWorker,
 
     pub(crate) vault: VaultCaches,
-
-    pub(crate) selected_path: Option<String>,
-    pub(crate) current_doc: NoteDocument,
-    current_modified: i64,
-    pub(crate) dirty: bool,
-    last_edit_at: Option<Instant>,
+    pub(crate) note: ActiveNoteState,
 
     pub(crate) active_collection: CollectionEditorState,
     pub(crate) active_canvas: CanvasEditorState,
@@ -233,13 +226,7 @@ pub struct KronoApp {
     saw_text_paste_at: Option<Instant>,
     saw_press_paste_at: Option<Instant>,
 
-    // Cached inspector/preview/graph derivations (never recomputed per-frame unnecessarily)
-    cached_headings: Vec<Heading>,
-    cached_backlinks: Vec<BacklinkHit>,
-    cached_outgoing: Vec<OutgoingLinkInfo>,
     pub(crate) graph_state: GraphState,
-    pub(crate) local_graph_data: LocalGraphData,
-    pub(crate) local_graph_depth: usize,
 
     pub(crate) view_mode: ViewMode,
     previous_view_mode: ViewMode,
@@ -259,8 +246,6 @@ pub struct KronoApp {
     pub(crate) pages_sort: PagesSortOrder,
     pub(crate) pages_filter_open: bool,
     pub(crate) sidebar_tree_tab: crate::ui::SidebarTreeTab,
-    new_tag_input: String,
-    adding_tag: bool,
     table_ui: TableFilterUiState,
     board_ui: BoardQuickAddState,
     pub(crate) tasks_view_state: TasksViewState,
@@ -289,13 +274,6 @@ pub struct KronoApp {
     // Stage 3: Calendar, Markdown Assist & Sync status
     pub(crate) calendar_year: i32,
     pub(crate) calendar_month: u32,
-    pub(crate) external_conflict_open_note: bool,
-    focus_title_next: bool,
-    focus_body_next: bool,
-    /// Reset the caret to char 0 and focus the body on the next editor frame.
-    start_at_top_next: bool,
-    copied_code_hash: Option<u64>,
-    copied_code_at: Option<Instant>,
 
     // Responsive layout & mobile navigation state
     pub(crate) responsive: ResponsiveDrawerState,
@@ -462,11 +440,7 @@ impl KronoApp {
             watcher,
             sync_worker,
             vault: VaultCaches::default(),
-            selected_path: None,
-            current_doc: NoteDocument::parse("", ""),
-            current_modified: 0,
-            dirty: false,
-            last_edit_at: None,
+            note: ActiveNoteState::default(),
             active_collection: CollectionEditorState::default(),
             active_canvas: CanvasEditorState::default(),
             active_storyboard: StoryboardEditorState::default(),
@@ -484,12 +458,7 @@ impl KronoApp {
             insert_key_pressed_unmodified: false,
             saw_text_paste_at: None,
             saw_press_paste_at: None,
-            cached_headings: Vec::new(),
-            cached_backlinks: Vec::new(),
-            cached_outgoing: Vec::new(),
             graph_state: GraphState::default(),
-            local_graph_data: LocalGraphData::default(),
-            local_graph_depth: 1,
             view_mode: ViewMode::Editor,
             previous_view_mode: ViewMode::Editor,
             view_anim_at: None,
@@ -504,8 +473,6 @@ impl KronoApp {
             pages_sort: vault_ui_state.sidebar.pages_sort,
             pages_filter_open: false,
             sidebar_tree_tab: vault_ui_state.sidebar.tree_tab,
-            new_tag_input: String::new(),
-            adding_tag: false,
             table_ui: TableFilterUiState {
                 filter_query: vault_ui_state.table.filter_query.clone(),
                 status_filter: restored_table_status,
@@ -554,12 +521,6 @@ impl KronoApp {
             fps_last_cpu_ms: 0.0,
             calendar_year: today.year,
             calendar_month: today.month,
-            external_conflict_open_note: false,
-            focus_title_next: false,
-            focus_body_next: false,
-            start_at_top_next: false,
-            copied_code_hash: None,
-            copied_code_at: None,
             responsive: ResponsiveDrawerState::default(),
             nav: NavHistoryState::default(),
             vault_map: VaultMapState::default(),
@@ -758,11 +719,11 @@ impl KronoApp {
     }
 
     pub(super) fn should_auto_save_note(&self) -> bool {
-        self.dirty && !self.external_conflict_open_note && self.config.auto_save_enabled
+        self.note.dirty && !self.note.external_conflict && self.config.auto_save_enabled
     }
 
     pub(super) fn flush_unsaved_documents(&mut self) {
-        if self.dirty {
+        if self.note.dirty {
             self.save_current_note();
         }
         if self.active_collection.dirty {
@@ -811,7 +772,8 @@ impl eframe::App for KronoApp {
 
         let ctx = &ui.ctx().clone();
         self.poll_background_events(ctx);
-        self.history.reset_for_path(self.selected_path.as_deref());
+        self.history
+            .reset_for_path(self.note.selected_path.as_deref());
         self.poll_history_channels(ctx);
         self.tick_vault_autolock(ctx);
         self.poll_tray_commands(ctx);
@@ -897,7 +859,7 @@ impl eframe::App for KronoApp {
         // Debounced auto-save (~1.4s after last keystroke)
         self.tick_task_notifications();
         if self.should_auto_save_note() {
-            if let Some(t) = self.last_edit_at {
+            if let Some(t) = self.note.last_edit_at {
                 if t.elapsed() >= Duration::from_millis(1400) {
                     self.save_current_note();
                 } else {
@@ -965,7 +927,7 @@ impl eframe::App for KronoApp {
 
         if !running_shots
             && self.config.auto_sync_interval_mins > 0
-            && !self.dirty
+            && !self.note.dirty
             && !self.active_collection.dirty
             && !self.active_canvas.dirty
             && !self.active_storyboard.dirty
@@ -988,7 +950,7 @@ impl eframe::App for KronoApp {
         }
         if !running_shots
             && self.config.auto_sync_after_save
-            && !self.dirty
+            && !self.note.dirty
             && !self.active_collection.dirty
             && !self.active_canvas.dirty
             && !self.active_storyboard.dirty
@@ -1010,10 +972,10 @@ impl eframe::App for KronoApp {
             }
         }
 
-        if let Some(at) = self.copied_code_at {
+        if let Some(at) = self.note.copied_code_at {
             if at.elapsed() >= Duration::from_secs(2) {
-                self.copied_code_hash = None;
-                self.copied_code_at = None;
+                self.note.copied_code_hash = None;
+                self.note.copied_code_at = None;
             }
         }
 
@@ -1169,11 +1131,7 @@ mod tests {
                 watcher,
                 sync_worker: SyncWorker::new(),
                 vault: VaultCaches::default(),
-                selected_path: None,
-                current_doc: NoteDocument::parse("", ""),
-                current_modified: 0,
-                dirty: false,
-                last_edit_at: None,
+                note: ActiveNoteState::default(),
                 active_collection: CollectionEditorState::default(),
                 active_canvas: CanvasEditorState::default(),
                 active_storyboard: StoryboardEditorState::default(),
@@ -1191,12 +1149,7 @@ mod tests {
                 insert_key_pressed_unmodified: false,
                 saw_text_paste_at: None,
                 saw_press_paste_at: None,
-                cached_headings: Vec::new(),
-                cached_backlinks: Vec::new(),
-                cached_outgoing: Vec::new(),
                 graph_state: GraphState::default(),
-                local_graph_data: LocalGraphData::default(),
-                local_graph_depth: 1,
                 view_mode: ViewMode::Editor,
                 previous_view_mode: ViewMode::Editor,
                 view_anim_at: None,
@@ -1213,8 +1166,6 @@ mod tests {
                 pages_sort: PagesSortOrder::ModifiedDesc,
                 pages_filter_open: false,
                 sidebar_tree_tab: crate::ui::SidebarTreeTab::Files,
-                new_tag_input: String::new(),
-                adding_tag: false,
                 table_ui: TableFilterUiState::default(),
                 board_ui: BoardQuickAddState::default(),
                 tasks_view_state: TasksViewState::default(),
@@ -1253,12 +1204,6 @@ mod tests {
                 fps_last_cpu_ms: 0.0,
                 calendar_year: today.year,
                 calendar_month: today.month,
-                external_conflict_open_note: false,
-                focus_title_next: false,
-                focus_body_next: false,
-                start_at_top_next: false,
-                copied_code_hash: None,
-                copied_code_at: None,
                 responsive: ResponsiveDrawerState::default(),
                 nav: NavHistoryState::default(),
                 vault_map: VaultMapState::default(),
@@ -1291,9 +1236,9 @@ mod tests {
     fn external_conflict_blocks_note_autosave() {
         let dir = test_vault_dir("c07");
         let mut app = super::KronoApp::new_for_test(dir.clone());
-        app.dirty = true;
+        app.note.dirty = true;
         app.config.auto_save_enabled = true;
-        app.external_conflict_open_note = true;
+        app.note.external_conflict = true;
         assert!(!app.should_auto_save_note());
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1307,11 +1252,11 @@ mod tests {
         app.save_encrypted_note_doc("secret.md.enc", &doc, pw)
             .unwrap();
         app.vault_crypto.master_password = Some(zeroize::Zeroizing::new(pw.to_string()));
-        app.selected_path = Some("secret.md.enc".to_string());
-        app.current_doc =
+        app.note.selected_path = Some("secret.md.enc".to_string());
+        app.note.current_doc =
             krono_core::note::NoteDocument::parse("TOP_SECRET_CONFLICT_BODY", "Secret");
-        app.dirty = true;
-        app.external_conflict_open_note = true;
+        app.note.dirty = true;
+        app.note.external_conflict = true;
 
         app.save_external_conflict_copy();
 
@@ -1343,8 +1288,8 @@ mod tests {
         let mut app = super::KronoApp::new_for_test(dir.clone());
 
         app.open_note("a.md");
-        app.current_doc.body = "SAVED_MAIN_A".to_string();
-        app.dirty = true;
+        app.note.current_doc.body = "SAVED_MAIN_A".to_string();
+        app.note.dirty = true;
         app.close_tab_and_update_view(&NavTarget::Note("a.md".into()));
         assert!(std::fs::read_to_string(dir.join("a.md"))
             .unwrap()
@@ -1378,8 +1323,8 @@ mod tests {
         let day_path = created.day_path;
         let mut app = super::KronoApp::new_for_test(dir.clone());
         app.open_note(&day_path);
-        app.current_doc.body.push_str("\nUNSAVED_USER_LINE\n");
-        app.dirty = true;
+        app.note.current_doc.body.push_str("\nUNSAVED_USER_LINE\n");
+        app.note.dirty = true;
         app.scratchpad.text = "SCRATCH_ENTRY".to_string();
 
         let ctx = eframe::egui::Context::default();
@@ -1388,8 +1333,8 @@ mod tests {
         let disk = std::fs::read_to_string(dir.join(&day_path)).unwrap();
         assert!(disk.contains("UNSAVED_USER_LINE"));
         assert!(disk.contains("SCRATCH_ENTRY"));
-        assert!(app.current_doc.body.contains("UNSAVED_USER_LINE"));
-        assert!(app.current_doc.body.contains("SCRATCH_ENTRY"));
+        assert!(app.note.current_doc.body.contains("UNSAVED_USER_LINE"));
+        assert!(app.note.current_doc.body.contains("SCRATCH_ENTRY"));
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1404,8 +1349,8 @@ mod tests {
         app.save_encrypted_note_doc("sec.md.enc", &sec, pw).unwrap();
 
         app.open_note("plain.md");
-        app.current_doc.body = "DIRTY_BEFORE_UNLOCK".to_string();
-        app.dirty = true;
+        app.note.current_doc.body = "DIRTY_BEFORE_UNLOCK".to_string();
+        app.note.dirty = true;
         app.vault_crypto.modal = Some(crate::app::vault_crypto::CryptoModalKind::Unlock {
             target_path: "sec.md.enc".to_string(),
         });
@@ -1416,8 +1361,8 @@ mod tests {
             .contains("DIRTY_BEFORE_UNLOCK"));
 
         app.open_note("plain.md");
-        app.current_doc.body = "DIRTY_BEFORE_CREATE_ENC".to_string();
-        app.dirty = true;
+        app.note.current_doc.body = "DIRTY_BEFORE_CREATE_ENC".to_string();
+        app.note.dirty = true;
         app.vault_crypto.modal = Some(crate::app::vault_crypto::CryptoModalKind::CreateEncrypted);
         app.vault_crypto.title_draft = "NewEnc".to_string();
         app.submit_crypto_modal();
@@ -1451,7 +1396,7 @@ mod tests {
 
         app.move_folder_to_folder("old", "dest");
 
-        assert_eq!(app.selected_path.as_deref(), Some("dest/old/note.md"));
+        assert_eq!(app.note.selected_path.as_deref(), Some("dest/old/note.md"));
         assert!(app
             .nav
             .recent_tabs

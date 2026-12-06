@@ -194,7 +194,7 @@ impl KronoApp {
     }
 
     pub(super) fn insert_markdown_into_current_note(&mut self, ctx: &egui::Context, snippet: &str) {
-        if self.selected_path.is_none() {
+        if self.note.selected_path.is_none() {
             return;
         }
         let editor_id = if self.editor_mode == EditorMode::Split {
@@ -202,7 +202,7 @@ impl KronoApp {
         } else {
             egui::Id::unique("krono_md_editor_main")
         };
-        let char_count = self.current_doc.body.chars().count();
+        let char_count = self.note.current_doc.body.chars().count();
         let cursor_from_state = egui::TextEdit::load_state(ctx, editor_id)
             .and_then(|s| s.cursor.char_range())
             .map(|r| r.primary.index.0);
@@ -214,19 +214,20 @@ impl KronoApp {
             crate::ui::markdown_editor::record_doc_undo_checkpoint(
                 ctx,
                 editor_id,
-                &self.current_doc.body,
+                &self.note.current_doc.body,
                 char_pos,
             );
             let byte_pos = self
+                .note
                 .current_doc
                 .body
                 .char_indices()
                 .nth(char_pos)
                 .map(|(b, _)| b)
-                .unwrap_or(self.current_doc.body.len());
-            let need_lead = byte_pos > 0 && !self.current_doc.body[..byte_pos].ends_with('\n');
-            let need_trail = byte_pos < self.current_doc.body.len()
-                && !self.current_doc.body[byte_pos..].starts_with('\n');
+                .unwrap_or(self.note.current_doc.body.len());
+            let need_lead = byte_pos > 0 && !self.note.current_doc.body[..byte_pos].ends_with('\n');
+            let need_trail = byte_pos < self.note.current_doc.body.len()
+                && !self.note.current_doc.body[byte_pos..].starts_with('\n');
             let mut to_insert = String::new();
             if need_lead {
                 to_insert.push('\n');
@@ -235,7 +236,7 @@ impl KronoApp {
             if need_trail {
                 to_insert.push('\n');
             }
-            self.current_doc.body.insert_str(byte_pos, &to_insert);
+            self.note.current_doc.body.insert_str(byte_pos, &to_insert);
             let new_char = char_pos + to_insert.chars().count();
             if let Some(mut state) = egui::TextEdit::load_state(ctx, editor_id) {
                 let cc = egui::text::CCursor::new(new_char);
@@ -247,7 +248,7 @@ impl KronoApp {
             crate::ui::markdown_editor::sync_doc_undo_after_mutation(
                 ctx,
                 editor_id,
-                &self.current_doc.body,
+                &self.note.current_doc.body,
                 new_char,
             );
             crate::ui::markdown_editor::set_global_cursor_char(ctx, editor_id, new_char);
@@ -256,22 +257,23 @@ impl KronoApp {
             crate::ui::markdown_editor::record_doc_undo_checkpoint(
                 ctx,
                 editor_id,
-                &self.current_doc.body,
+                &self.note.current_doc.body,
                 char_count,
             );
-            if !self.current_doc.body.is_empty() && !self.current_doc.body.ends_with('\n') {
-                self.current_doc.body.push('\n');
+            if !self.note.current_doc.body.is_empty() && !self.note.current_doc.body.ends_with('\n')
+            {
+                self.note.current_doc.body.push('\n');
             }
-            if !self.current_doc.body.trim_end().is_empty() {
-                self.current_doc.body.push('\n');
+            if !self.note.current_doc.body.trim_end().is_empty() {
+                self.note.current_doc.body.push('\n');
             }
-            self.current_doc.body.push_str(snippet);
-            self.current_doc.body.push('\n');
-            let new_char = self.current_doc.body.chars().count();
+            self.note.current_doc.body.push_str(snippet);
+            self.note.current_doc.body.push('\n');
+            let new_char = self.note.current_doc.body.chars().count();
             crate::ui::markdown_editor::sync_doc_undo_after_mutation(
                 ctx,
                 editor_id,
-                &self.current_doc.body,
+                &self.note.current_doc.body,
                 new_char,
             );
             crate::ui::markdown_editor::set_global_cursor_char(ctx, editor_id, new_char);
@@ -372,7 +374,7 @@ impl KronoApp {
     ) {
         let target = if self.view_mode == ViewMode::Canvas && self.active_canvas.path.is_some() {
             ImagePickTarget::Canvas
-        } else if self.view_mode == ViewMode::Editor && self.selected_path.is_some() {
+        } else if self.view_mode == ViewMode::Editor && self.note.selected_path.is_some() {
             ImagePickTarget::Editor
         } else {
             return;
@@ -451,7 +453,7 @@ impl KronoApp {
         }
         let target = if self.view_mode == ViewMode::Canvas && self.active_canvas.path.is_some() {
             ImagePickTarget::Canvas
-        } else if self.selected_path.is_some() {
+        } else if self.note.selected_path.is_some() {
             ImagePickTarget::Editor
         } else {
             return;

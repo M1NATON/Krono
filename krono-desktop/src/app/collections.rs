@@ -36,10 +36,10 @@ impl KronoApp {
         board_path: &str,
         move_task: bool,
     ) {
-        let Some(note_path) = self.selected_path.clone() else {
+        let Some(note_path) = self.note.selected_path.clone() else {
             return;
         };
-        let Some(raw_line) = extract_nth_task_line(&self.current_doc.body, task_idx) else {
+        let Some(raw_line) = extract_nth_task_line(&self.note.current_doc.body, task_idx) else {
             return;
         };
         let meta = parse_inline_task_meta(&raw_line, today_local());
@@ -142,8 +142,9 @@ impl KronoApp {
         }
 
         if move_task {
-            if let Some(updated_body) = remove_nth_task_line(&self.current_doc.body, task_idx) {
-                self.current_doc.body = updated_body;
+            if let Some(updated_body) = remove_nth_task_line(&self.note.current_doc.body, task_idx)
+            {
+                self.note.current_doc.body = updated_body;
                 self.save_current_note();
             }
         }
@@ -304,7 +305,7 @@ impl KronoApp {
 
     pub(super) fn refresh_embedded_boards(&mut self) {
         self.vault.embedded_boards.clear();
-        let targets = extract_embedded_boards(&self.current_doc.body);
+        let targets = extract_embedded_boards(&self.note.current_doc.body);
         for target in targets {
             let norm_t = target.trim().replace('\\', "/").to_lowercase();
             let resolved = self
@@ -335,14 +336,14 @@ impl KronoApp {
     }
 
     pub(super) fn create_linked_board_for_current_note(&mut self) {
-        let Some(note_path) = self.selected_path.clone() else {
+        let Some(note_path) = self.note.selected_path.clone() else {
             return;
         };
         let is_ru = self.config.language == Lang::Ru;
-        let note_title = if self.current_doc.frontmatter.title.trim().is_empty() {
+        let note_title = if self.note.current_doc.frontmatter.title.trim().is_empty() {
             vault_file_stem(&note_path).to_string()
         } else {
-            self.current_doc.frontmatter.title.trim().to_string()
+            self.note.current_doc.frontmatter.title.trim().to_string()
         };
         let board_title = if is_ru {
             format!("{note_title} — Задачи")
@@ -409,13 +410,16 @@ impl KronoApp {
 
                 let heading = if is_ru { "## Задачи" } else { "## Tasks" };
                 let embed = format!("![[{board_path}]]");
-                if !self.current_doc.body.is_empty() && !self.current_doc.body.ends_with('\n') {
-                    self.current_doc.body.push('\n');
+                if !self.note.current_doc.body.is_empty()
+                    && !self.note.current_doc.body.ends_with('\n')
+                {
+                    self.note.current_doc.body.push('\n');
                 }
-                if !self.current_doc.body.trim_end().is_empty() {
-                    self.current_doc.body.push('\n');
+                if !self.note.current_doc.body.trim_end().is_empty() {
+                    self.note.current_doc.body.push('\n');
                 }
-                self.current_doc
+                self.note
+                    .current_doc
                     .body
                     .push_str(&format!("{heading}\n{embed}\n"));
                 self.save_current_note();
@@ -502,7 +506,7 @@ impl KronoApp {
                             gid.as_deref().map(|c| (c, option_id.as_str())),
                             chrono::Utc::now().timestamp(),
                         );
-                        if let Some(note_path) = self.selected_path.clone() {
+                        if let Some(note_path) = self.note.selected_path.clone() {
                             if let Some(nl_col_id) = doc
                                 .columns
                                 .iter()

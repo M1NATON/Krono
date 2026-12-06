@@ -545,8 +545,8 @@ impl KronoApp {
         self.expanded_folders.insert("youtube".into());
         self.expanded_folders.insert("projects".into());
 
-        self.selected_path = Some("welcome.md".into());
-        self.current_doc = NoteDocument {
+        self.note.selected_path = Some("welcome.md".into());
+        self.note.current_doc = NoteDocument {
             frontmatter: Frontmatter {
                 title: "Добро пожаловать в Krono".into(),
                 status: Some(NoteStatus::InProgress),
@@ -558,7 +558,7 @@ impl KronoApp {
             },
             body: "## Рабочее пространство\n\n- [x] Быстрая иерархия дневника по годам и месяцам\n- [x] Модальное окно создания с пресетами\n- [ ] Этап 6: кроссплатформенный krono-web\n\nСмотри также [[Architecture]] и [[Дорожная карта]].\n".into(),
         };
-        self.dirty = false;
+        self.note.dirty = false;
 
         self.graph_state = GraphState::default();
         self.graph_state.rebuild(
@@ -653,8 +653,8 @@ impl KronoApp {
         self.image_cache
             .insert_demo_texture(ctx, "assets/demo.png", demo_preview_color_image());
 
-        self.selected_path = Some("projects/release.md".into());
-        self.current_doc = NoteDocument {
+        self.note.selected_path = Some("projects/release.md".into());
+        self.note.current_doc = NoteDocument {
             frontmatter: Frontmatter {
                 title: "Релиз Krono v0.3".into(),
                 status: Some(NoteStatus::InProgress),
@@ -666,7 +666,7 @@ impl KronoApp {
             },
             body: "## Визуальный обзор\n\n![Архитектура Krono](assets/demo.png)\n\n## Связанная доска задач\n\n![[projects/tasks.board.json]]\n\n- [x] Контраст модального окна\n- [x] Приоритет слоёв и связи Canvas\n".into(),
         };
-        self.dirty = false;
+        self.note.dirty = false;
         self.refresh_document_derivations();
         self.vault.embedded_boards.clear();
         self.vault
@@ -732,8 +732,8 @@ impl KronoApp {
         }
 
         // Rich task metadata in current note + recent tabs + nav history
-        self.selected_path = Some("daily/2026/11/2026-11-20.md".into());
-        self.current_doc = NoteDocument {
+        self.note.selected_path = Some("daily/2026/11/2026-11-20.md".into());
+        self.note.current_doc = NoteDocument {
             frontmatter: Frontmatter {
                 title: "20 ноября 2026".into(),
                 status: Some(NoteStatus::InProgress),
@@ -1097,8 +1097,8 @@ impl KronoApp {
         self.image_cache
             .insert_demo_texture(ctx, "assets/demo.png", demo_preview_color_image());
 
-        self.selected_path = Some("architecture.md".into());
-        self.current_doc = NoteDocument {
+        self.note.selected_path = Some("architecture.md".into());
+        self.note.current_doc = NoteDocument {
             frontmatter: Frontmatter {
                 title: "Krono Core Architecture".into(),
                 status: Some(NoteStatus::InProgress),
@@ -1126,7 +1126,7 @@ impl KronoApp {
                 "```\n"
             ).into(),
         };
-        self.dirty = false;
+        self.note.dirty = false;
         self.refresh_document_derivations();
 
         // English Canvas 2.0
@@ -1533,7 +1533,7 @@ impl KronoApp {
                             let find_id = crate::ui::editor_view::in_note_find_id("");
                             let mut st = crate::ui::editor_view::InNoteFindState::default();
                             st.open = true;
-                            st.rel_path = self.selected_path.clone().unwrap_or_default();
+                            st.rel_path = self.note.selected_path.clone().unwrap_or_default();
                             st.query = "Krono".into();
                             ctx.data_mut(|d| d.insert_temp(find_id, st));
                         }
@@ -1652,7 +1652,7 @@ impl KronoApp {
                             self.open_note("architecture.md");
                             self.seed_stage5_demo();
                             self.config.inspector_open = true;
-                            self.local_graph_depth = 2;
+                            self.note.local_graph_depth = 2;
                             self.refresh_document_derivations();
                             self.view_mode = ViewMode::Editor;
                             self.editor_mode = crate::ui::EditorMode::Read;

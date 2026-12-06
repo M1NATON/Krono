@@ -106,48 +106,76 @@ pub(crate) fn render_inline_markdown_cell(
     default_color: Color32,
     resolved_titles: &HashSet<String>,
 ) {
-    let mut spans = Vec::new();
-    let mut bold = false;
-    let mut italic = false;
-    let mut strike = false;
-    let mut current_url: Option<String> = None;
-    let parser = Parser::new_ext(raw_cell, Options::ENABLE_STRIKETHROUGH);
-    for ev in parser {
-        match ev {
-            Event::Start(Tag::Strong) => bold = true,
-            Event::End(TagEnd::Strong) => bold = false,
-            Event::Start(Tag::Emphasis) => italic = true,
-            Event::End(TagEnd::Emphasis) => italic = false,
-            Event::Start(Tag::Strikethrough) => strike = true,
-            Event::End(TagEnd::Strikethrough) => strike = false,
-            Event::Start(Tag::Link { dest_url, .. }) => {
-                current_url = Some(dest_url.to_string());
-            }
-            Event::End(TagEnd::Link) => current_url = None,
-            Event::Text(t) => spans.push(Span::Text {
-                text: t.to_string(),
-                bold,
-                italic,
-                strike,
-                code: false,
-                url: current_url.clone(),
-            }),
-            Event::Code(t) => spans.push(Span::Text {
-                text: t.to_string(),
-                bold: false,
-                italic: false,
-                strike,
-                code: true,
-                url: None,
-            }),
-            Event::SoftBreak | Event::HardBreak => spans.push(Span::LineBreak),
-            Event::InlineHtml(html) | Event::Html(html) if is_html_br(&html) => {
-                spans.push(Span::LineBreak);
-            }
-            _ => {}
-        }
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+    use std::hash::{Hash, Hasher};
+    use std::sync::Arc;
+
+    type CellSpanCacheMap = HashMap<u64, (String, Arc<Vec<Span>>)>;
+    thread_local! {
+        static CELL_SPAN_CACHE: RefCell<CellSpanCacheMap> = RefCell::new(HashMap::new());
     }
-    let spans = split_wikilink_spans(spans);
+
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    raw_cell.hash(&mut hasher);
+    let key_h = hasher.finish();
+
+    let spans = CELL_SPAN_CACHE.with(|cell| {
+        let mut map = cell.borrow_mut();
+        if let Some((cached_raw, cached_spans)) = map.get(&key_h) {
+            if cached_raw == raw_cell {
+                return Arc::clone(cached_spans);
+            }
+        }
+        let mut spans = Vec::new();
+        let mut bold = false;
+        let mut italic = false;
+        let mut strike = false;
+        let mut current_url: Option<String> = None;
+        let parser = Parser::new_ext(raw_cell, Options::ENABLE_STRIKETHROUGH);
+        for ev in parser {
+            match ev {
+                Event::Start(Tag::Strong) => bold = true,
+                Event::End(TagEnd::Strong) => bold = false,
+                Event::Start(Tag::Emphasis) => italic = true,
+                Event::End(TagEnd::Emphasis) => italic = false,
+                Event::Start(Tag::Strikethrough) => strike = true,
+                Event::End(TagEnd::Strikethrough) => strike = false,
+                Event::Start(Tag::Link { dest_url, .. }) => {
+                    current_url = Some(dest_url.to_string());
+                }
+                Event::End(TagEnd::Link) => current_url = None,
+                Event::Text(t) => spans.push(Span::Text {
+                    text: t.to_string(),
+                    bold,
+                    italic,
+                    strike,
+                    code: false,
+                    url: current_url.clone(),
+                }),
+                Event::Code(t) => spans.push(Span::Text {
+                    text: t.to_string(),
+                    bold: false,
+                    italic: false,
+                    strike,
+                    code: true,
+                    url: None,
+                }),
+                Event::SoftBreak | Event::HardBreak => spans.push(Span::LineBreak),
+                Event::InlineHtml(html) | Event::Html(html) if is_html_br(&html) => {
+                    spans.push(Span::LineBreak);
+                }
+                _ => {}
+            }
+        }
+        let arc_spans = Arc::new(split_wikilink_spans(spans));
+        if map.len() >= 512 {
+            map.clear();
+        }
+        map.insert(key_h, (raw_cell.to_string(), Arc::clone(&arc_spans)));
+        arc_spans
+    });
+
     let mut dummy_action = None;
     render_spans(
         ui,

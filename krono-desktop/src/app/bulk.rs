@@ -19,36 +19,37 @@ use std::fs;
 
 impl KronoApp {
     pub(super) fn open_global_replace_modal(&mut self) {
-        self.global_replace.open = true;
-        self.global_replace.excluded_paths.clear();
-        if !self.global_replace.find.is_empty() {
+        self.modals.global_replace.open = true;
+        self.modals.global_replace.excluded_paths.clear();
+        if !self.modals.global_replace.find.is_empty() {
             self.scan_global_replace();
         } else {
-            self.global_replace.previews.clear();
-            self.global_replace.scanned = false;
+            self.modals.global_replace.previews.clear();
+            self.modals.global_replace.scanned = false;
         }
     }
 
     pub(super) fn open_tag_rename_modal(&mut self, initial_tag: Option<String>) {
-        self.tag_rename.open = true;
-        self.tag_rename.excluded_paths.clear();
+        self.modals.tag_rename.open = true;
+        self.modals.tag_rename.excluded_paths.clear();
         if let Some(t) = initial_tag {
-            self.tag_rename.old_tag = t;
+            self.modals.tag_rename.old_tag = t;
         }
-        if !self.tag_rename.old_tag.trim().is_empty() && !self.tag_rename.new_tag.trim().is_empty()
+        if !self.modals.tag_rename.old_tag.trim().is_empty()
+            && !self.modals.tag_rename.new_tag.trim().is_empty()
         {
             self.scan_tag_rename();
         } else {
-            self.tag_rename.previews.clear();
-            self.tag_rename.scanned = false;
+            self.modals.tag_rename.previews.clear();
+            self.modals.tag_rename.scanned = false;
         }
     }
 
     pub(super) fn scan_global_replace(&mut self) {
-        self.global_replace.previews.clear();
-        self.global_replace.excluded_paths.clear();
-        self.global_replace.scanned = true;
-        if self.global_replace.find.is_empty() {
+        self.modals.global_replace.previews.clear();
+        self.modals.global_replace.excluded_paths.clear();
+        self.modals.global_replace.scanned = true;
+        if self.modals.global_replace.find.is_empty() {
             return;
         }
 
@@ -65,29 +66,30 @@ impl KronoApp {
                 if let Some(prev) = preview_find_replace(
                     &f.rel_path,
                     &content,
-                    &self.global_replace.find,
-                    &self.global_replace.replace,
-                    self.global_replace.case_sensitive,
+                    &self.modals.global_replace.find,
+                    &self.modals.global_replace.replace,
+                    self.modals.global_replace.case_sensitive,
                 ) {
-                    self.global_replace.previews.push(prev);
+                    self.modals.global_replace.previews.push(prev);
                 }
             }
         }
     }
 
     pub(super) fn apply_global_replace(&mut self) {
-        let query = self.global_replace.find.clone();
-        let replacement = self.global_replace.replace.clone();
-        let case_sensitive = self.global_replace.case_sensitive;
+        let query = self.modals.global_replace.find.clone();
+        let replacement = self.modals.global_replace.replace.clone();
+        let case_sensitive = self.modals.global_replace.case_sensitive;
         if query.is_empty() {
             return;
         }
 
         let targets: Vec<String> = self
+            .modals
             .global_replace
             .previews
             .iter()
-            .filter(|p| !self.global_replace.excluded_paths.contains(&p.path))
+            .filter(|p| !self.modals.global_replace.excluded_paths.contains(&p.path))
             .map(|p| p.path.clone())
             .collect();
 
@@ -147,7 +149,7 @@ impl KronoApp {
         }
 
         self.reload_index_caches();
-        self.global_replace.open = false;
+        self.modals.global_replace.open = false;
         let s = strings(self.config.language);
         self.push_toast(
             format!("{} ({updated_files} / {total_hits})", s.toast_replace_done),
@@ -156,11 +158,11 @@ impl KronoApp {
     }
 
     pub(super) fn scan_tag_rename(&mut self) {
-        self.tag_rename.previews.clear();
-        self.tag_rename.excluded_paths.clear();
-        self.tag_rename.scanned = true;
-        let old_norm = normalize_tag_name(&self.tag_rename.old_tag);
-        let new_norm = normalize_tag_name(&self.tag_rename.new_tag);
+        self.modals.tag_rename.previews.clear();
+        self.modals.tag_rename.excluded_paths.clear();
+        self.modals.tag_rename.scanned = true;
+        let old_norm = normalize_tag_name(&self.modals.tag_rename.old_tag);
+        let new_norm = normalize_tag_name(&self.modals.tag_rename.new_tag);
         if old_norm.is_empty() || new_norm.is_empty() || old_norm.eq_ignore_ascii_case(&new_norm) {
             return;
         }
@@ -177,7 +179,7 @@ impl KronoApp {
                 if let Some(prev) =
                     preview_tag_rename_markdown(&f.rel_path, &content, &old_norm, &new_norm)
                 {
-                    self.tag_rename.previews.push(prev);
+                    self.modals.tag_rename.previews.push(prev);
                 }
             }
         }
@@ -195,24 +197,25 @@ impl KronoApp {
                 if let Some(prev) =
                     preview_tag_rename_collection(&f.rel_path, &doc, &old_norm, &new_norm)
                 {
-                    self.tag_rename.previews.push(prev);
+                    self.modals.tag_rename.previews.push(prev);
                 }
             }
         }
     }
 
     pub(super) fn apply_tag_rename(&mut self) {
-        let old_norm = normalize_tag_name(&self.tag_rename.old_tag);
-        let new_norm = normalize_tag_name(&self.tag_rename.new_tag);
+        let old_norm = normalize_tag_name(&self.modals.tag_rename.old_tag);
+        let new_norm = normalize_tag_name(&self.modals.tag_rename.new_tag);
         if old_norm.is_empty() || new_norm.is_empty() || old_norm.eq_ignore_ascii_case(&new_norm) {
             return;
         }
 
         let targets: Vec<String> = self
+            .modals
             .tag_rename
             .previews
             .iter()
-            .filter(|p| !self.tag_rename.excluded_paths.contains(&p.path))
+            .filter(|p| !self.modals.tag_rename.excluded_paths.contains(&p.path))
             .map(|p| p.path.clone())
             .collect();
 
@@ -310,13 +313,13 @@ impl KronoApp {
             }
         }
 
-        for active in &mut self.active_tag_filters {
+        for active in &mut self.sidebar.active_tag_filters {
             if active.eq_ignore_ascii_case(&old_norm) {
                 *active = new_norm.clone();
             }
         }
         self.reload_index_caches();
-        self.tag_rename.open = false;
+        self.modals.tag_rename.open = false;
         let s = strings(self.config.language);
         self.push_toast(
             format!(

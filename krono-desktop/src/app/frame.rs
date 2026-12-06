@@ -160,20 +160,20 @@ impl KronoApp {
             let mut sb_w = self.config.sidebar_width;
             let mut pages_ui = PagesTreeUiState {
                 vault_revision: self.vault.vault_revision,
-                filter: &mut self.pages_filter,
-                sort: &mut self.pages_sort,
-                filter_open: &mut self.pages_filter_open,
-                tree_tab: &mut self.sidebar_tree_tab,
+                filter: &mut self.sidebar.pages_filter,
+                sort: &mut self.sidebar.pages_sort,
+                filter_open: &mut self.sidebar.pages_filter_open,
+                tree_tab: &mut self.sidebar.sidebar_tree_tab,
                 show_system_folders: &mut self.config.sidebar_show_system_folders,
-                tag_query: &mut self.sidebar_tag_query,
-                tag_mode: &mut self.tag_filter_mode,
-                active_tags: &self.active_tag_filters,
-                kb_nav: &mut self.kb_nav,
+                tag_query: &mut self.sidebar.sidebar_tag_query,
+                tag_mode: &mut self.sidebar.tag_filter_mode,
+                active_tags: &self.sidebar.active_tag_filters,
+                kb_nav: &mut self.sidebar.kb_nav,
             };
             let mut cal_ui = CalendarUiState {
                 open: self.config.calendar_open,
-                year: &mut self.calendar_year,
-                month: &mut self.calendar_month,
+                year: &mut self.sidebar.calendar_year,
+                month: &mut self.sidebar.calendar_month,
                 today,
                 daily_dates: &self.vault.daily_dates,
             };
@@ -190,8 +190,8 @@ impl KronoApp {
                 self.note.selected_path.as_deref(),
                 self.active_collection.path.as_deref(),
                 self.active_canvas.path.as_deref(),
-                &self.active_tag_filters,
-                &self.expanded_folders,
+                &self.sidebar.active_tag_filters,
+                &self.sidebar.expanded_folders,
                 &self.config.pinned_folders,
                 &self.config.folder_order,
                 self.view_mode,
@@ -608,20 +608,20 @@ impl KronoApp {
                         if layout.is_mobile() && self.responsive.mobile_showing_list {
                             let mut pages_ui = PagesTreeUiState {
                                 vault_revision: self.vault.vault_revision,
-                                filter: &mut self.pages_filter,
-                                sort: &mut self.pages_sort,
-                                filter_open: &mut self.pages_filter_open,
-                                tree_tab: &mut self.sidebar_tree_tab,
+                                filter: &mut self.sidebar.pages_filter,
+                                sort: &mut self.sidebar.pages_sort,
+                                filter_open: &mut self.sidebar.pages_filter_open,
+                                tree_tab: &mut self.sidebar.sidebar_tree_tab,
                                 show_system_folders: &mut self.config.sidebar_show_system_folders,
-                                tag_query: &mut self.sidebar_tag_query,
-                                tag_mode: &mut self.tag_filter_mode,
-                                active_tags: &self.active_tag_filters,
-                                kb_nav: &mut self.kb_nav,
+                                tag_query: &mut self.sidebar.sidebar_tag_query,
+                                tag_mode: &mut self.sidebar.tag_filter_mode,
+                                active_tags: &self.sidebar.active_tag_filters,
+                                kb_nav: &mut self.sidebar.kb_nav,
                             };
                             let mut cal_ui = CalendarUiState {
                                 open: self.config.calendar_open,
-                                year: &mut self.calendar_year,
-                                month: &mut self.calendar_month,
+                                year: &mut self.sidebar.calendar_year,
+                                month: &mut self.sidebar.calendar_month,
                                 today,
                                 daily_dates: &self.vault.daily_dates,
                             };
@@ -637,8 +637,8 @@ impl KronoApp {
                                 self.note.selected_path.as_deref(),
                                 self.active_collection.path.as_deref(),
                                 self.active_canvas.path.as_deref(),
-                                &self.active_tag_filters,
-                                &self.expanded_folders,
+                                &self.sidebar.active_tag_filters,
+                                &self.sidebar.expanded_folders,
                                 &mut pages_ui,
                                 &mut cal_ui,
                             ));
@@ -731,8 +731,8 @@ impl KronoApp {
                             &self.vault.notes,
                             &mut self.table_ui.filter_query,
                             &mut self.table_ui.status_filter,
-                            &self.active_tag_filters,
-                            self.tag_filter_mode,
+                            &self.sidebar.active_tag_filters,
+                            self.sidebar.tag_filter_mode,
                             &mut self.table_ui.sort,
                             &mut self.table_ui.col_widths,
                         ));
@@ -755,8 +755,8 @@ impl KronoApp {
                             layout,
                             &mut self.responsive.mobile_board_tab,
                             &self.vault.notes,
-                            &self.active_tag_filters,
-                            self.tag_filter_mode,
+                            &self.sidebar.active_tag_filters,
+                            self.sidebar.tag_filter_mode,
                             &mut self.board_ui.quick_add_status,
                             &mut self.board_ui.quick_add_title,
                             &mut self.board_ui.quick_add_tags,
@@ -1293,20 +1293,20 @@ impl KronoApp {
         if layout == LayoutClass::Compact && drawer_sidebar_t > 0.02 {
             let mut pages_ui = PagesTreeUiState {
                 vault_revision: self.vault.vault_revision,
-                filter: &mut self.pages_filter,
-                sort: &mut self.pages_sort,
-                filter_open: &mut self.pages_filter_open,
-                tree_tab: &mut self.sidebar_tree_tab,
+                filter: &mut self.sidebar.pages_filter,
+                sort: &mut self.sidebar.pages_sort,
+                filter_open: &mut self.sidebar.pages_filter_open,
+                tree_tab: &mut self.sidebar.sidebar_tree_tab,
                 show_system_folders: &mut self.config.sidebar_show_system_folders,
-                tag_query: &mut self.sidebar_tag_query,
-                tag_mode: &mut self.tag_filter_mode,
-                active_tags: &self.active_tag_filters,
-                kb_nav: &mut self.kb_nav,
+                tag_query: &mut self.sidebar.sidebar_tag_query,
+                tag_mode: &mut self.sidebar.tag_filter_mode,
+                active_tags: &self.sidebar.active_tag_filters,
+                kb_nav: &mut self.sidebar.kb_nav,
             };
             let mut cal_ui = CalendarUiState {
                 open: self.config.calendar_open,
-                year: &mut self.calendar_year,
-                month: &mut self.calendar_month,
+                year: &mut self.sidebar.calendar_year,
+                month: &mut self.sidebar.calendar_month,
                 today,
                 daily_dates: &self.vault.daily_dates,
             };
@@ -1322,8 +1322,8 @@ impl KronoApp {
                 self.note.selected_path.as_deref(),
                 self.active_collection.path.as_deref(),
                 self.active_canvas.path.as_deref(),
-                &self.active_tag_filters,
-                &self.expanded_folders,
+                &self.sidebar.active_tag_filters,
+                &self.sidebar.expanded_folders,
                 &self.config.pinned_folders,
                 &self.config.folder_order,
                 self.view_mode,
@@ -1424,12 +1424,12 @@ impl KronoApp {
         }
 
         // 6. Action Dialogs (Create Modal, Rename & Delete)
-        let folders_for_modal = if self.create_modal.open {
+        let folders_for_modal = if self.modals.create_modal.open {
             self.existing_folders_list()
         } else {
             Vec::new()
         };
-        if self.create_modal.open {
+        if self.modals.create_modal.open {
             let vault_dir = &self.config.vault_dir;
             let custom_templates = self
                 .vault
@@ -1439,7 +1439,7 @@ impl KronoApp {
                 ctx,
                 &palette,
                 lang,
-                &mut self.create_modal,
+                &mut self.modals.create_modal,
                 &folders_for_modal,
                 custom_templates,
             ) {
@@ -1451,8 +1451,8 @@ impl KronoApp {
             ctx,
             &palette,
             lang,
-            &mut self.create_subfolder_parent,
-            &mut self.create_subfolder_draft,
+            &mut self.modals.create_subfolder_parent,
+            &mut self.modals.create_subfolder_draft,
         ) {
             let _write_guard = self.watcher.scoped_write();
             match create_vault_folder(&self.config.vault_dir, &parent, &name) {
@@ -1468,13 +1468,15 @@ impl KronoApp {
             ctx,
             &palette,
             lang,
-            &mut self.rename_target,
-            &mut self.rename_draft,
+            &mut self.modals.rename_target,
+            &mut self.modals.rename_draft,
         ) {
             self.perform_rename(&old_path, &new_title);
         }
 
-        if let Some(del_path) = render_delete_modal(ctx, &palette, lang, &mut self.delete_target) {
+        if let Some(del_path) =
+            render_delete_modal(ctx, &palette, lang, &mut self.modals.delete_target)
+        {
             if let Some(folder) = del_path.strip_suffix('/') {
                 self.delete_folder(folder);
             } else {
@@ -1489,7 +1491,7 @@ impl KronoApp {
             lang,
             &self.config.vault_dir,
             &mut self.image_cache,
-            &mut self.lightbox_image,
+            &mut self.modals.lightbox_image,
         );
 
         // 6c. Quick Capture Scratchpad (standalone always-on-top viewport)
@@ -1551,13 +1553,13 @@ impl KronoApp {
             ctx,
             &palette,
             lang,
-            &mut self.global_replace,
+            &mut self.modals.global_replace,
         ) {
             crate::ui::bulk_modals::BulkModalOutcome::Rescan => self.scan_global_replace(),
             crate::ui::bulk_modals::BulkModalOutcome::Apply => self.apply_global_replace(),
             crate::ui::bulk_modals::BulkModalOutcome::None => {}
         }
-        if self.tag_rename.open {
+        if self.modals.tag_rename.open {
             let existing_tags: Vec<String> = self
                 .vault
                 .tag_counts
@@ -1568,7 +1570,7 @@ impl KronoApp {
                 ctx,
                 &palette,
                 lang,
-                &mut self.tag_rename,
+                &mut self.modals.tag_rename,
                 &existing_tags,
             ) {
                 crate::ui::bulk_modals::BulkModalOutcome::Rescan => self.scan_tag_rename(),
@@ -1629,9 +1631,9 @@ impl KronoApp {
 
         // 6b. Interactive [[Wikilink]] Hover Peek Popover
         let blocking_modal = self.cmd_palette.open
-            || self.create_modal.open
-            || self.rename_target.is_some()
-            || self.delete_target.is_some()
+            || self.modals.create_modal.open
+            || self.modals.rename_target.is_some()
+            || self.modals.delete_target.is_some()
             || self.vault_crypto.modal.is_some();
         if blocking_modal {
             crate::ui::wikilink_peek::dismiss_wikilink_peek(ctx);
@@ -1649,7 +1651,7 @@ impl KronoApp {
 
         // 7. Animated Toasts
         crate::ui::clear_workspace_drag_frame(ctx);
-        render_toasts(ctx, &palette, &mut self.toasts);
+        render_toasts(ctx, &palette, &mut self.modals.toasts);
 
         if self.view_mode != ViewMode::Settings {
             self.settings_ui.recording_shortcut = None;

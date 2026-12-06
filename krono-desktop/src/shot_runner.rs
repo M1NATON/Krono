@@ -366,10 +366,10 @@ impl KronoApp {
             },
         ];
 
-        self.expanded_folders.insert("youtube".into());
-        self.expanded_folders.insert("projects".into());
-        self.expanded_folders.insert("tech".into());
-        self.expanded_folders.insert("daily".into());
+        self.sidebar.expanded_folders.insert("youtube".into());
+        self.sidebar.expanded_folders.insert("projects".into());
+        self.sidebar.expanded_folders.insert("tech".into());
+        self.sidebar.expanded_folders.insert("daily".into());
 
         self.graph_state = GraphState::default();
         self.graph_state.rebuild(
@@ -539,11 +539,11 @@ impl KronoApp {
             self.vault.daily_dates.insert(d);
         }
 
-        self.expanded_folders.insert("daily".into());
-        self.expanded_folders.insert("daily/2026".into());
-        self.expanded_folders.insert("daily/2026/11".into());
-        self.expanded_folders.insert("youtube".into());
-        self.expanded_folders.insert("projects".into());
+        self.sidebar.expanded_folders.insert("daily".into());
+        self.sidebar.expanded_folders.insert("daily/2026".into());
+        self.sidebar.expanded_folders.insert("daily/2026/11".into());
+        self.sidebar.expanded_folders.insert("youtube".into());
+        self.sidebar.expanded_folders.insert("projects".into());
 
         self.note.selected_path = Some("welcome.md".into());
         self.note.current_doc = NoteDocument {
@@ -578,7 +578,7 @@ impl KronoApp {
 
     fn seed_features_demo(&mut self, ctx: &egui::Context) {
         self.seed_polish_demo();
-        self.expanded_folders.insert("daily/boards".into());
+        self.sidebar.expanded_folders.insert("daily/boards".into());
         self.vault.collections.push(CollectionMeta {
             path: "projects/tasks.board.json".into(),
             kind: VaultFileKind::Board,
@@ -723,8 +723,12 @@ impl KronoApp {
             modified: 195,
             pinned: false,
         });
-        self.expanded_folders.insert("daily/boards/2026".into());
-        self.expanded_folders.insert("daily/boards/2026/11".into());
+        self.sidebar
+            .expanded_folders
+            .insert("daily/boards/2026".into());
+        self.sidebar
+            .expanded_folders
+            .insert("daily/boards/2026/11".into());
 
         // Set explicit board_order on notes for built-in Kanban showcase
         for (i, n) in self.vault.notes.iter_mut().enumerate() {
@@ -1078,9 +1082,9 @@ impl KronoApp {
         ];
 
         self.vault.vault_folders = vec!["projects".into(), "daily".into()];
-        self.expanded_folders.clear();
-        self.expanded_folders.insert("projects".into());
-        self.expanded_folders.insert("daily".into());
+        self.sidebar.expanded_folders.clear();
+        self.sidebar.expanded_folders.insert("projects".into());
+        self.sidebar.expanded_folders.insert("daily".into());
 
         self.nav.recent_tabs = vec![
             NavTarget::Note("architecture.md".into()),
@@ -1377,12 +1381,12 @@ impl KronoApp {
 
         if frames == 0 {
             let today = today_local();
-            self.calendar_year = if mode == ShotMode::Stage5 {
+            self.sidebar.calendar_year = if mode == ShotMode::Stage5 {
                 today.year
             } else {
                 2026
             };
-            self.calendar_month = if mode == ShotMode::Stage5 {
+            self.sidebar.calendar_month = if mode == ShotMode::Stage5 {
                 today.month
             } else {
                 11
@@ -1390,10 +1394,10 @@ impl KronoApp {
             self.cmd_palette.open = false;
             self.responsive.drawer_sidebar_open = false;
             self.responsive.drawer_inspector_open = false;
-            self.rename_target = None;
-            self.delete_target = None;
-            self.create_modal.open = false;
-            self.pages_filter_open = false;
+            self.modals.rename_target = None;
+            self.modals.delete_target = None;
+            self.modals.create_modal.open = false;
+            self.sidebar.pages_filter_open = false;
             self.config.language = Lang::Ru;
             self.config.calendar_open = false;
             self.config.sidebar_open = true;
@@ -1505,10 +1509,10 @@ impl KronoApp {
                     match step {
                         0 => {
                             self.view_mode = ViewMode::Editor;
-                            self.create_modal.open_with(CreateItemKind::Board);
-                            self.create_modal.preset_id = "kanban".into();
-                            self.create_modal.folder = "projects".into();
-                            self.create_modal.title = "Спринт v1.2".into();
+                            self.modals.create_modal.open_with(CreateItemKind::Board);
+                            self.modals.create_modal.preset_id = "kanban".into();
+                            self.modals.create_modal.folder = "projects".into();
+                            self.modals.create_modal.title = "Спринт v1.2".into();
                         }
                         1 => {
                             self.view_mode = ViewMode::Canvas;
@@ -1557,9 +1561,9 @@ impl KronoApp {
                             self.config.select_theme(ThemePreset::Graphite);
                             self.config.accent = AccentPreset::SteelBlue;
                             self.set_target_palette(ctx, true);
-                            self.pages_filter_open = true;
-                            self.pages_filter = PagesKindFilter::All;
-                            self.pages_sort = PagesSortOrder::ModifiedDesc;
+                            self.sidebar.pages_filter_open = true;
+                            self.sidebar.pages_filter = PagesKindFilter::All;
+                            self.sidebar.pages_sort = PagesSortOrder::ModifiedDesc;
                             self.view_mode = ViewMode::Editor;
                             self.editor_mode = EditorMode::Edit;
                         }
@@ -1571,9 +1575,9 @@ impl KronoApp {
                             self.config.accent = AccentPreset::SteelBlue;
                             self.set_target_palette(ctx, true);
                             self.view_mode = ViewMode::Editor;
-                            self.create_modal.open_with(CreateItemKind::Note);
-                            self.create_modal.folder = "projects".into();
-                            self.create_modal.title = "Спринт 12".into();
+                            self.modals.create_modal.open_with(CreateItemKind::Note);
+                            self.modals.create_modal.folder = "projects".into();
+                            self.modals.create_modal.title = "Спринт 12".into();
                         }
                         2 => {
                             ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
@@ -1625,7 +1629,7 @@ impl KronoApp {
                             self.set_target_palette(ctx, true);
                             self.view_mode = ViewMode::Editor;
                             self.responsive.mobile_showing_list = true;
-                            self.create_modal.open_with(CreateItemKind::Canvas);
+                            self.modals.create_modal.open_with(CreateItemKind::Canvas);
                         }
                         _ => {}
                     }

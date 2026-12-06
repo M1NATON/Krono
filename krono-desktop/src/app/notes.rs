@@ -209,7 +209,7 @@ impl KronoApp {
                 acc.push('/');
             }
             acc.push_str(seg);
-            self.expanded_folders.insert(acc.clone());
+            self.sidebar.expanded_folders.insert(acc.clone());
         }
     }
 
@@ -1070,24 +1070,25 @@ impl KronoApp {
                 self.shift_note_in_board(&path, delta);
             }
             NoteAction::SetTagFilter(tag) => {
-                self.active_tag_filters = tag.into_iter().collect();
+                self.sidebar.active_tag_filters = tag.into_iter().collect();
             }
             NoteAction::ToggleTagFilter(tag) => {
                 if let Some(pos) = self
+                    .sidebar
                     .active_tag_filters
                     .iter()
                     .position(|t| t.eq_ignore_ascii_case(&tag))
                 {
-                    self.active_tag_filters.remove(pos);
+                    self.sidebar.active_tag_filters.remove(pos);
                 } else {
-                    self.active_tag_filters.push(tag);
+                    self.sidebar.active_tag_filters.push(tag);
                 }
             }
             NoteAction::SetTagFilterMode(mode) => {
-                self.tag_filter_mode = mode;
+                self.sidebar.tag_filter_mode = mode;
             }
             NoteAction::ClearTagFilters => {
-                self.active_tag_filters.clear();
+                self.sidebar.active_tag_filters.clear();
             }
             NoteAction::CreateNextEnglishLesson { open_note } => {
                 self.create_next_english_lesson(open_note);
@@ -1103,8 +1104,8 @@ impl KronoApp {
             }
             NoteAction::OpenTodayNote => {
                 let today = today_local();
-                self.calendar_year = today.year;
-                self.calendar_month = today.month;
+                self.sidebar.calendar_year = today.year;
+                self.sidebar.calendar_month = today.month;
                 self.open_or_create_daily_note(today);
                 self.responsive.mobile_showing_list = false;
                 self.responsive.drawer_sidebar_open = false;

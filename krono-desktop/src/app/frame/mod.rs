@@ -1,4 +1,5 @@
 mod chrome;
+mod side_panels;
 
 use super::{today_local, KronoApp};
 use crate::i18n::{format_relative_time, strings};
@@ -16,16 +17,14 @@ use crate::ui::{
     editor_view::render_editor_view,
     graph_view::render_graph_view,
     image_cache::render_image_lightbox,
-    inspector::{render_inspector, render_inspector_drawer},
     mobile_nav::render_mobile_notes_list,
     motion::{anim_bool_eased, anim_since},
     scratchpad::render_scratchpad_viewport,
     settings::{render_settings_view, UpdateUiState},
-    sidebar::{render_sidebar, render_sidebar_drawer},
     table_view::render_table_view,
     vault_map_view::render_vault_map_view,
     CalendarUiState, CryptoAction, EditorDocState, EditorPrefs, LayoutClass, PagesTreeUiState,
-    SettingsTab, ShellAction, SidebarModulesState, SyncUiState, UiAction, VaultAction, ViewMode,
+    SettingsTab, ShellAction, SyncUiState, UiAction, VaultAction, ViewMode,
 };
 use eframe::egui::{self, Margin};
 use krono_core::path::VaultFileKind;
@@ -137,65 +136,17 @@ impl KronoApp {
         crate::ui::empty_state::set_frame_bg_art(ctx, self.config.bg_art_settings());
 
         // 1. Desktop Left Sidebar (smoothly animated width)
-        if !self.zen_mode && layout.is_desktop() && desktop_sidebar_t > 0.02 {
-            let mut sb_w = self.config.sidebar_width;
-            let mut pages_ui = PagesTreeUiState {
-                vault_revision: self.vault.vault_revision,
-                filter: &mut self.sidebar.pages_filter,
-                sort: &mut self.sidebar.pages_sort,
-                filter_open: &mut self.sidebar.pages_filter_open,
-                tree_tab: &mut self.sidebar.sidebar_tree_tab,
-                show_system_folders: &mut self.config.sidebar_show_system_folders,
-                tag_query: &mut self.sidebar.sidebar_tag_query,
-                tag_mode: &mut self.sidebar.tag_filter_mode,
-                active_tags: &self.sidebar.active_tag_filters,
-                kb_nav: &mut self.sidebar.kb_nav,
-            };
-            let mut cal_ui = CalendarUiState {
-                open: self.config.calendar_open,
-                year: &mut self.sidebar.calendar_year,
-                month: &mut self.sidebar.calendar_month,
-                today,
-                daily_dates: &self.vault.daily_dates,
-            };
-            actions.extend(render_sidebar(
-                root_ui,
-                &palette,
-                lang,
-                &mut sb_w,
-                desktop_sidebar_t,
-                &self.vault.notes,
-                &self.vault.collections,
-                &self.vault.vault_folders,
-                &self.vault.tag_counts,
-                self.note.selected_path.as_deref(),
-                self.active_collection.path.as_deref(),
-                self.active_canvas.path.as_deref(),
-                &self.sidebar.active_tag_filters,
-                &self.sidebar.expanded_folders,
-                &self.config.pinned_folders,
-                &self.config.folder_order,
-                self.view_mode,
-                &mut pages_ui,
-                &mut cal_ui,
-                sync_ui,
-                due_tasks_badge,
-                SidebarModulesState {
-                    show_block: self.config.show_sidebar_modules,
-                    show_media_library: self.config.show_module_media_library,
-                    show_english: self.config.show_module_english,
-                    show_storyboard: self.config.show_module_storyboard,
-                    study_language: self.config.study_language.clone(),
-                    nav_tasks: self.config.nav_show_tasks,
-                    nav_graph: self.config.nav_show_graph,
-                    nav_overview: self.config.nav_show_overview,
-                    custom_titlebar: self.config.custom_titlebar,
-                },
-            ));
-            if desktop_sidebar_t > 0.99 && (sb_w - self.config.sidebar_width).abs() > 1.0 {
-                self.config.sidebar_width = sb_w;
-            }
-        }
+        self.render_desktop_sidebar_panel(
+            root_ui,
+            &palette,
+            lang,
+            layout,
+            desktop_sidebar_t,
+            today,
+            sync_ui,
+            due_tasks_badge,
+            &mut actions,
+        );
 
         // 2. Mobile Bottom Tab Bar (declared BEFORE CentralPanel so it reserves bottom inset)
         self.render_mobile_bottom_bar_chrome(root_ui, &palette, lang, layout, &mut actions);
@@ -216,31 +167,14 @@ impl KronoApp {
         let prev_lg_depth = self.note.local_graph_depth;
 
         // 4. Desktop Right Inspector (smoothly animated panel, hidden by default)
-        if !self.zen_mode && layout.is_desktop() && desktop_inspector_t > 0.02 {
-            let current_full_md = if self.history.active_tab
-                == crate::ui::history_view::InspectorTab::History
-                && self.history.selected_content.is_some()
-            {
-                self.note.current_doc.serialize()
-            } else {
-                String::new()
-            };
-            actions.extend(render_inspector(
-                root_ui,
-                &palette,
-                lang,
-                desktop_inspector_t,
-                self.note.selected_path.as_deref(),
-                &self.note.current_doc.body,
-                &self.note.cached_headings,
-                &self.note.cached_backlinks,
-                &self.note.cached_outgoing,
-                &self.note.local_graph_data,
-                &mut self.note.local_graph_depth,
-                &current_full_md,
-                &mut self.history,
-            ));
-        }
+        self.render_desktop_inspector_panel(
+            root_ui,
+            &palette,
+            lang,
+            layout,
+            desktop_inspector_t,
+            &mut actions,
+        );
 
         // 5. Central Panel
         let inner_pad = match layout {
@@ -1139,94 +1073,18 @@ impl KronoApp {
         }
 
         // 6. Overlay Drawers for Compact & Mobile viewports (AFTER CentralPanel)
-        if layout == LayoutClass::Compact && drawer_sidebar_t > 0.02 {
-            let mut pages_ui = PagesTreeUiState {
-                vault_revision: self.vault.vault_revision,
-                filter: &mut self.sidebar.pages_filter,
-                sort: &mut self.sidebar.pages_sort,
-                filter_open: &mut self.sidebar.pages_filter_open,
-                tree_tab: &mut self.sidebar.sidebar_tree_tab,
-                show_system_folders: &mut self.config.sidebar_show_system_folders,
-                tag_query: &mut self.sidebar.sidebar_tag_query,
-                tag_mode: &mut self.sidebar.tag_filter_mode,
-                active_tags: &self.sidebar.active_tag_filters,
-                kb_nav: &mut self.sidebar.kb_nav,
-            };
-            let mut cal_ui = CalendarUiState {
-                open: self.config.calendar_open,
-                year: &mut self.sidebar.calendar_year,
-                month: &mut self.sidebar.calendar_month,
-                today,
-                daily_dates: &self.vault.daily_dates,
-            };
-            let (d_actions, dismissed) = render_sidebar_drawer(
-                ctx,
-                &palette,
-                lang,
-                drawer_sidebar_t,
-                &self.vault.notes,
-                &self.vault.collections,
-                &self.vault.vault_folders,
-                &self.vault.tag_counts,
-                self.note.selected_path.as_deref(),
-                self.active_collection.path.as_deref(),
-                self.active_canvas.path.as_deref(),
-                &self.sidebar.active_tag_filters,
-                &self.sidebar.expanded_folders,
-                &self.config.pinned_folders,
-                &self.config.folder_order,
-                self.view_mode,
-                &mut pages_ui,
-                &mut cal_ui,
-                sync_ui,
-                due_tasks_badge,
-                SidebarModulesState {
-                    show_block: self.config.show_sidebar_modules,
-                    show_media_library: self.config.show_module_media_library,
-                    show_english: self.config.show_module_english,
-                    show_storyboard: self.config.show_module_storyboard,
-                    study_language: self.config.study_language.clone(),
-                    nav_tasks: self.config.nav_show_tasks,
-                    nav_graph: self.config.nav_show_graph,
-                    nav_overview: self.config.nav_show_overview,
-                    custom_titlebar: self.config.custom_titlebar,
-                },
-            );
-            actions.extend(d_actions);
-            if dismissed {
-                self.responsive.drawer_sidebar_open = false;
-            }
-        }
-
-        if !layout.is_desktop() && self.view_mode == ViewMode::Editor && drawer_inspector_t > 0.02 {
-            let current_full_md = if self.history.active_tab
-                == crate::ui::history_view::InspectorTab::History
-                && self.history.selected_content.is_some()
-            {
-                self.note.current_doc.serialize()
-            } else {
-                String::new()
-            };
-            let (i_actions, dismissed) = render_inspector_drawer(
-                ctx,
-                &palette,
-                lang,
-                drawer_inspector_t,
-                self.note.selected_path.as_deref(),
-                &self.note.current_doc.body,
-                &self.note.cached_headings,
-                &self.note.cached_backlinks,
-                &self.note.cached_outgoing,
-                &self.note.local_graph_data,
-                &mut self.note.local_graph_depth,
-                &current_full_md,
-                &mut self.history,
-            );
-            actions.extend(i_actions);
-            if dismissed {
-                self.responsive.drawer_inspector_open = false;
-            }
-        }
+        self.render_overlay_side_drawers(
+            ctx,
+            &palette,
+            lang,
+            layout,
+            drawer_sidebar_t,
+            drawer_inspector_t,
+            today,
+            sync_ui,
+            due_tasks_badge,
+            &mut actions,
+        );
 
         if self.note.local_graph_depth != prev_lg_depth {
             self.refresh_document_derivations();

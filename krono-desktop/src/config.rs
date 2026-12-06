@@ -738,17 +738,20 @@ fn replace_file_atomic(tmp: &Path, target: &Path) -> std::io::Result<()> {
         ) -> i32;
     }
 
-    let src_w: Vec<u16> = tmp
-        .as_os_str()
-        .encode_wide()
-        .chain(std::iter::once(0))
-        .collect();
-    let dst_w: Vec<u16> = target
-        .as_os_str()
-        .encode_wide()
-        .chain(std::iter::once(0))
-        .collect();
+    let mut src_w: Vec<u16> = tmp.as_os_str().encode_wide().collect();
+    let mut dst_w: Vec<u16> = target.as_os_str().encode_wide().collect();
+    if src_w.contains(&0) || dst_w.contains(&0) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "path contains interior NUL",
+        ));
+    }
+    src_w.push(0);
+    dst_w.push(0);
 
+    // SAFETY: Both pointers refer to valid, NUL-terminated UTF-16 buffers with
+    // no interior NULs that stay alive for the duration of `MoveFileExW`, and
+    // Win32 `MoveFileExW` does not retain either pointer after returning.
     let ok = unsafe {
         MoveFileExW(
             src_w.as_ptr(),

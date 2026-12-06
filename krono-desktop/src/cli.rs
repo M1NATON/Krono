@@ -12,6 +12,9 @@ fn attach_parent_console() {
     extern "system" {
         fn AttachConsole(dwProcessId: u32) -> i32;
     }
+    // SAFETY: `AttachConsole` is a thread-safe Win32 FFI call taking only a
+    // constant process ID (`ATTACH_PARENT_PROCESS`) and no pointers; failing
+    // when launched without a parent console is harmless and ignored.
     unsafe {
         let _ = AttachConsole(ATTACH_PARENT_PROCESS);
     }

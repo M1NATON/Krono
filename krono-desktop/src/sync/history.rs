@@ -37,22 +37,6 @@ struct GhContentsResp {
     encoding: Option<String>,
 }
 
-fn percent_encode_query_value(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for b in s.as_bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(*b as char);
-            }
-            _ => {
-                out.push('%');
-                out.push_str(&format!("{:02X}", b));
-            }
-        }
-    }
-    out
-}
-
 pub fn fetch_file_commits(
     repo_input: &str,
     token: &str,
@@ -68,7 +52,7 @@ pub fn fetch_file_commits(
         });
     }
     let (owner, repo) = parse_owner_repo(repo_input, lang)?;
-    let encoded_path = percent_encode_query_value(rel_path);
+    let encoded_path = super::percent_encode_query_component(rel_path);
     let per_page = limit.clamp(1, 50);
     let url = format!(
         "https://api.github.com/repos/{owner}/{repo}/commits?path={encoded_path}&per_page={per_page}"
@@ -135,7 +119,7 @@ pub fn fetch_file_at_ref(
     }
     let (owner, repo) = parse_owner_repo(repo_input, lang)?;
     let encoded_path = encode_url_path(rel_path);
-    let encoded_ref = percent_encode_query_value(commit_sha);
+    let encoded_ref = super::percent_encode_query_component(commit_sha);
     let url = format!(
         "https://api.github.com/repos/{owner}/{repo}/contents/{encoded_path}?ref={encoded_ref}"
     );

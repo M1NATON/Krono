@@ -7,10 +7,8 @@ use printpdf::{
     TextItem, WindingOrder, XObjectTransform,
 };
 
+use crate::ui::theme::{FONT_PLEX_SANS_BOLD, FONT_PLEX_SANS_REGULAR};
 use std::sync::OnceLock;
-
-const FONT_REGULAR: &[u8] = include_bytes!("../assets/fonts/IBMPlexSans-Regular.ttf");
-const FONT_BOLD: &[u8] = include_bytes!("../assets/fonts/IBMPlexSans-Bold.ttf");
 
 static PARSED_FONT_REGULAR: OnceLock<Option<ParsedFont>> = OnceLock::new();
 static PARSED_FONT_BOLD: OnceLock<Option<ParsedFont>> = OnceLock::new();
@@ -178,7 +176,7 @@ where
     let parsed_reg = PARSED_FONT_REGULAR
         .get_or_init(|| {
             let mut font_warnings = Vec::new();
-            ParsedFont::from_bytes(FONT_REGULAR, 0, &mut font_warnings)
+            ParsedFont::from_bytes(FONT_PLEX_SANS_REGULAR, 0, &mut font_warnings)
         })
         .as_ref()
         .ok_or_else(|| "PDF font parse error (regular)".to_string())?;
@@ -186,7 +184,7 @@ where
     let parsed_bold = PARSED_FONT_BOLD
         .get_or_init(|| {
             let mut font_warnings = Vec::new();
-            ParsedFont::from_bytes(FONT_BOLD, 0, &mut font_warnings)
+            ParsedFont::from_bytes(FONT_PLEX_SANS_BOLD, 0, &mut font_warnings)
         })
         .as_ref()
         .ok_or_else(|| "PDF font parse error (bold)".to_string())?;

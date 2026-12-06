@@ -1,10 +1,9 @@
-use super::folder::render_folder_node;
-use super::rows::render_entry_row_with_menu;
-use super::search::{entry_matches_filter, is_system_root_folder};
+use super::folder::render_flat_folder_row;
+use super::rows::{render_entry_row_with_menu, render_entry_row_with_menu_kb};
 use super::tree::{
-    ensure_folder_path, insert_into_tree, is_folder_move_allowed, resolve_folder_drop_target,
-    FolderDragState, FolderDropZone, FolderNode, FolderRowGeom, ItemDragState, SidebarKbRow,
-    TreeEntry,
+    build_flat_sidebar_tree, is_folder_move_allowed, resolve_folder_drop_target, sidebar_cache_key,
+    CachedSidebarTree, FlatSidebarRow, FolderDragState, FolderDropZone, FolderRowGeom,
+    ItemDragState, SidebarKbRow,
 };
 use crate::i18n::{strings, Lang};
 use crate::storage::index::CollectionMeta;
@@ -13,15 +12,16 @@ use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::motion::with_alpha;
 use crate::ui::theme::{font_medium, font_mono, ThemePalette};
 use crate::ui::{
-    note_matches_tag_filters, CanvasAction, CollectionAction, CreateItemKind, FocusZone,
-    NoteAction, PagesKindFilter, PagesSortOrder, PagesTreeUiState, ShellAction,
-    SidebarModulesState, UiAction, VaultAction, ViewMode,
+    CanvasAction, CollectionAction, CreateItemKind, FocusZone, NoteAction, PagesKindFilter,
+    PagesSortOrder, PagesTreeUiState, ShellAction, SidebarModulesState, UiAction, VaultAction,
+    ViewMode,
 };
 use eframe::egui;
 use eframe::egui::{pos2, vec2, Color32, CornerRadius, CursorIcon, Rect, Sense, Stroke, Ui};
 use krono_core::note::NoteMeta;
 use krono_core::path::VaultFileKind;
 use std::collections::HashSet;
+use std::sync::Arc;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn render_pages_and_tags_tree_inner(
@@ -48,39 +48,66 @@ pub(super) fn render_pages_and_tags_tree_inner(
     actions: &mut Vec<UiAction>,
 ) {
     let s = strings(lang);
-
-    let mut pinned_entries: Vec<TreeEntry<'_>> = Vec::new();
-    for n in notes {
-        if n.pinned
-            && entry_matches_filter(TreeEntry::Note(n), *pages_ui.filter)
-            && note_matches_tag_filters(&n.tags, active_tags, *pages_ui.tag_mode)
-        {
-            pinned_entries.push(TreeEntry::Note(n));
+    let cache_key = sidebar_cache_key(
+        pages_ui.vault_revision,
+        *pages_ui.filter,
+        *pages_ui.sort,
+        *pages_ui.tag_mode,
+        *pages_ui.show_system_folders,
+        lang,
+        active_tags,
+        expanded_folders,
+        pinned_folders,
+        folder_order,
+        modules,
+        notes.len(),
+        collections.len(),
+        vault_folders.len(),
+    );
+    let cache_id = egui::Id::unique("krono_sidebar_flat_cache");
+    let cached: Arc<CachedSidebarTree> = match ui
+        .ctx()
+        .data(|d| d.get_temp::<Arc<CachedSidebarTree>>(cache_id))
+    {
+        Some(existing) if existing.key == cache_key => existing,
+        _ => {
+            let built = Arc::new(build_flat_sidebar_tree(
+                cache_key,
+                notes,
+                collections,
+                vault_folders,
+                active_tags,
+                expanded_folders,
+                pinned_folders,
+                folder_order,
+                *pages_ui.filter,
+                *pages_ui.sort,
+                *pages_ui.tag_mode,
+                *pages_ui.show_system_folders,
+                lang,
+                modules,
+            ));
+            ui.ctx()
+                .data_mut(|d| d.insert_temp(cache_id, Arc::clone(&built)));
+            built
         }
-    }
-    if active_tags.is_empty() {
-        for c in collections {
-            if c.pinned && entry_matches_filter(TreeEntry::Collection(c), *pages_ui.filter) {
-                pinned_entries.push(TreeEntry::Collection(c));
-            }
-        }
-    }
-    pinned_entries.sort_by_key(|a| a.title().to_lowercase());
+    };
 
-    if !pinned_entries.is_empty() {
+    if !cached.pinned.is_empty() {
         ui.horizontal(|ui| {
             section_heading(ui, p, s.pinned_section);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.add_space(6.0);
                 ui.label(
-                    egui::RichText::new(pinned_entries.len().to_string())
+                    egui::RichText::new(cached.pinned.len().to_string())
                         .font(font_mono(11.0))
                         .color(p.text_muted),
                 );
             });
         });
         ui.add_space(4.0);
-        for entry in pinned_entries {
+        for &entry_ref in &cached.pinned {
+            let entry = entry_ref.resolve(notes, collections);
             render_entry_row_with_menu(
                 ui,
                 p,
@@ -102,65 +129,12 @@ pub(super) fn render_pages_and_tags_tree_inner(
         ui.add_space(12.0);
     }
 
-    let mut root = FolderNode::default();
-    let mut notes_n = 0usize;
-    let mut boards_n = 0usize;
-    let mut tables_n = 0usize;
-    let mut canvases_n = 0usize;
-    let mut filtered_count = 0usize;
-    let hide_system = !*pages_ui.show_system_folders && active_tags.is_empty();
-    for note in notes {
-        if !note_matches_tag_filters(&note.tags, active_tags, *pages_ui.tag_mode) {
-            continue;
-        }
-        if hide_system {
-            if let (Some(m), Some((top, _))) = (modules, note.path.split_once('/')) {
-                if is_system_root_folder(top, m) {
-                    continue;
-                }
-            }
-        }
-        notes_n += 1;
-        let entry = TreeEntry::Note(note);
-        if !entry_matches_filter(entry, *pages_ui.filter) {
-            continue;
-        }
-        let parts: Vec<&str> = note.path.split('/').collect();
-        insert_into_tree(&mut root, &parts, entry);
-        filtered_count += 1;
-    }
-    if active_tags.is_empty() {
-        for col in collections {
-            if hide_system {
-                if let (Some(m), Some((top, _))) = (modules, col.path.split_once('/')) {
-                    if is_system_root_folder(top, m) {
-                        continue;
-                    }
-                }
-            }
-            match col.kind {
-                VaultFileKind::Board => boards_n += 1,
-                VaultFileKind::Table => tables_n += 1,
-                VaultFileKind::Canvas => canvases_n += 1,
-                _ => {}
-            }
-            let entry = TreeEntry::Collection(col);
-            if !entry_matches_filter(entry, *pages_ui.filter) {
-                continue;
-            }
-            let parts: Vec<&str> = col.path.split('/').collect();
-            insert_into_tree(&mut root, &parts, entry);
-            filtered_count += 1;
-        }
-        for folder in vault_folders {
-            let top = folder.split('/').next().unwrap_or(folder.as_str());
-            if hide_system && modules.is_some_and(|m| is_system_root_folder(top, m)) {
-                continue;
-            }
-            ensure_folder_path(&mut root, folder);
-        }
-    }
-    let total_all = notes_n + boards_n + tables_n + canvases_n;
+    let notes_n = cached.notes_n;
+    let boards_n = cached.boards_n;
+    let tables_n = cached.tables_n;
+    let canvases_n = cached.canvases_n;
+    let filtered_count = cached.filtered_count;
+    let total_all = cached.total_all;
     let counts_breakdown = format!(
         "{}: {notes_n} · {}: {boards_n} · {}: {tables_n} · {}: {canvases_n}",
         s.stat_notes_count, s.stat_boards_count, s.stat_tables_count, s.stat_canvases_count,
@@ -477,40 +451,85 @@ pub(super) fn render_pages_and_tags_tree_inner(
         }
     }
 
-    let kb_sel_key = if kb_active {
-        pages_ui.kb_nav.sidebar_selected_key.as_deref()
+    let kb_sel = if kb_active {
+        pages_ui
+            .kb_nav
+            .sidebar_selected_key
+            .as_deref()
+            .map(|k| (k, kb_moved))
     } else {
         None
     };
-    let mut visible_kb_rows: Vec<SidebarKbRow> = Vec::new();
 
     let mut folder_geoms: Vec<FolderRowGeom> = Vec::new();
-    render_folder_node(
-        ui,
-        p,
-        lang,
-        "",
-        &root,
-        0,
-        selected_path,
-        selected_collection_path,
-        selected_canvas_path,
-        view_mode,
-        expanded_folders,
-        pinned_folders,
-        folder_order,
-        *pages_ui.sort,
-        compact_touch,
-        active_item_drag.as_ref(),
-        &mut drop_target,
-        kb_sel_key.map(|k| (k, kb_moved)),
-        &mut visible_kb_rows,
-        &mut folder_geoms,
-        actions,
-    );
+    for row in &cached.rows {
+        match row {
+            FlatSidebarRow::Folder {
+                folder_path,
+                parent_prefix,
+                display_name,
+                depth,
+                is_open,
+                is_pinned,
+                is_daily_root,
+                is_daily_boards,
+                is_daily_inner,
+            } => {
+                render_flat_folder_row(
+                    ui,
+                    p,
+                    lang,
+                    folder_path,
+                    parent_prefix,
+                    display_name,
+                    *depth,
+                    *is_open,
+                    *is_pinned,
+                    *is_daily_root,
+                    *is_daily_boards,
+                    *is_daily_inner,
+                    compact_touch,
+                    active_item_drag.as_ref(),
+                    &mut drop_target,
+                    kb_sel,
+                    &mut folder_geoms,
+                    actions,
+                );
+            }
+            FlatSidebarRow::Entry { entry, depth } => {
+                let resolved = entry.resolve(notes, collections);
+                let is_selected = resolved.is_selected(
+                    view_mode,
+                    selected_path,
+                    selected_collection_path,
+                    selected_canvas_path,
+                );
+                let entry_kb_sel = kb_sel.and_then(|(k, moved)| {
+                    if k == resolved.path() {
+                        Some(moved)
+                    } else {
+                        None
+                    }
+                });
+                render_entry_row_with_menu_kb(
+                    ui,
+                    p,
+                    lang,
+                    resolved,
+                    ("tree_row", resolved.path()),
+                    false,
+                    is_selected,
+                    entry_kb_sel,
+                    (*depth as f32) * 14.0,
+                    compact_touch,
+                    actions,
+                );
+            }
+        }
+    }
     if !compact_touch {
         ui.ctx()
-            .data_mut(|d| d.insert_temp(kb_rows_id, visible_kb_rows));
+            .data_mut(|d| d.insert_temp(kb_rows_id, cached.kb_rows.clone()));
     }
 
     let folder_drag_id = egui::Id::unique("krono_folder_drag");

@@ -1,8 +1,5 @@
-use super::tree::{estimate_folder_height, insert_into_tree, FolderNode, TreeEntry};
-use krono_core::note::NoteMeta;
+use krono_core::note::{NoteMeta, NoteStatus};
 use std::collections::HashSet;
-
-use krono_core::note::NoteStatus;
 
 fn dummy_note(path: &str) -> NoteMeta {
     NoteMeta {
@@ -19,38 +16,52 @@ fn dummy_note(path: &str) -> NoteMeta {
 }
 
 #[test]
-fn estimates_folder_heights_accurately() {
-    let empty = FolderNode::default();
-    let expanded = HashSet::new();
-    assert_eq!(
-        estimate_folder_height(&empty, "", &expanded, 6.0, false),
-        0.0
+fn build_flat_sidebar_tree_sorts_pins_folders_and_respects_expanded() {
+    use super::tree::{build_flat_sidebar_tree, FlatSidebarRow};
+    use crate::i18n::Lang;
+    use crate::ui::{PagesKindFilter, PagesSortOrder, TagFilterMode};
+
+    let mut pinned_note = dummy_note("beta/pinned.md");
+    pinned_note.title = "Pinned Z".into();
+    pinned_note.pinned = true;
+
+    let mut alpha_note = dummy_note("alpha/a.md");
+    alpha_note.title = "A Note".into();
+
+    let mut hidden_child = dummy_note("beta/child.md");
+    hidden_child.title = "Hidden Child".into();
+
+    let notes = vec![pinned_note, alpha_note, hidden_child];
+    let mut expanded = HashSet::new();
+    expanded.insert("alpha".to_string());
+
+    let cached = build_flat_sidebar_tree(
+        1,
+        &notes,
+        &[],
+        &[],
+        &[],
+        &expanded,
+        &["beta".to_string()],
+        &[],
+        PagesKindFilter::All,
+        PagesSortOrder::NameAsc,
+        TagFilterMode::Any,
+        false,
+        Lang::En,
+        None,
     );
 
-    let a = dummy_note("projects/a.md");
-    let b = dummy_note("projects/sub/b.md");
-    let c = dummy_note("projects/sub/c.md");
-
-    let mut root = FolderNode::default();
-    for note in [&a, &b, &c] {
-        let parts: Vec<&str> = note.path.split('/').collect();
-        insert_into_tree(&mut root, &parts, TreeEntry::Note(note));
-    }
-
-    let projects = root.subfolders.get("projects").unwrap();
-    assert_eq!(
-        estimate_folder_height(projects, "projects", &expanded, 6.0, false),
-        27.0 + 6.0 + 28.0
-    );
-
-    let mut expanded_sub = HashSet::new();
-    expanded_sub.insert("projects/sub".to_string());
-    assert_eq!(
-        estimate_folder_height(projects, "projects", &expanded_sub, 6.0, false),
-        27.0 + 6.0 + (28.0 + 6.0 + 28.0) + 6.0 + 28.0
-    );
-    assert_eq!(
-        estimate_folder_height(projects, "projects", &expanded_sub, 6.0, true),
-        34.0 + 6.0 + (38.0 + 6.0 + 38.0) + 6.0 + 38.0
-    );
+    assert_eq!(cached.pinned.len(), 1);
+    assert_eq!(cached.filtered_count, 3);
+    // "beta" is pinned so it comes before "alpha", but "beta" is collapsed so its children are omitted.
+    let labels: Vec<&str> = cached
+        .rows
+        .iter()
+        .map(|r| match r {
+            FlatSidebarRow::Folder { folder_path, .. } => folder_path.as_str(),
+            FlatSidebarRow::Entry { entry, .. } => entry.resolve(&notes, &[]).path(),
+        })
+        .collect();
+    assert_eq!(labels, vec!["beta", "alpha", "alpha/a.md"]);
 }

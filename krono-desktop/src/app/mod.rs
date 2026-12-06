@@ -214,6 +214,7 @@ pub struct KronoApp {
     tag_counts: Vec<(String, usize)>,
     cached_link_count: usize,
     resolved_titles: HashSet<String>,
+    pub(crate) vault_revision: u64,
 
     pub(crate) selected_path: Option<String>,
     pub(crate) current_doc: NoteDocument,
@@ -480,6 +481,7 @@ impl KronoApp {
             tag_counts: Vec::new(),
             cached_link_count: 0,
             resolved_titles: HashSet::new(),
+            vault_revision: 1,
             selected_path: None,
             current_doc: NoteDocument::parse("", ""),
             current_modified: 0,
@@ -732,6 +734,9 @@ impl KronoApp {
                 && (dirty.contains(DirtyCaches::NOTES) || dirty.contains(DirtyCaches::COLLECTIONS)))
         {
             self.refresh_palette_hits();
+        }
+        if dirty != DirtyCaches::SYNC {
+            self.vault_revision = self.vault_revision.wrapping_add(1).max(1);
         }
     }
 
@@ -1193,6 +1198,7 @@ mod tests {
                 tag_counts: Vec::new(),
                 cached_link_count: 0,
                 resolved_titles: HashSet::new(),
+                vault_revision: 1,
                 selected_path: None,
                 current_doc: NoteDocument::parse("", ""),
                 current_modified: 0,

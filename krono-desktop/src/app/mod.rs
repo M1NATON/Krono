@@ -346,7 +346,7 @@ pub struct KronoApp {
 }
 
 impl KronoApp {
-    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+    pub fn new(cc: &eframe::CreationContext<'_>) -> Result<Self, String> {
         let (mut config, config_existed) = AppConfig::load_with_existed();
         config.ui_zoom = AppConfig::clamp_ui_zoom(config.ui_zoom);
         cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
@@ -393,14 +393,14 @@ impl KronoApp {
         let (mut index, index_recovered) = if first_run_open {
             match VaultIndex::open_in_memory_checked() {
                 Ok(idx) => (idx, false),
-                Err(_) => VaultIndex::open_or_recover(&config.vault_dir),
+                Err(_) => VaultIndex::open_or_recover(&config.vault_dir)?,
             }
         } else {
             let _ = ensure_starter_vault(&config.vault_dir, config.language);
             if !is_shot_mode {
                 let _ = migrate_diary_hierarchy(&config.vault_dir, config.language);
             }
-            let (mut idx, rec) = VaultIndex::open_or_recover(&config.vault_dir);
+            let (mut idx, rec) = VaultIndex::open_or_recover(&config.vault_dir)?;
             let _ = idx.sync_from_disk(&config.vault_dir);
             (idx, rec)
         };
@@ -661,7 +661,7 @@ impl KronoApp {
             }
         }
         app.expanded_folders.clear();
-        app
+        Ok(app)
     }
 
     fn push_toast(&mut self, msg: impl Into<String>, kind: ToastKind) {

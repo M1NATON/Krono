@@ -118,35 +118,25 @@ pub struct VaultIndex {
 
 impl VaultIndex {
     /// Opens or creates `.krono/index.db`; if corrupted, deletes & rebuilds cleanly without panicking.
-    pub fn open_or_recover(vault_dir: &Path) -> (Self, bool) {
+    pub fn open_or_recover(vault_dir: &Path) -> Result<(Self, bool), String> {
         if let Ok(idx) = Self::open_for_vault(vault_dir) {
-            return (idx, false);
+            return Ok((idx, false));
         }
         let krono_dir = vault_dir.join(".krono");
         for name in ["index.db", "index.db-wal", "index.db-shm"] {
             let _ = fs::remove_file(krono_dir.join(name));
         }
         if let Ok(idx) = Self::open_for_vault(vault_dir) {
-            return (idx, true);
+            return Ok((idx, true));
         }
-        let conn = Connection::open_in_memory().expect("in-memory sqlite");
-        let _ = conn.busy_timeout(Duration::from_millis(SQLITE_BUSY_TIMEOUT_MS));
-        let idx = Self { conn };
-        let _ = idx.init_schema();
-        (idx, true)
+        Self::open_in_memory_checked().map(|idx| (idx, true))
     }
 
     pub fn open_for_vault(vault_dir: &Path) -> Result<Self, String> {
         let krono_dir = vault_dir.join(".krono");
-        let conn = if fs::create_dir_all(&krono_dir).is_ok() {
-            let db_path = krono_dir.join("index.db");
-            Connection::open(&db_path)
-                .or_else(|_| Connection::open_in_memory())
-                .map_err(|e| format!("open sqlite: {e}"))?
-        } else {
-            Connection::open_in_memory().map_err(|e| format!("open in-memory sqlite: {e}"))?
-        };
-
+        fs::create_dir_all(&krono_dir).map_err(|e| format!("create .krono dir: {e}"))?;
+        let db_path = krono_dir.join("index.db");
+        let conn = Connection::open(&db_path).map_err(|e| format!("open sqlite: {e}"))?;
         let _ = conn.busy_timeout(Duration::from_millis(SQLITE_BUSY_TIMEOUT_MS));
         let idx = Self { conn };
         idx.init_schema()?;
@@ -1692,6 +1682,10 @@ impl VaultIndex {
             .map_err(|e| e.to_string())?;
         tx.execute("DELETE FROM notes_fts", [])
             .map_err(|e| e.to_string())?;
+        tx.execute("DELETE FROM fts_map", [])
+            .map_err(|e| e.to_string())?;
+        tx.execute("DELETE FROM tasks", [])
+            .map_err(|e| e.to_string())?;
         tx.execute("DELETE FROM links", [])
             .map_err(|e| e.to_string())?;
         tx.commit().map_err(|e| e.to_string())?;
@@ -1889,7 +1883,7 @@ mod tests {
         fs::create_dir_all(dir.join(".krono")).unwrap();
         fs::write(dir.join(".krono/index.db"), b"NOT_A_VALID_SQLITE_HEADER").unwrap();
 
-        let (mut idx, recovered) = VaultIndex::open_or_recover(&dir);
+        let (mut idx, recovered) = VaultIndex::open_or_recover(&dir).unwrap();
         assert!(recovered);
 
         let d1 = NoteDocument::parse("Body A", "A");
@@ -2485,5 +2479,52 @@ mod tests {
 
         assert_eq!(rows.len(), 1, "sibling prefix must be excluded");
         assert_eq!(rows[0].0, "notes/plan.md");
+    }
+
+    #[test]
+    fn open_for_vault_returns_err_when_krono_dir_is_blocked() {
+        let dir = std::env::temp_dir().join(format!("krono_idx_blocked_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(".krono"), "not a directory").unwrap();
+        let res = VaultIndex::open_for_vault(&dir);
+        let _ = fs::remove_dir_all(&dir);
+        assert!(
+            res.is_err(),
+            "open_for_vault must not fall back to in_memory"
+        );
+    }
+
+    #[test]
+    fn rebuild_from_disk_clears_stale_tasks_and_fts_map() {
+        let dir =
+            std::env::temp_dir().join(format!("krono_idx_rebuild_clean_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("a.md"), "---\ntitle: A\n---\n\n- [ ] Old task\n").unwrap();
+        fs::write(
+            dir.join("b.md"),
+            "---\ntitle: B\n---\n\nUniqueRebuildNeedle\n",
+        )
+        .unwrap();
+
+        let mut idx = VaultIndex::open_for_vault(&dir).unwrap();
+        idx.sync_from_disk(&dir).unwrap();
+        assert_eq!(idx.list_tasks().unwrap().len(), 1);
+
+        fs::remove_file(dir.join("a.md")).unwrap();
+        idx.rebuild_from_disk(&dir).unwrap();
+
+        let tasks = idx.list_tasks().unwrap();
+        assert!(
+            tasks.is_empty(),
+            "deleted note task must not survive rebuild: {tasks:?}"
+        );
+        let hits = idx.search("UniqueRebuildNeedle").unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].path, "b.md");
+
+        drop(idx);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

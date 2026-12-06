@@ -1,5 +1,4 @@
 use std::collections::HashSet;
-use tasks::match_task_prefix;
 use types::PreviewFindCtx;
 
 mod parse;
@@ -58,58 +57,6 @@ pub fn compute_folded_block_mask(
     }
 
     (hidden, counts)
-}
-
-/// Toggles the `target_idx`-th Markdown task checkbox outside fenced code blocks.
-#[allow(dead_code)]
-pub fn toggle_markdown_task(body: &str, target_idx: usize) -> Option<String> {
-    let mut out = String::with_capacity(body.len());
-    let mut in_fence: Option<char> = None;
-    let mut current_idx = 0usize;
-    let mut toggled = false;
-
-    for segment in body.split_inclusive('\n') {
-        let trimmed_start = segment.trim_start();
-        if trimmed_start.starts_with("```") {
-            if in_fence == Some('`') {
-                in_fence = None;
-            } else if in_fence.is_none() {
-                in_fence = Some('`');
-            }
-            out.push_str(segment);
-            continue;
-        } else if trimmed_start.starts_with("~~~") {
-            if in_fence == Some('~') {
-                in_fence = None;
-            } else if in_fence.is_none() {
-                in_fence = Some('~');
-            }
-            out.push_str(segment);
-            continue;
-        }
-
-        if in_fence.is_none() && !toggled {
-            let indent = segment.len() - trimmed_start.len();
-            let prefix = &segment[..indent];
-            if let Some((to, rest)) = match_task_prefix(trimmed_start) {
-                if current_idx == target_idx {
-                    out.push_str(prefix);
-                    out.push_str(&to);
-                    out.push_str(rest);
-                    toggled = true;
-                    continue;
-                }
-                current_idx += 1;
-            }
-        }
-        out.push_str(segment);
-    }
-
-    if toggled {
-        Some(out)
-    } else {
-        None
-    }
 }
 
 #[cfg(test)]

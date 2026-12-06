@@ -3,8 +3,7 @@ use super::{shot_kind_color, shot_kind_label, shot_kind_token};
 use crate::i18n::Strings;
 use crate::ui::theme::{font_body, font_medium, font_semibold, ThemePalette};
 use eframe::egui::{
-    self, pos2, vec2, Align, CornerRadius, CursorIcon, Layout, Margin, Rect, RichText, Sense,
-    Stroke, Ui,
+    self, vec2, Align, CornerRadius, CursorIcon, Layout, Margin, Rect, RichText, Sense, Stroke, Ui,
 };
 use krono_core::storyboard::{compute_timecodes, dominant_shot_kind, format_timecode_compact};
 
@@ -130,7 +129,6 @@ pub(super) fn render_strip(
                         state.mode = StoryboardViewMode::Board;
                         state.scroll_to_scene = Some(idx);
                     }
-                    let _ = pos2(0.0, 0.0);
                 }
             });
         });

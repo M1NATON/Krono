@@ -7,36 +7,6 @@ use eframe::egui::{pos2, vec2, Color32, CornerRadius, CursorIcon, Rect, Sense, U
 use krono_core::daily::SimpleDate;
 use krono_core::markdown::parse_inline_task_meta;
 
-pub(super) fn match_task_prefix(trimmed: &str) -> Option<(String, &str)> {
-    let bytes = trimmed.as_bytes();
-    let (marker_end, rest_after_marker) =
-        if matches!(bytes.first(), Some(b'-' | b'*' | b'+')) && bytes.get(1) == Some(&b' ') {
-            (2usize, &trimmed[2..])
-        } else {
-            let digits_len = bytes.iter().take_while(|b| b.is_ascii_digit()).count();
-            if digits_len > 0
-                && matches!(bytes.get(digits_len), Some(b'.' | b')'))
-                && bytes.get(digits_len + 1) == Some(&b' ')
-            {
-                let end = digits_len + 2;
-                (end, &trimmed[end..])
-            } else {
-                return None;
-            }
-        };
-    let marker = &trimmed[..marker_end];
-    if let Some(rest) = rest_after_marker.strip_prefix("[ ] ") {
-        Some((format!("{marker}[x] "), rest))
-    } else if let Some(rest) = rest_after_marker
-        .strip_prefix("[x] ")
-        .or_else(|| rest_after_marker.strip_prefix("[X] "))
-    {
-        Some((format!("{marker}[ ] "), rest))
-    } else {
-        None
-    }
-}
-
 pub(super) fn strip_task_meta_tokens_from_spans(spans: &[Span], today: SimpleDate) -> Vec<Span> {
     let mut out = Vec::with_capacity(spans.len());
     for sp in spans {

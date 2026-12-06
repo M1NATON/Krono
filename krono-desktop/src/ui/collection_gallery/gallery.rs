@@ -27,7 +27,6 @@ pub fn render_custom_gallery(
     today: SimpleDate,
     state: &mut CollectionEditorState,
     cover_cache: &mut CoverCache,
-    has_tmdb_token: bool,
     actions: &mut Vec<UiAction>,
 ) {
     let s = strings(lang);
@@ -288,7 +287,6 @@ pub fn render_custom_gallery(
             }
         });
 
-    let _ = has_tmdb_token;
     if let Some(id) = open_record_id {
         state.editing_record_id = Some(id);
     }

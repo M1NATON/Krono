@@ -905,7 +905,6 @@ pub fn render_custom_board(
         state.doc.remove_select_option(&group_col_id, &opt_id);
         actions.push(CollectionAction::MarkCollectionDirty.into());
     }
-    let _ = is_ru;
 }
 
 fn render_missing_select_state(

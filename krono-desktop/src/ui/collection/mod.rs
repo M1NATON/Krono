@@ -234,7 +234,6 @@ pub fn render_collection_view(
     has_tmdb_token: bool,
 ) -> Vec<UiAction> {
     let mut actions = Vec::new();
-    let s = strings(lang);
     cover_cache.poll(ctx);
 
     let Some(rel_path) = state.path.clone() else {
@@ -269,17 +268,7 @@ pub fn render_collection_view(
             render_custom_table(ui, p, lang, layout, today, state, all_notes, &mut actions);
         }
         CollectionViewKind::Gallery => {
-            render_custom_gallery(
-                ctx,
-                ui,
-                p,
-                lang,
-                today,
-                state,
-                cover_cache,
-                has_tmdb_token,
-                &mut actions,
-            );
+            render_custom_gallery(ctx, ui, p, lang, today, state, cover_cache, &mut actions);
         }
     }
 
@@ -306,7 +295,6 @@ pub fn render_collection_view(
         &mut actions,
     );
 
-    let _ = s;
     actions
 }
 

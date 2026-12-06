@@ -76,7 +76,6 @@ pub fn render_markdown_preview(
     out
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn spans_char_len(spans: &[Span]) -> usize {
     spans
         .iter()

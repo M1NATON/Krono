@@ -1765,31 +1765,6 @@ impl CollectionDoc {
         parts.join(" ")
     }
 
-    pub fn summary_excerpt(&self, is_ru: bool) -> String {
-        let n = self.records.len();
-        let cols = self.columns.len();
-        if n == 0 {
-            if is_ru {
-                format!("{cols} пол.")
-            } else {
-                format!("{cols} fields")
-            }
-        } else {
-            let preview_titles: Vec<&str> = self
-                .records
-                .iter()
-                .take(3)
-                .map(|r| r.title.trim())
-                .filter(|t| !t.is_empty())
-                .collect();
-            if is_ru {
-                format!("{n} зап. · {}", preview_titles.join(", "))
-            } else {
-                format!("{n} items · {}", preview_titles.join(", "))
-            }
-        }
-    }
-
     /// Returns `(target_raw, context)` pairs from both `NoteLink` cells and `[[wikilinks]]` in descriptions.
     pub fn extract_note_links(&self) -> Vec<(String, String)> {
         let note_link_cols: HashSet<&str> = self

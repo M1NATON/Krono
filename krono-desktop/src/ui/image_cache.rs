@@ -18,9 +18,11 @@ use std::{
         mpsc::{self, Receiver, Sender},
         Arc, Mutex,
     },
+    time::{Duration, Instant},
 };
 
 pub const MAX_IMAGE_VRAM_BYTES: usize = 192 * 1024 * 1024;
+const STAT_REVALIDATE_INTERVAL: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ImageProfile {
@@ -111,6 +113,8 @@ struct CachedImage {
     size_px: [usize; 2],
     vram_bytes: usize,
     last_used_tick: u64,
+    last_checked: Instant,
+    checked_epoch: u64,
 }
 
 #[derive(Default)]
@@ -120,9 +124,13 @@ pub struct ImageTextureCache {
     pool: Option<DecodePool>,
     tick: u64,
     total_vram_bytes: usize,
+    stat_epoch: u64,
 }
 
 impl ImageTextureCache {
+    pub fn invalidate_stat_checks(&mut self) {
+        self.stat_epoch = self.stat_epoch.wrapping_add(1);
+    }
     fn next_tick(&mut self) -> u64 {
         self.tick = self.tick.wrapping_add(1);
         self.tick
@@ -180,6 +188,7 @@ impl ImageTextureCache {
                 }
                 None => (None, [0, 0], 0),
             };
+            let stat_epoch = self.stat_epoch;
             self.insert_entry(
                 res.key,
                 CachedImage {
@@ -190,6 +199,8 @@ impl ImageTextureCache {
                     size_px,
                     vram_bytes,
                     last_used_tick: tick,
+                    last_checked: Instant::now(),
+                    checked_epoch: stat_epoch,
                 },
             );
         }
@@ -212,6 +223,7 @@ impl ImageTextureCache {
             TextureOptions::LINEAR,
         );
         let tick = self.next_tick();
+        let stat_epoch = self.stat_epoch;
         self.insert_entry(
             (norm_rel, ImageProfile::Full),
             CachedImage {
@@ -222,6 +234,8 @@ impl ImageTextureCache {
                 size_px,
                 vram_bytes,
                 last_used_tick: tick,
+                last_checked: Instant::now(),
+                checked_epoch: stat_epoch,
             },
         );
     }
@@ -270,6 +284,23 @@ impl ImageTextureCache {
             }
         }
 
+        if let Some(hit) = self.entries.get(&key) {
+            if !hit.demo_pinned
+                && hit.checked_epoch == self.stat_epoch
+                && hit.last_checked.elapsed() < STAT_REVALIDATE_INTERVAL
+            {
+                let res = hit
+                    .texture
+                    .as_ref()
+                    .map(|t| (t.id(), vec2(hit.size_px[0] as f32, hit.size_px[1] as f32)));
+                let tick = self.next_tick();
+                if let Some(entry) = self.entries.get_mut(&key) {
+                    entry.last_used_tick = tick;
+                }
+                return res;
+            }
+        }
+
         let full = full_vault_path(vault_dir, &norm_rel).ok()?;
         let (modified, size) = file_mtime_and_size(&full);
         if size == 0 {
@@ -284,8 +315,11 @@ impl ImageTextureCache {
                     .as_ref()
                     .map(|t| (t.id(), vec2(hit.size_px[0] as f32, hit.size_px[1] as f32)));
                 let tick = self.next_tick();
+                let stat_epoch = self.stat_epoch;
                 if let Some(entry) = self.entries.get_mut(&key) {
                     entry.last_used_tick = tick;
+                    entry.last_checked = Instant::now();
+                    entry.checked_epoch = stat_epoch;
                 }
                 return res;
             }
@@ -519,6 +553,8 @@ mod tests {
                 size_px: [100, 100],
                 vram_bytes: 500,
                 last_used_tick: 1,
+                last_checked: Instant::now(),
+                checked_epoch: 0,
             },
         );
         cache.insert_entry(
@@ -531,6 +567,8 @@ mod tests {
                 size_px: [100, 100],
                 vram_bytes: 600,
                 last_used_tick: 2,
+                last_checked: Instant::now(),
+                checked_epoch: 0,
             },
         );
         cache.insert_entry(
@@ -543,6 +581,8 @@ mod tests {
                 size_px: [100, 100],
                 vram_bytes: 400,
                 last_used_tick: 10,
+                last_checked: Instant::now(),
+                checked_epoch: 0,
             },
         );
 
@@ -557,5 +597,13 @@ mod tests {
         assert!(cache
             .entries
             .contains_key(&("fresh.png".into(), ImageProfile::Thumb)));
+    }
+
+    #[test]
+    fn invalidate_stat_checks_bumps_epoch() {
+        let mut cache = ImageTextureCache::default();
+        assert_eq!(cache.stat_epoch, 0);
+        cache.invalidate_stat_checks();
+        assert_eq!(cache.stat_epoch, 1);
     }
 }

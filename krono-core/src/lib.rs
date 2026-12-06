@@ -7,6 +7,7 @@ pub mod collection;
 pub mod crypto;
 pub mod daily;
 pub mod diff;
+pub mod english;
 pub mod export;
 pub mod hash;
 pub mod index_schema;

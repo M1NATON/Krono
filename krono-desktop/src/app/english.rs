@@ -1,12 +1,21 @@
 use super::KronoApp;
 use crate::i18n::Lang;
 use crate::storage::vault::{
-    create_collection_preset, create_language_lesson_note, read_canvas, save_canvas,
+    create_collection_preset, create_language_lesson_note, read_canvas, read_collection,
+    read_english_vocab, read_note, save_canvas, save_english_vocab, save_note,
 };
-use crate::ui::{components::ToastKind, ViewMode};
+use crate::ui::{
+    components::ToastKind,
+    english::{packs_data::built_in_packs, state::EnglishTab},
+    EnglishAction, ViewMode,
+};
 use krono_core::{
     canvas::{CanvasDoc, CanvasNodeKind, CanvasSide},
     collection::CollectionViewKind,
+    english::{
+        add_entry_if_new, apply_review, extract_vocab_from_markdown, import_from_collection_doc,
+        parse_bulk_import, record_review_streak, today_epoch_day, EnglishVocabDoc,
+    },
 };
 use std::time::Instant;
 
@@ -79,6 +88,43 @@ pub fn find_existing_vocabulary_table(
     fallback
 }
 
+fn normalize_english_folder_seg(seg: &str) -> String {
+    seg.trim()
+        .to_lowercase()
+        .replace("и\u{0306}", "й")
+        .replace("е\u{0308}", "ё")
+}
+
+pub fn resolve_existing_base_dir_from_paths(
+    existing_paths: &[String],
+    preferred_base: &str,
+    study_lang: &str,
+) -> String {
+    let mut candidates = vec![normalize_english_folder_seg(preferred_base)];
+    let lang_norm = normalize_english_folder_seg(study_lang);
+    if matches!(lang_norm.as_str(), "english" | "английский" | "angliiskii") {
+        for alias in ["английский", "english", "angliiskii"] {
+            if !candidates.iter().any(|c| c == alias) {
+                candidates.push(alias.to_string());
+            }
+        }
+    }
+    for cand in &candidates {
+        if let Some(found) = existing_paths.iter().find_map(|raw| {
+            let norm = raw.trim().replace('\\', "/");
+            let first = norm.split('/').next().unwrap_or("").trim();
+            if !first.is_empty() && normalize_english_folder_seg(first) == *cand {
+                Some(first.to_string())
+            } else {
+                None
+            }
+        }) {
+            return found;
+        }
+    }
+    preferred_base.to_string()
+}
+
 impl KronoApp {
     fn english_display_name(&self) -> String {
         let is_ru = self.config.language == Lang::Ru;
@@ -100,11 +146,11 @@ impl KronoApp {
         }
     }
 
-    fn english_paths(&self) -> (String, String, String, String) {
+    fn english_paths(&self) -> (String, String, String, String, String) {
         let is_ru = self.config.language == Lang::Ru;
         let display = self.english_display_name();
         let slug = krono_core::path::slugify_title(&display);
-        let base_dir = if slug.is_empty() {
+        let preferred_base = if slug.is_empty() {
             if is_ru {
                 "английский"
             } else {
@@ -114,6 +160,24 @@ impl KronoApp {
         } else {
             slug
         };
+        let mut existing_roots: Vec<String> = self
+            .notes
+            .iter()
+            .map(|n| n.path.clone())
+            .chain(self.collections.iter().map(|c| c.path.clone()))
+            .collect();
+        if let Ok(rd) = std::fs::read_dir(&self.config.vault_dir) {
+            for ent in rd.flatten() {
+                if ent.file_type().is_ok_and(|ft| ft.is_dir()) {
+                    existing_roots.push(ent.file_name().to_string_lossy().to_string());
+                }
+            }
+        }
+        let base_dir = resolve_existing_base_dir_from_paths(
+            &existing_roots,
+            &preferred_base,
+            self.config.effective_study_language(),
+        );
         let lessons_dir = if is_ru {
             format!("{base_dir}/уроки")
         } else {
@@ -124,19 +188,21 @@ impl KronoApp {
         } else {
             format!("{base_dir}/vocabulary.table.json")
         };
+        let vocab_json_rel = format!("{base_dir}/vocab.english.json");
         let canvas_rel = if is_ru {
             format!("{base_dir}/карта-обучения.canvas")
         } else {
             format!("{base_dir}/learning-map.canvas")
         };
-        (base_dir, lessons_dir, vocab_rel, canvas_rel)
+        (base_dir, lessons_dir, vocab_rel, vocab_json_rel, canvas_rel)
     }
 
     pub(crate) fn open_or_create_english_workspace(&mut self) {
         self.flush_unsaved_documents();
         let is_ru = self.config.language == Lang::Ru;
         let display_lang = self.english_display_name();
-        let (base_dir, lessons_dir, default_vocab, default_canvas) = self.english_paths();
+        let (base_dir, lessons_dir, default_vocab, vocab_json_rel, default_canvas) =
+            self.english_paths();
         let base_prefix_lower = format!("{base_dir}/").to_lowercase();
 
         // 1. Ensure Vocabulary table exists in this study language folder
@@ -318,13 +384,470 @@ impl KronoApp {
             }
         }
 
-        self.open_canvas(&canvas_path);
+        self.load_english_vocab_or_migrate(&vocab_json_rel, &vocab_path);
+        self.active_english.base_dir = base_dir;
+        self.active_english.vocab_path = Some(vocab_json_rel);
+        self.active_english.canvas_path = Some(canvas_path.clone());
+        self.active_english.practice_cursor_id = None;
+        self.active_english.reset_practice_card();
+        if self.active_english.tab == EnglishTab::Map {
+            self.load_english_map_canvas(&canvas_path);
+        }
+        if self.view_mode != ViewMode::English {
+            self.view_anim_at = Some(Instant::now());
+        }
+        self.view_mode = ViewMode::English;
+        self.previous_view_mode = ViewMode::English;
+        self.responsive.last_notes_tab_mode = ViewMode::English;
+    }
+
+    fn load_english_vocab_or_migrate(&mut self, vocab_json_rel: &str, legacy_table_rel: &str) {
+        if let Ok(doc) = read_english_vocab(&self.config.vault_dir, vocab_json_rel) {
+            self.active_english.doc = doc;
+            self.active_english.dirty = false;
+            self.active_english.external_conflict = false;
+            return;
+        }
+        let mut doc = EnglishVocabDoc::default();
+        if self.config.vault_dir.join(legacy_table_rel).exists() {
+            if let Ok((col, _, _, _)) = read_collection(&self.config.vault_dir, legacy_table_rel) {
+                doc.entries = import_from_collection_doc(&col, today_epoch_day());
+            }
+        }
+        let _wg = self.watcher.scoped_write();
+        if let Err(e) = save_english_vocab(&self.config.vault_dir, vocab_json_rel, &doc) {
+            self.push_toast(e, ToastKind::Error);
+        } else {
+            self.last_local_save_at = Some(Instant::now());
+        }
+        self.active_english.doc = doc;
+        self.active_english.dirty = false;
+        self.active_english.external_conflict = false;
+    }
+
+    fn load_english_map_canvas(&mut self, canvas_path: &str) {
+        if self.active_canvas.path.as_deref() == Some(canvas_path) {
+            return;
+        }
+        if let Ok((doc, modified, _)) = read_canvas(&self.config.vault_dir, canvas_path) {
+            self.active_canvas.path = Some(canvas_path.to_string());
+            self.active_canvas.doc = doc;
+            self.active_canvas.modified = modified;
+            self.active_canvas.dirty = false;
+            self.active_canvas.external_conflict = false;
+            self.active_canvas.last_edit_at = None;
+            self.active_canvas.selected_node_id = None;
+            self.active_canvas.selected_edge_id = None;
+            self.active_canvas.needs_fit = true;
+        }
+    }
+
+    pub(crate) fn save_current_english_vocab(&mut self) {
+        let Some(ref rel) = self.active_english.vocab_path else {
+            return;
+        };
+        let _wg = self.watcher.scoped_write();
+        match save_english_vocab(&self.config.vault_dir, rel, &self.active_english.doc) {
+            Ok(_) => {
+                self.active_english.dirty = false;
+                self.active_english.external_conflict = false;
+                self.last_local_save_at = Some(Instant::now());
+            }
+            Err(e) => self.push_toast(e, ToastKind::Error),
+        }
+    }
+
+    pub(crate) fn handle_english_action(&mut self, action: EnglishAction) {
+        let today = today_epoch_day();
+        let is_ru = self.config.language == Lang::Ru;
+        match action {
+            EnglishAction::SelectTab(tab) => {
+                self.flush_unsaved_documents();
+                self.active_english.tab = tab;
+                if tab == EnglishTab::Map {
+                    if let Some(cp) = self.active_english.canvas_path.clone() {
+                        self.load_english_map_canvas(&cp);
+                    }
+                }
+            }
+            EnglishAction::AddWord {
+                en,
+                ru,
+                example_en,
+                example_ru,
+                tag,
+            } => {
+                if add_entry_if_new(
+                    &mut self.active_english.doc,
+                    &en,
+                    &ru,
+                    &example_en,
+                    &example_ru,
+                    &tag,
+                    today,
+                ) {
+                    self.active_english.dirty = true;
+                    self.save_current_english_vocab();
+                } else {
+                    self.push_toast(
+                        if is_ru {
+                            "Слово уже есть в словаре или пустое"
+                        } else {
+                            "Word already exists or is empty"
+                        }
+                        .to_string(),
+                        ToastKind::Info,
+                    );
+                }
+            }
+            EnglishAction::DeleteWord(id) => {
+                if let Some(pos) = self
+                    .active_english
+                    .doc
+                    .entries
+                    .iter()
+                    .position(|e| e.id == id)
+                {
+                    let removed = self.active_english.doc.entries.remove(pos);
+                    self.active_english.last_deleted_word = Some((pos, removed));
+                    if self.active_english.practice_cursor_id.as_deref() == Some(id.as_str()) {
+                        self.active_english.practice_cursor_id = None;
+                        self.active_english.reset_practice_card();
+                    }
+                    self.active_english.dirty = true;
+                    self.save_current_english_vocab();
+                }
+            }
+            EnglishAction::UndoDeleteWord => {
+                if let Some((pos, entry)) = self.active_english.last_deleted_word.take() {
+                    if !self
+                        .active_english
+                        .doc
+                        .entries
+                        .iter()
+                        .any(|e| e.id == entry.id)
+                    {
+                        let idx = pos.min(self.active_english.doc.entries.len());
+                        let word = entry.en.clone();
+                        self.active_english.doc.entries.insert(idx, entry);
+                        self.active_english.dirty = true;
+                        self.save_current_english_vocab();
+                        self.push_toast(
+                            if is_ru {
+                                format!("Восстановлено слово: {word}")
+                            } else {
+                                format!("Restored word: {word}")
+                            },
+                            ToastKind::Info,
+                        );
+                    }
+                }
+            }
+            EnglishAction::UpdateWord {
+                id,
+                en,
+                ru,
+                example_en,
+                example_ru,
+                tag,
+            } => {
+                let en_trim = en.trim();
+                let ru_trim = ru.trim();
+                if en_trim.is_empty() || ru_trim.is_empty() {
+                    return;
+                }
+                let key = en_trim.to_lowercase();
+                let dup = self
+                    .active_english
+                    .doc
+                    .entries
+                    .iter()
+                    .any(|e| e.id != id && e.en.trim().to_lowercase() == key);
+                if dup {
+                    self.push_toast(
+                        if is_ru {
+                            "Такое слово уже есть в словаре"
+                        } else {
+                            "This word already exists"
+                        }
+                        .to_string(),
+                        ToastKind::Info,
+                    );
+                    return;
+                }
+                if let Some(entry) = self
+                    .active_english
+                    .doc
+                    .entries
+                    .iter_mut()
+                    .find(|e| e.id == id)
+                {
+                    entry.en = en_trim.to_string();
+                    entry.ru = ru_trim.to_string();
+                    entry.example_en = example_en.trim().to_string();
+                    entry.example_ru = example_ru.trim().to_string();
+                    entry.tag = tag.trim().to_string();
+                    self.active_english.dirty = true;
+                    self.save_current_english_vocab();
+                }
+            }
+            EnglishAction::RateWord { id, rating } => {
+                let streak_days = self.active_english.doc.streak_days;
+                let last_review_date = self.active_english.doc.last_review_date;
+                let reviews_today = self.active_english.doc.reviews_today;
+                let reviews_today_date = self.active_english.doc.reviews_today_date;
+                if let Some(entry) = self
+                    .active_english
+                    .doc
+                    .entries
+                    .iter_mut()
+                    .find(|e| e.id == id)
+                {
+                    let was_correct = rating != krono_core::english::ReviewRating::Again;
+                    self.active_english.last_review_undo =
+                        Some(crate::ui::english::state::ReviewUndoSnapshot {
+                            entry: entry.clone(),
+                            streak_days,
+                            last_review_date,
+                            reviews_today,
+                            reviews_today_date,
+                            was_correct,
+                        });
+                    apply_review(entry, rating, today);
+                    record_review_streak(&mut self.active_english.doc, today);
+                    self.active_english.session_reviewed =
+                        self.active_english.session_reviewed.saturating_add(1);
+                    if was_correct {
+                        self.active_english.session_correct =
+                            self.active_english.session_correct.saturating_add(1);
+                    }
+                    self.active_english.last_rated_id = Some(id);
+                    self.active_english.dirty = true;
+                    self.save_current_english_vocab();
+                }
+            }
+            EnglishAction::UndoLastReview => {
+                if let Some(snap) = self.active_english.last_review_undo.take() {
+                    let entry_id = snap.entry.id.clone();
+                    if let Some(entry) = self
+                        .active_english
+                        .doc
+                        .entries
+                        .iter_mut()
+                        .find(|e| e.id == entry_id)
+                    {
+                        *entry = snap.entry;
+                    }
+                    self.active_english.doc.streak_days = snap.streak_days;
+                    self.active_english.doc.last_review_date = snap.last_review_date;
+                    self.active_english.doc.reviews_today = snap.reviews_today;
+                    self.active_english.doc.reviews_today_date = snap.reviews_today_date;
+                    self.active_english.session_reviewed =
+                        self.active_english.session_reviewed.saturating_sub(1);
+                    if snap.was_correct {
+                        self.active_english.session_correct =
+                            self.active_english.session_correct.saturating_sub(1);
+                    }
+                    self.active_english.practice_cursor_id = Some(entry_id);
+                    self.active_english.practice_finished_early = false;
+                    self.active_english.last_rated_id = None;
+                    self.active_english.reset_practice_card();
+                    self.active_english.dirty = true;
+                    self.save_current_english_vocab();
+                }
+            }
+            EnglishAction::SetDailyGoal(goal) => {
+                self.active_english.doc.daily_goal = goal.clamp(5, 100);
+                self.active_english.dirty = true;
+                self.save_current_english_vocab();
+            }
+            EnglishAction::BulkImport(raw) => {
+                let rows = parse_bulk_import(&raw);
+                let mut added = 0usize;
+                for row in rows {
+                    if add_entry_if_new(
+                        &mut self.active_english.doc,
+                        &row.en,
+                        &row.ru,
+                        &row.example_en,
+                        &row.example_ru,
+                        "imported",
+                        today,
+                    ) {
+                        added += 1;
+                    }
+                }
+                if added > 0 {
+                    self.active_english.dirty = true;
+                    self.save_current_english_vocab();
+                    self.push_toast(
+                        if is_ru {
+                            format!("Импортировано слов: {added}")
+                        } else {
+                            format!("Imported words: {added}")
+                        },
+                        ToastKind::Success,
+                    );
+                }
+            }
+            EnglishAction::TakeFromPack { pack_id, count } => {
+                if let Some(pack) = built_in_packs().iter().find(|p| p.id == pack_id) {
+                    let mut added = 0usize;
+                    for w in &pack.words {
+                        if added >= count {
+                            break;
+                        }
+                        if add_entry_if_new(
+                            &mut self.active_english.doc,
+                            &w.en,
+                            &w.ru,
+                            &w.example_en,
+                            &w.example_ru,
+                            &w.tag,
+                            today,
+                        ) {
+                            added += 1;
+                        }
+                    }
+                    if added > 0 {
+                        self.active_english.practice_finished_early = false;
+                        self.active_english.practice_cursor_id = None;
+                        self.active_english.reset_practice_card();
+                        self.active_english.dirty = true;
+                        self.save_current_english_vocab();
+                        self.push_toast(
+                            if is_ru {
+                                format!("Добавлено из набора: {added}")
+                            } else {
+                                format!("Added from pack: {added}")
+                            },
+                            ToastKind::Success,
+                        );
+                    }
+                }
+            }
+            EnglishAction::TakeNextNewWords(count) => {
+                let mut added = 0usize;
+                for pack in built_in_packs() {
+                    if added >= count {
+                        break;
+                    }
+                    for w in &pack.words {
+                        if added >= count {
+                            break;
+                        }
+                        if add_entry_if_new(
+                            &mut self.active_english.doc,
+                            &w.en,
+                            &w.ru,
+                            &w.example_en,
+                            &w.example_ru,
+                            &w.tag,
+                            today,
+                        ) {
+                            added += 1;
+                        }
+                    }
+                }
+                if added > 0 {
+                    self.active_english.practice_finished_early = false;
+                    self.active_english.free_practice = false;
+                    self.active_english.practice_cursor_id = None;
+                    self.active_english.reset_practice_card();
+                    self.active_english.dirty = true;
+                    self.save_current_english_vocab();
+                    self.push_toast(
+                        if is_ru {
+                            format!("Добавлено новых слов: {added}")
+                        } else {
+                            format!("Added new words: {added}")
+                        },
+                        ToastKind::Success,
+                    );
+                } else {
+                    self.push_toast(
+                        if is_ru {
+                            "Все 1000 встроенных слов уже в словаре"
+                        } else {
+                            "All 1000 built-in words are already in your vocabulary"
+                        }
+                        .to_string(),
+                        ToastKind::Info,
+                    );
+                }
+            }
+            EnglishAction::ImportLessonVocab {
+                lesson_path,
+                lesson_title,
+            } => {
+                if let Ok((doc, _, _)) = read_note(&self.config.vault_dir, &lesson_path) {
+                    let rows = extract_vocab_from_markdown(&doc.body);
+                    let mut added = 0usize;
+                    for row in rows {
+                        if add_entry_if_new(
+                            &mut self.active_english.doc,
+                            &row.en,
+                            &row.ru,
+                            &row.example_en,
+                            &row.example_ru,
+                            &lesson_title,
+                            today,
+                        ) {
+                            added += 1;
+                        }
+                    }
+                    if added > 0 {
+                        self.active_english.dirty = true;
+                        self.save_current_english_vocab();
+                        self.push_toast(
+                            if is_ru {
+                                format!("Из урока добавлено в словарь: {added}")
+                            } else {
+                                format!("Added from lesson: {added}")
+                            },
+                            ToastKind::Success,
+                        );
+                    } else {
+                        self.push_toast(
+                            if is_ru {
+                                "Все слова из урока уже есть в словаре"
+                            } else {
+                                "All words from this lesson are already in your vocabulary"
+                            }
+                            .to_string(),
+                            ToastKind::Info,
+                        );
+                    }
+                }
+            }
+            EnglishAction::OpenLesson(path) => {
+                self.flush_unsaved_documents();
+                self.open_note(&path);
+                self.view_mode = ViewMode::Editor;
+                self.previous_view_mode = ViewMode::Editor;
+                self.responsive.last_notes_tab_mode = ViewMode::Editor;
+            }
+            EnglishAction::CreateLesson => {
+                self.create_next_english_lesson(true);
+            }
+            EnglishAction::TogglePinLesson(path) => {
+                if let Ok((mut doc, _, _)) = read_note(&self.config.vault_dir, &path) {
+                    doc.frontmatter.pinned = !doc.frontmatter.pinned;
+                    let _wg = self.watcher.scoped_write();
+                    if let Ok((modified, size)) = save_note(&self.config.vault_dir, &path, &doc) {
+                        let _ = self.index.upsert_note(&path, &doc, modified, size);
+                        self.reload_index_caches();
+                        self.last_local_save_at = Some(Instant::now());
+                    }
+                }
+            }
+        }
     }
 
     pub(crate) fn create_next_english_lesson(&mut self, open_note_after: bool) {
         self.flush_unsaved_documents();
         let is_ru = self.config.language == Lang::Ru;
-        let (base_dir, lessons_dir, _vocab, default_canvas) = self.english_paths();
+        let (base_dir, lessons_dir, _vocab, _vocab_json, default_canvas) = self.english_paths();
         let base_prefix_lower = format!("{base_dir}/").to_lowercase();
         let lessons_prefix_lower = format!("{lessons_dir}/").to_lowercase();
 
@@ -438,27 +961,8 @@ impl KronoApp {
     }
 
     pub(crate) fn open_english_vocabulary(&mut self) {
-        let (base_dir, ..) = self.english_paths();
-        let mut all_col_paths: Vec<String> =
-            self.collections.iter().map(|c| c.path.clone()).collect();
-        for f in crate::storage::vault::list_collection_files(&self.config.vault_dir) {
-            if !all_col_paths
-                .iter()
-                .any(|p| p.eq_ignore_ascii_case(&f.rel_path))
-            {
-                all_col_paths.push(f.rel_path);
-            }
-        }
-        let found = find_existing_vocabulary_table(
-            &all_col_paths,
-            &base_dir,
-            self.config.effective_study_language(),
-        );
-        if let Some(path) = found {
-            self.open_collection(&path);
-        } else {
-            self.open_or_create_english_workspace();
-        }
+        self.active_english.tab = EnglishTab::Vocab;
+        self.open_or_create_english_workspace();
     }
 }
 
@@ -526,5 +1030,19 @@ mod tests {
         assert!(is_english_canvas_path("Английский/Карта обучения.canvas"));
         assert!(is_english_canvas_path("english/learning-map.canvas"));
         assert!(!is_english_canvas_path("notes/diagram.canvas"));
+    }
+
+    #[test]
+    fn resolves_existing_english_folder_without_creating_duplicate() {
+        let existing = vec!["английский/карта-обучения.canvas".to_string()];
+        assert_eq!(
+            resolve_existing_base_dir_from_paths(&existing, "english", "English"),
+            "английский"
+        );
+        let existing_en = vec!["English/learning-map.canvas".to_string()];
+        assert_eq!(
+            resolve_existing_base_dir_from_paths(&existing_en, "английский", "English"),
+            "English"
+        );
     }
 }

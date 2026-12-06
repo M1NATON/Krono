@@ -1,0 +1,1402 @@
+[
+  {
+    "en": "island",
+    "ru": "остров",
+    "example_en": "They sailed to a small green island.",
+    "example_ru": "Они приплыли на небольшой зелёный остров.",
+    "tag": "noun"
+  },
+  {
+    "en": "key",
+    "ru": "ключ",
+    "example_en": "Keep a spare key in your bag.",
+    "example_ru": "Держи запасной ключ в сумке.",
+    "tag": "noun"
+  },
+  {
+    "en": "kitchen",
+    "ru": "кухня",
+    "example_en": "Our kitchen gets sunlight every morning.",
+    "example_ru": "На нашу кухню каждое утро светит солнце.",
+    "tag": "noun"
+  },
+  {
+    "en": "lake",
+    "ru": "озеро",
+    "example_en": "We rented a cabin beside the lake.",
+    "example_ru": "Мы сняли домик у озера.",
+    "tag": "noun"
+  },
+  {
+    "en": "language",
+    "ru": "язык",
+    "example_en": "Learning a language takes steady practice.",
+    "example_ru": "Изучение языка требует регулярной практики.",
+    "tag": "noun"
+  },
+  {
+    "en": "letter",
+    "ru": "письмо, буква",
+    "example_en": "Every word begins with a capital letter.",
+    "example_ru": "Каждое слово начинается с заглавной буквы.",
+    "tag": "noun"
+  },
+  {
+    "en": "library",
+    "ru": "библиотека",
+    "example_en": "The city library is free for residents.",
+    "example_ru": "Городская библиотека бесплатна для жителей.",
+    "tag": "noun"
+  },
+  {
+    "en": "light",
+    "ru": "свет, лёгкий",
+    "example_en": "Switch on the reading light please.",
+    "example_ru": "Включи, пожалуйста, лампу для чтения.",
+    "tag": "noun"
+  },
+  {
+    "en": "list",
+    "ru": "список",
+    "example_en": "Make a grocery list before shopping.",
+    "example_ru": "Составь список продуктов перед походом в магазин.",
+    "tag": "noun"
+  },
+  {
+    "en": "lunch",
+    "ru": "обед",
+    "example_en": "Let us meet for lunch at one.",
+    "example_ru": "Давай встретимся на обед в час.",
+    "tag": "noun"
+  },
+  {
+    "en": "map",
+    "ru": "карта",
+    "example_en": "Download an offline map before flying.",
+    "example_ru": "Скачай офлайн-карту перед вылетом.",
+    "tag": "noun"
+  },
+  {
+    "en": "market",
+    "ru": "рынок",
+    "example_en": "The farmers market opens every Saturday.",
+    "example_ru": "Фермерский рынок открывается каждую субботу.",
+    "tag": "noun"
+  },
+  {
+    "en": "meal",
+    "ru": "приём пищи, еда",
+    "example_en": "A warm meal feels great after work.",
+    "example_ru": "Тёплая еда очень приятна после работы.",
+    "tag": "noun"
+  },
+  {
+    "en": "medicine",
+    "ru": "лекарство, медицина",
+    "example_en": "Take your medicine with plenty of water.",
+    "example_ru": "Принимай лекарство с достаточным количеством воды.",
+    "tag": "noun"
+  },
+  {
+    "en": "memory",
+    "ru": "память, воспоминание",
+    "example_en": "Active recall strengthens long-term memory.",
+    "example_ru": "Активное припоминание укрепляет долговременную память.",
+    "tag": "noun"
+  },
+  {
+    "en": "message",
+    "ru": "сообщение",
+    "example_en": "Leave a voice message if I miss your call.",
+    "example_ru": "Оставь голосовое сообщение, если я пропущу звонок.",
+    "tag": "noun"
+  },
+  {
+    "en": "milk",
+    "ru": "молоко",
+    "example_en": "Add cold milk to your morning coffee.",
+    "example_ru": "Добавь холодного молока в утренний кофе.",
+    "tag": "noun"
+  },
+  {
+    "en": "mirror",
+    "ru": "зеркало",
+    "example_en": "The hallway mirror reflects the window.",
+    "example_ru": "Зеркало в прихожей отражает окно.",
+    "tag": "noun"
+  },
+  {
+    "en": "mistake",
+    "ru": "ошибка",
+    "example_en": "Every mistake teaches you something useful.",
+    "example_ru": "Каждая ошибка учит тебя чему-то полезному.",
+    "tag": "noun"
+  },
+  {
+    "en": "moon",
+    "ru": "луна",
+    "example_en": "The full moon shone over the rooftops.",
+    "example_ru": "Полная луна светила над крышами.",
+    "tag": "noun"
+  },
+  {
+    "en": "mountain",
+    "ru": "гора",
+    "example_en": "Snow covers the mountain peak all year.",
+    "example_ru": "Снег покрывает вершину горы круглый год.",
+    "tag": "noun"
+  },
+  {
+    "en": "mouth",
+    "ru": "рот",
+    "example_en": "Cover your mouth when you cough.",
+    "example_ru": "Прикрывай рот, когда кашляешь.",
+    "tag": "noun"
+  },
+  {
+    "en": "movie",
+    "ru": "фильм, кино",
+    "example_en": "That movie had an unforgettable ending.",
+    "example_ru": "У того фильма была незабываемая концовка.",
+    "tag": "noun"
+  },
+  {
+    "en": "museum",
+    "ru": "музей",
+    "example_en": "The history museum closes at six.",
+    "example_ru": "Исторический музей закрывается в шесть.",
+    "tag": "noun"
+  },
+  {
+    "en": "music",
+    "ru": "музыка",
+    "example_en": "Soft jazz music helps me focus.",
+    "example_ru": "Тихий джаз помогает мне сосредоточиться.",
+    "tag": "noun"
+  },
+  {
+    "en": "neighbor",
+    "ru": "сосед",
+    "example_en": "Our neighbor watered our plants while away.",
+    "example_ru": "Наш сосед поливал цветы, пока нас не было.",
+    "tag": "noun"
+  },
+  {
+    "en": "news",
+    "ru": "новости",
+    "example_en": "I rarely read news before breakfast.",
+    "example_ru": "Я редко читаю новости до завтрака.",
+    "tag": "noun"
+  },
+  {
+    "en": "noise",
+    "ru": "шум",
+    "example_en": "Street noise fades away after midnight.",
+    "example_ru": "Уличный шум стихает после полуночи.",
+    "tag": "noun"
+  },
+  {
+    "en": "notebook",
+    "ru": "тетрадь, блокнот",
+    "example_en": "Carry a pocket notebook for quick ideas.",
+    "example_ru": "Носи карманный блокнот для быстрых идей.",
+    "tag": "noun"
+  },
+  {
+    "en": "ocean",
+    "ru": "океан",
+    "example_en": "The Atlantic ocean looks deep blue.",
+    "example_ru": "Атлантический океан выглядит тёмно-синим.",
+    "tag": "noun"
+  },
+  {
+    "en": "orange",
+    "ru": "апельсин, оранжевый",
+    "example_en": "Peel an orange for a quick snack.",
+    "example_ru": "Почисти апельсин для быстрого перекуса.",
+    "tag": "noun"
+  },
+  {
+    "en": "page",
+    "ru": "страница",
+    "example_en": "Turn to page twelve in your workbook.",
+    "example_ru": "Открой двенадцатую страницу в рабочей тетради.",
+    "tag": "noun"
+  },
+  {
+    "en": "paper",
+    "ru": "бумага, статья",
+    "example_en": "Recycle old paper instead of throwing it.",
+    "example_ru": "Сдавай старую бумагу в переработку, а не выбрасывай.",
+    "tag": "noun"
+  },
+  {
+    "en": "passport",
+    "ru": "паспорт",
+    "example_en": "Keep your passport in an inside pocket.",
+    "example_ru": "Храни паспорт во внутреннем кармане.",
+    "tag": "noun"
+  },
+  {
+    "en": "path",
+    "ru": "тропинка, путь",
+    "example_en": "Follow the stone path to the fountain.",
+    "example_ru": "Иди по каменной тропинке к фонтану.",
+    "tag": "noun"
+  },
+  {
+    "en": "pen",
+    "ru": "ручка",
+    "example_en": "Do you have a blue pen I can use?",
+    "example_ru": "У тебя есть синяя ручка, можно воспользоваться?",
+    "tag": "noun"
+  },
+  {
+    "en": "pencil",
+    "ru": "карандаш",
+    "example_en": "Sketch the outline lightly with a pencil.",
+    "example_ru": "Наметь контур легко карандашом.",
+    "tag": "noun"
+  },
+  {
+    "en": "phone",
+    "ru": "телефон",
+    "example_en": "Put your phone on silent during class.",
+    "example_ru": "Переведи телефон в беззвучный режим на уроке.",
+    "tag": "noun"
+  },
+  {
+    "en": "photo",
+    "ru": "фотография",
+    "example_en": "Send me that group photo from yesterday.",
+    "example_ru": "Пришли мне то вчерашнее общее фото.",
+    "tag": "noun"
+  },
+  {
+    "en": "picture",
+    "ru": "картина, изображение",
+    "example_en": "Hang the framed picture above the sofa.",
+    "example_ru": "Повесь картину в рамке над диваном.",
+    "tag": "noun"
+  },
+  {
+    "en": "plate",
+    "ru": "тарелка",
+    "example_en": "Set a clean plate beside each fork.",
+    "example_ru": "Поставь чистую тарелку рядом с каждой вилкой.",
+    "tag": "noun"
+  },
+  {
+    "en": "pocket",
+    "ru": "карман",
+    "example_en": "Check your coat pocket for the coins.",
+    "example_ru": "Проверь карман пальто, там могут быть монеты.",
+    "tag": "noun"
+  },
+  {
+    "en": "price",
+    "ru": "цена",
+    "example_en": "The price includes tax and delivery.",
+    "example_ru": "Цена включает налог и доставку.",
+    "tag": "noun"
+  },
+  {
+    "en": "rain",
+    "ru": "дождь",
+    "example_en": "A gentle rain cooled the summer air.",
+    "example_ru": "Тихий дождь охладил летний воздух.",
+    "tag": "noun"
+  },
+  {
+    "en": "restaurant",
+    "ru": "ресторан",
+    "example_en": "They opened a cozy Italian restaurant.",
+    "example_ru": "Они открыли уютный итальянский ресторан.",
+    "tag": "noun"
+  },
+  {
+    "en": "river",
+    "ru": "река",
+    "example_en": "Boats glide slowly down the wide river.",
+    "example_ru": "Лодки медленно плывут по широкой реке.",
+    "tag": "noun"
+  },
+  {
+    "en": "road",
+    "ru": "дорога",
+    "example_en": "The mountain road winds through pine trees.",
+    "example_ru": "Горная дорога вьётся среди сосен.",
+    "tag": "noun"
+  },
+  {
+    "en": "roof",
+    "ru": "крыша",
+    "example_en": "Raindrops tapped softly on the roof.",
+    "example_ru": "Капли дождя тихо стучали по крыше.",
+    "tag": "noun"
+  },
+  {
+    "en": "salt",
+    "ru": "соль",
+    "example_en": "Add just a pinch of sea salt.",
+    "example_ru": "Добавь всего щепотку морской соли.",
+    "tag": "noun"
+  },
+  {
+    "en": "sand",
+    "ru": "песок",
+    "example_en": "Warm sand felt soft under our feet.",
+    "example_ru": "Тёплый песок казался мягким под ногами.",
+    "tag": "noun"
+  },
+  {
+    "en": "sea",
+    "ru": "море",
+    "example_en": "The sea turns silver at sunset.",
+    "example_ru": "На закате море становится серебристым.",
+    "tag": "noun"
+  },
+  {
+    "en": "season",
+    "ru": "время года, сезон",
+    "example_en": "Autumn is my favorite season of all.",
+    "example_ru": "Осень — моё самое любимое время года.",
+    "tag": "noun"
+  },
+  {
+    "en": "seat",
+    "ru": "место, сиденье",
+    "example_en": "Choose a window seat for better views.",
+    "example_ru": "Выбери место у окна ради лучшего вида.",
+    "tag": "noun"
+  },
+  {
+    "en": "sentence",
+    "ru": "предложение",
+    "example_en": "Read the whole sentence for context.",
+    "example_ru": "Прочитай всё предложение для понимания контекста.",
+    "tag": "noun"
+  },
+  {
+    "en": "shirt",
+    "ru": "рубашка",
+    "example_en": "Iron your white shirt before the interview.",
+    "example_ru": "Погладь белую рубашку перед собеседованием.",
+    "tag": "noun"
+  },
+  {
+    "en": "shoe",
+    "ru": "туфля, ботинок",
+    "example_en": "Tie your left shoe before running.",
+    "example_ru": "Завяжи левый ботинок перед пробежкой.",
+    "tag": "noun"
+  },
+  {
+    "en": "shop",
+    "ru": "магазин",
+    "example_en": "The corner shop sells fresh pastries.",
+    "example_ru": "Магазин на углу продаёт свежую выпечку.",
+    "tag": "noun"
+  },
+  {
+    "en": "shoulder",
+    "ru": "плечо",
+    "example_en": "Carry the backpack on both shoulders.",
+    "example_ru": "Носи рюкзак на обоих плечах.",
+    "tag": "noun"
+  },
+  {
+    "en": "sister",
+    "ru": "сестра",
+    "example_en": "My older sister lives in Vienna.",
+    "example_ru": "Моя старшая сестра живёт в Вене.",
+    "tag": "noun"
+  },
+  {
+    "en": "sky",
+    "ru": "небо",
+    "example_en": "A clear blue sky greeted us today.",
+    "example_ru": "Сегодня нас встретило ясное голубое небо.",
+    "tag": "noun"
+  },
+  {
+    "en": "snow",
+    "ru": "снег",
+    "example_en": "Fresh snow quieted the entire street.",
+    "example_ru": "Свежий снег сделал всю улицу тихой.",
+    "tag": "noun"
+  },
+  {
+    "en": "soap",
+    "ru": "мыло",
+    "example_en": "Wash your hands with warm water and soap.",
+    "example_ru": "Вымой руки тёплой водой с мылом.",
+    "tag": "noun"
+  },
+  {
+    "en": "song",
+    "ru": "песня",
+    "example_en": "Everyone sang along to the old song.",
+    "example_ru": "Все подпевали старой песне.",
+    "tag": "noun"
+  },
+  {
+    "en": "soup",
+    "ru": "суп",
+    "example_en": "Hot vegetable soup warms you up fast.",
+    "example_ru": "Горячий овощной суп быстро согревает.",
+    "tag": "noun"
+  },
+  {
+    "en": "spoon",
+    "ru": "ложка",
+    "example_en": "Stir the honey with a wooden spoon.",
+    "example_ru": "Размешай мёд деревянной ложкой.",
+    "tag": "noun"
+  },
+  {
+    "en": "spring",
+    "ru": "весна, пружина, родник",
+    "example_en": "Flowers bloom early every spring.",
+    "example_ru": "Цветы распускаются рано каждую весну.",
+    "tag": "noun"
+  },
+  {
+    "en": "star",
+    "ru": "звезда",
+    "example_en": "Look at that bright star above the roof.",
+    "example_ru": "Посмотри на ту яркую звезду над крышей.",
+    "tag": "noun"
+  },
+  {
+    "en": "station",
+    "ru": "станция, вокзал",
+    "example_en": "Meet me outside the central station.",
+    "example_ru": "Встретимся у выхода с центрального вокзала.",
+    "tag": "noun"
+  },
+  {
+    "en": "stone",
+    "ru": "камень",
+    "example_en": "They built a low stone wall.",
+    "example_ru": "Они построили невысокую каменную стену.",
+    "tag": "noun"
+  },
+  {
+    "en": "store",
+    "ru": "магазин, хранить",
+    "example_en": "The grocery store stays open late.",
+    "example_ru": "Продуктовый магазин работает допоздна.",
+    "tag": "noun"
+  },
+  {
+    "en": "storm",
+    "ru": "шторм, гроза, буря",
+    "example_en": "Stay indoors until the storm passes.",
+    "example_ru": "Оставайся в помещении, пока не пройдёт гроза.",
+    "tag": "noun"
+  },
+  {
+    "en": "street",
+    "ru": "улица",
+    "example_en": "Our street is lined with maple trees.",
+    "example_ru": "Вдоль нашей улицы растут клёны.",
+    "tag": "noun"
+  },
+  {
+    "en": "sugar",
+    "ru": "сахар",
+    "example_en": "Two spoons of sugar is too sweet.",
+    "example_ru": "Две ложки сахара — это слишком сладко.",
+    "tag": "noun"
+  },
+  {
+    "en": "suitcase",
+    "ru": "чемодан",
+    "example_en": "Zip up your suitcase before the taxi comes.",
+    "example_ru": "Застегни чемодан до приезда такси.",
+    "tag": "noun"
+  },
+  {
+    "en": "summer",
+    "ru": "лето",
+    "example_en": "Long summer evenings are full of light.",
+    "example_ru": "Долгие летние вечера полны света.",
+    "tag": "noun"
+  },
+  {
+    "en": "sun",
+    "ru": "солнце",
+    "example_en": "The morning sun warmed the balcony.",
+    "example_ru": "Утреннее солнце согрело балкон.",
+    "tag": "noun"
+  },
+  {
+    "en": "table",
+    "ru": "стол, таблица",
+    "example_en": "Set the plates on the dining table.",
+    "example_ru": "Поставь тарелки на обеденный стол.",
+    "tag": "noun"
+  },
+  {
+    "en": "tea",
+    "ru": "чай",
+    "example_en": "Green tea pairs well with lemon.",
+    "example_ru": "Зелёный чай хорошо сочетается с лимоном.",
+    "tag": "noun"
+  },
+  {
+    "en": "ticket",
+    "ru": "билет",
+    "example_en": "Show your digital ticket at the gate.",
+    "example_ru": "Покажи электронный билет при посадке.",
+    "tag": "noun"
+  },
+  {
+    "en": "town",
+    "ru": "городок, город",
+    "example_en": "This coastal town is famous for ceramics.",
+    "example_ru": "Этот прибрежный городок славится керамикой.",
+    "tag": "noun"
+  },
+  {
+    "en": "tree",
+    "ru": "дерево",
+    "example_en": "We rested under an old oak tree.",
+    "example_ru": "Мы отдохнули под старым дубом.",
+    "tag": "noun"
+  },
+  {
+    "en": "trip",
+    "ru": "поездка, путешествие",
+    "example_en": "Have a wonderful trip to the mountains!",
+    "example_ru": "Отличной поездки в горы!",
+    "tag": "noun"
+  },
+  {
+    "en": "umbrella",
+    "ru": "зонт",
+    "example_en": "Always keep a folding umbrella in autumn.",
+    "example_ru": "Осенью всегда держи при себе складной зонт.",
+    "tag": "noun"
+  },
+  {
+    "en": "village",
+    "ru": "деревня, посёлок",
+    "example_en": "Grandparents live in a quiet village.",
+    "example_ru": "Бабушка с дедушкой живут в тихой деревне.",
+    "tag": "noun"
+  },
+  {
+    "en": "voice",
+    "ru": "голос",
+    "example_en": "Her calm voice reassured the whole room.",
+    "example_ru": "Её спокойный голос успокоил всю комнату.",
+    "tag": "noun"
+  },
+  {
+    "en": "wall",
+    "ru": "стена",
+    "example_en": "Paint the living room wall warm cream.",
+    "example_ru": "Покрась стену в гостиной в тёплый кремовый цвет.",
+    "tag": "noun"
+  },
+  {
+    "en": "weather",
+    "ru": "погода",
+    "example_en": "Check the weather forecast before hiking.",
+    "example_ru": "Проверь прогноз погоды перед походом.",
+    "tag": "noun"
+  },
+  {
+    "en": "weekend",
+    "ru": "выходные",
+    "example_en": "Any fun plans for the coming weekend?",
+    "example_ru": "Есть интересные планы на ближайшие выходные?",
+    "tag": "noun"
+  },
+  {
+    "en": "wind",
+    "ru": "ветер",
+    "example_en": "A cool sea wind blew through the street.",
+    "example_ru": "По улице дул прохладный морской ветер.",
+    "tag": "noun"
+  },
+  {
+    "en": "window",
+    "ru": "окно",
+    "example_en": "Open the window to let fresh air in.",
+    "example_ru": "Открой окно, чтобы впустить свежий воздух.",
+    "tag": "noun"
+  },
+  {
+    "en": "winter",
+    "ru": "зима",
+    "example_en": "Days feel much shorter during winter.",
+    "example_ru": "Зимой дни кажутся намного короче.",
+    "tag": "noun"
+  },
+  {
+    "en": "wood",
+    "ru": "дерево (материал), дрова, лес",
+    "example_en": "This desk is made of solid oak wood.",
+    "example_ru": "Этот стол сделан из массива дуба.",
+    "tag": "noun"
+  },
+  {
+    "en": "yard",
+    "ru": "двор, ярд",
+    "example_en": "Kids are playing ball in the back yard.",
+    "example_ru": "Дети играют в мяч на заднем дворе.",
+    "tag": "noun"
+  },
+  {
+    "en": "ability",
+    "ru": "способность, умение",
+    "example_en": "She has a rare ability to stay calm.",
+    "example_ru": "У неё редкая способность сохранять спокойствие.",
+    "tag": "noun"
+  },
+  {
+    "en": "accident",
+    "ru": "несчастный случай, авария",
+    "example_en": "I dropped the cup completely by accident.",
+    "example_ru": "Я уронил чашку совершенно случайно.",
+    "tag": "noun"
+  },
+  {
+    "en": "account",
+    "ru": "аккаунт, счёт, отчёт",
+    "example_en": "Log into your account to sync notes.",
+    "example_ru": "Войди в аккаунт, чтобы синхронизировать заметки.",
+    "tag": "noun"
+  },
+  {
+    "en": "action",
+    "ru": "действие, поступок",
+    "example_en": "Every small action builds momentum.",
+    "example_ru": "Каждое маленькое действие создаёт движение вперёд.",
+    "tag": "noun"
+  },
+  {
+    "en": "activity",
+    "ru": "активность, занятие",
+    "example_en": "Outdoor activity keeps your mind sharp.",
+    "example_ru": "Занятия на свежем воздухе сохраняют ясность ума.",
+    "tag": "noun"
+  },
+  {
+    "en": "address",
+    "ru": "адрес, обращаться",
+    "example_en": "Write down the hotel address clearly.",
+    "example_ru": "Запиши адрес отеля разборчиво.",
+    "tag": "noun"
+  },
+  {
+    "en": "advice",
+    "ru": "совет",
+    "example_en": "Thank you for that helpful advice.",
+    "example_ru": "Спасибо за этот полезный совет.",
+    "tag": "noun"
+  },
+  {
+    "en": "afternoon",
+    "ru": "день, время после полудня",
+    "example_en": "Let us grab coffee this afternoon.",
+    "example_ru": "Давай выпьем кофе сегодня днём.",
+    "tag": "noun"
+  },
+  {
+    "en": "age",
+    "ru": "возраст, эпоха",
+    "example_en": "You can learn new skills at any age.",
+    "example_ru": "Новым навыкам можно учиться в любом возрасте.",
+    "tag": "noun"
+  },
+  {
+    "en": "agreement",
+    "ru": "соглашение, согласие",
+    "example_en": "Both sides signed the final agreement.",
+    "example_ru": "Обе стороны подписали итоговое соглашение.",
+    "tag": "noun"
+  },
+  {
+    "en": "amount",
+    "ru": "количество, сумма",
+    "example_en": "Check the total amount on the bill.",
+    "example_ru": "Проверь общую сумму в счёте.",
+    "tag": "noun"
+  },
+  {
+    "en": "anger",
+    "ru": "гнев, злость",
+    "example_en": "Count to ten before speaking in anger.",
+    "example_ru": "Сосчитай до десяти, прежде чем говорить в гневе.",
+    "tag": "noun"
+  },
+  {
+    "en": "appointment",
+    "ru": "запись, назначенная встреча",
+    "example_en": "I have a dentist appointment at three.",
+    "example_ru": "У меня запись к стоматологу на три часа.",
+    "tag": "noun"
+  },
+  {
+    "en": "argument",
+    "ru": "спор, аргумент",
+    "example_en": "Calm facts settle any argument faster.",
+    "example_ru": "Спокойные факты быстрее решают любой спор.",
+    "tag": "noun"
+  },
+  {
+    "en": "arrival",
+    "ru": "прибытие, приезд",
+    "example_en": "Please text me upon your arrival.",
+    "example_ru": "Напиши мне, пожалуйста, по прибытии.",
+    "tag": "noun"
+  },
+  {
+    "en": "attention",
+    "ru": "внимание",
+    "example_en": "Pay close attention to the pronunciation.",
+    "example_ru": "Обрати особое внимание на произношение.",
+    "tag": "noun"
+  },
+  {
+    "en": "attitude",
+    "ru": "отношение, настрой",
+    "example_en": "A positive attitude makes learning easier.",
+    "example_ru": "Позитивный настрой делает обучение легче.",
+    "tag": "noun"
+  },
+  {
+    "en": "author",
+    "ru": "автор",
+    "example_en": "Who is the author of this novel?",
+    "example_ru": "Кто автор этого романа?",
+    "tag": "noun"
+  },
+  {
+    "en": "autumn",
+    "ru": "осень",
+    "example_en": "Golden leaves cover the streets in autumn.",
+    "example_ru": "Осенью улицы покрыты золотыми листьями.",
+    "tag": "noun"
+  },
+  {
+    "en": "balance",
+    "ru": "баланс, равновесие",
+    "example_en": "Find a healthy balance between work and rest.",
+    "example_ru": "Найди здоровый баланс между работой и отдыхом.",
+    "tag": "noun"
+  },
+  {
+    "en": "base",
+    "ru": "основа, база",
+    "example_en": "Strong basics form a solid base.",
+    "example_ru": "Хорошие основы образуют прочную базу.",
+    "tag": "noun"
+  },
+  {
+    "en": "benefit",
+    "ru": "польза, преимущество",
+    "example_en": "Daily walking brings huge health benefits.",
+    "example_ru": "Ежедневная ходьба приносит огромную пользу здоровью.",
+    "tag": "noun"
+  },
+  {
+    "en": "bill",
+    "ru": "счёт, купюра",
+    "example_en": "Could we have the bill, please?",
+    "example_ru": "Можно нам счёт, пожалуйста?",
+    "tag": "noun"
+  },
+  {
+    "en": "birth",
+    "ru": "рождение",
+    "example_en": "Fill in your date of birth here.",
+    "example_ru": "Впиши сюда дату рождения.",
+    "tag": "noun"
+  },
+  {
+    "en": "bit",
+    "ru": "кусочек, немного",
+    "example_en": "Wait just a little bit longer.",
+    "example_ru": "Подожди ещё совсем чуть-чуть.",
+    "tag": "noun"
+  },
+  {
+    "en": "board",
+    "ru": "доска, борт",
+    "example_en": "Write the schedule on the white board.",
+    "example_ru": "Напиши расписание на белой доске.",
+    "tag": "noun"
+  },
+  {
+    "en": "brain",
+    "ru": "мозг",
+    "example_en": "Sleep helps the brain consolidate new words.",
+    "example_ru": "Сон помогает мозгу закреплять новые слова.",
+    "tag": "noun"
+  },
+  {
+    "en": "branch",
+    "ru": "ветка, филиал",
+    "example_en": "A bird perched on the highest branch.",
+    "example_ru": "Птица села на самую высокую ветку.",
+    "tag": "noun"
+  },
+  {
+    "en": "budget",
+    "ru": "бюджет",
+    "example_en": "Plan a realistic monthly budget.",
+    "example_ru": "Спланируй реалистичный месячный бюджет.",
+    "tag": "noun"
+  },
+  {
+    "en": "button",
+    "ru": "кнопка, пуговица",
+    "example_en": "Click the blue button to confirm.",
+    "example_ru": "Нажми синюю кнопку для подтверждения.",
+    "tag": "noun"
+  },
+  {
+    "en": "calendar",
+    "ru": "календарь",
+    "example_en": "Mark the exam date on your calendar.",
+    "example_ru": "Отметь дату экзамена в календаре.",
+    "tag": "noun"
+  },
+  {
+    "en": "card",
+    "ru": "карточка, карта",
+    "example_en": "Flip the card to reveal the translation.",
+    "example_ru": "Переверни карточку, чтобы увидеть перевод.",
+    "tag": "noun"
+  },
+  {
+    "en": "care",
+    "ru": "забота, уход, осторожность",
+    "example_en": "Handle the porcelain cups with care.",
+    "example_ru": "Обращайся с фарфоровыми чашками осторожно.",
+    "tag": "noun"
+  },
+  {
+    "en": "case",
+    "ru": "случай, чехол, дело",
+    "example_en": "Take a sweater in case it gets cold.",
+    "example_ru": "Возьми свитер на случай, если похолодает.",
+    "tag": "noun"
+  },
+  {
+    "en": "cause",
+    "ru": "причина, вызывать",
+    "example_en": "Lack of sleep can cause fatigue.",
+    "example_ru": "Недостаток сна может вызывать усталость.",
+    "tag": "noun"
+  },
+  {
+    "en": "center",
+    "ru": "центр",
+    "example_en": "We stayed near the historic city center.",
+    "example_ru": "Мы остановились рядом с историческим центром.",
+    "tag": "noun"
+  },
+  {
+    "en": "century",
+    "ru": "век, столетие",
+    "example_en": "This bridge was built a century ago.",
+    "example_ru": "Этот мост построили век назад.",
+    "tag": "noun"
+  },
+  {
+    "en": "chance",
+    "ru": "шанс, возможность",
+    "example_en": "Give yourself a chance to try again.",
+    "example_ru": "Дай себе шанс попробовать ещё раз.",
+    "tag": "noun"
+  },
+  {
+    "en": "chapter",
+    "ru": "глава книги",
+    "example_en": "Read one short chapter before bedtime.",
+    "example_ru": "Прочитай одну короткую главу перед сном.",
+    "tag": "noun"
+  },
+  {
+    "en": "choice",
+    "ru": "выбор",
+    "example_en": "You made a very wise choice.",
+    "example_ru": "Ты сделал очень мудрый выбор.",
+    "tag": "noun"
+  },
+  {
+    "en": "circle",
+    "ru": "круг",
+    "example_en": "Sit in a circle for the group game.",
+    "example_ru": "Сядьте в круг для групповой игры.",
+    "tag": "noun"
+  },
+  {
+    "en": "class",
+    "ru": "класс, занятие, урок",
+    "example_en": "Our English class meets twice a week.",
+    "example_ru": "Наш урок английского проходит дважды в неделю.",
+    "tag": "noun"
+  },
+  {
+    "en": "club",
+    "ru": "клуб",
+    "example_en": "Join a local speaking club this fall.",
+    "example_ru": "Вступи в местный разговорный клуб этой осенью.",
+    "tag": "noun"
+  },
+  {
+    "en": "coast",
+    "ru": "побережье",
+    "example_en": "We drove along the rocky coast.",
+    "example_ru": "Мы ехали вдоль скалистого побережья.",
+    "tag": "noun"
+  },
+  {
+    "en": "college",
+    "ru": "колледж, вуз",
+    "example_en": "She studied architecture in college.",
+    "example_ru": "Она изучала архитектуру в колледже.",
+    "tag": "noun"
+  },
+  {
+    "en": "comfort",
+    "ru": "комфорт, утешение",
+    "example_en": "Wool blankets add warmth and comfort.",
+    "example_ru": "Шерстяные пледы добавляют тепла и уюта.",
+    "tag": "noun"
+  },
+  {
+    "en": "condition",
+    "ru": "условие, состояние",
+    "example_en": "The vintage camera is in great condition.",
+    "example_ru": "Винтажный фотоаппарат в отличном состоянии.",
+    "tag": "noun"
+  },
+  {
+    "en": "confidence",
+    "ru": "уверенность",
+    "example_en": "Speaking daily builds real confidence.",
+    "example_ru": "Ежедневная речь формирует настоящую уверенность.",
+    "tag": "noun"
+  },
+  {
+    "en": "contact",
+    "ru": "контакт, связь",
+    "example_en": "Stay in contact after the course ends.",
+    "example_ru": "Оставайся на связи после окончания курса.",
+    "tag": "noun"
+  },
+  {
+    "en": "context",
+    "ru": "контекст",
+    "example_en": "Learn words in context, not in isolation.",
+    "example_ru": "Учи слова в контексте, а не поодиночке.",
+    "tag": "noun"
+  },
+  {
+    "en": "conversation",
+    "ru": "разговор, беседа",
+    "example_en": "We had a lively conversation over tea.",
+    "example_ru": "У нас была живая беседа за чаем.",
+    "tag": "noun"
+  },
+  {
+    "en": "cost",
+    "ru": "стоимость, стоить",
+    "example_en": "What is the total cost of the repair?",
+    "example_ru": "Какова общая стоимость ремонта?",
+    "tag": "noun"
+  },
+  {
+    "en": "couple",
+    "ru": "пара, несколько",
+    "example_en": "Wait a couple of minutes, please.",
+    "example_ru": "Подожди пару минут, пожалуйста.",
+    "tag": "noun"
+  },
+  {
+    "en": "course",
+    "ru": "курс, блюдо, направление",
+    "example_en": "I enrolled in an online design course.",
+    "example_ru": "Я записался на онлайн-курс по дизайну.",
+    "tag": "noun"
+  },
+  {
+    "en": "crowd",
+    "ru": "толпа",
+    "example_en": "A cheerful crowd gathered in the square.",
+    "example_ru": "На площади собралась весёлая толпа.",
+    "tag": "noun"
+  },
+  {
+    "en": "culture",
+    "ru": "культура",
+    "example_en": "Travel lets us experience another culture.",
+    "example_ru": "Путешествия позволяют познакомиться с другой культурой.",
+    "tag": "noun"
+  },
+  {
+    "en": "customer",
+    "ru": "покупатель, клиент",
+    "example_en": "Every customer gets a friendly greeting.",
+    "example_ru": "Каждого покупателя встречают дружелюбным приветствием.",
+    "tag": "noun"
+  },
+  {
+    "en": "danger",
+    "ru": "опасность",
+    "example_en": "Look out for danger on icy steps.",
+    "example_ru": "Берегись опасности на обледенелых ступеньках.",
+    "tag": "noun"
+  },
+  {
+    "en": "date",
+    "ru": "дата, свидание, финик",
+    "example_en": "Confirm the departure date by email.",
+    "example_ru": "Подтверди дату вылета по электронной почте.",
+    "tag": "noun"
+  },
+  {
+    "en": "daughter",
+    "ru": "дочь",
+    "example_en": "Their daughter won a piano contest.",
+    "example_ru": "Их дочь выиграла конкурс пианистов.",
+    "tag": "noun"
+  },
+  {
+    "en": "decision",
+    "ru": "решение",
+    "example_en": "Take your time before making a decision.",
+    "example_ru": "Не торопись перед принятием решения.",
+    "tag": "noun"
+  },
+  {
+    "en": "degree",
+    "ru": "градус, степень, диплом",
+    "example_en": "It is twenty degrees outside today.",
+    "example_ru": "Сегодня на улице двадцать градусов.",
+    "tag": "noun"
+  },
+  {
+    "en": "detail",
+    "ru": "деталь, подробность",
+    "example_en": "Do not miss any important detail.",
+    "example_ru": "Не упусти ни одной важной детали.",
+    "tag": "noun"
+  },
+  {
+    "en": "difference",
+    "ru": "разница, отличие",
+    "example_en": "What is the difference between these two?",
+    "example_ru": "В чём разница между этими двумя?",
+    "tag": "noun"
+  },
+  {
+    "en": "direction",
+    "ru": "направление",
+    "example_en": "Walk straight in that direction.",
+    "example_ru": "Иди прямо в том направлении.",
+    "tag": "noun"
+  },
+  {
+    "en": "distance",
+    "ru": "расстояние, дистанция",
+    "example_en": "The station is within walking distance.",
+    "example_ru": "Станция находится в пешей доступности.",
+    "tag": "noun"
+  },
+  {
+    "en": "dream goal",
+    "ru": "мечта всей жизни",
+    "example_en": "Visiting Japan was her lifelong dream goal.",
+    "example_ru": "Посетить Японию было её давней мечтой.",
+    "tag": "noun"
+  },
+  {
+    "en": "duty",
+    "ru": "обязанность, долг",
+    "example_en": "Cleaning the whiteboard is my duty today.",
+    "example_ru": "Сегодня моя обязанность — вытереть доску.",
+    "tag": "noun"
+  },
+  {
+    "en": "edge",
+    "ru": "край, кромка",
+    "example_en": "Do not leave your mug on the table edge.",
+    "example_ru": "Не ставь кружку на край стола.",
+    "tag": "noun"
+  },
+  {
+    "en": "effect",
+    "ru": "эффект, влияние",
+    "example_en": "Fresh air has a calming effect on me.",
+    "example_ru": "Свежий воздух действует на меня успокаивающе.",
+    "tag": "noun"
+  },
+  {
+    "en": "effort",
+    "ru": "усилие",
+    "example_en": "Consistent effort always pays off.",
+    "example_ru": "Последовательные усилия всегда окупаются.",
+    "tag": "noun"
+  },
+  {
+    "en": "energy",
+    "ru": "энергия",
+    "example_en": "A short nap restores your energy.",
+    "example_ru": "Короткий дневной сон восстанавливает энергию.",
+    "tag": "noun"
+  },
+  {
+    "en": "engine",
+    "ru": "двигатель, мотор",
+    "example_en": "Turn off the engine while parked.",
+    "example_ru": "Выключи двигатель на парковке.",
+    "tag": "noun"
+  },
+  {
+    "en": "environment",
+    "ru": "окружающая среда, обстановка",
+    "example_en": "A tidy room creates a calm environment.",
+    "example_ru": "Опрятная комната создаёт спокойную обстановку.",
+    "tag": "noun"
+  },
+  {
+    "en": "error",
+    "ru": "ошибка",
+    "example_en": "Fix any spelling error before sending.",
+    "example_ru": "Исправь любую орфографическую ошибку перед отправкой.",
+    "tag": "noun"
+  },
+  {
+    "en": "event",
+    "ru": "событие, мероприятие",
+    "example_en": "We attended a community book event.",
+    "example_ru": "Мы посетили местное книжное мероприятие.",
+    "tag": "noun"
+  },
+  {
+    "en": "excuse",
+    "ru": "извинение, отговорка",
+    "example_en": "Excuse me, where is the nearest exit?",
+    "example_ru": "Извините, где ближайший выход?",
+    "tag": "noun"
+  },
+  {
+    "en": "experience",
+    "ru": "опыт, впечатление",
+    "example_en": "Volunteering was a valuable experience.",
+    "example_ru": "Волонтёрство стало ценным опытом.",
+    "tag": "noun"
+  },
+  {
+    "en": "expert",
+    "ru": "эксперт, специалист",
+    "example_en": "Ask an expert if you feel unsure.",
+    "example_ru": "Спроси специалиста, если не уверен.",
+    "tag": "noun"
+  },
+  {
+    "en": "fear",
+    "ru": "страх, бояться",
+    "example_en": "Do not let fear stop you from speaking.",
+    "example_ru": "Не позволяй страху мешать тебе говорить.",
+    "tag": "noun"
+  },
+  {
+    "en": "feature",
+    "ru": "функция, особенность",
+    "example_en": "Spaced repetition is a key feature.",
+    "example_ru": "Интервальное повторение — ключевая функция.",
+    "tag": "noun"
+  },
+  {
+    "en": "feeling",
+    "ru": "чувство, ощущение",
+    "example_en": "Finishing a book gives a great feeling.",
+    "example_ru": "Завершение книги дарит отличное чувство.",
+    "tag": "noun"
+  },
+  {
+    "en": "field",
+    "ru": "поле, область знаний",
+    "example_en": "She works in the medical field.",
+    "example_ru": "Она работает в медицинской сфере.",
+    "tag": "noun"
+  },
+  {
+    "en": "flight",
+    "ru": "полёт, рейс",
+    "example_en": "Our morning flight landed right on time.",
+    "example_ru": "Наш утренний рейс приземлился точно по расписанию.",
+    "tag": "noun"
+  },
+  {
+    "en": "focus",
+    "ru": "фокус, сосредоточенность",
+    "example_en": "Keep your focus on one task at a time.",
+    "example_ru": "Держи фокус на одной задаче за раз.",
+    "tag": "noun"
+  },
+  {
+    "en": "form",
+    "ru": "форма, бланк",
+    "example_en": "Please sign and return this form.",
+    "example_ru": "Пожалуйста, подпиши и верни этот бланк.",
+    "tag": "noun"
+  },
+  {
+    "en": "freedom",
+    "ru": "свобода",
+    "example_en": "Remote work gives more freedom to travel.",
+    "example_ru": "Удалённая работа даёт больше свободы для путешествий.",
+    "tag": "noun"
+  },
+  {
+    "en": "future",
+    "ru": "будущее",
+    "example_en": "Plan carefully for your bright future.",
+    "example_ru": "Тщательно планируй своё светлое будущее.",
+    "tag": "noun"
+  },
+  {
+    "en": "gift",
+    "ru": "подарок, дар",
+    "example_en": "She wrapped the birthday gift in brown paper.",
+    "example_ru": "Она завернула подарок на день рождения в крафт-бумагу.",
+    "tag": "noun"
+  },
+  {
+    "en": "government",
+    "ru": "правительство",
+    "example_en": "The local government funded a new park.",
+    "example_ru": "Местное правительство профинансировало новый парк.",
+    "tag": "noun"
+  },
+  {
+    "en": "ground",
+    "ru": "земля, почва, площадка",
+    "example_en": "Autumn leaves covered the wet ground.",
+    "example_ru": "Осенние листья покрыли влажную землю.",
+    "tag": "noun"
+  },
+  {
+    "en": "growth",
+    "ru": "рост, развитие",
+    "example_en": "Stepping outside comfort brings personal growth.",
+    "example_ru": "Выход из зоны комфорта приносит личный рост.",
+    "tag": "noun"
+  },
+  {
+    "en": "guide",
+    "ru": "гид, руководство",
+    "example_en": "This quick guide explains every step.",
+    "example_ru": "Это краткое руководство объясняет каждый шаг.",
+    "tag": "noun"
+  },
+  {
+    "en": "health care",
+    "ru": "здравоохранение",
+    "example_en": "Good health care starts with prevention.",
+    "example_ru": "Хорошее здравоохранение начинается с профилактики.",
+    "tag": "noun"
+  },
+  {
+    "en": "heat",
+    "ru": "жара, тепло",
+    "example_en": "Avoid walking outside in midday heat.",
+    "example_ru": "Избегай прогулок на улице в полуденную жару.",
+    "tag": "noun"
+  },
+  {
+    "en": "height",
+    "ru": "высота, рост",
+    "example_en": "Adjust the chair height for comfort.",
+    "example_ru": "Отрегулируй высоту стула для удобства.",
+    "tag": "noun"
+  },
+  {
+    "en": "humor",
+    "ru": "юмор",
+    "example_en": "A gentle sense of humor helps in tough days.",
+    "example_ru": "Мягкое чувство юмора помогает в трудные дни.",
+    "tag": "noun"
+  },
+  {
+    "en": "image",
+    "ru": "образ, изображение",
+    "example_en": "Link each new word to a vivid image.",
+    "example_ru": "Связывай каждое новое слово с ярким образом.",
+    "tag": "noun"
+  },
+  {
+    "en": "impact",
+    "ru": "влияние, воздействие",
+    "example_en": "Ten minutes daily has a lasting impact.",
+    "example_ru": "Десять минут в день оказывают долгосрочный эффект.",
+    "tag": "noun"
+  },
+  {
+    "en": "income",
+    "ru": "доход",
+    "example_en": "Track both your income and monthly expenses.",
+    "example_ru": "Отслеживай и доходы, и ежемесячные расходы.",
+    "tag": "noun"
+  },
+  {
+    "en": "industry",
+    "ru": "промышленность, индустрия",
+    "example_en": "The tech industry changes very rapidly.",
+    "example_ru": "Технологическая индустрия меняется очень быстро.",
+    "tag": "noun"
+  },
+  {
+    "en": "interest",
+    "ru": "интерес, процент",
+    "example_en": "Follow your genuine interest when reading.",
+    "example_ru": "Следуй за искренним интересом при чтении.",
+    "tag": "noun"
+  },
+  {
+    "en": "interview",
+    "ru": "собеседование, интервью",
+    "example_en": "Prepare three clear stories for your interview.",
+    "example_ru": "Подготовь три чёткие истории к собеседованию.",
+    "tag": "noun"
+  },
+  {
+    "en": "item",
+    "ru": "пункт, предмет",
+    "example_en": "Check off each item on your list.",
+    "example_ru": "Отмечай каждый пункт в своём списке.",
+    "tag": "noun"
+  },
+  {
+    "en": "journey",
+    "ru": "путешествие, путь",
+    "example_en": "Fluency is a journey, not a single race.",
+    "example_ru": "Свободное владение языком — это путь, а не забег.",
+    "tag": "noun"
+  },
+  {
+    "en": "joy",
+    "ru": "радость",
+    "example_en": "Cooking for loved ones brings true joy.",
+    "example_ru": "Готовка для близких приносит искреннюю радость.",
+    "tag": "noun"
+  },
+  {
+    "en": "knowledge",
+    "ru": "знания",
+    "example_en": "Share your knowledge generously with others.",
+    "example_ru": "Щедро делись своими знаниями с другими.",
+    "tag": "noun"
+  }
+]

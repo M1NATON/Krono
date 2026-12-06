@@ -202,6 +202,19 @@ impl KronoApp {
                             }
                         }
                     }
+                    if let Some(eng_path) = self.active_english.vocab_path.clone() {
+                        if report.touches(&eng_path) {
+                            if self.active_english.dirty {
+                                self.active_english.external_conflict = true;
+                            } else if let Ok(doc) = crate::storage::vault::read_english_vocab(
+                                &self.config.vault_dir,
+                                &eng_path,
+                            ) {
+                                self.active_english.doc = doc;
+                                self.active_english.external_conflict = false;
+                            }
+                        }
+                    }
                     if self
                         .split
                         .right
@@ -305,6 +318,17 @@ impl KronoApp {
                             if self.view_mode == ViewMode::Storyboard {
                                 self.view_mode = ViewMode::Editor;
                             }
+                        }
+                    }
+                    if let Some(eng_path) = self.active_english.vocab_path.clone() {
+                        if self.active_english.dirty {
+                            self.active_english.external_conflict = true;
+                        } else if let Ok(doc) = crate::storage::vault::read_english_vocab(
+                            &self.config.vault_dir,
+                            &eng_path,
+                        ) {
+                            self.active_english.doc = doc;
+                            self.active_english.external_conflict = false;
                         }
                     }
                     self.reload_split_pane_from_disk();

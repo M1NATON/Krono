@@ -5,8 +5,10 @@
 
 use krono_core::collection::CollectionViewKind;
 use krono_core::daily::SimpleDate;
+use krono_core::english::ReviewRating;
 use krono_core::note::NoteStatus;
 
+use super::english::state::EnglishTab;
 use super::{
     CreateItemKind, EditorMode, NavTarget, SettingsTab, SidebarModule, TagFilterMode, ViewMode,
 };
@@ -177,10 +179,15 @@ pub enum VaultAction {
     OpenTagRename(Option<String>),
     TogglePinFolder(String),
     CollapseAllFolders,
-    ReorderFolder {
+    ReorderFolderRelative {
         parent_prefix: String,
         folder_path: String,
-        to_index: usize,
+        target_folder: String,
+        place_after: bool,
+    },
+    MoveFolderToFolder {
+        src_folder: String,
+        dest_parent: String,
     },
     MoveItemToFolder {
         path: String,
@@ -275,6 +282,54 @@ pub enum UiAction {
     Sync(SyncAction),
     Crypto(CryptoAction),
     Shell(ShellAction),
+    English(EnglishAction),
+}
+
+#[derive(Clone, Debug)]
+pub enum EnglishAction {
+    SelectTab(EnglishTab),
+    AddWord {
+        en: String,
+        ru: String,
+        example_en: String,
+        example_ru: String,
+        tag: String,
+    },
+    UpdateWord {
+        id: String,
+        en: String,
+        ru: String,
+        example_en: String,
+        example_ru: String,
+        tag: String,
+    },
+    DeleteWord(String),
+    UndoDeleteWord,
+    RateWord {
+        id: String,
+        rating: ReviewRating,
+    },
+    UndoLastReview,
+    SetDailyGoal(u32),
+    BulkImport(String),
+    TakeFromPack {
+        pack_id: String,
+        count: usize,
+    },
+    TakeNextNewWords(usize),
+    ImportLessonVocab {
+        lesson_path: String,
+        lesson_title: String,
+    },
+    OpenLesson(String),
+    CreateLesson,
+    TogglePinLesson(String),
+}
+
+impl From<EnglishAction> for UiAction {
+    fn from(action: EnglishAction) -> Self {
+        Self::English(action)
+    }
 }
 
 impl From<NoteAction> for UiAction {

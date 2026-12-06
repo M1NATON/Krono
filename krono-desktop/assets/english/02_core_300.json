@@ -1,0 +1,1402 @@
+[
+  {
+    "en": "provide",
+    "ru": "обеспечивать, предоставлять",
+    "example_en": "Hotels provide fresh towels daily.",
+    "example_ru": "Отели ежедневно предоставляют свежие полотенца.",
+    "tag": "verb"
+  },
+  {
+    "en": "continue",
+    "ru": "продолжать",
+    "example_en": "Please continue reading the next page.",
+    "example_ru": "Пожалуйста, продолжай читать следующую страницу.",
+    "tag": "verb"
+  },
+  {
+    "en": "set",
+    "ru": "ставить, настраивать",
+    "example_en": "Set your alarm for seven.",
+    "example_ru": "Поставь будильник на семь.",
+    "tag": "verb"
+  },
+  {
+    "en": "learn",
+    "ru": "учить, узнавать",
+    "example_en": "I learn ten new words every morning.",
+    "example_ru": "Я учу десять новых слов каждое утро.",
+    "tag": "verb"
+  },
+  {
+    "en": "change",
+    "ru": "менять, изменение",
+    "example_en": "Let us change our seats.",
+    "example_ru": "Давай поменяем места.",
+    "tag": "verb"
+  },
+  {
+    "en": "lead",
+    "ru": "вести, руководить",
+    "example_en": "This trail will lead you to the lake.",
+    "example_ru": "Эта тропа приведёт тебя к озеру.",
+    "tag": "verb"
+  },
+  {
+    "en": "understand",
+    "ru": "понимать",
+    "example_en": "I understand your concern.",
+    "example_ru": "Я понимаю твоё беспокойство.",
+    "tag": "verb"
+  },
+  {
+    "en": "watch",
+    "ru": "смотреть, часы",
+    "example_en": "We watch a documentary on Fridays.",
+    "example_ru": "По пятницам мы смотрим документальный фильм.",
+    "tag": "verb"
+  },
+  {
+    "en": "follow",
+    "ru": "следовать, следить",
+    "example_en": "Follow the signs to the exit.",
+    "example_ru": "Следуй за указателями к выходу.",
+    "tag": "verb"
+  },
+  {
+    "en": "stop",
+    "ru": "останавливаться, остановка",
+    "example_en": "The bus will stop near the bridge.",
+    "example_ru": "Автобус остановится у моста.",
+    "tag": "verb"
+  },
+  {
+    "en": "create",
+    "ru": "создавать",
+    "example_en": "She loves to create digital illustrations.",
+    "example_ru": "Она любит создавать цифровые иллюстрации.",
+    "tag": "verb"
+  },
+  {
+    "en": "speak",
+    "ru": "говорить, разговаривать",
+    "example_en": "Do you speak Spanish?",
+    "example_ru": "Ты говоришь по-испански?",
+    "tag": "verb"
+  },
+  {
+    "en": "read",
+    "ru": "читать",
+    "example_en": "I read a chapter before sleep.",
+    "example_ru": "Я читаю главу перед сном.",
+    "tag": "verb"
+  },
+  {
+    "en": "allow",
+    "ru": "разрешать, позволять",
+    "example_en": "Parks allow dogs on a leash.",
+    "example_ru": "В парки пускают собак на поводке.",
+    "tag": "verb"
+  },
+  {
+    "en": "add",
+    "ru": "добавлять",
+    "example_en": "Add a pinch of salt to the soup.",
+    "example_ru": "Добавь щепотку соли в суп.",
+    "tag": "verb"
+  },
+  {
+    "en": "spend",
+    "ru": "тратить, проводить время",
+    "example_en": "We spend summers by the river.",
+    "example_ru": "Мы проводим лето у реки.",
+    "tag": "verb"
+  },
+  {
+    "en": "grow",
+    "ru": "расти, выращивать",
+    "example_en": "Tomatoes grow well in sunlight.",
+    "example_ru": "Помидоры хорошо растут на солнце.",
+    "tag": "verb"
+  },
+  {
+    "en": "open",
+    "ru": "открывать, открытый",
+    "example_en": "Open the window for fresh air.",
+    "example_ru": "Открой окно для свежего воздуха.",
+    "tag": "verb"
+  },
+  {
+    "en": "walk",
+    "ru": "гулять, идти пешком",
+    "example_en": "I walk to the office every day.",
+    "example_ru": "Я хожу в офис пешком каждый день.",
+    "tag": "verb"
+  },
+  {
+    "en": "win",
+    "ru": "побеждать, выигрывать",
+    "example_en": "Our team worked hard to win.",
+    "example_ru": "Наша команда усердно трудилась, чтобы победить.",
+    "tag": "verb"
+  },
+  {
+    "en": "offer",
+    "ru": "предлагать, предложение",
+    "example_en": "They offer free coffee to guests.",
+    "example_ru": "Они предлагают гостям бесплатный кофе.",
+    "tag": "verb"
+  },
+  {
+    "en": "remember",
+    "ru": "помнить, вспоминать",
+    "example_en": "Remember to lock the front door.",
+    "example_ru": "Не забудь запереть входную дверь.",
+    "tag": "verb"
+  },
+  {
+    "en": "love",
+    "ru": "любить, любовь",
+    "example_en": "I love autumn leaves in the park.",
+    "example_ru": "Я люблю осенние листья в парке.",
+    "tag": "verb"
+  },
+  {
+    "en": "consider",
+    "ru": "рассматривать, считать",
+    "example_en": "Please consider my suggestion.",
+    "example_ru": "Пожалуйста, рассмотри моё предложение.",
+    "tag": "verb"
+  },
+  {
+    "en": "appear",
+    "ru": "появляться, казаться",
+    "example_en": "Stars appear right after sunset.",
+    "example_ru": "Звёзды появляются сразу после заката.",
+    "tag": "verb"
+  },
+  {
+    "en": "buy",
+    "ru": "покупать",
+    "example_en": "I need to buy fresh bread.",
+    "example_ru": "Мне нужно купить свежий хлеб.",
+    "tag": "verb"
+  },
+  {
+    "en": "wait",
+    "ru": "ждать",
+    "example_en": "Wait here until I return.",
+    "example_ru": "Подожди здесь, пока я не вернусь.",
+    "tag": "verb"
+  },
+  {
+    "en": "serve",
+    "ru": "служить, подавать",
+    "example_en": "They serve breakfast until eleven.",
+    "example_ru": "Завтрак подают до одиннадцати.",
+    "tag": "verb"
+  },
+  {
+    "en": "die",
+    "ru": "умирать",
+    "example_en": "Plants die without enough water.",
+    "example_ru": "Растения погибают без достаточного полива.",
+    "tag": "verb"
+  },
+  {
+    "en": "send",
+    "ru": "отправлять, посылать",
+    "example_en": "Send me the link when ready.",
+    "example_ru": "Отправь мне ссылку, когда будет готово.",
+    "tag": "verb"
+  },
+  {
+    "en": "expect",
+    "ru": "ожидать",
+    "example_en": "We expect guests at six.",
+    "example_ru": "Мы ждём гостей в шесть.",
+    "tag": "verb"
+  },
+  {
+    "en": "build",
+    "ru": "строить",
+    "example_en": "They plan to build a new school.",
+    "example_ru": "Они планируют построить новую школу.",
+    "tag": "verb"
+  },
+  {
+    "en": "stay",
+    "ru": "оставаться, останавливаться",
+    "example_en": "Stay calm and take a deep breath.",
+    "example_ru": "Сохраняй спокойствие и сделай глубокий вдох.",
+    "tag": "verb"
+  },
+  {
+    "en": "fall",
+    "ru": "падать, осень",
+    "example_en": "Leaves fall gently in October.",
+    "example_ru": "Листья мягко падают в октябре.",
+    "tag": "verb"
+  },
+  {
+    "en": "cut",
+    "ru": "резать, сокращать",
+    "example_en": "Cut the paper along the line.",
+    "example_ru": "Разрежь бумагу по линии.",
+    "tag": "verb"
+  },
+  {
+    "en": "reach",
+    "ru": "достигать, дотягиваться",
+    "example_en": "We will reach the station by noon.",
+    "example_ru": "Мы доберёмся до станции к полудню.",
+    "tag": "verb"
+  },
+  {
+    "en": "kill",
+    "ru": "убивать",
+    "example_en": "Frost can kill young flowers.",
+    "example_ru": "Мороз может погубить молодые цветы.",
+    "tag": "verb"
+  },
+  {
+    "en": "remain",
+    "ru": "оставаться",
+    "example_en": "Only two seats remain free.",
+    "example_ru": "Свободными остаются только два места.",
+    "tag": "verb"
+  },
+  {
+    "en": "suggest",
+    "ru": "предлагать, советовать",
+    "example_en": "I suggest taking the early train.",
+    "example_ru": "Я предлагаю поехать ранним поездом.",
+    "tag": "verb"
+  },
+  {
+    "en": "raise",
+    "ru": "поднимать, растить",
+    "example_en": "They raise funds for the museum.",
+    "example_ru": "Они собирают средства для музея.",
+    "tag": "verb"
+  },
+  {
+    "en": "pass",
+    "ru": "проходить, передавать",
+    "example_en": "Please pass me the salt.",
+    "example_ru": "Пожалуйста, передай мне соль.",
+    "tag": "verb"
+  },
+  {
+    "en": "sell",
+    "ru": "продавать",
+    "example_en": "Local farmers sell honey here.",
+    "example_ru": "Местные фермеры продают здесь мёд.",
+    "tag": "verb"
+  },
+  {
+    "en": "require",
+    "ru": "требовать",
+    "example_en": "This task requires careful focus.",
+    "example_ru": "Эта задача требует внимательной сосредоточенности.",
+    "tag": "verb"
+  },
+  {
+    "en": "report",
+    "ru": "сообщать, отчёт",
+    "example_en": "He wrote a clear monthly report.",
+    "example_ru": "Он написал понятный ежемесячный отчёт.",
+    "tag": "verb"
+  },
+  {
+    "en": "decide",
+    "ru": "решать",
+    "example_en": "We must decide before Friday.",
+    "example_ru": "Мы должны решить до пятницы.",
+    "tag": "verb"
+  },
+  {
+    "en": "pull",
+    "ru": "тянуть",
+    "example_en": "Pull the handle toward you.",
+    "example_ru": "Потяни ручку на себя.",
+    "tag": "verb"
+  },
+  {
+    "en": "break",
+    "ru": "ломать, перерыв",
+    "example_en": "Let us take a short coffee break.",
+    "example_ru": "Давай сделаем короткий перерыв на кофе.",
+    "tag": "verb"
+  },
+  {
+    "en": "carry",
+    "ru": "нести, носить",
+    "example_en": "Can you help me carry this box?",
+    "example_ru": "Поможешь мне донести эту коробку?",
+    "tag": "verb"
+  },
+  {
+    "en": "choose",
+    "ru": "выбирать",
+    "example_en": "Choose any color you prefer.",
+    "example_ru": "Выбери любой цвет, который тебе нравится.",
+    "tag": "verb"
+  },
+  {
+    "en": "close",
+    "ru": "закрывать, близкий",
+    "example_en": "Close the gate behind you.",
+    "example_ru": "Закрой калитку за собой.",
+    "tag": "verb"
+  },
+  {
+    "en": "drive",
+    "ru": "водить машину, ехать",
+    "example_en": "She learned to drive last summer.",
+    "example_ru": "Она научилась водить прошлым летом.",
+    "tag": "verb"
+  },
+  {
+    "en": "eat",
+    "ru": "есть, кушать",
+    "example_en": "We usually eat dinner at seven.",
+    "example_ru": "Мы обычно ужинаем в семь.",
+    "tag": "verb"
+  },
+  {
+    "en": "drink",
+    "ru": "пить, напиток",
+    "example_en": "Would you like a warm drink?",
+    "example_ru": "Хочешь тёплый напиток?",
+    "tag": "verb"
+  },
+  {
+    "en": "sleep",
+    "ru": "спать, сон",
+    "example_en": "Try to sleep eight hours tonight.",
+    "example_ru": "Постарайся поспать восемь часов сегодня ночью.",
+    "tag": "verb"
+  },
+  {
+    "en": "wake",
+    "ru": "просыпаться, будить",
+    "example_en": "I wake at six without an alarm.",
+    "example_ru": "Я просыпаюсь в шесть без будильника.",
+    "tag": "verb"
+  },
+  {
+    "en": "pay",
+    "ru": "платить",
+    "example_en": "You can pay by card here.",
+    "example_ru": "Здесь можно оплатить картой.",
+    "tag": "verb"
+  },
+  {
+    "en": "meet",
+    "ru": "встречать, знакомиться",
+    "example_en": "Nice to meet you in person.",
+    "example_ru": "Приятно познакомиться с вами лично.",
+    "tag": "verb"
+  },
+  {
+    "en": "send off",
+    "ru": "провожать, отсылать",
+    "example_en": "We went to send off our friends at the port.",
+    "example_ru": "Мы пошли провожать друзей в порт.",
+    "tag": "verb"
+  },
+  {
+    "en": "teach",
+    "ru": "учить, преподавать",
+    "example_en": "She teaches history at a college.",
+    "example_ru": "Она преподаёт историю в колледже.",
+    "tag": "verb"
+  },
+  {
+    "en": "study",
+    "ru": "учиться, изучать",
+    "example_en": "I study English for twenty minutes daily.",
+    "example_ru": "Я занимаюсь английским по двадцать минут ежедневно.",
+    "tag": "verb"
+  },
+  {
+    "en": "area",
+    "ru": "область, район",
+    "example_en": "This area is famous for its parks.",
+    "example_ru": "Этот район известен своими парками.",
+    "tag": "noun"
+  },
+  {
+    "en": "book",
+    "ru": "книга, бронировать",
+    "example_en": "I borrowed a book from the library.",
+    "example_ru": "Я взял книгу в библиотеке.",
+    "tag": "noun"
+  },
+  {
+    "en": "eye",
+    "ru": "глаз",
+    "example_en": "Keep an eye on your luggage.",
+    "example_ru": "Присматривай за своим багажом.",
+    "tag": "noun"
+  },
+  {
+    "en": "job",
+    "ru": "работа, должность",
+    "example_en": "He found a steady job nearby.",
+    "example_ru": "Он нашёл стабильную работу неподалёку.",
+    "tag": "noun"
+  },
+  {
+    "en": "word",
+    "ru": "слово",
+    "example_en": "Look up the word in the dictionary.",
+    "example_ru": "Посмотри это слово в словаре.",
+    "tag": "noun"
+  },
+  {
+    "en": "business",
+    "ru": "бизнес, дело",
+    "example_en": "They run a small family business.",
+    "example_ru": "Они ведут небольшой семейный бизнес.",
+    "tag": "noun"
+  },
+  {
+    "en": "issue",
+    "ru": "вопрос, проблема",
+    "example_en": "We solved the technical issue quickly.",
+    "example_ru": "Мы быстро решили техническую проблему.",
+    "tag": "noun"
+  },
+  {
+    "en": "side",
+    "ru": "сторона",
+    "example_en": "The cafe is on the sunny side.",
+    "example_ru": "Кафе находится на солнечной стороне.",
+    "tag": "noun"
+  },
+  {
+    "en": "kind",
+    "ru": "вид, добрый",
+    "example_en": "What kind of music do you prefer?",
+    "example_ru": "Какую музыку ты предпочитаешь?",
+    "tag": "noun"
+  },
+  {
+    "en": "head",
+    "ru": "голова, руководитель",
+    "example_en": "Put on a hat to keep your head warm.",
+    "example_ru": "Надень шапку, чтобы голова была в тепле.",
+    "tag": "noun"
+  },
+  {
+    "en": "house",
+    "ru": "дом",
+    "example_en": "Their house has a green garden.",
+    "example_ru": "У их дома есть зелёный сад.",
+    "tag": "noun"
+  },
+  {
+    "en": "service",
+    "ru": "услуга, сервис",
+    "example_en": "The customer service was polite.",
+    "example_ru": "Обслуживание клиентов было вежливым.",
+    "tag": "noun"
+  },
+  {
+    "en": "friend",
+    "ru": "друг, подруга",
+    "example_en": "My old friend called yesterday.",
+    "example_ru": "Вчера позвонил мой старый друг.",
+    "tag": "noun"
+  },
+  {
+    "en": "father",
+    "ru": "отец, папа",
+    "example_en": "My father taught me how to swim.",
+    "example_ru": "Отец научил меня плавать.",
+    "tag": "noun"
+  },
+  {
+    "en": "power",
+    "ru": "сила, власть, энергия",
+    "example_en": "The storm cut off the power.",
+    "example_ru": "Буря отключила электричество.",
+    "tag": "noun"
+  },
+  {
+    "en": "hour",
+    "ru": "час",
+    "example_en": "The flight takes about an hour.",
+    "example_ru": "Полёт занимает около часа.",
+    "tag": "noun"
+  },
+  {
+    "en": "game",
+    "ru": "игра",
+    "example_en": "We played a board game after dinner.",
+    "example_ru": "После ужина мы сыграли в настольную игру.",
+    "tag": "noun"
+  },
+  {
+    "en": "line",
+    "ru": "линия, очередь, строка",
+    "example_en": "There was a short line at the bakery.",
+    "example_ru": "В пекарне была небольшая очередь.",
+    "tag": "noun"
+  },
+  {
+    "en": "end",
+    "ru": "конец, заканчиваться",
+    "example_en": "Wait until the end of the movie.",
+    "example_ru": "Подожди до конца фильма.",
+    "tag": "noun"
+  },
+  {
+    "en": "member",
+    "ru": "член, участник",
+    "example_en": "Every member of the club gets a badge.",
+    "example_ru": "Каждый участник клуба получает значок.",
+    "tag": "noun"
+  },
+  {
+    "en": "law",
+    "ru": "закон, право",
+    "example_en": "Everyone must respect the traffic law.",
+    "example_ru": "Все должны соблюдать правила дорожного движения.",
+    "tag": "noun"
+  },
+  {
+    "en": "car",
+    "ru": "автомобиль, машина",
+    "example_en": "She parked her car near the gate.",
+    "example_ru": "Она припарковала машину у ворот.",
+    "tag": "noun"
+  },
+  {
+    "en": "city",
+    "ru": "город",
+    "example_en": "The city looks calm at dawn.",
+    "example_ru": "На рассвете город выглядит спокойным.",
+    "tag": "noun"
+  },
+  {
+    "en": "community",
+    "ru": "сообщество",
+    "example_en": "Our neighborhood has a friendly community.",
+    "example_ru": "В нашем районе дружелюбное сообщество.",
+    "tag": "noun"
+  },
+  {
+    "en": "name",
+    "ru": "имя, название",
+    "example_en": "Write your full name at the top.",
+    "example_ru": "Напиши своё полное имя наверху.",
+    "tag": "noun"
+  },
+  {
+    "en": "team",
+    "ru": "команда",
+    "example_en": "Our team finished the project early.",
+    "example_ru": "Наша команда закончила проект раньше срока.",
+    "tag": "noun"
+  },
+  {
+    "en": "minute",
+    "ru": "минута",
+    "example_en": "Give me just one minute.",
+    "example_ru": "Дай мне всего одну минуту.",
+    "tag": "noun"
+  },
+  {
+    "en": "idea",
+    "ru": "идея, мысль",
+    "example_en": "I have an idea for Saturday.",
+    "example_ru": "У меня есть идея на субботу.",
+    "tag": "noun"
+  },
+  {
+    "en": "kid",
+    "ru": "ребёнок, малыш",
+    "example_en": "The kid drew a bright sun.",
+    "example_ru": "Малыш нарисовал яркое солнце.",
+    "tag": "noun"
+  },
+  {
+    "en": "body",
+    "ru": "тело",
+    "example_en": "Regular stretching keeps the body flexible.",
+    "example_ru": "Регулярная растяжка сохраняет тело гибким.",
+    "tag": "noun"
+  },
+  {
+    "en": "information",
+    "ru": "информация",
+    "example_en": "Check the website for more information.",
+    "example_ru": "Проверь сайт для дополнительной информации.",
+    "tag": "noun"
+  },
+  {
+    "en": "back",
+    "ru": "спина, задняя часть, назад",
+    "example_en": "Put the chair back where it was.",
+    "example_ru": "Поставь стул обратно туда, где он стоял.",
+    "tag": "noun"
+  },
+  {
+    "en": "parent",
+    "ru": "родитель",
+    "example_en": "Every parent wants their child to thrive.",
+    "example_ru": "Каждый родитель хочет, чтобы его ребёнок развивался.",
+    "tag": "noun"
+  },
+  {
+    "en": "face",
+    "ru": "лицо, сталкиваться",
+    "example_en": "A warm smile lit up her face.",
+    "example_ru": "Тёплая улыбка озарила её лицо.",
+    "tag": "noun"
+  },
+  {
+    "en": "others",
+    "ru": "другие",
+    "example_en": "Be patient and listen to others.",
+    "example_ru": "Будь терпелив и слушай других.",
+    "tag": "noun"
+  },
+  {
+    "en": "level",
+    "ru": "уровень",
+    "example_en": "Her English level improved this year.",
+    "example_ru": "Её уровень английского вырос в этом году.",
+    "tag": "noun"
+  },
+  {
+    "en": "office",
+    "ru": "офис, кабинет",
+    "example_en": "The office is on the third floor.",
+    "example_ru": "Офис находится на третьем этаже.",
+    "tag": "noun"
+  },
+  {
+    "en": "door",
+    "ru": "дверь",
+    "example_en": "Someone knocked on the front door.",
+    "example_ru": "Кто-то постучал во входную дверь.",
+    "tag": "noun"
+  },
+  {
+    "en": "health",
+    "ru": "здоровье",
+    "example_en": "Walking outdoors is great for health.",
+    "example_ru": "Прогулки на свежем воздухе полезны для здоровья.",
+    "tag": "noun"
+  },
+  {
+    "en": "person",
+    "ru": "человек, личность",
+    "example_en": "He is a very reliable person.",
+    "example_ru": "Он очень надёжный человек.",
+    "tag": "noun"
+  },
+  {
+    "en": "art",
+    "ru": "искусство",
+    "example_en": "We visited a modern art gallery.",
+    "example_ru": "Мы посетили галерею современного искусства.",
+    "tag": "noun"
+  },
+  {
+    "en": "history",
+    "ru": "история",
+    "example_en": "This town has a rich history.",
+    "example_ru": "У этого города богатая история.",
+    "tag": "noun"
+  },
+  {
+    "en": "party",
+    "ru": "вечеринка, партия",
+    "example_en": "Are you coming to the birthday party?",
+    "example_ru": "Ты придёшь на вечеринку по случаю дня рождения?",
+    "tag": "noun"
+  },
+  {
+    "en": "result",
+    "ru": "результат",
+    "example_en": "The final result surprised everyone.",
+    "example_ru": "Итоговый результат удивил всех.",
+    "tag": "noun"
+  },
+  {
+    "en": "morning",
+    "ru": "утро",
+    "example_en": "Good morning, did you sleep well?",
+    "example_ru": "Доброе утро, хорошо спалось?",
+    "tag": "noun"
+  },
+  {
+    "en": "reason",
+    "ru": "причина, разум",
+    "example_en": "What is the reason for the delay?",
+    "example_ru": "Какова причина задержки?",
+    "tag": "noun"
+  },
+  {
+    "en": "research",
+    "ru": "исследование",
+    "example_en": "The research took nearly two years.",
+    "example_ru": "Исследование заняло почти два года.",
+    "tag": "noun"
+  },
+  {
+    "en": "girl",
+    "ru": "девочка, девушка",
+    "example_en": "The little girl fed the ducks.",
+    "example_ru": "Маленькая девочка кормила уток.",
+    "tag": "noun"
+  },
+  {
+    "en": "boy",
+    "ru": "мальчик",
+    "example_en": "The boy rode his bike to school.",
+    "example_ru": "Мальчик поехал в школу на велосипеде.",
+    "tag": "noun"
+  },
+  {
+    "en": "moment",
+    "ru": "момент, мгновение",
+    "example_en": "Wait a moment, I am coming.",
+    "example_ru": "Подожди минутку, я уже иду.",
+    "tag": "noun"
+  },
+  {
+    "en": "air",
+    "ru": "воздух",
+    "example_en": "The mountain air feels crisp and clean.",
+    "example_ru": "Горный воздух свежий и чистый.",
+    "tag": "noun"
+  },
+  {
+    "en": "teacher",
+    "ru": "учитель, преподаватель",
+    "example_en": "Our teacher explained the rule clearly.",
+    "example_ru": "Наш учитель понятно объяснил правило.",
+    "tag": "noun"
+  },
+  {
+    "en": "force",
+    "ru": "сила, заставлять",
+    "example_en": "Do not force the lock if it sticks.",
+    "example_ru": "Не применяй силу к замку, если он заедает.",
+    "tag": "noun"
+  },
+  {
+    "en": "education",
+    "ru": "образование",
+    "example_en": "Education opens many doors in life.",
+    "example_ru": "Образование открывает много дверей в жизни.",
+    "tag": "noun"
+  },
+  {
+    "en": "foot",
+    "ru": "нога, ступня, фут",
+    "example_en": "We went to the market on foot.",
+    "example_ru": "Мы пошли на рынок пешком.",
+    "tag": "noun"
+  },
+  {
+    "en": "money",
+    "ru": "деньги",
+    "example_en": "Save a little money every month.",
+    "example_ru": "Откладывай немного денег каждый месяц.",
+    "tag": "noun"
+  },
+  {
+    "en": "story",
+    "ru": "история, рассказ",
+    "example_en": "Grandpa told us an old story.",
+    "example_ru": "Дедушка рассказал нам старую историю.",
+    "tag": "noun"
+  },
+  {
+    "en": "fact",
+    "ru": "факт",
+    "example_en": "That is a well-known fact.",
+    "example_ru": "Это хорошо известный факт.",
+    "tag": "noun"
+  },
+  {
+    "en": "month",
+    "ru": "месяц",
+    "example_en": "May is my favorite spring month.",
+    "example_ru": "Май — мой любимый весенний месяц.",
+    "tag": "noun"
+  },
+  {
+    "en": "lot",
+    "ru": "много, участок",
+    "example_en": "Thanks a lot for your help.",
+    "example_ru": "Большое спасибо за помощь.",
+    "tag": "noun"
+  },
+  {
+    "en": "study room",
+    "ru": "кабинет, комната для занятий",
+    "example_en": "He keeps his books in the study room.",
+    "example_ru": "Он хранит свои книги в кабинете.",
+    "tag": "noun"
+  },
+  {
+    "en": "bookshop",
+    "ru": "книжный магазин",
+    "example_en": "There is a cozy bookshop around the corner.",
+    "example_ru": "За углом есть уютный книжный магазин.",
+    "tag": "noun"
+  },
+  {
+    "en": "public",
+    "ru": "общественный, публика",
+    "example_en": "The museum is open to the public.",
+    "example_ru": "Музей открыт для публики.",
+    "tag": "adj"
+  },
+  {
+    "en": "able",
+    "ru": "способный",
+    "example_en": "Will you be able to join us?",
+    "example_ru": "Ты сможешь присоединиться к нам?",
+    "tag": "adj"
+  },
+  {
+    "en": "bad",
+    "ru": "плохой",
+    "example_en": "The weather was bad all week.",
+    "example_ru": "Всю неделю была плохая погода.",
+    "tag": "adj"
+  },
+  {
+    "en": "same",
+    "ru": "тот же самый",
+    "example_en": "We arrived at the same time.",
+    "example_ru": "Мы приехали в одно и то же время.",
+    "tag": "adj"
+  },
+  {
+    "en": "best",
+    "ru": "лучший",
+    "example_en": "This is the best coffee in town.",
+    "example_ru": "Это лучший кофе в городе.",
+    "tag": "adj"
+  },
+  {
+    "en": "better",
+    "ru": "лучше",
+    "example_en": "Practice makes your speaking better.",
+    "example_ru": "Практика делает твою речь лучше.",
+    "tag": "adj"
+  },
+  {
+    "en": "sure",
+    "ru": "уверенный, конечно",
+    "example_en": "Are you sure about the address?",
+    "example_ru": "Ты уверен насчёт адреса?",
+    "tag": "adj"
+  },
+  {
+    "en": "true",
+    "ru": "правдивый, истинный",
+    "example_en": "That story sounds completely true.",
+    "example_ru": "Эта история звучит вполне правдиво.",
+    "tag": "adj"
+  },
+  {
+    "en": "whole",
+    "ru": "целый, весь",
+    "example_en": "I spent the whole afternoon reading.",
+    "example_ru": "Я провёл весь день за чтением.",
+    "tag": "adj"
+  },
+  {
+    "en": "free",
+    "ru": "свободный, бесплатный",
+    "example_en": "Are you free this Thursday evening?",
+    "example_ru": "Ты свободен в этот четверг вечером?",
+    "tag": "adj"
+  },
+  {
+    "en": "real",
+    "ru": "настоящий, реальный",
+    "example_en": "It was a real pleasure meeting you.",
+    "example_ru": "Было настоящим удовольствием познакомиться.",
+    "tag": "adj"
+  },
+  {
+    "en": "full",
+    "ru": "полный",
+    "example_en": "The train was full at rush hour.",
+    "example_ru": "В час пик поезд был полон.",
+    "tag": "adj"
+  },
+  {
+    "en": "easy",
+    "ru": "лёгкий, простой",
+    "example_en": "The instructions are easy to follow.",
+    "example_ru": "Инструкции легко выполнять.",
+    "tag": "adj"
+  },
+  {
+    "en": "hard",
+    "ru": "тяжёлый, твёрдый, усердно",
+    "example_en": "It is hard to wake up in winter.",
+    "example_ru": "Зимой тяжело просыпаться.",
+    "tag": "adj"
+  },
+  {
+    "en": "clear",
+    "ru": "ясный, чистый, понятный",
+    "example_en": "The sky is clear after the rain.",
+    "example_ru": "После дождя небо чистое.",
+    "tag": "adj"
+  },
+  {
+    "en": "recent",
+    "ru": "недавний",
+    "example_en": "Have you seen her recent photos?",
+    "example_ru": "Ты видел её недавние фотографии?",
+    "tag": "adj"
+  },
+  {
+    "en": "certain",
+    "ru": "определённый, уверенный",
+    "example_en": "I am certain we met before.",
+    "example_ru": "Я уверен, что мы встречались раньше.",
+    "tag": "adj"
+  },
+  {
+    "en": "personal",
+    "ru": "личный",
+    "example_en": "Keep your personal notes private.",
+    "example_ru": "Храни личные заметки в секрете.",
+    "tag": "adj"
+  },
+  {
+    "en": "red",
+    "ru": "красный",
+    "example_en": "Stop when the traffic light turns red.",
+    "example_ru": "Остановись, когда загорится красный свет.",
+    "tag": "adj"
+  },
+  {
+    "en": "blue",
+    "ru": "синий, голубой",
+    "example_en": "She wore a dark blue coat.",
+    "example_ru": "На ней было тёмно-синее пальто.",
+    "tag": "adj"
+  },
+  {
+    "en": "green",
+    "ru": "зелёный",
+    "example_en": "The hills turn green in April.",
+    "example_ru": "В апреле холмы становятся зелёными.",
+    "tag": "adj"
+  },
+  {
+    "en": "white",
+    "ru": "белый",
+    "example_en": "Fresh white snow covered the road.",
+    "example_ru": "Свежий белый снег покрыл дорогу.",
+    "tag": "adj"
+  },
+  {
+    "en": "black",
+    "ru": "чёрный",
+    "example_en": "I prefer black tea with lemon.",
+    "example_ru": "Я предпочитаю чёрный чай с лимоном.",
+    "tag": "adj"
+  },
+  {
+    "en": "short",
+    "ru": "короткий",
+    "example_en": "Let us take a short walk outside.",
+    "example_ru": "Давай немного прогуляемся на улице.",
+    "tag": "adj"
+  },
+  {
+    "en": "late",
+    "ru": "поздний, поздно",
+    "example_en": "Sorry I am five minutes late.",
+    "example_ru": "Извини, я опоздал на пять минут.",
+    "tag": "adj"
+  },
+  {
+    "en": "strong",
+    "ru": "сильный, крепкий",
+    "example_en": "A strong wind blew all night.",
+    "example_ru": "Сильный ветер дул всю ночь.",
+    "tag": "adj"
+  },
+  {
+    "en": "possible",
+    "ru": "возможный",
+    "example_en": "Call me as soon as possible.",
+    "example_ru": "Позвони мне как можно скорее.",
+    "tag": "adj"
+  },
+  {
+    "en": "happy",
+    "ru": "счастливый",
+    "example_en": "I am so happy to hear that news.",
+    "example_ru": "Я так рад слышать эту новость.",
+    "tag": "adj"
+  },
+  {
+    "en": "ready",
+    "ru": "готовый",
+    "example_en": "Dinner will be ready in ten minutes.",
+    "example_ru": "Ужин будет готов через десять минут.",
+    "tag": "adj"
+  },
+  {
+    "en": "simple",
+    "ru": "простой",
+    "example_en": "Keep the explanation simple and clear.",
+    "example_ru": "Сделай объяснение простым и понятным.",
+    "tag": "adj"
+  },
+  {
+    "en": "quick",
+    "ru": "быстрый",
+    "example_en": "We had a quick lunch at noon.",
+    "example_ru": "Мы быстро пообедали в полдень.",
+    "tag": "adj"
+  },
+  {
+    "en": "slow",
+    "ru": "медленный",
+    "example_en": "Traffic was slow because of fog.",
+    "example_ru": "Движение было медленным из-за тумана.",
+    "tag": "adj"
+  },
+  {
+    "en": "warm",
+    "ru": "тёплый",
+    "example_en": "Put on a warm sweater tonight.",
+    "example_ru": "Надень сегодня тёплый свитер.",
+    "tag": "adj"
+  },
+  {
+    "en": "cold",
+    "ru": "холодный",
+    "example_en": "The water in the river is still cold.",
+    "example_ru": "Вода в реке всё ещё холодная.",
+    "tag": "adj"
+  },
+  {
+    "en": "hot",
+    "ru": "горячий, жаркий",
+    "example_en": "Be careful, the plate is very hot.",
+    "example_ru": "Осторожно, тарелка очень горячая.",
+    "tag": "adj"
+  },
+  {
+    "en": "clean",
+    "ru": "чистый, убирать",
+    "example_en": "Please keep your desk clean.",
+    "example_ru": "Пожалуйста, держи свой стол в чистоте.",
+    "tag": "adj"
+  },
+  {
+    "en": "quiet",
+    "ru": "тихий, спокойный",
+    "example_en": "This cafe is quiet enough to study.",
+    "example_ru": "В этом кафе достаточно тихо для учёбы.",
+    "tag": "adj"
+  },
+  {
+    "en": "loud",
+    "ru": "громкий",
+    "example_en": "The music next door was too loud.",
+    "example_ru": "Музыка за стеной была слишком громкой.",
+    "tag": "adj"
+  },
+  {
+    "en": "always",
+    "ru": "всегда",
+    "example_en": "She always arrives five minutes early.",
+    "example_ru": "Она всегда приходит на пять минут раньше.",
+    "tag": "adv"
+  },
+  {
+    "en": "never",
+    "ru": "никогда",
+    "example_en": "I have never visited Iceland.",
+    "example_ru": "Я никогда не был в Исландии.",
+    "tag": "adv"
+  },
+  {
+    "en": "often",
+    "ru": "часто",
+    "example_en": "How often do you practice speaking?",
+    "example_ru": "Как часто ты практикуешь разговорную речь?",
+    "tag": "adv"
+  },
+  {
+    "en": "sometimes",
+    "ru": "иногда",
+    "example_en": "Sometimes I work from a coffee shop.",
+    "example_ru": "Иногда я работаю из кофейни.",
+    "tag": "adv"
+  },
+  {
+    "en": "usually",
+    "ru": "обычно",
+    "example_en": "I usually drink tea without sugar.",
+    "example_ru": "Я обычно пью чай без сахара.",
+    "tag": "adv"
+  },
+  {
+    "en": "already",
+    "ru": "уже",
+    "example_en": "I have already finished my homework.",
+    "example_ru": "Я уже закончил домашнее задание.",
+    "tag": "adv"
+  },
+  {
+    "en": "still",
+    "ru": "всё ещё, неподвижный",
+    "example_en": "Are you still working on that report?",
+    "example_ru": "Ты всё ещё работаешь над этим отчётом?",
+    "tag": "adv"
+  },
+  {
+    "en": "yet",
+    "ru": "ещё, пока не",
+    "example_en": "The package has not arrived yet.",
+    "example_ru": "Посылка ещё не прибыла.",
+    "tag": "adv"
+  },
+  {
+    "en": "soon",
+    "ru": "скоро",
+    "example_en": "Spring will be here very soon.",
+    "example_ru": "Весна наступит совсем скоро.",
+    "tag": "adv"
+  },
+  {
+    "en": "today",
+    "ru": "сегодня",
+    "example_en": "What are your plans for today?",
+    "example_ru": "Какие у тебя планы на сегодня?",
+    "tag": "adv"
+  },
+  {
+    "en": "tomorrow",
+    "ru": "завтра",
+    "example_en": "We leave for the coast tomorrow.",
+    "example_ru": "Мы уезжаем на побережье завтра.",
+    "tag": "adv"
+  },
+  {
+    "en": "yesterday",
+    "ru": "вчера",
+    "example_en": "I met Anna at the market yesterday.",
+    "example_ru": "Вчера я встретил Анну на рынке.",
+    "tag": "adv"
+  },
+  {
+    "en": "now",
+    "ru": "сейчас",
+    "example_en": "Let us start right now.",
+    "example_ru": "Давай начнём прямо сейчас.",
+    "tag": "adv"
+  },
+  {
+    "en": "then",
+    "ru": "затем, тогда",
+    "example_en": "Read the note, then answer below.",
+    "example_ru": "Прочитай заметку, затем ответь ниже.",
+    "tag": "adv"
+  },
+  {
+    "en": "here",
+    "ru": "здесь, сюда",
+    "example_en": "Come here and look at this map.",
+    "example_ru": "Подойди сюда и посмотри на эту карту.",
+    "tag": "adv"
+  },
+  {
+    "en": "there",
+    "ru": "там, туда",
+    "example_en": "We stayed there for three days.",
+    "example_ru": "Мы пробыли там три дня.",
+    "tag": "adv"
+  },
+  {
+    "en": "together",
+    "ru": "вместе",
+    "example_en": "Let us cook dinner together tonight.",
+    "example_ru": "Давай приготовим ужин вместе сегодня вечером.",
+    "tag": "adv"
+  },
+  {
+    "en": "alone",
+    "ru": "один, в одиночестве",
+    "example_en": "I enjoy walking alone in the morning.",
+    "example_ru": "Мне нравится гулять одному по утрам.",
+    "tag": "adv"
+  },
+  {
+    "en": "maybe",
+    "ru": "может быть",
+    "example_en": "Maybe we can try again tomorrow.",
+    "example_ru": "Может быть, мы попробуем снова завтра.",
+    "tag": "adv"
+  },
+  {
+    "en": "probably",
+    "ru": "вероятно",
+    "example_en": "It will probably rain this evening.",
+    "example_ru": "Вероятно, сегодня вечером пойдёт дождь.",
+    "tag": "adv"
+  },
+  {
+    "en": "really",
+    "ru": "действительно, очень",
+    "example_en": "That soup tastes really delicious.",
+    "example_ru": "Этот суп на вкус действительно восхитительный.",
+    "tag": "adv"
+  },
+  {
+    "en": "almost",
+    "ru": "почти",
+    "example_en": "We are almost done with packing.",
+    "example_ru": "Мы почти закончили собирать вещи.",
+    "tag": "adv"
+  },
+  {
+    "en": "enough",
+    "ru": "достаточно",
+    "example_en": "Do we have enough chairs for everyone?",
+    "example_ru": "У нас достаточно стульев для всех?",
+    "tag": "adv"
+  },
+  {
+    "en": "because",
+    "ru": "потому что",
+    "example_en": "I stayed inside because it was raining.",
+    "example_ru": "Я остался дома, потому что шёл дождь.",
+    "tag": "conj"
+  },
+  {
+    "en": "although",
+    "ru": "хотя",
+    "example_en": "Although it was cold, we went out.",
+    "example_ru": "Хотя было холодно, мы вышли на улицу.",
+    "tag": "conj"
+  },
+  {
+    "en": "however",
+    "ru": "однако",
+    "example_en": "The trip was short; however, it was fun.",
+    "example_ru": "Поездка была короткой, однако весёлой.",
+    "tag": "conj"
+  },
+  {
+    "en": "between",
+    "ru": "между",
+    "example_en": "The bench stands between two trees.",
+    "example_ru": "Скамейка стоит между двумя деревьями.",
+    "tag": "prep"
+  },
+  {
+    "en": "among",
+    "ru": "среди",
+    "example_en": "She felt welcome among new friends.",
+    "example_ru": "Она чувствовала себя уютно среди новых друзей.",
+    "tag": "prep"
+  },
+  {
+    "en": "during",
+    "ru": "во время",
+    "example_en": "Please stay silent during the concert.",
+    "example_ru": "Пожалуйста, соблюдайте тишину во время концерта.",
+    "tag": "prep"
+  },
+  {
+    "en": "without",
+    "ru": "без",
+    "example_en": "I cannot start my day without coffee.",
+    "example_ru": "Я не могу начать день без кофе.",
+    "tag": "prep"
+  },
+  {
+    "en": "through",
+    "ru": "через, сквозь",
+    "example_en": "We walked through the old park.",
+    "example_ru": "Мы прошли через старый парк.",
+    "tag": "prep"
+  },
+  {
+    "en": "across",
+    "ru": "через, напротив",
+    "example_en": "There is a bakery across the street.",
+    "example_ru": "Напротив через дорогу есть пекарня.",
+    "tag": "prep"
+  },
+  {
+    "en": "behind",
+    "ru": "позади, за",
+    "example_en": "The garden is behind the house.",
+    "example_ru": "Сад находится позади дома.",
+    "tag": "prep"
+  },
+  {
+    "en": "above",
+    "ru": "над, выше",
+    "example_en": "A lamp hangs above the dining table.",
+    "example_ru": "Над обеденным столом висит лампа.",
+    "tag": "prep"
+  },
+  {
+    "en": "below",
+    "ru": "под, ниже",
+    "example_en": "Temperatures dropped below zero last night.",
+    "example_ru": "Прошлой ночью температура опустилась ниже нуля.",
+    "tag": "prep"
+  },
+  {
+    "en": "before",
+    "ru": "до, перед, раньше",
+    "example_en": "Wash your hands before dinner.",
+    "example_ru": "Вымой руки перед ужином.",
+    "tag": "prep"
+  },
+  {
+    "en": "after",
+    "ru": "после, спустя",
+    "example_en": "Let us talk after the meeting.",
+    "example_ru": "Давай поговорим после встречи.",
+    "tag": "prep"
+  },
+  {
+    "en": "until",
+    "ru": "до тех пор пока",
+    "example_en": "The shop stays open until nine.",
+    "example_ru": "Магазин открыт до девяти.",
+    "tag": "prep"
+  },
+  {
+    "en": "around",
+    "ru": "вокруг, около",
+    "example_en": "We walked around the lake.",
+    "example_ru": "Мы прогулялись вокруг озера.",
+    "tag": "prep"
+  },
+  {
+    "en": "near",
+    "ru": "рядом, близко",
+    "example_en": "Is there a pharmacy near here?",
+    "example_ru": "Есть ли здесь рядом аптека?",
+    "tag": "prep"
+  }
+]

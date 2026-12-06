@@ -1,6 +1,7 @@
 use super::rows::render_entry_row_with_menu_kb;
 use super::tree::{
-    estimate_folder_height, FolderDragState, FolderNode, ItemDragState, SidebarKbRow, TreeEntry,
+    estimate_folder_height, FolderDragState, FolderNode, FolderRowGeom, ItemDragState,
+    SidebarKbRow, TreeEntry,
 };
 use crate::i18n::{month_name, strings, Lang};
 use crate::ui::components::{context_menu_row, hairline_h};
@@ -9,7 +10,7 @@ use crate::ui::motion::{anim_bool_eased, lerp_color, with_alpha};
 use crate::ui::theme::{font_medium, ThemePalette};
 use crate::ui::{CreateItemKind, PagesSortOrder, UiAction, VaultAction, ViewMode};
 use eframe::egui;
-use eframe::egui::{pos2, vec2, Color32, CornerRadius, CursorIcon, Rect, Sense, Stroke, Ui};
+use eframe::egui::{pos2, vec2, CornerRadius, CursorIcon, Rect, Sense, Stroke, Ui};
 use krono_core::daily::is_daily_hub_path;
 use krono_core::path::VaultFileKind;
 use std::collections::HashSet;
@@ -35,6 +36,7 @@ pub(super) fn render_folder_node(
     drop_target: &mut Option<String>,
     kb_sel: Option<(&str, bool)>,
     kb_rows: &mut Vec<SidebarKbRow>,
+    folder_geoms: &mut Vec<FolderRowGeom>,
     actions: &mut Vec<UiAction>,
 ) {
     let s = strings(lang);
@@ -85,41 +87,12 @@ pub(super) fn render_folder_node(
     }
 
     let folder_drag_id = egui::Id::unique("krono_folder_drag");
-    let mut drag_state = ui
+    let active_drag = ui
         .ctx()
-        .data(|d| d.get_temp::<FolderDragState>(folder_drag_id));
-    let mut sibling_rects: Vec<(usize, String, bool, Rect)> = Vec::new();
-    let active_drag = drag_state
-        .as_ref()
-        .filter(|st| st.active && st.parent_prefix == prefix)
-        .cloned();
-    let src_group_pos = active_drag.as_ref().map(|st| {
-        subfolders
-            .iter()
-            .take_while(|(fname, _)| {
-                let fp = if prefix.is_empty() {
-                    (*fname).clone()
-                } else {
-                    format!("{prefix}/{fname}")
-                };
-                fp != st.folder_path
-            })
-            .filter(|(fname, _)| {
-                let fp = if prefix.is_empty() {
-                    (*fname).clone()
-                } else {
-                    format!("{prefix}/{fname}")
-                };
-                let is_inner = is_diary_root_lvl && fname.eq_ignore_ascii_case("boards")
-                    || in_daily_notes
-                    || is_diary_boards_lvl;
-                !is_inner && pinned_folders.contains(&fp) == st.is_pinned
-            })
-            .count()
-    });
-    let mut group_idx_counter = [0usize, 0usize];
+        .data(|d| d.get_temp::<FolderDragState>(folder_drag_id))
+        .filter(|st| st.active);
 
-    for (sib_idx, (folder_name, child)) in subfolders.into_iter().enumerate() {
+    for (folder_name, child) in subfolders.into_iter() {
         let folder_path = if prefix.is_empty() {
             folder_name.clone()
         } else {
@@ -130,14 +103,6 @@ pub(super) fn render_folder_node(
         let is_daily_boards = is_diary_root_lvl && folder_name.eq_ignore_ascii_case("boards");
         let is_daily_inner = is_daily_boards || in_daily_notes || is_diary_boards_lvl;
         let is_pinned = !is_daily_inner && pinned_folders.contains(&folder_path);
-        let my_g_idx = if !is_daily_inner {
-            let slot = usize::from(is_pinned);
-            let cur = group_idx_counter[slot];
-            group_idx_counter[slot] += 1;
-            cur
-        } else {
-            0
-        };
         let display_folder_name = if is_daily_root {
             s.diary_section.to_string()
         } else if is_daily_boards {
@@ -163,55 +128,34 @@ pub(super) fn render_folder_node(
             Sense::click_and_drag()
         };
         let (base_rect, resp) = ui.allocate_exact_size(vec2(w, folder_h), sense);
-        if !is_daily_inner {
-            sibling_rects.push((sib_idx, folder_path.clone(), is_pinned, base_rect));
-            if resp.drag_started() {
-                if let Some(pos) = ui.ctx().pointer_interact_pos() {
-                    drag_state = Some(FolderDragState {
-                        parent_prefix: prefix.to_string(),
-                        folder_path: folder_path.clone(),
-                        label: display_folder_name.clone(),
-                        is_daily_root,
-                        is_pinned,
-                        start_pos: pos,
-                        grab_offset_y: (pos.y - base_rect.top()).clamp(4.0, folder_h - 4.0),
-                        row_rect: base_rect,
-                        target_in_group: my_g_idx,
-                        active: false,
-                    });
-                }
+        folder_geoms.push(FolderRowGeom {
+            parent_prefix: prefix.to_string(),
+            folder_path: folder_path.clone(),
+            is_pinned,
+            is_daily_inner,
+            is_open,
+            rect: base_rect,
+        });
+        if !is_daily_inner && resp.drag_started() {
+            if let Some(pos) = ui.ctx().pointer_interact_pos() {
+                let st = FolderDragState {
+                    parent_prefix: prefix.to_string(),
+                    folder_path: folder_path.clone(),
+                    label: display_folder_name.clone(),
+                    is_daily_root,
+                    is_pinned,
+                    start_pos: pos,
+                    drop_target: None,
+                    hover_expand: None,
+                    active: false,
+                };
+                ui.ctx().data_mut(|d| d.insert_temp(folder_drag_id, st));
             }
         }
         let is_dragging_this = active_drag
             .as_ref()
             .is_some_and(|st| st.folder_path == folder_path);
-        let target_shift_y = if let (Some(st), Some(src_g)) = (&active_drag, src_group_pos) {
-            if !is_daily_inner && is_pinned == st.is_pinned && !is_dragging_this {
-                let shift_amt = folder_h + ui.spacing().item_spacing.y;
-                if st.target_in_group > src_g && my_g_idx > src_g && my_g_idx <= st.target_in_group
-                {
-                    -shift_amt
-                } else if st.target_in_group < src_g
-                    && my_g_idx >= st.target_in_group
-                    && my_g_idx < src_g
-                {
-                    shift_amt
-                } else {
-                    0.0
-                }
-            } else {
-                0.0
-            }
-        } else {
-            0.0
-        };
-        let shift_y = crate::ui::motion::anim_value_smooth(
-            ui.ctx(),
-            ui.make_persistent_id(("fld_shift_y", &folder_path)),
-            target_shift_y,
-            0.11,
-        );
-        let rect = base_rect.translate(vec2(0.0, shift_y));
+        let rect = base_rect;
 
         let open_t = anim_bool_eased(
             ui.ctx(),
@@ -219,72 +163,78 @@ pub(super) fn render_folder_node(
             is_open,
             0.12,
         );
-        if !is_dragging_this {
-            let hov = anim_bool_eased(ui.ctx(), resp.id.with("hov"), resp.hovered(), 0.10);
-            if hov > 0.01 {
-                ui.painter()
-                    .rect_filled(rect, CornerRadius::same(6), with_alpha(p.bg_hover, hov));
-            }
-            let chev_center = pos2(rect.left() + 8.0 + indent, rect.center().y);
-            let angle = open_t * std::f32::consts::FRAC_PI_2;
-            let (sin_a, cos_a) = angle.sin_cos();
-            let rot_pt = |lx: f32, ly: f32| -> egui::Pos2 {
-                pos2(
-                    chev_center.x + lx * cos_a - ly * sin_a,
-                    chev_center.y + lx * sin_a + ly * cos_a,
-                )
-            };
-            let chev_col = lerp_color(p.text_muted, p.text_secondary, hov);
-            ui.painter().add(egui::Shape::line(
-                vec![rot_pt(-1.8, -3.2), rot_pt(1.8, 0.0), rot_pt(-1.8, 3.2)],
-                Stroke::new(1.4_f32, chev_col),
-            ));
-            let f_rect = Rect::from_center_size(
-                pos2(rect.left() + 23.0 + indent, rect.center().y),
-                vec2(14.0, 14.0),
-            );
-            let f_icon = if is_daily_root {
-                Icon::CalendarDays
-            } else if is_daily_boards {
-                Icon::Board
-            } else if open_t >= 0.45 {
-                Icon::FolderOpen
+        let hov = if is_dragging_this {
+            0.0
+        } else {
+            anim_bool_eased(ui.ctx(), resp.id.with("hov"), resp.hovered(), 0.10)
+        };
+        if hov > 0.01 {
+            ui.painter()
+                .rect_filled(rect, CornerRadius::same(6), with_alpha(p.bg_hover, hov));
+        }
+        let chev_center = pos2(rect.left() + 8.0 + indent, rect.center().y);
+        let angle = open_t * std::f32::consts::FRAC_PI_2;
+        let (sin_a, cos_a) = angle.sin_cos();
+        let rot_pt = |lx: f32, ly: f32| -> egui::Pos2 {
+            pos2(
+                chev_center.x + lx * cos_a - ly * sin_a,
+                chev_center.y + lx * sin_a + ly * cos_a,
+            )
+        };
+        let chev_col = if is_dragging_this {
+            with_alpha(p.text_muted, 0.38)
+        } else {
+            lerp_color(p.text_muted, p.text_secondary, hov)
+        };
+        ui.painter().add(egui::Shape::line(
+            vec![rot_pt(-1.8, -3.2), rot_pt(1.8, 0.0), rot_pt(-1.8, 3.2)],
+            Stroke::new(1.4_f32, chev_col),
+        ));
+        let f_rect = Rect::from_center_size(
+            pos2(rect.left() + 23.0 + indent, rect.center().y),
+            vec2(14.0, 14.0),
+        );
+        let f_icon = if is_daily_root {
+            Icon::CalendarDays
+        } else if is_daily_boards {
+            Icon::Board
+        } else if open_t >= 0.45 {
+            Icon::FolderOpen
+        } else {
+            Icon::Folder
+        };
+        draw_icon(
+            ui.painter(),
+            f_rect,
+            f_icon,
+            if is_daily_root || is_daily_boards {
+                p.accent_text
             } else {
-                Icon::Folder
-            };
+                p.text_secondary
+            },
+        );
+        let txt_col = lerp_color(p.text_secondary, p.text_primary, hov);
+        let g = ui
+            .painter()
+            .layout_no_wrap(display_folder_name, font_medium(12.5), txt_col);
+        ui.painter().galley(
+            pos2(
+                rect.left() + 35.0 + indent,
+                rect.center().y - g.size().y * 0.5,
+            ),
+            g,
+            txt_col,
+        );
+        if is_pinned {
             draw_icon(
                 ui.painter(),
-                f_rect,
-                f_icon,
-                if is_daily_root || is_daily_boards {
-                    p.accent_text
-                } else {
-                    p.text_secondary
-                },
-            );
-            let txt_col = lerp_color(p.text_secondary, p.text_primary, hov);
-            let g = ui
-                .painter()
-                .layout_no_wrap(display_folder_name, font_medium(12.5), txt_col);
-            ui.painter().galley(
-                pos2(
-                    rect.left() + 35.0 + indent,
-                    rect.center().y - g.size().y * 0.5,
+                Rect::from_center_size(
+                    pos2(rect.right() - 10.0, rect.center().y),
+                    vec2(11.0, 11.0),
                 ),
-                g,
-                txt_col,
+                Icon::Pin,
+                p.accent_text,
             );
-            if is_pinned {
-                draw_icon(
-                    ui.painter(),
-                    Rect::from_center_size(
-                        pos2(rect.right() - 10.0, rect.center().y),
-                        vec2(11.0, 11.0),
-                    ),
-                    Icon::Pin,
-                    p.accent_text,
-                );
-            }
         }
         if !is_daily_inner {
             if let Some(drag) = active_item_drag {
@@ -447,6 +397,7 @@ pub(super) fn render_folder_node(
                         drop_target,
                         kb_sel,
                         kb_rows,
+                        folder_geoms,
                         actions,
                     );
                 });
@@ -502,6 +453,7 @@ pub(super) fn render_folder_node(
                         drop_target,
                         None,
                         &mut Vec::new(),
+                        folder_geoms,
                         actions,
                     );
                     let measured_h = child_ui.min_rect().height();
@@ -518,152 +470,6 @@ pub(super) fn render_folder_node(
                         );
                     }
                 }
-            }
-        }
-    }
-
-    if let Some(mut st) = drag_state.take() {
-        if st.parent_prefix == prefix && !sibling_rects.is_empty() {
-            let primary_down = ui.input(|i| i.pointer.primary_down());
-            let ptr_pos = ui
-                .ctx()
-                .pointer_interact_pos()
-                .or_else(|| ui.ctx().pointer_hover_pos());
-            if primary_down {
-                if let Some(pos) = ptr_pos {
-                    if !st.active && (pos - st.start_pos).length() >= 5.0 {
-                        st.active = true;
-                    }
-                    if st.active {
-                        ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
-                        ui.ctx().request_repaint();
-                        let group: Vec<(usize, Rect)> = sibling_rects
-                            .iter()
-                            .filter(|&&(_, _, pin, _)| pin == st.is_pinned)
-                            .map(|&(i, _, _, r)| (i, r))
-                            .collect();
-                        if !group.is_empty() {
-                            let mut new_target = 0usize;
-                            for (g_idx, &(_, r)) in group.iter().enumerate() {
-                                let thresh = if g_idx < st.target_in_group {
-                                    r.center().y - 8.0
-                                } else {
-                                    r.center().y + 8.0
-                                };
-                                if pos.y >= thresh {
-                                    new_target = g_idx + 1;
-                                }
-                            }
-                            st.target_in_group = new_target.min(group.len().saturating_sub(1));
-
-                            // Target slot placeholder in the vacated gap
-                            if let Some((_, target_r)) = group.get(st.target_in_group) {
-                                let ph_y = crate::ui::motion::anim_value_smooth(
-                                    ui.ctx(),
-                                    egui::Id::unique("fld_ph_y"),
-                                    target_r.top(),
-                                    0.11,
-                                );
-                                let ph_r = Rect::from_min_size(
-                                    pos2(st.row_rect.left(), ph_y),
-                                    st.row_rect.size(),
-                                );
-                                ui.painter().rect_filled(
-                                    ph_r,
-                                    CornerRadius::same(6),
-                                    with_alpha(p.accent, 0.10),
-                                );
-                                ui.painter().rect_stroke(
-                                    ph_r,
-                                    CornerRadius::same(6),
-                                    Stroke::new(1.0_f32, with_alpha(p.accent, 0.45)),
-                                    egui::StrokeKind::Inside,
-                                );
-                            }
-
-                            // Floating lifted ghost folder row under cursor
-                            let min_y = group
-                                .first()
-                                .map(|(_, r)| r.top())
-                                .unwrap_or(st.row_rect.top());
-                            let max_y = group
-                                .last()
-                                .map(|(_, r)| r.top())
-                                .unwrap_or(st.row_rect.top());
-                            let ghost_y =
-                                (pos.y - st.grab_offset_y).clamp(min_y - 4.0, max_y + 4.0);
-                            let ghost_r = Rect::from_min_size(
-                                pos2(st.row_rect.left() + 2.0, ghost_y),
-                                st.row_rect.size(),
-                            );
-                            let gp = ui.ctx().layer_painter(egui::LayerId::new(
-                                egui::Order::Tooltip,
-                                egui::Id::unique("krono_folder_drag_ghost"),
-                            ));
-                            gp.rect_filled(
-                                ghost_r.translate(vec2(0.0, 3.0)),
-                                CornerRadius::same(7),
-                                Color32::from_rgba_unmultiplied(0, 0, 0, 55),
-                            );
-                            gp.rect_filled(ghost_r, CornerRadius::same(6), p.bg_elevated);
-                            gp.rect_stroke(
-                                ghost_r,
-                                CornerRadius::same(6),
-                                Stroke::new(1.2_f32, p.accent),
-                                egui::StrokeKind::Inside,
-                            );
-                            draw_icon(
-                                &gp,
-                                Rect::from_center_size(
-                                    pos2(ghost_r.left() + 23.0 + indent, ghost_r.center().y),
-                                    vec2(14.0, 14.0),
-                                ),
-                                if st.is_daily_root {
-                                    Icon::CalendarDays
-                                } else {
-                                    Icon::Folder
-                                },
-                                p.accent_text,
-                            );
-                            let gg = ui.ctx().fonts_mut(|f| {
-                                f.layout_no_wrap(
-                                    st.label.clone(),
-                                    font_medium(12.5),
-                                    p.text_primary,
-                                )
-                            });
-                            gp.galley(
-                                pos2(
-                                    ghost_r.left() + 35.0 + indent,
-                                    ghost_r.center().y - gg.size().y * 0.5,
-                                ),
-                                gg,
-                                p.text_primary,
-                            );
-                        }
-                    }
-                }
-                ui.ctx().data_mut(|d| d.insert_temp(folder_drag_id, st));
-            } else {
-                if st.active {
-                    let group: Vec<(usize, Rect)> = sibling_rects
-                        .iter()
-                        .filter(|&&(_, _, pin, _)| pin == st.is_pinned)
-                        .map(|&(i, _, _, r)| (i, r))
-                        .collect();
-                    if let Some(&(global_to_index, _)) = group.get(st.target_in_group) {
-                        actions.push(
-                            VaultAction::ReorderFolder {
-                                parent_prefix: st.parent_prefix,
-                                folder_path: st.folder_path,
-                                to_index: global_to_index,
-                            }
-                            .into(),
-                        );
-                    }
-                }
-                ui.ctx()
-                    .data_mut(|d| d.remove::<FolderDragState>(folder_drag_id));
             }
         }
     }

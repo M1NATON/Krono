@@ -41,6 +41,7 @@ impl KronoApp {
             ViewMode::Collection => self.active_collection.doc.title.clone(),
             ViewMode::Canvas => self.active_canvas.doc.title.clone(),
             ViewMode::Storyboard => self.active_storyboard.doc.title.clone(),
+            ViewMode::English => self.config.localized_study_language(),
             _ => self
                 .config
                 .vault_dir
@@ -306,7 +307,7 @@ impl KronoApp {
                     bottom: 4,
                 },
                 ViewMode::Table | ViewMode::Tasks => Margin::symmetric(12, 10),
-                ViewMode::Storyboard => Margin::symmetric(12, 10),
+                ViewMode::Storyboard | ViewMode::English => Margin::symmetric(12, 10),
                 ViewMode::Settings => Margin::symmetric(10, 10),
             },
             LayoutClass::Compact => match self.view_mode {
@@ -319,7 +320,7 @@ impl KronoApp {
                     bottom: 6,
                 },
                 ViewMode::Table | ViewMode::Tasks => Margin::same(16),
-                ViewMode::Storyboard => Margin::symmetric(16, 12),
+                ViewMode::Storyboard | ViewMode::English => Margin::symmetric(16, 12),
                 ViewMode::Settings => Margin::symmetric(16, 14),
             },
             LayoutClass::Desktop => match self.view_mode {
@@ -332,7 +333,7 @@ impl KronoApp {
                     bottom: 6,
                 },
                 ViewMode::Table | ViewMode::Tasks => Margin::same(22),
-                ViewMode::Storyboard => Margin::symmetric(20, 14),
+                ViewMode::Storyboard | ViewMode::English => Margin::symmetric(20, 14),
                 ViewMode::Settings => Margin::symmetric(24, 20),
             },
         };
@@ -831,6 +832,36 @@ impl KronoApp {
                             &self.config.vault_dir,
                             &mut self.active_storyboard,
                             &storyboards,
+                        ));
+                    }
+                    ViewMode::English => {
+                        let study_title = self.config.localized_study_language();
+                        let canvas_md_ctx = crate::ui::canvas_view::CanvasMarkdownCtx {
+                            today,
+                            heading_serif: self.config.heading_serif,
+                            resolved_titles: &self.resolved_titles,
+                            copied_code_hash: self.copied_code_hash,
+                            embedded_boards: &self.embedded_boards,
+                            available_boards: &available_boards,
+                            embedded_notes: &embedded_notes,
+                        };
+                        let hub_ctx = crate::ui::english::EnglishHubCtx {
+                            lang,
+                            layout,
+                            study_title: &study_title,
+                            notes: &self.notes,
+                            collections: &self.collections,
+                            vault_dir: &self.config.vault_dir,
+                            canvas_md_ctx: &canvas_md_ctx,
+                        };
+                        actions.extend(crate::ui::english::render_english_hub(
+                            ctx,
+                            ui,
+                            &palette,
+                            &hub_ctx,
+                            &mut self.active_english,
+                            &mut self.active_canvas,
+                            &mut self.image_cache,
                         ));
                     }
                     ViewMode::Settings => {

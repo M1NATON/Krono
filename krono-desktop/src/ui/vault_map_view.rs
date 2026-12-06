@@ -140,6 +140,7 @@ fn kind_icon(kind: VaultFileKind) -> Icon {
         VaultFileKind::Table => Icon::Table,
         VaultFileKind::Canvas => Icon::Canvas,
         VaultFileKind::Storyboard => Icon::Clapperboard,
+        VaultFileKind::EnglishVocab => Icon::Globe,
         VaultFileKind::Asset => Icon::Image,
     }
 }
@@ -173,6 +174,9 @@ fn open_action_for(kind: VaultFileKind, rel_path: String, actions: &mut Vec<UiAc
         }
         VaultFileKind::Storyboard => {
             actions.push(StoryboardAction::OpenStoryboard(rel_path).into());
+        }
+        VaultFileKind::EnglishVocab => {
+            actions.push(ShellAction::OpenSidebarModule(crate::ui::SidebarModule::English).into());
         }
         VaultFileKind::Asset => {
             actions.push(ShellAction::OpenImageLightbox(rel_path).into());

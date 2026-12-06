@@ -26,6 +26,7 @@ pub mod dialogs;
 pub mod editor_view;
 pub mod embedded_board;
 pub mod empty_state;
+pub mod english;
 pub mod floating_note;
 pub mod graph_view;
 pub mod history_view;
@@ -91,6 +92,7 @@ pub enum ViewMode {
     Collection,
     Canvas,
     Storyboard,
+    English,
     Settings,
 }
 

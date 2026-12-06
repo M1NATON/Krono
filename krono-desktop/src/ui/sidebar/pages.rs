@@ -2,7 +2,9 @@ use super::folder::render_folder_node;
 use super::rows::render_entry_row_with_menu;
 use super::search::{entry_matches_filter, is_system_root_folder};
 use super::tree::{
-    ensure_folder_path, insert_into_tree, FolderNode, ItemDragState, SidebarKbRow, TreeEntry,
+    ensure_folder_path, insert_into_tree, is_folder_move_allowed, resolve_folder_drop_target,
+    FolderDragState, FolderDropZone, FolderNode, FolderRowGeom, ItemDragState, SidebarKbRow,
+    TreeEntry,
 };
 use crate::i18n::{strings, Lang};
 use crate::storage::index::CollectionMeta;
@@ -482,6 +484,7 @@ pub(super) fn render_pages_and_tags_tree_inner(
     };
     let mut visible_kb_rows: Vec<SidebarKbRow> = Vec::new();
 
+    let mut folder_geoms: Vec<FolderRowGeom> = Vec::new();
     render_folder_node(
         ui,
         p,
@@ -502,11 +505,245 @@ pub(super) fn render_pages_and_tags_tree_inner(
         &mut drop_target,
         kb_sel_key.map(|k| (k, kb_moved)),
         &mut visible_kb_rows,
+        &mut folder_geoms,
         actions,
     );
     if !compact_touch {
         ui.ctx()
             .data_mut(|d| d.insert_temp(kb_rows_id, visible_kb_rows));
+    }
+
+    let folder_drag_id = egui::Id::unique("krono_folder_drag");
+    if let Some(mut st) = ui
+        .ctx()
+        .data(|d| d.get_temp::<FolderDragState>(folder_drag_id))
+    {
+        if primary_down {
+            if let Some(pos) = ptr_pos {
+                if !st.active
+                    && (pos - st.start_pos).length() >= crate::ui::board_dnd::DRAG_THRESHOLD_PX
+                {
+                    st.active = true;
+                }
+                if st.active {
+                    ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
+                    ui.ctx().request_repaint();
+
+                    let mut next_target: Option<(String, FolderDropZone, bool, Rect)> = None;
+                    if st.folder_path.contains('/') {
+                        let root_w = ui.available_width().max(80.0);
+                        let (root_rect, _) =
+                            ui.allocate_exact_size(vec2(root_w, 26.0), Sense::hover());
+                        let root_hovered = root_rect.contains(pos);
+                        ui.painter().rect_filled(
+                            root_rect,
+                            CornerRadius::same(6),
+                            if root_hovered {
+                                with_alpha(p.accent, 0.16)
+                            } else {
+                                with_alpha(p.bg_elevated, 0.65)
+                            },
+                        );
+                        ui.painter().rect_stroke(
+                            root_rect,
+                            CornerRadius::same(6),
+                            Stroke::new(
+                                if root_hovered { 1.4_f32 } else { 1.0_f32 },
+                                if root_hovered {
+                                    p.accent
+                                } else {
+                                    p.border_hairline
+                                },
+                            ),
+                            egui::StrokeKind::Inside,
+                        );
+                        let root_lbl = if lang == Lang::Ru {
+                            "В корень хранилища"
+                        } else {
+                            "Move to vault root"
+                        };
+                        let rg = ui.painter().layout_no_wrap(
+                            root_lbl.to_string(),
+                            font_medium(11.5),
+                            if root_hovered {
+                                p.accent_text
+                            } else {
+                                p.text_muted
+                            },
+                        );
+                        ui.painter().galley(
+                            pos2(
+                                root_rect.center().x - rg.size().x * 0.5,
+                                root_rect.center().y - rg.size().y * 0.5,
+                            ),
+                            rg,
+                            if root_hovered {
+                                p.accent_text
+                            } else {
+                                p.text_muted
+                            },
+                        );
+                        if root_hovered {
+                            next_target =
+                                Some((String::new(), FolderDropZone::Inside, true, root_rect));
+                        }
+                    }
+
+                    if next_target.is_none() {
+                        next_target = resolve_folder_drop_target(
+                            pos.y,
+                            &st.folder_path,
+                            &st.parent_prefix,
+                            st.is_pinned,
+                            &folder_geoms,
+                        );
+                    }
+
+                    if let Some((ref t_path, zone, t_open, t_rect)) = next_target {
+                        st.drop_target = Some((t_path.clone(), zone));
+                        if zone == FolderDropZone::Inside
+                            && !t_open
+                            && !t_path.is_empty()
+                            && is_folder_move_allowed(&st.folder_path, t_path)
+                        {
+                            let now = std::time::Instant::now();
+                            match &st.hover_expand {
+                                Some((prev_p, started)) if prev_p == t_path => {
+                                    if now.duration_since(*started).as_millis() >= 550 {
+                                        actions
+                                            .push(VaultAction::ToggleFolder(t_path.clone()).into());
+                                        st.hover_expand = None;
+                                    }
+                                }
+                                _ => {
+                                    st.hover_expand = Some((t_path.clone(), now));
+                                }
+                            }
+                        } else {
+                            st.hover_expand = None;
+                        }
+
+                        match zone {
+                            FolderDropZone::Before => {
+                                let y = t_rect.top();
+                                ui.painter().line_segment(
+                                    [pos2(t_rect.left() + 6.0, y), pos2(t_rect.right() - 4.0, y)],
+                                    Stroke::new(2.0_f32, p.accent),
+                                );
+                                ui.painter().circle_filled(
+                                    pos2(t_rect.left() + 6.0, y),
+                                    3.0,
+                                    p.accent,
+                                );
+                            }
+                            FolderDropZone::After => {
+                                let y = t_rect.bottom();
+                                ui.painter().line_segment(
+                                    [pos2(t_rect.left() + 6.0, y), pos2(t_rect.right() - 4.0, y)],
+                                    Stroke::new(2.0_f32, p.accent),
+                                );
+                                ui.painter().circle_filled(
+                                    pos2(t_rect.left() + 6.0, y),
+                                    3.0,
+                                    p.accent,
+                                );
+                            }
+                            FolderDropZone::Inside => {
+                                if !t_path.is_empty() {
+                                    ui.painter().rect_filled(
+                                        t_rect,
+                                        CornerRadius::same(6),
+                                        with_alpha(p.accent, 0.14),
+                                    );
+                                    ui.painter().rect_stroke(
+                                        t_rect,
+                                        CornerRadius::same(6),
+                                        Stroke::new(1.0_f32, p.accent),
+                                        egui::StrokeKind::Inside,
+                                    );
+                                }
+                            }
+                        }
+                    } else {
+                        st.drop_target = None;
+                        st.hover_expand = None;
+                    }
+
+                    let gg = ui.ctx().fonts_mut(|f| {
+                        f.layout_no_wrap(st.label.clone(), font_medium(12.0), p.text_primary)
+                    });
+                    let ghost_w = (gg.size().x + 36.0).clamp(100.0, 220.0);
+                    let ghost_r = Rect::from_min_size(pos + vec2(12.0, -12.0), vec2(ghost_w, 26.0));
+                    let gp = ui.ctx().layer_painter(egui::LayerId::new(
+                        egui::Order::Tooltip,
+                        egui::Id::unique("krono_folder_drag_ghost"),
+                    ));
+                    gp.rect_filled(
+                        ghost_r.translate(vec2(0.0, 3.0)),
+                        CornerRadius::same(7),
+                        Color32::from_rgba_unmultiplied(0, 0, 0, 55),
+                    );
+                    gp.rect_filled(ghost_r, CornerRadius::same(6), p.bg_elevated);
+                    gp.rect_stroke(
+                        ghost_r,
+                        CornerRadius::same(6),
+                        Stroke::new(1.2_f32, p.accent),
+                        egui::StrokeKind::Inside,
+                    );
+                    draw_icon(
+                        &gp,
+                        Rect::from_center_size(
+                            pos2(ghost_r.left() + 14.0, ghost_r.center().y),
+                            vec2(13.0, 13.0),
+                        ),
+                        if st.is_daily_root {
+                            Icon::CalendarDays
+                        } else {
+                            Icon::Folder
+                        },
+                        p.accent_text,
+                    );
+                    gp.galley(
+                        pos2(
+                            ghost_r.left() + 26.0,
+                            ghost_r.center().y - gg.size().y * 0.5,
+                        ),
+                        gg,
+                        p.text_primary,
+                    );
+                }
+            }
+            ui.ctx().data_mut(|d| d.insert_temp(folder_drag_id, st));
+        } else {
+            if st.active {
+                if let Some((target_folder, zone)) = st.drop_target.take() {
+                    match zone {
+                        FolderDropZone::Before | FolderDropZone::After => {
+                            actions.push(
+                                VaultAction::ReorderFolderRelative {
+                                    parent_prefix: st.parent_prefix,
+                                    folder_path: st.folder_path,
+                                    target_folder,
+                                    place_after: zone == FolderDropZone::After,
+                                }
+                                .into(),
+                            );
+                        }
+                        FolderDropZone::Inside => {
+                            actions.push(
+                                VaultAction::MoveFolderToFolder {
+                                    src_folder: st.folder_path,
+                                    dest_parent: target_folder,
+                                }
+                                .into(),
+                            );
+                        }
+                    }
+                }
+            }
+            ui.ctx()
+                .data_mut(|d| d.remove::<FolderDragState>(folder_drag_id));
+        }
     }
 
     if let Some(st) = item_drag {

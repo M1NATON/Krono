@@ -348,6 +348,17 @@ pub fn render_topbar(
                                         .color(p.text_primary),
                                 );
                             }
+                            ViewMode::English => {
+                                let (ir, _) =
+                                    ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
+                                draw_icon(ui.painter(), ir, Icon::Globe, p.accent_text);
+                                ui.add_space(4.0);
+                                ui.label(
+                                    egui::RichText::new(s.eng_hub_title)
+                                        .font(font_medium(13.0))
+                                        .color(p.text_primary),
+                                );
+                            }
                             ViewMode::Settings => {
                                 if back_pill_button(ctx, ui, p, s.back_btn).clicked() {
                                     actions.push(ShellAction::CloseSettings.into());
@@ -846,6 +857,7 @@ fn render_mobile_topbar(
         | ViewMode::Graph
         | ViewMode::Overview
         | ViewMode::Storyboard
+        | ViewMode::English
         | ViewMode::Settings => 40.0,
     };
     let left_w = (ui.available_width() - right_reserve).max(64.0);
@@ -983,6 +995,16 @@ fn render_mobile_topbar(
                                 .color(p.text_primary),
                         );
                     }
+                    ViewMode::English => {
+                        if icon_button(ui, p, Icon::ArrowLeft, s.back_btn, false).clicked() {
+                            actions.push(ShellAction::MobileShowNotesList.into());
+                        }
+                        ui.label(
+                            egui::RichText::new(s.eng_hub_title)
+                                .font(font_medium(14.5))
+                                .color(p.text_primary),
+                        );
+                    }
                     ViewMode::Settings => {
                         if icon_button(ui, p, Icon::ArrowLeft, s.back_btn, false).clicked() {
                             actions.push(ShellAction::CloseSettings.into());
@@ -1080,6 +1102,7 @@ fn render_mobile_topbar(
                 | ViewMode::Graph
                 | ViewMode::Overview
                 | ViewMode::Storyboard
+                | ViewMode::English
                 | ViewMode::Settings => {
                     render_mob_sync(ui, actions);
                 }

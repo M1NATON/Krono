@@ -54,11 +54,11 @@ pub fn language_lesson_template(
     let tags = vec![lang_tag, "lesson".to_string()];
     let body = if is_ru {
         format!(
-            "# {title}\n\n## Новые слова\n| Слово | Транскрипция | Перевод | Пример |\n| --- | --- | --- | --- |\n| | | | |\n\n## Грамматика\n**Правило:** \n\n**Свои примеры:**\n- \n- \n\n## Практика\n- [ ] Составить 5 предложений с новыми словами\n- [ ] Проговорить вслух или написать короткий абзац\n\n> Заметки:\n> \n"
+            "# {title}\n\n## Конспект и грамматика\n**Правило:** \n\n**Примеры:**\n- \n- \n\n## Практика\n- [ ] Составить 5 предложений с новыми словами\n- [ ] Проговорить вслух или написать короткий абзац\n\n## Новые слова\n| Слово | Перевод | Пример |\n| --- | --- | --- |\n| | | |\n"
         )
     } else {
         format!(
-            "# {title}\n\n## New Vocabulary\n| Word | Transcription | Translation | Example |\n| --- | --- | --- | --- |\n| | | | |\n\n## Grammar Rule\n**Rule:** \n\n**Own examples:**\n- \n- \n\n## Speaking / Writing Practice\n- [ ] Write 5 sentences using the new words\n- [ ] Speak aloud or draft a short paragraph\n\n> Practice:\n> \n"
+            "# {title}\n\n## Notes & Grammar\n**Rule:** \n\n**Examples:**\n- \n- \n\n## Practice\n- [ ] Write 5 sentences using the new words\n- [ ] Speak aloud or draft a short paragraph\n\n## New Vocabulary\n| Word | Translation | Example |\n| --- | --- | --- |\n| | | |\n"
         )
     };
     (tags, body)
@@ -165,14 +165,14 @@ mod tests {
         let (tags_ru, body_ru) = english_lesson_template("Урок 1", true);
         assert_eq!(tags_ru, vec!["english", "lesson"]);
         assert!(body_ru.contains("## Новые слова"));
-        assert!(body_ru.contains("## Грамматика"));
+        assert!(body_ru.contains("## Конспект и грамматика"));
         assert!(body_ru.contains("## Практика"));
 
         let (tags_en, body_en) = english_lesson_template("Lesson 1", false);
         assert_eq!(tags_en, vec!["english", "lesson"]);
         assert!(body_en.contains("## New Vocabulary"));
-        assert!(body_en.contains("## Grammar Rule"));
-        assert!(body_en.contains("## Speaking / Writing Practice"));
+        assert!(body_en.contains("## Notes & Grammar"));
+        assert!(body_en.contains("## Practice"));
     }
 
     #[test]

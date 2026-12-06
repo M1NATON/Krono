@@ -374,7 +374,13 @@ pub(super) fn render_sidebar_contents(
                     raw.to_string()
                 }
             };
-            if space_row(ui, "mod_lang", Icon::Globe, &lang_label, false) {
+            if space_row(
+                ui,
+                "mod_lang",
+                Icon::Globe,
+                &lang_label,
+                view_mode == ViewMode::English,
+            ) {
                 actions.push(ShellAction::OpenSidebarModule(SidebarModule::English).into());
             }
         }

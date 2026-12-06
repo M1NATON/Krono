@@ -422,10 +422,14 @@ impl KronoApp {
             }
         }
         let _wg = self.watcher.scoped_write();
-        if let Err(e) = save_english_vocab(&self.config.vault_dir, vocab_json_rel, &doc) {
-            self.push_toast(e, ToastKind::Error);
-        } else {
-            self.input.last_local_save_at = Some(Instant::now());
+        match save_english_vocab(&self.config.vault_dir, vocab_json_rel, &doc) {
+            Ok((modified, size)) => {
+                let _ = self
+                    .index
+                    .upsert_english_vocab(vocab_json_rel, &doc, modified, size);
+                self.input.last_local_save_at = Some(Instant::now());
+            }
+            Err(e) => self.push_toast(e, ToastKind::Error),
         }
         self.active_english.doc = doc;
         self.active_english.dirty = false;
@@ -458,9 +462,12 @@ impl KronoApp {
         };
         let _wg = self.watcher.scoped_write();
         match save_english_vocab(&self.config.vault_dir, rel, &self.active_english.doc) {
-            Ok(_) => {
+            Ok((modified, size)) => {
                 self.active_english.dirty = false;
                 self.active_english.external_conflict = false;
+                let _ =
+                    self.index
+                        .upsert_english_vocab(rel, &self.active_english.doc, modified, size);
                 self.reload_dirty_caches(super::DirtyCaches::SYNC);
                 self.input.last_local_save_at = Some(Instant::now());
             }

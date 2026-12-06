@@ -380,6 +380,7 @@ impl VaultIndex {
         let mut cols_to_upsert = Vec::new();
         let mut canvases_to_upsert = Vec::new();
         let mut storyboards_to_upsert = Vec::new();
+        let mut english_to_upsert = Vec::new();
         let mut assets_to_upsert = Vec::new();
 
         let needs_schema_refresh =
@@ -424,7 +425,15 @@ impl VaultIndex {
                         storyboards_to_upsert.push(f);
                     }
                 }
-                VaultFileKind::EnglishVocab => {}
+                VaultFileKind::EnglishVocab => {
+                    col_disk_set.insert(f.rel_path.clone());
+                    let unchanged = existing_cols.get(&f.rel_path).is_some_and(|(m, s, sha)| {
+                        *m == f.modified && *s == f.size && !sha.is_empty()
+                    });
+                    if !unchanged {
+                        english_to_upsert.push(f);
+                    }
+                }
                 VaultFileKind::Asset => {
                     asset_disk_set.insert(f.rel_path.clone());
                     let unchanged = existing_assets.get(&f.rel_path).is_some_and(|(m, s, sha)| {
@@ -458,6 +467,7 @@ impl VaultIndex {
             && cols_to_upsert.is_empty()
             && canvases_to_upsert.is_empty()
             && storyboards_to_upsert.is_empty()
+            && english_to_upsert.is_empty()
             && cols_to_delete.is_empty()
             && assets_to_upsert.is_empty()
             && assets_to_delete.is_empty()
@@ -574,6 +584,27 @@ impl VaultIndex {
                     )?;
                     report.changed_paths.push(info.rel_path);
                 }
+            }
+        }
+        for info in english_to_upsert {
+            if let Ok(raw_bytes) = fs::read(&info.full_path) {
+                let norm = normalize_lf_bytes(&raw_bytes);
+                let sha = git_blob_sha1(&norm);
+                let stem = vault_file_stem(&info.rel_path);
+                let item_count =
+                    serde_json::from_slice::<krono_core::english::EnglishVocabDoc>(&norm)
+                        .map(|d| d.entries.len())
+                        .unwrap_or(0);
+                Self::upsert_english_vocab_rows_tx(
+                    &tx,
+                    &info.rel_path,
+                    stem,
+                    item_count,
+                    info.modified,
+                    info.size,
+                    &sha,
+                )?;
+                report.changed_paths.push(info.rel_path);
             }
         }
         for info in assets_to_upsert {
@@ -720,6 +751,31 @@ impl VaultIndex {
         let blob_sha = git_blob_sha1(&serialized);
         let tx = self.conn.transaction().map_err(|e| e.to_string())?;
         Self::upsert_storyboard_rows_tx(&tx, rel_path, doc, modified, size, &blob_sha)?;
+        tx.commit().map_err(|e| e.to_string())
+    }
+
+    pub fn upsert_english_vocab(
+        &mut self,
+        rel_path: &str,
+        doc: &krono_core::english::EnglishVocabDoc,
+        modified: i64,
+        size: u64,
+    ) -> Result<(), String> {
+        let json = serde_json::to_string_pretty(doc)
+            .map_err(|e| format!("serialize '{rel_path}': {e}"))?;
+        let serialized = normalize_lf_bytes(json.as_bytes());
+        let blob_sha = git_blob_sha1(&serialized);
+        let stem = vault_file_stem(rel_path);
+        let tx = self.conn.transaction().map_err(|e| e.to_string())?;
+        Self::upsert_english_vocab_rows_tx(
+            &tx,
+            rel_path,
+            stem,
+            doc.entries.len(),
+            modified,
+            size,
+            &blob_sha,
+        )?;
         tx.commit().map_err(|e| e.to_string())
     }
 
@@ -1057,6 +1113,39 @@ impl VaultIndex {
         Ok(())
     }
 
+    fn upsert_english_vocab_rows_tx(
+        tx: &rusqlite::Transaction<'_>,
+        rel_path: &str,
+        title: &str,
+        item_count: usize,
+        modified: i64,
+        size: u64,
+        blob_sha: &str,
+    ) -> Result<(), String> {
+        tx.prepare_cached(
+            "INSERT INTO collections (path, kind, title, item_count, column_count, excerpt, modified, size, pinned, blob_sha)
+             VALUES (?1, 'english_vocab', ?2, ?3, 0, '', ?4, ?5, 0, ?6)
+             ON CONFLICT(path) DO UPDATE SET
+               kind = 'english_vocab',
+               title = excluded.title,
+               item_count = excluded.item_count,
+               modified = excluded.modified,
+               size = excluded.size,
+               blob_sha = excluded.blob_sha",
+        )
+        .map_err(|e| e.to_string())?
+        .execute(params![
+            rel_path,
+            title,
+            item_count as i64,
+            modified,
+            size as i64,
+            blob_sha,
+        ])
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
     fn upsert_rows_tx(
         tx: &rusqlite::Transaction<'_>,
         rel_path: &str,
@@ -1265,6 +1354,7 @@ impl VaultIndex {
             .prepare(
                 "SELECT path, kind, title, item_count, column_count, excerpt, modified, pinned
                  FROM collections
+                 WHERE kind != 'english_vocab'
                  ORDER BY pinned DESC, modified DESC, title COLLATE NOCASE ASC",
             )
             .map_err(|e| e.to_string())?;
@@ -1375,7 +1465,8 @@ impl VaultIndex {
                     .conn
                     .prepare_cached(
                         "SELECT path, title, kind, excerpt, modified, pinned
-                         FROM collections",
+                         FROM collections
+                         WHERE kind != 'english_vocab'",
                     )
                     .map_err(|e| e.to_string())?;
                 let c_rows = c_stmt
@@ -2561,6 +2652,51 @@ mod tests {
         );
 
         drop(plan_stmt);
+        drop(idx);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn english_vocab_is_indexed_for_unsynced_count_without_polluting_collections() {
+        let dir = std::env::temp_dir().join(format!(
+            "krono_english_sync_count_test_{}",
+            chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("english")).unwrap();
+
+        let rel = "english/vocab.english.json";
+        let mut doc = krono_core::english::EnglishVocabDoc::default();
+        krono_core::english::add_entry_if_new(
+            &mut doc,
+            "serendipity",
+            "счастливая случайность",
+            "",
+            "",
+            "",
+            1,
+        );
+        let (modified, size) = crate::storage::vault::save_english_vocab(&dir, rel, &doc).unwrap();
+
+        let mut idx = VaultIndex::open_in_memory();
+        idx.sync_from_disk(&dir).unwrap();
+        assert!(idx.list_collections().unwrap().is_empty());
+        assert_eq!(idx.count_unsynced_changes(), 1);
+
+        let raw = fs::read(dir.join(rel)).unwrap();
+        let sha = git_blob_sha1(&normalize_lf_bytes(&raw));
+        let mut base = HashMap::new();
+        base.insert(rel.to_string(), sha);
+        idx.save_sync_state(&base).unwrap();
+        assert_eq!(idx.count_unsynced_changes(), 0);
+
+        krono_core::english::add_entry_if_new(&mut doc, "ephemeral", "мимолётный", "", "", "", 2);
+        let (m2, s2) = crate::storage::vault::save_english_vocab(&dir, rel, &doc).unwrap();
+        assert!(m2 >= modified);
+        assert!(s2 > size);
+        idx.upsert_english_vocab(rel, &doc, m2, s2).unwrap();
+        assert_eq!(idx.count_unsynced_changes(), 1);
+
         drop(idx);
         let _ = fs::remove_dir_all(&dir);
     }

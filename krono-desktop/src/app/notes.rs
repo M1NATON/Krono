@@ -30,17 +30,17 @@ use krono_core::path::VaultFileKind;
 
 impl KronoApp {
     pub(crate) fn refresh_document_derivations(&mut self) {
-        self.cached_headings = extract_headings(&self.current_doc.body);
-        self.cached_backlinks = if let Some(path) = &self.selected_path {
+        self.note.cached_headings = extract_headings(&self.note.current_doc.body);
+        self.note.cached_backlinks = if let Some(path) = &self.note.selected_path {
             self.index
-                .backlinks_for(path, &self.current_doc.frontmatter.title)
+                .backlinks_for(path, &self.note.current_doc.frontmatter.title)
                 .unwrap_or_default()
         } else {
             Vec::new()
         };
 
-        let outgoing_raw = extract_wikilinks(&self.current_doc.body);
-        self.cached_outgoing = outgoing_raw
+        let outgoing_raw = extract_wikilinks(&self.note.current_doc.body);
+        self.note.cached_outgoing = outgoing_raw
             .into_iter()
             .map(|wl| {
                 let resolved_path = self.find_note_by_wikilink(&wl.target);
@@ -51,13 +51,13 @@ impl KronoApp {
             })
             .collect();
 
-        self.local_graph_data = if let Some(path) = &self.selected_path {
+        self.note.local_graph_data = if let Some(path) = &self.note.selected_path {
             build_local_graph(
                 path,
                 &self.vault.notes,
                 &self.vault.collections,
                 &self.vault.all_links,
-                self.local_graph_depth,
+                self.note.local_graph_depth,
             )
         } else {
             LocalGraphData::default()
@@ -115,8 +115,8 @@ impl KronoApp {
 
     /// Body of the floating note from live editor state when that file is already open.
     pub(super) fn floating_live_body(&self, path: &str) -> Option<String> {
-        if self.selected_path.as_deref() == Some(path) {
-            return Some(self.current_doc.body.clone());
+        if self.note.selected_path.as_deref() == Some(path) {
+            return Some(self.note.current_doc.body.clone());
         }
         match &self.split.right {
             Some(super::split::SplitContent::Note(n)) if n.path == path => Some(n.doc.body.clone()),
@@ -126,23 +126,23 @@ impl KronoApp {
 
     pub(crate) fn open_note(&mut self, rel_path: &str) {
         self.flush_unsaved_documents();
-        let switched = self.selected_path.as_deref() != Some(rel_path);
+        let switched = self.note.selected_path.as_deref() != Some(rel_path);
         if krono_core::path::is_encrypted_note(rel_path) {
             if let Some(pw) = self.vault_crypto.master_password().map(str::to_string) {
                 match self.read_decrypted_note(rel_path, &pw) {
                     Ok((doc, modified, _)) => {
                         self.vault_crypto.locked_note_path = None;
-                        self.selected_path = Some(rel_path.to_string());
-                        self.current_doc = doc;
-                        self.current_modified = modified;
-                        self.dirty = false;
-                        self.external_conflict_open_note = false;
-                        self.focus_title_next = false;
-                        self.focus_body_next = switched;
-                        self.start_at_top_next = switched;
-                        self.last_edit_at = None;
-                        self.adding_tag = false;
-                        self.new_tag_input.clear();
+                        self.note.selected_path = Some(rel_path.to_string());
+                        self.note.current_doc = doc;
+                        self.note.current_modified = modified;
+                        self.note.dirty = false;
+                        self.note.external_conflict = false;
+                        self.note.focus_title_next = false;
+                        self.note.focus_body_next = switched;
+                        self.note.start_at_top_next = switched;
+                        self.note.last_edit_at = None;
+                        self.note.adding_tag = false;
+                        self.note.new_tag_input.clear();
                         self.expand_parents(rel_path);
                         self.refresh_document_derivations();
                         if switched {
@@ -154,18 +154,18 @@ impl KronoApp {
                     }
                     Err(_) => {
                         self.vault_crypto.locked_note_path = Some(rel_path.to_string());
-                        self.selected_path = Some(rel_path.to_string());
-                        self.current_doc = krono_core::note::NoteDocument::default();
-                        self.dirty = false;
+                        self.note.selected_path = Some(rel_path.to_string());
+                        self.note.current_doc = krono_core::note::NoteDocument::default();
+                        self.note.dirty = false;
                         self.open_unlock_modal(rel_path);
                         return;
                     }
                 }
             } else {
                 self.vault_crypto.locked_note_path = Some(rel_path.to_string());
-                self.selected_path = Some(rel_path.to_string());
-                self.current_doc = krono_core::note::NoteDocument::default();
-                self.dirty = false;
+                self.note.selected_path = Some(rel_path.to_string());
+                self.note.current_doc = krono_core::note::NoteDocument::default();
+                self.note.dirty = false;
                 self.refresh_document_derivations();
                 self.open_unlock_modal(rel_path);
                 return;
@@ -174,16 +174,16 @@ impl KronoApp {
         self.vault_crypto.locked_note_path = None;
         match read_note(&self.config.vault_dir, rel_path) {
             Ok((doc, modified, _)) => {
-                self.selected_path = Some(rel_path.to_string());
-                self.current_doc = doc;
-                self.current_modified = modified;
-                self.dirty = false;
-                self.external_conflict_open_note = false;
-                self.focus_title_next = false;
-                self.focus_body_next = false;
-                self.last_edit_at = None;
-                self.adding_tag = false;
-                self.new_tag_input.clear();
+                self.note.selected_path = Some(rel_path.to_string());
+                self.note.current_doc = doc;
+                self.note.current_modified = modified;
+                self.note.dirty = false;
+                self.note.external_conflict = false;
+                self.note.focus_title_next = false;
+                self.note.focus_body_next = false;
+                self.note.last_edit_at = None;
+                self.note.adding_tag = false;
+                self.note.new_tag_input.clear();
                 self.expand_parents(rel_path);
                 self.refresh_document_derivations();
                 if switched {
@@ -218,7 +218,7 @@ impl KronoApp {
     }
 
     pub(super) fn save_current_note_inner(&mut self, sync_filename: bool) {
-        let Some(rel_path) = self.selected_path.clone() else {
+        let Some(rel_path) = self.note.selected_path.clone() else {
             return;
         };
         let prev_title = self
@@ -227,28 +227,28 @@ impl KronoApp {
             .iter()
             .find(|n| n.path == rel_path)
             .map(|n| n.title.clone());
-        if self.current_doc.frontmatter.title.trim().is_empty() {
+        if self.note.current_doc.frontmatter.title.trim().is_empty() {
             let fallback = std::path::Path::new(&rel_path)
                 .file_stem()
                 .and_then(|s| s.to_str())
                 .unwrap_or("Untitled")
                 .to_string();
-            self.current_doc.frontmatter.title = fallback;
+            self.note.current_doc.frontmatter.title = fallback;
         }
-        self.current_doc.frontmatter.tags =
-            normalize_tags(self.current_doc.frontmatter.tags.clone());
+        self.note.current_doc.frontmatter.tags =
+            normalize_tags(self.note.current_doc.frontmatter.tags.clone());
 
         if krono_core::path::is_encrypted_note(&rel_path) {
             let Some(pw) = self.vault_crypto.master_password().map(str::to_string) else {
                 return;
             };
-            let doc_clone = self.current_doc.clone();
+            let doc_clone = self.note.current_doc.clone();
             match self.save_encrypted_note_doc(&rel_path, &doc_clone, &pw) {
                 Ok((modified, _)) => {
-                    self.current_modified = modified;
-                    self.dirty = false;
-                    self.external_conflict_open_note = false;
-                    self.last_edit_at = None;
+                    self.note.current_modified = modified;
+                    self.note.dirty = false;
+                    self.note.external_conflict = false;
+                    self.note.last_edit_at = None;
                     self.reload_dirty_caches(super::DirtyCaches::NOTE_CONTENT_SAVE);
                     self.refresh_document_derivations();
                     self.last_local_save_at = Some(Instant::now());
@@ -261,15 +261,15 @@ impl KronoApp {
         }
 
         let _write_guard = self.watcher.scoped_write();
-        match save_note(&self.config.vault_dir, &rel_path, &self.current_doc) {
+        match save_note(&self.config.vault_dir, &rel_path, &self.note.current_doc) {
             Ok((modified, size)) => {
-                self.current_modified = modified;
-                self.dirty = false;
-                self.external_conflict_open_note = false;
-                self.last_edit_at = None;
-                if let Err(e) = self
-                    .index
-                    .upsert_note(&rel_path, &self.current_doc, modified, size)
+                self.note.current_modified = modified;
+                self.note.dirty = false;
+                self.note.external_conflict = false;
+                self.note.last_edit_at = None;
+                if let Err(e) =
+                    self.index
+                        .upsert_note(&rel_path, &self.note.current_doc, modified, size)
                 {
                     eprintln!("index upsert_note({rel_path}) error: {e}");
                     self.push_toast(e, ToastKind::Error);
@@ -280,7 +280,7 @@ impl KronoApp {
                 self.last_local_save_at = Some(Instant::now());
 
                 if sync_filename && !rel_path.starts_with("daily/") {
-                    let clean_title = self.current_doc.frontmatter.title.trim().to_string();
+                    let clean_title = self.note.current_doc.frontmatter.title.trim().to_string();
                     if !clean_title.is_empty() {
                         let folder = rel_path.rsplit_once('/').map(|(d, _)| d);
                         let mut filtered_existing = self.existing_paths_set();
@@ -444,7 +444,7 @@ impl KronoApp {
     }
 
     pub(super) fn extract_selection_to_note(&mut self, start_char: usize, end_char: usize) {
-        let Some(cur_rel) = self.selected_path.clone() else {
+        let Some(cur_rel) = self.note.selected_path.clone() else {
             return;
         };
         let (a, b) = if start_char <= end_char {
@@ -453,23 +453,25 @@ impl KronoApp {
             (end_char, start_char)
         };
         let byte_start = self
+            .note
             .current_doc
             .body
             .char_indices()
             .nth(a)
             .map(|(i, _)| i)
-            .unwrap_or(self.current_doc.body.len());
+            .unwrap_or(self.note.current_doc.body.len());
         let byte_end = self
+            .note
             .current_doc
             .body
             .char_indices()
             .nth(b)
             .map(|(i, _)| i)
-            .unwrap_or(self.current_doc.body.len());
+            .unwrap_or(self.note.current_doc.body.len());
         if byte_start >= byte_end {
             return;
         }
-        let selected = &self.current_doc.body[byte_start..byte_end];
+        let selected = &self.note.current_doc.body[byte_start..byte_end];
         let fallback = if self.config.language == Lang::Ru {
             "Вынесенная заметка"
         } else {
@@ -499,10 +501,11 @@ impl KronoApp {
             Ok((rel_path, doc, modified, size)) => {
                 let _ = self.index.upsert_note(&rel_path, &doc, modified, size);
                 let link = format!("[[{}]]", doc.frontmatter.title);
-                self.current_doc
+                self.note
+                    .current_doc
                     .body
                     .replace_range(byte_start..byte_end, &link);
-                self.dirty = true;
+                self.note.dirty = true;
                 self.save_current_note();
                 self.reload_index_caches();
                 self.expand_parents(&rel_path);
@@ -530,11 +533,11 @@ impl KronoApp {
             Ok((rel_path, doc, modified, size)) => {
                 let _ = self.index.upsert_note(&rel_path, &doc, modified, size);
                 self.reload_index_caches();
-                self.selected_path = Some(rel_path.clone());
-                self.current_doc = doc;
-                self.current_modified = modified;
-                self.dirty = false;
-                self.last_edit_at = None;
+                self.note.selected_path = Some(rel_path.clone());
+                self.note.current_doc = doc;
+                self.note.current_modified = modified;
+                self.note.dirty = false;
+                self.note.last_edit_at = None;
                 self.expand_parents(&rel_path);
                 self.refresh_document_derivations();
                 self.view_mode = ViewMode::Editor;
@@ -635,12 +638,12 @@ impl KronoApp {
                     Ok((rel_path, doc, modified, size)) => {
                         let _ = self.index.upsert_note(&rel_path, &doc, modified, size);
                         self.reload_index_caches();
-                        self.selected_path = Some(rel_path.clone());
-                        self.current_doc = doc;
-                        self.current_modified = modified;
-                        self.dirty = false;
-                        self.external_conflict_open_note = false;
-                        self.last_edit_at = None;
+                        self.note.selected_path = Some(rel_path.clone());
+                        self.note.current_doc = doc;
+                        self.note.current_modified = modified;
+                        self.note.dirty = false;
+                        self.note.external_conflict = false;
+                        self.note.last_edit_at = None;
                         self.expand_parents(&rel_path);
                         self.refresh_document_derivations();
                         self.refresh_embedded_boards();
@@ -650,7 +653,7 @@ impl KronoApp {
                         self.responsive.last_notes_showing_list = false;
                         self.responsive.mobile_showing_list = false;
                         self.editor_mode = EditorMode::Edit;
-                        self.focus_body_next = true;
+                        self.note.focus_body_next = true;
                         self.view_anim_at = Some(Instant::now());
                         self.last_local_save_at = Some(Instant::now());
                         self.record_nav(NavTarget::Note(rel_path));
@@ -731,8 +734,8 @@ impl KronoApp {
     }
 
     pub(super) fn update_note_status(&mut self, rel_path: &str, new_status: Option<NoteStatus>) {
-        if self.selected_path.as_deref() == Some(rel_path) {
-            self.current_doc.frontmatter.status = new_status;
+        if self.note.selected_path.as_deref() == Some(rel_path) {
+            self.note.current_doc.frontmatter.status = new_status;
             self.save_current_note();
             return;
         }
@@ -787,17 +790,17 @@ impl KronoApp {
             if !needs_write {
                 continue;
             }
-            if self.selected_path.as_deref() == Some(rel_path.as_str()) {
-                self.current_doc.frontmatter.status = Some(status);
-                self.current_doc.frontmatter.board_order = Some(new_order);
+            if self.note.selected_path.as_deref() == Some(rel_path.as_str()) {
+                self.note.current_doc.frontmatter.status = Some(status);
+                self.note.current_doc.frontmatter.board_order = Some(new_order);
                 if let Ok((modified, size)) =
-                    save_note(&self.config.vault_dir, rel_path, &self.current_doc)
+                    save_note(&self.config.vault_dir, rel_path, &self.note.current_doc)
                 {
-                    self.current_modified = modified;
-                    self.dirty = false;
-                    let _ = self
-                        .index
-                        .upsert_note(rel_path, &self.current_doc, modified, size);
+                    self.note.current_modified = modified;
+                    self.note.dirty = false;
+                    let _ =
+                        self.index
+                            .upsert_note(rel_path, &self.note.current_doc, modified, size);
                     any_changed = true;
                 }
             } else if let Ok((mut doc, _, _)) = read_note(&self.config.vault_dir, rel_path) {
@@ -896,11 +899,11 @@ impl KronoApp {
             self.previous_view_mode = ViewMode::Editor;
             self.responsive.last_notes_tab_mode = ViewMode::Editor;
             self.responsive.last_notes_showing_list = false;
-            self.focus_body_next = true;
+            self.note.focus_body_next = true;
             return;
         }
 
-        if self.dirty {
+        if self.note.dirty {
             self.save_current_note();
         }
         let _write_guard = self.watcher.scoped_write();
@@ -921,12 +924,12 @@ impl KronoApp {
                     let _ = self.index.upsert_note(hp, hdoc, *hm, *hsz);
                 }
                 self.reload_index_caches();
-                self.selected_path = Some(res.day_path.clone());
-                self.current_doc = res.day_doc;
-                self.current_modified = res.day_modified;
-                self.dirty = false;
-                self.external_conflict_open_note = false;
-                self.last_edit_at = None;
+                self.note.selected_path = Some(res.day_path.clone());
+                self.note.current_doc = res.day_doc;
+                self.note.current_modified = res.day_modified;
+                self.note.dirty = false;
+                self.note.external_conflict = false;
+                self.note.last_edit_at = None;
                 self.expand_parents(&res.day_path);
                 self.refresh_document_derivations();
                 self.view_mode = ViewMode::Editor;
@@ -934,7 +937,7 @@ impl KronoApp {
                 self.responsive.last_notes_tab_mode = ViewMode::Editor;
                 self.responsive.last_notes_showing_list = false;
                 self.editor_mode = EditorMode::Edit;
-                self.focus_body_next = true;
+                self.note.focus_body_next = true;
                 self.record_nav(NavTarget::Note(res.day_path));
             }
             Err(e) => self.push_toast(e, ToastKind::Error),
@@ -942,7 +945,7 @@ impl KronoApp {
     }
 
     pub(super) fn save_external_conflict_copy(&mut self) {
-        let Some(sel) = self.selected_path.clone() else {
+        let Some(sel) = self.note.selected_path.clone() else {
             return;
         };
         let ts = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
@@ -964,23 +967,23 @@ impl KronoApp {
                 );
                 return;
             };
-            let doc = self.current_doc.clone();
+            let doc = self.note.current_doc.clone();
             self.save_encrypted_note_doc(&copy_rel, &doc, &pw)
         } else {
             let _write_guard = self.watcher.scoped_write();
-            save_note(&self.config.vault_dir, &copy_rel, &self.current_doc).map(
+            save_note(&self.config.vault_dir, &copy_rel, &self.note.current_doc).map(
                 |(modified, size)| {
-                    let _ = self
-                        .index
-                        .upsert_note(&copy_rel, &self.current_doc, modified, size);
+                    let _ =
+                        self.index
+                            .upsert_note(&copy_rel, &self.note.current_doc, modified, size);
                     (modified, size)
                 },
             )
         };
         match res {
             Ok(_) => {
-                self.dirty = false;
-                self.external_conflict_open_note = false;
+                self.note.dirty = false;
+                self.note.external_conflict = false;
                 self.open_note(&sel);
                 self.reload_index_caches();
             }
@@ -1029,7 +1032,7 @@ impl KronoApp {
                 tags,
             } => {
                 self.create_and_open_note_with_tags(&title, status, tags, "");
-                self.focus_title_next = true;
+                self.note.focus_title_next = true;
                 self.responsive.mobile_showing_list = false;
                 self.responsive.last_notes_showing_list = false;
                 self.responsive.drawer_sidebar_open = false;
@@ -1125,13 +1128,13 @@ impl KronoApp {
             }
             NoteAction::JumpToHeading { path, line, text } => {
                 if let Some(p) = path {
-                    if self.selected_path.as_deref() != Some(p.as_str()) {
+                    if self.note.selected_path.as_deref() != Some(p.as_str()) {
                         self.open_note(&p);
                     }
                 }
                 self.view_mode = ViewMode::Editor;
                 // A heading jump owns the caret; do not reset it to the top.
-                self.start_at_top_next = false;
+                self.note.start_at_top_next = false;
                 crate::ui::command_palette::request_heading_jump(ctx, line, text);
                 ctx.request_repaint();
             }

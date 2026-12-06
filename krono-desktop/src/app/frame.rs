@@ -40,7 +40,7 @@ impl KronoApp {
             self.spellchecker.poll_ready();
         }
         let titlebar_sub = match self.view_mode {
-            ViewMode::Editor => self.current_doc.frontmatter.title.clone(),
+            ViewMode::Editor => self.note.current_doc.frontmatter.title.clone(),
             ViewMode::Collection => self.active_collection.doc.title.clone(),
             ViewMode::Canvas => self.active_canvas.doc.title.clone(),
             ViewMode::Storyboard => self.active_storyboard.doc.title.clone(),
@@ -67,7 +67,7 @@ impl KronoApp {
                 &self.vault.notes,
                 &self.config.vault_dir,
                 &mut self.vault.embedded_notes_cache,
-                &self.current_doc.body,
+                &self.note.current_doc.body,
             )
         } else if self.view_mode == ViewMode::Canvas {
             let md_paths: Vec<String> = self
@@ -187,7 +187,7 @@ impl KronoApp {
                 &self.vault.collections,
                 &self.vault.vault_folders,
                 &self.vault.tag_counts,
-                self.selected_path.as_deref(),
+                self.note.selected_path.as_deref(),
                 self.active_collection.path.as_deref(),
                 self.active_canvas.path.as_deref(),
                 &self.active_tag_filters,
@@ -239,9 +239,9 @@ impl KronoApp {
             self.responsive.drawer_inspector_open
         };
         let topbar_doc = TopbarDocContext {
-            selected_note_path: self.selected_path.as_deref(),
-            note_title: &self.current_doc.frontmatter.title,
-            note_dirty: self.dirty,
+            selected_note_path: self.note.selected_path.as_deref(),
+            note_title: &self.note.current_doc.frontmatter.title,
+            note_dirty: self.note.dirty,
             active_collection_path: self.active_collection.path.as_deref(),
             collection_title: &self.active_collection.doc.title,
             collection_dirty: self.active_collection.dirty,
@@ -279,7 +279,7 @@ impl KronoApp {
             ));
         }
 
-        let prev_lg_depth = self.local_graph_depth;
+        let prev_lg_depth = self.note.local_graph_depth;
 
         // 4. Desktop Right Inspector (smoothly animated panel, hidden by default)
         if !self.zen_mode && layout.is_desktop() && desktop_inspector_t > 0.02 {
@@ -287,7 +287,7 @@ impl KronoApp {
                 == crate::ui::history_view::InspectorTab::History
                 && self.history.selected_content.is_some()
             {
-                self.current_doc.serialize()
+                self.note.current_doc.serialize()
             } else {
                 String::new()
             };
@@ -296,13 +296,13 @@ impl KronoApp {
                 &palette,
                 lang,
                 desktop_inspector_t,
-                self.selected_path.as_deref(),
-                &self.current_doc.body,
-                &self.cached_headings,
-                &self.cached_backlinks,
-                &self.cached_outgoing,
-                &self.local_graph_data,
-                &mut self.local_graph_depth,
+                self.note.selected_path.as_deref(),
+                &self.note.current_doc.body,
+                &self.note.cached_headings,
+                &self.note.cached_backlinks,
+                &self.note.cached_outgoing,
+                &self.note.local_graph_data,
+                &mut self.note.local_graph_depth,
                 &current_full_md,
                 &mut self.history,
             ));
@@ -391,7 +391,7 @@ impl KronoApp {
             .collect();
 
         if self.zen_mode {
-            let (words, _) = krono_core::markdown::count_words(&self.current_doc.body);
+            let (words, _) = krono_core::markdown::count_words(&self.note.current_doc.body);
             let goal = self.config.zen_daily_word_goal;
             egui::Panel::bottom("krono_zen_footer")
                 .show_separator_line(false)
@@ -500,7 +500,7 @@ impl KronoApp {
             && match self.view_mode {
                 ViewMode::Editor => {
                     !(layout.is_mobile() && self.responsive.mobile_showing_list)
-                        && self.selected_path.is_none()
+                        && self.note.selected_path.is_none()
                 }
                 ViewMode::Collection => self.active_collection.path.is_none(),
                 ViewMode::Canvas => self.active_canvas.path.is_none(),
@@ -634,7 +634,7 @@ impl KronoApp {
                                 &self.vault.collections,
                                 &self.vault.vault_folders,
                                 &self.vault.tag_counts,
-                                self.selected_path.as_deref(),
+                                self.note.selected_path.as_deref(),
                                 self.active_collection.path.as_deref(),
                                 self.active_canvas.path.as_deref(),
                                 &self.active_tag_filters,
@@ -642,13 +642,13 @@ impl KronoApp {
                                 &mut pages_ui,
                                 &mut cal_ui,
                             ));
-                        } else if self.selected_path.is_none() {
+                        } else if self.note.selected_path.is_none() {
                             let recent = self.build_empty_recent_entries();
                             actions.extend(crate::ui::empty_state::render_empty_state(
                                 ui, &palette, lang, &recent,
                             ));
                         } else if self.is_current_note_locked() {
-                            if let Some(ref lp) = self.selected_path {
+                            if let Some(ref lp) = self.note.selected_path {
                                 crate::ui::vault_modals::render_locked_note_overlay(
                                     ui,
                                     &palette,
@@ -659,19 +659,19 @@ impl KronoApp {
                             }
                         } else {
                             let doc_state = EditorDocState {
-                                selected_path: self.selected_path.as_deref(),
-                                title: &mut self.current_doc.frontmatter.title,
-                                status: &mut self.current_doc.frontmatter.status,
-                                tags: &mut self.current_doc.frontmatter.tags,
-                                pinned: &mut self.current_doc.frontmatter.pinned,
-                                extra_lines: &mut self.current_doc.frontmatter.extra_lines,
-                                body: &mut self.current_doc.body,
-                                modified: self.current_modified,
-                                external_conflict: self.external_conflict_open_note,
+                                selected_path: self.note.selected_path.as_deref(),
+                                title: &mut self.note.current_doc.frontmatter.title,
+                                status: &mut self.note.current_doc.frontmatter.status,
+                                tags: &mut self.note.current_doc.frontmatter.tags,
+                                pinned: &mut self.note.current_doc.frontmatter.pinned,
+                                extra_lines: &mut self.note.current_doc.frontmatter.extra_lines,
+                                body: &mut self.note.current_doc.body,
+                                modified: self.note.current_modified,
+                                external_conflict: self.note.external_conflict,
                             };
-                            if self.start_at_top_next {
-                                self.start_at_top_next = false;
-                                self.focus_body_next = true;
+                            if self.note.start_at_top_next {
+                                self.note.start_at_top_next = false;
+                                self.note.focus_body_next = true;
                                 let ed_id = crate::ui::editor_view::editor_pane_id(prefs.pane_salt);
                                 ctx.data_mut(|d| {
                                     d.insert_temp(ed_id.with("pending_restore_cursor"), 0usize)
@@ -683,17 +683,17 @@ impl KronoApp {
                                 lang,
                                 layout,
                                 doc_state,
-                                &mut self.new_tag_input,
-                                &mut self.adding_tag,
+                                &mut self.note.new_tag_input,
+                                &mut self.note.adding_tag,
                                 self.editor_mode,
                                 prefs,
                                 &self.config.custom_slash_snippets,
                                 &self.vault.notes,
-                                &mut self.focus_title_next,
-                                &mut self.focus_body_next,
+                                &mut self.note.focus_title_next,
+                                &mut self.note.focus_body_next,
                                 note_t.min(view_t),
                                 &self.vault.resolved_titles,
-                                self.copied_code_hash,
+                                self.note.copied_code_hash,
                                 &self.config.vault_dir,
                                 &mut self.image_cache,
                                 &self.vault.embedded_boards,
@@ -837,7 +837,7 @@ impl KronoApp {
                                 today,
                                 heading_serif: self.config.heading_serif,
                                 resolved_titles: &self.vault.resolved_titles,
-                                copied_code_hash: self.copied_code_hash,
+                                copied_code_hash: self.note.copied_code_hash,
                                 embedded_boards: &self.vault.embedded_boards,
                                 available_boards: &available_boards,
                                 embedded_notes: &embedded_notes,
@@ -885,7 +885,7 @@ impl KronoApp {
                             today,
                             heading_serif: self.config.heading_serif,
                             resolved_titles: &self.vault.resolved_titles,
-                            copied_code_hash: self.copied_code_hash,
+                            copied_code_hash: self.note.copied_code_hash,
                             embedded_boards: &self.vault.embedded_boards,
                             available_boards: &available_boards,
                             embedded_notes: &embedded_notes,
@@ -1137,7 +1137,7 @@ impl KronoApp {
                                         &mut sn.focus_body_next,
                                         1.0,
                                         &self.vault.resolved_titles,
-                                        self.copied_code_hash,
+                                        self.note.copied_code_hash,
                                         &self.config.vault_dir,
                                         &mut self.image_cache,
                                         &self.vault.embedded_boards,
@@ -1319,7 +1319,7 @@ impl KronoApp {
                 &self.vault.collections,
                 &self.vault.vault_folders,
                 &self.vault.tag_counts,
-                self.selected_path.as_deref(),
+                self.note.selected_path.as_deref(),
                 self.active_collection.path.as_deref(),
                 self.active_canvas.path.as_deref(),
                 &self.active_tag_filters,
@@ -1354,7 +1354,7 @@ impl KronoApp {
                 == crate::ui::history_view::InspectorTab::History
                 && self.history.selected_content.is_some()
             {
-                self.current_doc.serialize()
+                self.note.current_doc.serialize()
             } else {
                 String::new()
             };
@@ -1363,13 +1363,13 @@ impl KronoApp {
                 &palette,
                 lang,
                 drawer_inspector_t,
-                self.selected_path.as_deref(),
-                &self.current_doc.body,
-                &self.cached_headings,
-                &self.cached_backlinks,
-                &self.cached_outgoing,
-                &self.local_graph_data,
-                &mut self.local_graph_depth,
+                self.note.selected_path.as_deref(),
+                &self.note.current_doc.body,
+                &self.note.cached_headings,
+                &self.note.cached_backlinks,
+                &self.note.cached_outgoing,
+                &self.note.local_graph_data,
+                &mut self.note.local_graph_depth,
                 &current_full_md,
                 &mut self.history,
             );
@@ -1379,7 +1379,7 @@ impl KronoApp {
             }
         }
 
-        if self.local_graph_depth != prev_lg_depth {
+        if self.note.local_graph_depth != prev_lg_depth {
             self.refresh_document_derivations();
         }
 
@@ -1389,9 +1389,9 @@ impl KronoApp {
             hits: &self.cmd_palette.hits,
             all_tags: &self.vault.tag_counts,
             notes: &self.vault.notes,
-            current_note_title: &self.current_doc.frontmatter.title,
-            current_note_body: &self.current_doc.body,
-            current_headings: &self.cached_headings,
+            current_note_title: &self.note.current_doc.frontmatter.title,
+            current_note_body: &self.note.current_doc.body,
+            current_headings: &self.note.cached_headings,
             vault_dir: &self.config.vault_dir,
         };
         let (q_changed, pal_actions) = render_command_palette(
@@ -1514,7 +1514,7 @@ impl KronoApp {
                 today,
                 heading_serif: self.config.heading_serif,
                 resolved_titles: &self.vault.resolved_titles,
-                copied_code_hash: self.copied_code_hash,
+                copied_code_hash: self.note.copied_code_hash,
                 vault_dir: &self.config.vault_dir,
                 image_cache: &mut self.image_cache,
                 embedded_boards: &self.vault.embedded_boards,

@@ -94,7 +94,10 @@ impl VaultCryptoState {
 
 impl KronoApp {
     pub fn is_current_note_locked(&self) -> bool {
-        self.selected_path.as_deref().is_some_and(is_encrypted_note)
+        self.note
+            .selected_path
+            .as_deref()
+            .is_some_and(is_encrypted_note)
             && !self.vault_crypto.is_unlocked()
     }
 
@@ -139,8 +142,12 @@ impl KronoApp {
     pub(crate) fn lock_vault(&mut self) {
         if self.vault_crypto.is_unlocked() {
             self.flush_unsaved_documents();
-            let main_enc_dirty =
-                self.dirty && self.selected_path.as_deref().is_some_and(is_encrypted_note);
+            let main_enc_dirty = self.note.dirty
+                && self
+                    .note
+                    .selected_path
+                    .as_deref()
+                    .is_some_and(is_encrypted_note);
             let split_enc_dirty = matches!(
                 &self.split.right,
                 Some(crate::app::split::SplitContent::Note(n))
@@ -166,12 +173,17 @@ impl KronoApp {
         self.vault_crypto.confirm_draft.zeroize();
         self.vault_crypto.modal_error = None;
 
-        if self.selected_path.as_deref().is_some_and(is_encrypted_note) {
-            self.current_doc.body.zeroize();
-            self.current_doc.frontmatter.title.zeroize();
-            self.current_doc = NoteDocument::default();
-            self.dirty = false;
-            self.vault_crypto.locked_note_path = self.selected_path.clone();
+        if self
+            .note
+            .selected_path
+            .as_deref()
+            .is_some_and(is_encrypted_note)
+        {
+            self.note.current_doc.body.zeroize();
+            self.note.current_doc.frontmatter.title.zeroize();
+            self.note.current_doc = NoteDocument::default();
+            self.note.dirty = false;
+            self.vault_crypto.locked_note_path = self.note.selected_path.clone();
             self.refresh_document_derivations();
         }
 
@@ -325,8 +337,8 @@ impl KronoApp {
         set_master_if_locked: bool,
     ) -> Result<(), String> {
         let lang = self.config.language;
-        let doc = if self.selected_path.as_deref() == Some(path) {
-            self.current_doc.clone()
+        let doc = if self.note.selected_path.as_deref() == Some(path) {
+            self.note.current_doc.clone()
         } else {
             crate::storage::vault::read_note(&self.config.vault_dir, path)?.0
         };
@@ -353,11 +365,11 @@ impl KronoApp {
         self.vault_crypto.locked_note_path = None;
         self.vault_crypto.clear_modal();
         self.reload_index_caches();
-        if self.selected_path.as_deref() == Some(path) {
-            self.selected_path = Some(enc_path.clone());
-            self.current_doc = doc;
-            self.current_modified = modified;
-            self.dirty = false;
+        if self.note.selected_path.as_deref() == Some(path) {
+            self.note.selected_path = Some(enc_path.clone());
+            self.note.current_doc = doc;
+            self.note.current_modified = modified;
+            self.note.dirty = false;
             self.refresh_document_derivations();
         }
         if let Some(crate::app::split::SplitContent::Note(ref mut n)) = self.split.right {
@@ -418,11 +430,11 @@ impl KronoApp {
                         self.vault_crypto.locked_note_path = None;
                         self.vault_crypto.clear_modal();
 
-                        self.selected_path = Some(target_path.clone());
-                        self.current_doc = doc;
-                        self.current_modified = modified;
-                        self.dirty = false;
-                        self.external_conflict_open_note = false;
+                        self.note.selected_path = Some(target_path.clone());
+                        self.note.current_doc = doc;
+                        self.note.current_modified = modified;
+                        self.note.dirty = false;
+                        self.note.external_conflict = false;
                         self.expand_parents(&target_path);
                         self.refresh_document_derivations();
                         self.refresh_embedded_boards();
@@ -500,10 +512,10 @@ impl KronoApp {
                         self.vault_crypto.locked_note_path = None;
                         self.vault_crypto.clear_modal();
                         self.reload_index_caches();
-                        self.selected_path = Some(rel_path.clone());
-                        self.current_doc = doc;
-                        self.current_modified = modified;
-                        self.dirty = false;
+                        self.note.selected_path = Some(rel_path.clone());
+                        self.note.current_doc = doc;
+                        self.note.current_modified = modified;
+                        self.note.dirty = false;
                         self.refresh_document_derivations();
                         self.record_nav(NavTarget::Note(rel_path));
                         self.view_mode = ViewMode::Editor;
@@ -556,7 +568,7 @@ impl KronoApp {
                 self.open_create_encrypted_modal();
             }
             CryptoAction::OpenEncryptCurrentNote => {
-                if let Some(path) = self.selected_path.clone() {
+                if let Some(path) = self.note.selected_path.clone() {
                     self.open_encrypt_existing_modal(&path);
                 }
             }

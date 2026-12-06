@@ -182,17 +182,17 @@ impl KronoApp {
                 }
                 let hh_mm = Local::now().format("%H:%M").to_string();
                 let res: Result<String, String> =
-                    match (existing_rel, self.selected_path.as_deref()) {
+                    match (existing_rel, self.note.selected_path.as_deref()) {
                         (Some(rel), Some(sel)) if rel == sel => {
                             let _ = ensure_daily_hubs_for_date(
                                 &self.config.vault_dir,
                                 today,
                                 lang,
-                                &self.current_doc.frontmatter.title,
+                                &self.note.current_doc.frontmatter.title,
                             );
-                            self.current_doc.body =
-                                append_timestamped_entry(&self.current_doc.body, &hh_mm, &raw);
-                            self.dirty = true;
+                            self.note.current_doc.body =
+                                append_timestamped_entry(&self.note.current_doc.body, &hh_mm, &raw);
+                            self.note.dirty = true;
                             self.save_current_note();
                             Ok(rel)
                         }

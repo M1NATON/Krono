@@ -1,10 +1,14 @@
-use crate::storage::index::{CollectionMeta, RawLinkEdge, VaultTaskRow};
+use crate::storage::index::{BacklinkHit, CollectionMeta, RawLinkEdge, VaultTaskRow};
 use crate::storage::vault::CustomTemplateInfo;
+use crate::ui::graph_view::LocalGraphData;
+use crate::ui::inspector::OutgoingLinkInfo;
 use crate::ui::markdown_preview::EmbeddedNoteData;
 use krono_core::collection::CollectionDoc;
 use krono_core::daily::SimpleDate;
-use krono_core::note::NoteMeta;
+use krono_core::markdown::Heading;
+use krono_core::note::{NoteDocument, NoteMeta};
 use std::collections::{HashMap, HashSet};
+use std::time::Instant;
 
 pub(crate) struct VaultCaches {
     pub(crate) notes: Vec<NoteMeta>,
@@ -38,6 +42,52 @@ impl Default for VaultCaches {
             embedded_notes_cache: HashMap::new(),
             embedded_boards: HashMap::new(),
             cached_custom_templates: None,
+        }
+    }
+}
+
+pub(crate) struct ActiveNoteState {
+    pub(crate) selected_path: Option<String>,
+    pub(crate) current_doc: NoteDocument,
+    pub(crate) current_modified: i64,
+    pub(crate) dirty: bool,
+    pub(crate) last_edit_at: Option<Instant>,
+    pub(crate) external_conflict: bool,
+    pub(crate) cached_headings: Vec<Heading>,
+    pub(crate) cached_backlinks: Vec<BacklinkHit>,
+    pub(crate) cached_outgoing: Vec<OutgoingLinkInfo>,
+    pub(crate) local_graph_data: LocalGraphData,
+    pub(crate) local_graph_depth: usize,
+    pub(crate) new_tag_input: String,
+    pub(crate) adding_tag: bool,
+    pub(crate) focus_title_next: bool,
+    pub(crate) focus_body_next: bool,
+    pub(crate) start_at_top_next: bool,
+    pub(crate) copied_code_hash: Option<u64>,
+    pub(crate) copied_code_at: Option<Instant>,
+}
+
+impl Default for ActiveNoteState {
+    fn default() -> Self {
+        Self {
+            selected_path: None,
+            current_doc: NoteDocument::parse("", ""),
+            current_modified: 0,
+            dirty: false,
+            last_edit_at: None,
+            external_conflict: false,
+            cached_headings: Vec::new(),
+            cached_backlinks: Vec::new(),
+            cached_outgoing: Vec::new(),
+            local_graph_data: LocalGraphData::default(),
+            local_graph_depth: 1,
+            new_tag_input: String::new(),
+            adding_tag: false,
+            focus_title_next: false,
+            focus_body_next: false,
+            start_at_top_next: false,
+            copied_code_hash: None,
+            copied_code_at: None,
         }
     }
 }

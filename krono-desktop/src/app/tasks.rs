@@ -30,14 +30,15 @@ impl KronoApp {
             format!("- [ ] {trimmed} @{}", today.format_iso())
         };
 
-        if self.selected_path.as_deref() == Some(rel_path.as_str()) {
-            if !self.current_doc.body.is_empty() && !self.current_doc.body.ends_with('\n') {
-                self.current_doc.body.push('\n');
+        if self.note.selected_path.as_deref() == Some(rel_path.as_str()) {
+            if !self.note.current_doc.body.is_empty() && !self.note.current_doc.body.ends_with('\n')
+            {
+                self.note.current_doc.body.push('\n');
             }
-            self.current_doc.body.push_str(&task_line);
-            self.current_doc.body.push('\n');
-            self.dirty = true;
-            self.last_edit_at = Some(Instant::now());
+            self.note.current_doc.body.push_str(&task_line);
+            self.note.current_doc.body.push('\n');
+            self.note.dirty = true;
+            self.note.last_edit_at = Some(Instant::now());
             self.save_current_note_inner(false);
             return;
         }
@@ -94,13 +95,13 @@ impl KronoApp {
         let today = today_local();
         let ref_date = parse_daily_note_path(path).unwrap_or(today);
 
-        if self.selected_path.as_deref() == Some(path) {
+        if self.note.selected_path.as_deref() == Some(path) {
             if let Some(updated) =
-                toggle_task_in_markdown(&self.current_doc.body, task_idx, ref_date)
+                toggle_task_in_markdown(&self.note.current_doc.body, task_idx, ref_date)
             {
-                self.current_doc.body = updated;
-                self.dirty = true;
-                self.last_edit_at = Some(Instant::now());
+                self.note.current_doc.body = updated;
+                self.note.dirty = true;
+                self.note.last_edit_at = Some(Instant::now());
                 self.save_current_note_inner(false);
             }
             return;
@@ -168,6 +169,7 @@ impl KronoApp {
         }
 
         let is_on_today = self
+            .note
             .selected_path
             .as_deref()
             .and_then(parse_daily_note_path)
@@ -176,15 +178,16 @@ impl KronoApp {
             self.open_or_create_daily_note(today);
         }
 
-        let (merged, added) = append_carried_tasks(&self.current_doc.body, &open_tasks, prev_date);
+        let (merged, added) =
+            append_carried_tasks(&self.note.current_doc.body, &open_tasks, prev_date);
         if added == 0 {
             self.push_toast(s.tasks_carry_over_none, ToastKind::Info);
             return;
         }
 
-        self.current_doc.body = merged;
-        self.dirty = true;
-        self.last_edit_at = Some(Instant::now());
+        self.note.current_doc.body = merged;
+        self.note.dirty = true;
+        self.note.last_edit_at = Some(Instant::now());
         self.save_current_note_inner(false);
         self.push_toast(
             format!("{} {}", s.tasks_carry_over_done, added),
@@ -210,8 +213,8 @@ impl KronoApp {
         let ref_date = parse_daily_note_path(source_path).unwrap_or(today);
         let s = strings(self.config.language);
 
-        let (mut src_doc, is_open) = if self.selected_path.as_deref() == Some(source_path) {
-            (self.current_doc.clone(), true)
+        let (mut src_doc, is_open) = if self.note.selected_path.as_deref() == Some(source_path) {
+            (self.note.current_doc.clone(), true)
         } else {
             match read_note(&self.config.vault_dir, source_path) {
                 Ok((doc, _, _)) => (doc, false),
@@ -268,8 +271,8 @@ impl KronoApp {
                 {
                     src_doc.body = updated_src;
                     if is_open {
-                        self.current_doc.body = src_doc.body.clone();
-                        self.dirty = true;
+                        self.note.current_doc.body = src_doc.body.clone();
+                        self.note.dirty = true;
                         self.save_current_note_inner(false);
                     } else if let Ok((sm, ss)) =
                         save_note(&self.config.vault_dir, source_path, &src_doc)
@@ -303,18 +306,19 @@ impl KronoApp {
             }
             TaskAction::ToggleTask(task_idx) => {
                 let ref_date = self
+                    .note
                     .selected_path
                     .as_deref()
                     .and_then(krono_core::daily::parse_daily_note_path)
                     .unwrap_or_else(super::today_local);
                 if let Some(updated) = krono_core::tasks::toggle_task_in_markdown(
-                    &self.current_doc.body,
+                    &self.note.current_doc.body,
                     task_idx,
                     ref_date,
                 ) {
-                    self.current_doc.body = updated;
-                    self.dirty = true;
-                    self.last_edit_at = Some(Instant::now());
+                    self.note.current_doc.body = updated;
+                    self.note.dirty = true;
+                    self.note.last_edit_at = Some(Instant::now());
                     self.save_current_note();
                 }
             }

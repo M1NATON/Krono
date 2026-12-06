@@ -842,8 +842,9 @@ impl KronoApp {
                 self.create_next_english_lesson(true);
             }
             EnglishAction::TogglePinLesson(path) => {
-                if self.selected_path.as_deref() == Some(path.as_str()) {
-                    self.current_doc.frontmatter.pinned = !self.current_doc.frontmatter.pinned;
+                if self.note.selected_path.as_deref() == Some(path.as_str()) {
+                    self.note.current_doc.frontmatter.pinned =
+                        !self.note.current_doc.frontmatter.pinned;
                     self.save_current_note();
                 } else {
                     match read_note(&self.config.vault_dir, &path) {

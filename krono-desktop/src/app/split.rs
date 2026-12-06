@@ -96,10 +96,10 @@ impl Default for SplitViewState {
 impl KronoApp {
     pub(super) fn primary_active_file_path(&self) -> Option<&str> {
         match self.view_mode {
-            ViewMode::Editor => self.selected_path.as_deref(),
+            ViewMode::Editor => self.note.selected_path.as_deref(),
             ViewMode::Collection => self.active_collection.path.as_deref(),
             ViewMode::Canvas => self.active_canvas.path.as_deref(),
-            _ => self.selected_path.as_deref(),
+            _ => self.note.selected_path.as_deref(),
         }
     }
 

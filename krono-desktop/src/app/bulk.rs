@@ -54,8 +54,8 @@ impl KronoApp {
 
         let files = list_markdown_files(&self.config.vault_dir);
         for f in files {
-            let content_opt = if self.selected_path.as_deref() == Some(f.rel_path.as_str()) {
-                Some(self.current_doc.serialize())
+            let content_opt = if self.note.selected_path.as_deref() == Some(f.rel_path.as_str()) {
+                Some(self.note.current_doc.serialize())
             } else {
                 full_vault_path(&self.config.vault_dir, &f.rel_path)
                     .ok()
@@ -101,9 +101,9 @@ impl KronoApp {
         let mut total_hits = 0usize;
 
         for rel_path in targets {
-            let is_open_main = self.selected_path.as_deref() == Some(rel_path.as_str());
+            let is_open_main = self.note.selected_path.as_deref() == Some(rel_path.as_str());
             let content_opt = if is_open_main {
-                Some(self.current_doc.serialize())
+                Some(self.note.current_doc.serialize())
             } else {
                 full_vault_path(&self.config.vault_dir, &rel_path)
                     .ok()
@@ -127,10 +127,10 @@ impl KronoApp {
                 let doc = NoteDocument::parse(&new_content, &stem);
                 let _ = self.index.upsert_note(&rel_path, &doc, modified, size);
                 if is_open_main {
-                    self.current_doc = doc.clone();
-                    self.current_modified = modified;
-                    self.dirty = false;
-                    self.external_conflict_open_note = false;
+                    self.note.current_doc = doc.clone();
+                    self.note.current_modified = modified;
+                    self.note.dirty = false;
+                    self.note.external_conflict = false;
                     self.refresh_document_derivations();
                 }
                 if let Some(super::split::SplitContent::Note(ref mut sn)) = self.split.right {
@@ -166,8 +166,8 @@ impl KronoApp {
         }
 
         for f in list_markdown_files(&self.config.vault_dir) {
-            let content_opt = if self.selected_path.as_deref() == Some(f.rel_path.as_str()) {
-                Some(self.current_doc.serialize())
+            let content_opt = if self.note.selected_path.as_deref() == Some(f.rel_path.as_str()) {
+                Some(self.note.current_doc.serialize())
             } else {
                 full_vault_path(&self.config.vault_dir, &f.rel_path)
                     .ok()
@@ -226,9 +226,9 @@ impl KronoApp {
 
         for rel_path in targets {
             if rel_path.ends_with(".md") {
-                let is_open_main = self.selected_path.as_deref() == Some(rel_path.as_str());
+                let is_open_main = self.note.selected_path.as_deref() == Some(rel_path.as_str());
                 let content_opt = if is_open_main {
-                    Some(self.current_doc.serialize())
+                    Some(self.note.current_doc.serialize())
                 } else {
                     full_vault_path(&self.config.vault_dir, &rel_path)
                         .ok()
@@ -253,10 +253,10 @@ impl KronoApp {
                     let doc = NoteDocument::parse(&new_content, &stem);
                     let _ = self.index.upsert_note(&rel_path, &doc, modified, size);
                     if is_open_main {
-                        self.current_doc = doc.clone();
-                        self.current_modified = modified;
-                        self.dirty = false;
-                        self.external_conflict_open_note = false;
+                        self.note.current_doc = doc.clone();
+                        self.note.current_modified = modified;
+                        self.note.dirty = false;
+                        self.note.external_conflict = false;
                         self.refresh_document_derivations();
                     }
                     if let Some(super::split::SplitContent::Note(ref mut sn)) = self.split.right {

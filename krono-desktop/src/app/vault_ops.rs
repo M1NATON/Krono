@@ -297,10 +297,10 @@ impl KronoApp {
                 p.to_string()
             }
         };
-        if let Some(sel) = self.selected_path.as_deref() {
+        if let Some(sel) = self.note.selected_path.as_deref() {
             let next = remap(sel);
             if next != sel {
-                self.selected_path = Some(next);
+                self.note.selected_path = Some(next);
             }
         }
         if let Some(p) = self.active_collection.path.as_deref() {
@@ -422,10 +422,10 @@ impl KronoApp {
     }
 
     pub(super) fn enter_empty_state(&mut self) {
-        self.selected_path = None;
-        self.dirty = false;
-        self.external_conflict_open_note = false;
-        self.current_doc = NoteDocument::parse("", "");
+        self.note.selected_path = None;
+        self.note.dirty = false;
+        self.note.external_conflict = false;
+        self.note.current_doc = NoteDocument::parse("", "");
         self.active_collection.path = None;
         self.active_collection.dirty = false;
         self.active_collection.reset_transient();
@@ -464,7 +464,7 @@ impl KronoApp {
         let is_active = match target {
             NavTarget::Note(p) => {
                 self.view_mode == ViewMode::Editor
-                    && self.selected_path.as_deref() == Some(p.as_str())
+                    && self.note.selected_path.as_deref() == Some(p.as_str())
             }
             NavTarget::Collection(p) => {
                 self.view_mode == ViewMode::Collection
@@ -561,7 +561,7 @@ impl KronoApp {
         self.nav.recent_tabs.iter().position(|t| match t {
             NavTarget::Note(p) => {
                 self.view_mode == ViewMode::Editor
-                    && self.selected_path.as_deref() == Some(p.as_str())
+                    && self.note.selected_path.as_deref() == Some(p.as_str())
             }
             NavTarget::Collection(p) => {
                 self.view_mode == ViewMode::Collection
@@ -598,7 +598,7 @@ impl KronoApp {
 
     pub(super) fn active_nav_target(&self) -> Option<NavTarget> {
         match self.view_mode {
-            ViewMode::Editor => self.selected_path.clone().map(NavTarget::Note),
+            ViewMode::Editor => self.note.selected_path.clone().map(NavTarget::Note),
             ViewMode::Collection => self
                 .active_collection
                 .path
@@ -966,12 +966,12 @@ impl KronoApp {
                         .map(|n| n.title.clone())
                         .filter(|s| !s.trim().is_empty())
                         .unwrap_or_else(|| vault_file_stem(p).to_string());
-                    let is_cur = self.selected_path.as_deref() == Some(p.as_str());
+                    let is_cur = self.note.selected_path.as_deref() == Some(p.as_str());
                     out.push(RecentTabItem {
                         target: t.clone(),
                         title,
                         kind: VaultFileKind::Markdown,
-                        dirty: is_cur && self.dirty,
+                        dirty: is_cur && self.note.dirty,
                         active: self.view_mode == ViewMode::Editor && is_cur,
                         pinned: self.is_tab_pinned(t),
                     });
@@ -1225,7 +1225,7 @@ impl KronoApp {
             VaultFileKind::from_path(old_path),
             Some(VaultFileKind::EncryptedMarkdown)
         ) {
-            if self.dirty && self.selected_path.as_deref() == Some(old_path) {
+            if self.note.dirty && self.note.selected_path.as_deref() == Some(old_path) {
                 self.save_current_note();
             }
             let clean_title = new_title.trim();
@@ -1277,8 +1277,8 @@ impl KronoApp {
                 eprintln!("index upsert_encrypted_note({new_path}) error: {e}");
                 self.push_toast(e, ToastKind::Error);
             }
-            if self.selected_path.as_deref() == Some(old_path) {
-                self.selected_path = Some(new_path.clone());
+            if self.note.selected_path.as_deref() == Some(old_path) {
+                self.note.selected_path = Some(new_path.clone());
             }
             self.reload_index_caches();
             self.remap_nav_path(old_path, &new_path);
@@ -1287,7 +1287,7 @@ impl KronoApp {
             return;
         }
 
-        if self.dirty && self.selected_path.as_deref() == Some(old_path) {
+        if self.note.dirty && self.note.selected_path.as_deref() == Some(old_path) {
             self.save_current_note();
         }
         let old_meta = self
@@ -1339,9 +1339,9 @@ impl KronoApp {
                         rewritten_links += count;
                         for (rel, udoc, umod, usize_bytes) in &updated {
                             let _ = self.index.upsert_note(rel, udoc, *umod, *usize_bytes);
-                            if self.selected_path.as_deref() == Some(rel.as_str()) {
-                                self.current_doc = udoc.clone();
-                                self.current_modified = *umod;
+                            if self.note.selected_path.as_deref() == Some(rel.as_str()) {
+                                self.note.current_doc = udoc.clone();
+                                self.note.current_modified = *umod;
                             }
                         }
                     }
@@ -1380,11 +1380,11 @@ impl KronoApp {
                 }
 
                 self.reload_index_caches();
-                if self.selected_path.as_deref() == Some(old_path) {
-                    self.selected_path = Some(new_path.clone());
-                    self.current_doc = doc;
-                    self.current_modified = modified;
-                    self.dirty = false;
+                if self.note.selected_path.as_deref() == Some(old_path) {
+                    self.note.selected_path = Some(new_path.clone());
+                    self.note.current_doc = doc;
+                    self.note.current_modified = modified;
+                    self.note.dirty = false;
                 }
                 self.remap_nav_path(old_path, &new_path);
                 self.expand_parents(&new_path);
@@ -1463,8 +1463,8 @@ impl KronoApp {
             return;
         }
 
-        if self.selected_path.as_deref() == Some(rel_path) {
-            self.current_doc.frontmatter.pinned = !self.current_doc.frontmatter.pinned;
+        if self.note.selected_path.as_deref() == Some(rel_path) {
+            self.note.current_doc.frontmatter.pinned = !self.note.current_doc.frontmatter.pinned;
             self.save_current_note();
             return;
         }
@@ -1561,7 +1561,7 @@ impl KronoApp {
             return;
         }
 
-        if self.dirty && self.selected_path.as_deref() == Some(rel_path) {
+        if self.note.dirty && self.note.selected_path.as_deref() == Some(rel_path) {
             self.save_current_note();
         }
         let _write_guard = self.watcher.scoped_write();
@@ -1645,7 +1645,7 @@ impl KronoApp {
                             self.nav
                                 .recent_tabs
                                 .retain(|t| !matches!(t, NavTarget::Note(p) if p == path));
-                            if self.selected_path.as_deref() == Some(path.as_str()) {
+                            if self.note.selected_path.as_deref() == Some(path.as_str()) {
                                 active_removed = true;
                             }
                         }
@@ -1767,9 +1767,9 @@ impl KronoApp {
         self.active_english = crate::ui::english::state::EnglishHubState::default();
         self.floating_note.close();
         self.expanded_folders.clear();
-        self.selected_path = None;
-        self.dirty = false;
-        self.external_conflict_open_note = false;
+        self.note.selected_path = None;
+        self.note.dirty = false;
+        self.note.external_conflict = false;
         self.active_collection.path = None;
         self.active_collection.dirty = false;
         self.active_collection.reset_transient();
@@ -1927,8 +1927,8 @@ impl KronoApp {
             VaultFileKind::EnglishVocab | VaultFileKind::Asset => return,
         }
 
-        if self.selected_path.as_deref() == Some(old_path) {
-            self.selected_path = Some(new_path.clone());
+        if self.note.selected_path.as_deref() == Some(old_path) {
+            self.note.selected_path = Some(new_path.clone());
         }
         if self.active_collection.path.as_deref() == Some(old_path) {
             self.active_collection.path = Some(new_path.clone());
@@ -2048,14 +2048,14 @@ impl KronoApp {
                 self.toggle_pin(&path);
             }
             VaultAction::ExternalReloadFromDisk => {
-                if let Some(path) = self.selected_path.clone() {
-                    self.dirty = false;
-                    self.external_conflict_open_note = false;
+                if let Some(path) = self.note.selected_path.clone() {
+                    self.note.dirty = false;
+                    self.note.external_conflict = false;
                     self.open_note(&path);
                 }
             }
             VaultAction::ExternalKeepMine => {
-                self.external_conflict_open_note = false;
+                self.note.external_conflict = false;
                 self.save_current_note();
             }
             VaultAction::ExternalSaveConflictCopy => {

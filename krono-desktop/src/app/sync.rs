@@ -285,7 +285,7 @@ impl KronoApp {
     }
 
     fn reload_active_documents_from_disk(&mut self, touches: impl Fn(&str) -> bool) {
-        if self.selected_path.as_deref().is_some_and(&touches) {
+        if self.note.selected_path.as_deref().is_some_and(&touches) {
             self.reload_selected_note_from_disk();
         }
         if let Some(col_path) = self.active_collection.path.clone() {
@@ -368,47 +368,47 @@ impl KronoApp {
     }
 
     fn reload_selected_note_from_disk(&mut self) {
-        let Some(sel) = self.selected_path.clone() else {
+        let Some(sel) = self.note.selected_path.clone() else {
             return;
         };
         if is_encrypted_note(&sel) {
             let outcome = reload_encrypted_note_from_disk(
                 &self.config.vault_dir,
                 &sel,
-                self.dirty,
+                self.note.dirty,
                 self.vault_crypto.master_password(),
             );
             match outcome {
                 EncryptedReloadOutcome::KeepDirtyConflict => {
-                    self.external_conflict_open_note = true;
+                    self.note.external_conflict = true;
                 }
                 EncryptedReloadOutcome::Updated { doc, modified } => {
-                    if doc != self.current_doc {
-                        self.current_doc = doc;
+                    if doc != self.note.current_doc {
+                        self.note.current_doc = doc;
                     }
-                    self.current_modified = modified;
-                    self.external_conflict_open_note = false;
+                    self.note.current_modified = modified;
+                    self.note.external_conflict = false;
                     self.vault_crypto.locked_note_path = None;
                 }
                 EncryptedReloadOutcome::NeedsUnlock => {
-                    self.current_doc.body.zeroize();
-                    self.current_doc.frontmatter.title.zeroize();
-                    self.current_doc = NoteDocument::default();
-                    self.dirty = false;
-                    self.external_conflict_open_note = false;
+                    self.note.current_doc.body.zeroize();
+                    self.note.current_doc.frontmatter.title.zeroize();
+                    self.note.current_doc = NoteDocument::default();
+                    self.note.dirty = false;
+                    self.note.external_conflict = false;
                     self.vault_crypto.locked_note_path = Some(sel.clone());
                     if self.vault_crypto.is_unlocked() {
                         self.open_unlock_modal(&sel);
                     }
                 }
                 EncryptedReloadOutcome::DeletedOnDisk => {
-                    self.current_doc.body.zeroize();
-                    self.current_doc.frontmatter.title.zeroize();
-                    self.current_doc = NoteDocument::default();
-                    self.dirty = false;
-                    self.external_conflict_open_note = false;
+                    self.note.current_doc.body.zeroize();
+                    self.note.current_doc.frontmatter.title.zeroize();
+                    self.note.current_doc = NoteDocument::default();
+                    self.note.dirty = false;
+                    self.note.external_conflict = false;
                     self.vault_crypto.locked_note_path = None;
-                    self.selected_path = None;
+                    self.note.selected_path = None;
                     if let Some(first) = self.vault.notes.first().map(|n| n.path.clone()) {
                         self.open_note(&first);
                     }
@@ -417,19 +417,19 @@ impl KronoApp {
             return;
         }
 
-        if self.dirty {
-            self.external_conflict_open_note = true;
+        if self.note.dirty {
+            self.note.external_conflict = true;
         } else if let Ok((doc, modified, _)) = read_note(&self.config.vault_dir, &sel) {
-            if doc != self.current_doc {
-                self.current_doc = doc;
+            if doc != self.note.current_doc {
+                self.note.current_doc = doc;
             }
-            self.current_modified = modified;
-            self.external_conflict_open_note = false;
+            self.note.current_modified = modified;
+            self.note.external_conflict = false;
         } else {
-            self.current_doc = NoteDocument::default();
-            self.dirty = false;
-            self.external_conflict_open_note = false;
-            self.selected_path = None;
+            self.note.current_doc = NoteDocument::default();
+            self.note.dirty = false;
+            self.note.external_conflict = false;
+            self.note.selected_path = None;
             if let Some(first) = self.vault.notes.first().map(|n| n.path.clone()) {
                 self.open_note(&first);
             }

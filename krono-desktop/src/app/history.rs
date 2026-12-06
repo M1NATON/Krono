@@ -59,7 +59,7 @@ impl KronoApp {
             if let Ok((path, res)) = rx.try_recv() {
                 self.history.loading_commits = false;
                 self.history.commits_rx = None;
-                if self.selected_path.as_deref() == Some(path.as_str()) {
+                if self.note.selected_path.as_deref() == Some(path.as_str()) {
                     self.history.loaded_for_path = Some(path);
                     match res {
                         Ok(list) => {
@@ -79,7 +79,7 @@ impl KronoApp {
             if let Ok((path, sha, res)) = rx.try_recv() {
                 self.history.loading_content = false;
                 self.history.content_rx = None;
-                if self.selected_path.as_deref() == Some(path.as_str())
+                if self.note.selected_path.as_deref() == Some(path.as_str())
                     && self.history.selected_sha.as_deref() == Some(sha.as_str())
                 {
                     match res {
@@ -189,10 +189,10 @@ impl KronoApp {
                     self.push_toast(e, ToastKind::Error);
                     return;
                 }
-                if self.selected_path.as_deref() == Some(path) {
-                    self.current_doc = doc;
-                    self.current_modified = modified;
-                    self.dirty = false;
+                if self.note.selected_path.as_deref() == Some(path) {
+                    self.note.current_doc = doc;
+                    self.note.current_modified = modified;
+                    self.note.dirty = false;
                     self.refresh_document_derivations();
                 }
                 self.reload_index_caches();

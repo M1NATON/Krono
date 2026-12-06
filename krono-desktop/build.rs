@@ -47,7 +47,7 @@ fn main() {
                 .ok()
                 .and_then(|v| normalize_version(&v))
         })
-        .unwrap_or_else(|| "0.4.1".to_string());
+        .unwrap_or_else(|| "0.5.0".to_string());
 
     println!("cargo:rustc-env=KRONO_APP_VERSION={version}");
 }

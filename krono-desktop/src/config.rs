@@ -716,7 +716,14 @@ pub fn write_file_atomic(target: &Path, bytes: &[u8]) -> Result<(), String> {
     };
 
     let write_res = (|| -> std::io::Result<()> {
-        let mut file = fs::File::create(&tmp)?;
+        let mut opts = fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut file = opts.open(&tmp)?;
         file.write_all(bytes)?;
         file.sync_all()?;
         Ok(())

@@ -265,9 +265,13 @@ impl KronoApp {
                 self.dirty = false;
                 self.external_conflict_open_note = false;
                 self.last_edit_at = None;
-                let _ = self
+                if let Err(e) = self
                     .index
-                    .upsert_note(&rel_path, &self.current_doc, modified, size);
+                    .upsert_note(&rel_path, &self.current_doc, modified, size)
+                {
+                    eprintln!("index upsert_note({rel_path}) error: {e}");
+                    self.push_toast(e, ToastKind::Error);
+                }
                 self.reload_dirty_caches(super::DirtyCaches::NOTE_CONTENT_SAVE);
                 self.refresh_document_derivations();
                 self.refresh_embedded_boards();
@@ -963,6 +967,9 @@ impl KronoApp {
                     }
                     Some(VaultFileKind::Canvas) => {
                         self.open_canvas(&path);
+                    }
+                    Some(VaultFileKind::Storyboard) => {
+                        self.open_storyboard(&path);
                     }
                     _ => {
                         self.open_note(&path);

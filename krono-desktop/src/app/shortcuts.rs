@@ -161,6 +161,15 @@ impl KronoApp {
                             actions.push(CollectionAction::SaveCurrentCollection.into())
                         }
                         ViewMode::Canvas => actions.push(CanvasAction::SaveCurrentCanvas.into()),
+                        ViewMode::Storyboard => self.save_current_storyboard(),
+                        ViewMode::English => {
+                            if self.active_english.tab == crate::ui::english::state::EnglishTab::Map
+                            {
+                                actions.push(CanvasAction::SaveCurrentCanvas.into());
+                            } else {
+                                self.save_current_english_vocab();
+                            }
+                        }
                         _ => actions.push(NoteAction::SaveCurrentNote.into()),
                     }
                 }

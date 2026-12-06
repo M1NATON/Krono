@@ -70,6 +70,51 @@ impl PdfCursor {
             self.y_mm -= line_h_mm;
         }
     }
+
+    fn write_quote_lines(&mut self, text: &str) {
+        let max_chars = (((USABLE_W_MM - 5.0) / (10.0 * 0.3527 * 0.56)).floor() as usize).max(12);
+        let line_h_mm = (10.0_f32 * 0.3527 * 1.42).max(4.2);
+        for line in wrap_text_chars(text, max_chars) {
+            self.ensure_space(line_h_mm);
+            let line_top = self.y_mm + 2.5;
+            let line_bot = self.y_mm - line_h_mm + 1.5;
+            self.ops.push(Op::SetOutlineColor {
+                col: Color::Rgb(Rgb::new(0.28, 0.50, 0.85, None)),
+            });
+            self.ops.push(Op::SetOutlineThickness { pt: Pt(1.5) });
+            self.ops.push(Op::DrawLine {
+                line: Line {
+                    points: vec![
+                        LinePoint {
+                            p: Point::new(Mm(MARGIN_MM + 1.5), Mm(line_top)),
+                            bezier: false,
+                        },
+                        LinePoint {
+                            p: Point::new(Mm(MARGIN_MM + 1.5), Mm(line_bot)),
+                            bezier: false,
+                        },
+                    ],
+                    is_closed: false,
+                },
+            });
+            self.ops.push(Op::SetFillColor {
+                col: Color::Rgb(Rgb::new(0.35, 0.39, 0.46, None)),
+            });
+            self.ops.push(Op::StartTextSection);
+            self.ops.push(Op::SetTextCursor {
+                pos: Point::new(Mm(MARGIN_MM + 5.0), Mm(self.y_mm)),
+            });
+            self.ops.push(Op::SetFont {
+                font: PdfFontHandle::External(self.font_reg.clone()),
+                size: Pt(10.0),
+            });
+            self.ops.push(Op::ShowText {
+                items: vec![TextItem::Text(line)],
+            });
+            self.ops.push(Op::EndTextSection);
+            self.y_mm -= line_h_mm;
+        }
+    }
 }
 
 /// JPEG can be decoded straight into a reduced image, which skips both the full-size RGB buffer
@@ -208,37 +253,7 @@ where
                 cur.y_mm -= 1.2;
             }
             ExportBlock::Quote(text) => {
-                let start_y = cur.y_mm;
-                cur.write_wrapped_lines(
-                    &text,
-                    MARGIN_MM + 5.0,
-                    USABLE_W_MM - 5.0,
-                    10.0,
-                    false,
-                    (0.35, 0.39, 0.46),
-                );
-                let end_y = cur.y_mm;
-                if start_y > end_y {
-                    cur.ops.push(Op::SetOutlineColor {
-                        col: Color::Rgb(Rgb::new(0.28, 0.50, 0.85, None)),
-                    });
-                    cur.ops.push(Op::SetOutlineThickness { pt: Pt(1.5) });
-                    cur.ops.push(Op::DrawLine {
-                        line: Line {
-                            points: vec![
-                                LinePoint {
-                                    p: Point::new(Mm(MARGIN_MM + 1.5), Mm(start_y + 2.5)),
-                                    bezier: false,
-                                },
-                                LinePoint {
-                                    p: Point::new(Mm(MARGIN_MM + 1.5), Mm(end_y + 1.5)),
-                                    bezier: false,
-                                },
-                            ],
-                            is_closed: false,
-                        },
-                    });
-                }
+                cur.write_quote_lines(&text);
                 cur.y_mm -= 2.0;
             }
             ExportBlock::CodeBlock { code, .. } => {

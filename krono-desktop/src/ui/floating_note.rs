@@ -125,8 +125,20 @@ pub fn render_floating_note(
         .default_size(st.size)
         .min_size(MIN_SIZE)
         .frame(frame);
+    let screen = ctx.viewport_rect();
+    let st_size = st.size;
+    let clamp_pos = |pos: Pos2| -> Pos2 {
+        let max_x = (screen.right() - st_size.x.min(screen.width())).max(screen.left());
+        let max_y = (screen.bottom() - st_size.y.min(screen.height())).max(screen.top());
+        pos2(
+            pos.x.clamp(screen.left(), max_x),
+            pos.y.clamp(screen.top(), max_y),
+        )
+    };
     if let Some(pos) = st.pos {
-        window = window.current_pos(pos);
+        let clamped = clamp_pos(pos);
+        st.pos = Some(clamped);
+        window = window.current_pos(clamped);
     }
 
     let FloatingPreviewCtx {
@@ -272,7 +284,8 @@ pub fn render_floating_note(
         st.remember_geometry(r.response.rect);
     }
     if drag_delta != Vec2::ZERO {
-        st.pos = Some(st.pos.unwrap_or(Pos2::ZERO) + drag_delta);
+        let next = st.pos.unwrap_or(Pos2::ZERO) + drag_delta;
+        st.pos = Some(clamp_pos(next));
     }
     action
 }

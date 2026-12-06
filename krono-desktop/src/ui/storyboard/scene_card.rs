@@ -83,8 +83,10 @@ pub(super) fn render_scene_card(
 
         // Borderless scene title
         let title_w = (ui.available_width() - 210.0).clamp(110.0, 320.0);
+        let title_id = ui.make_persistent_id(("sb_scene_title", &scene.id));
         let title_resp = ui.add(
             egui::TextEdit::singleline(&mut scene.title)
+                .id(title_id)
                 .frame(egui::Frame::NONE)
                 .hint_text(s.sb_scene_title_hint)
                 .font(font_semibold(15.0))
@@ -260,7 +262,7 @@ pub(super) fn render_scene_card(
                     }
 
                     let note_w = (ui.available_width() - 22.0).max(60.0);
-                    let note_id = ui.make_persistent_id(("sb_shot_note", idx, si));
+                    let note_id = ui.make_persistent_id(("sb_shot_note", &scene.id, &shot.id));
                     let has_foc = ui.ctx().memory(|m| m.has_focus(note_id));
                     egui::Frame::NONE
                         .fill(if has_foc {
@@ -343,7 +345,7 @@ pub(super) fn render_scene_card(
                     .font(font_medium(10.5))
                     .color(p.text_muted),
             );
-            let sp_id = ui.make_persistent_id(("sb_scene_speech", idx));
+            let sp_id = ui.make_persistent_id(("sb_scene_speech", &scene.id));
             let has_foc = ui.ctx().memory(|m| m.has_focus(sp_id));
             egui::Frame::NONE
                 .fill(if has_foc {

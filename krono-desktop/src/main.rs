@@ -22,16 +22,25 @@ mod tray;
 mod ui;
 
 fn append_crash_log(kind: &str, details: &str) {
+    const MAX_CRASH_LOG_BYTES: u64 = 1024 * 1024;
     let path = config::crash_log_path();
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
+    if std::fs::metadata(&path).is_ok_and(|m| m.len() >= MAX_CRASH_LOG_BYTES) {
+        let rotated = path.with_extension("log.1");
+        let _ = std::fs::remove_file(&rotated);
+        let _ = std::fs::rename(&path, &rotated);
+    }
     let ts = chrono::Local::now().format("%Y-%m-%d %H:%M:%S");
-    if let Ok(mut f) = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&path)
+    let mut opts = std::fs::OpenOptions::new();
+    opts.create(true).append(true);
+    #[cfg(unix)]
     {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    if let Ok(mut f) = opts.open(&path) {
         let _ = writeln!(f, "[{ts}] {kind}: {details}");
     }
 }

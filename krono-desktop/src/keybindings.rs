@@ -672,7 +672,7 @@ pub fn capture_pressed_combo(i: &egui::InputState) -> Option<KeyCombo> {
                 modifiers.ctrl || modifiers.command || i.modifiers.ctrl || i.modifiers.command;
             let shift = modifiers.shift || i.modifiers.shift;
             let alt = modifiers.alt || i.modifiers.alt;
-            if ctrl || shift || alt || code.is_function_key() {
+            if ctrl || alt || code.is_function_key() {
                 return Some(KeyCombo::new(ctrl, shift, alt, code));
             }
         }
@@ -741,5 +741,33 @@ mod tests {
         let decoded: KeybindingsConfig = serde_json::from_str(&json).unwrap();
         assert_eq!(decoded, cfg);
         assert_eq!(decoded.combo_for(ShortcutAction::CloseTab), c1);
+    }
+
+    #[test]
+    fn capture_pressed_combo_ignores_bare_shift_letter() {
+        let mut shift_a = egui::InputState::default();
+        shift_a.events = vec![egui::Event::Key {
+            key: egui::Key::A,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::SHIFT,
+        }];
+        shift_a.modifiers = egui::Modifiers::SHIFT;
+        assert_eq!(capture_pressed_combo(&shift_a), None);
+
+        let mut ctrl_shift_a = egui::InputState::default();
+        ctrl_shift_a.events = vec![egui::Event::Key {
+            key: egui::Key::A,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::CTRL | egui::Modifiers::SHIFT,
+        }];
+        ctrl_shift_a.modifiers = egui::Modifiers::CTRL | egui::Modifiers::SHIFT;
+        assert_eq!(
+            capture_pressed_combo(&ctrl_shift_a),
+            Some(KeyCombo::new(true, true, false, KeyCode::A))
+        );
     }
 }

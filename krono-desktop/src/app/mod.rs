@@ -982,6 +982,8 @@ impl eframe::App for KronoApp {
             && !self.dirty
             && !self.active_collection.dirty
             && !self.active_canvas.dirty
+            && !self.active_storyboard.dirty
+            && !self.active_english.dirty
             && !self.split.right.as_ref().is_some_and(|r| r.is_dirty())
             && !self.sync_worker.is_busy()
             && self
@@ -1003,6 +1005,9 @@ impl eframe::App for KronoApp {
             && !self.dirty
             && !self.active_collection.dirty
             && !self.active_canvas.dirty
+            && !self.active_storyboard.dirty
+            && !self.active_english.dirty
+            && !self.split.right.as_ref().is_some_and(|r| r.is_dirty())
             && !self.sync_worker.is_busy()
             && self.sync_ui.pending_sync_changes > 0
             && self

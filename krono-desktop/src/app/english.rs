@@ -454,6 +454,7 @@ impl KronoApp {
             Ok(_) => {
                 self.active_english.dirty = false;
                 self.active_english.external_conflict = false;
+                self.reload_dirty_caches(super::DirtyCaches::SYNC);
                 self.last_local_save_at = Some(Instant::now());
             }
             Err(e) => self.push_toast(e, ToastKind::Error),
@@ -834,13 +835,29 @@ impl KronoApp {
                 self.create_next_english_lesson(true);
             }
             EnglishAction::TogglePinLesson(path) => {
-                if let Ok((mut doc, _, _)) = read_note(&self.config.vault_dir, &path) {
-                    doc.frontmatter.pinned = !doc.frontmatter.pinned;
-                    let _wg = self.watcher.scoped_write();
-                    if let Ok((modified, size)) = save_note(&self.config.vault_dir, &path, &doc) {
-                        let _ = self.index.upsert_note(&path, &doc, modified, size);
-                        self.reload_index_caches();
-                        self.last_local_save_at = Some(Instant::now());
+                if self.selected_path.as_deref() == Some(path.as_str()) {
+                    self.current_doc.frontmatter.pinned = !self.current_doc.frontmatter.pinned;
+                    self.save_current_note();
+                } else {
+                    match read_note(&self.config.vault_dir, &path) {
+                        Ok((mut doc, _, _)) => {
+                            doc.frontmatter.pinned = !doc.frontmatter.pinned;
+                            let _wg = self.watcher.scoped_write();
+                            match save_note(&self.config.vault_dir, &path, &doc) {
+                                Ok((modified, size)) => {
+                                    if let Err(e) =
+                                        self.index.upsert_note(&path, &doc, modified, size)
+                                    {
+                                        eprintln!("index upsert_note({path}) error: {e}");
+                                        self.push_toast(e, ToastKind::Error);
+                                    }
+                                    self.reload_index_caches();
+                                    self.last_local_save_at = Some(Instant::now());
+                                }
+                                Err(e) => self.push_toast(e, ToastKind::Error),
+                            }
+                        }
+                        Err(e) => self.push_toast(e, ToastKind::Error),
                     }
                 }
             }

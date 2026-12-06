@@ -564,7 +564,6 @@ pub fn crash_log_path() -> PathBuf {
 }
 
 impl AppConfig {
-    #[allow(dead_code)]
     pub fn load() -> Self {
         Self::load_with_existed().0
     }

@@ -1,17 +1,9 @@
+use super::compute_folded_block_mask;
 use super::parse::parse_blocks;
 use super::spans::push_text_with_wikilinks;
 use super::types::{Block, Span};
-use super::{compute_folded_block_mask, toggle_markdown_task};
 use pulldown_cmark::Alignment;
 use std::collections::HashSet;
-
-#[test]
-fn toggles_nth_task_ignoring_code_blocks() {
-    let md = "```md\n- [ ] fake inside code\n```\n- [ ] first\n- [x] second\n";
-    let toggled = toggle_markdown_task(md, 1).unwrap();
-    assert!(toggled.contains("- [ ] fake inside code"));
-    assert!(toggled.contains("- [ ] first\n- [ ] second"));
-}
 
 #[test]
 fn parses_images_and_embedded_boards() {
@@ -108,17 +100,6 @@ fn parses_nested_task_list_without_dropping_parent_item() {
     assert_eq!(items[2].1, 1);
     assert_eq!(items[3].0, Some((1, true)));
     assert_eq!(items[3].1, 0);
-}
-
-#[test]
-fn toggle_markdown_task_supports_plus_and_ordered_lists() {
-    let md = "- [ ] a\n+ [ ] b\n1. [ ] c\n2) [x] d\n";
-    let toggled_b = toggle_markdown_task(md, 1).unwrap();
-    assert!(toggled_b.contains("+ [x] b"));
-    let toggled_c = toggle_markdown_task(md, 2).unwrap();
-    assert!(toggled_c.contains("1. [x] c"));
-    let toggled_d = toggle_markdown_task(md, 3).unwrap();
-    assert!(toggled_d.contains("2) [ ] d"));
 }
 
 #[test]

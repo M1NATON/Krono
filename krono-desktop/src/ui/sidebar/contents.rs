@@ -288,7 +288,9 @@ pub(super) fn render_sidebar_contents(
         actions,
     );
 
-    if modules.show_block && (modules.show_media_library || modules.show_english) {
+    if modules.show_block
+        && (modules.show_media_library || modules.show_english || modules.show_storyboard)
+    {
         ui.add_space(6.0);
         hairline_h(ui, p);
         ui.add_space(5.0);
@@ -306,33 +308,46 @@ pub(super) fn render_sidebar_contents(
         ui.add_space(3.0);
 
         let row_w = ui.available_width().max(80.0);
-        let space_row = |ui: &mut Ui, id_salt: &str, icon: Icon, label: &str| -> bool {
-            let (r, resp) = ui.allocate_exact_size(vec2(row_w, 26.0), Sense::click());
-            let hov = anim_bool_eased(ctx, resp.id.with(id_salt), resp.hovered(), 0.10);
-            if hov > 0.01 {
-                ui.painter()
-                    .rect_filled(r, CornerRadius::same(6), with_alpha(p.bg_hover, hov));
-            }
-            let icon_col = lerp_color(p.text_secondary, p.accent_text, 0.45 + 0.55 * hov);
-            draw_icon(
-                ui.painter(),
-                Rect::from_center_size(pos2(r.left() + 12.0, r.center().y), vec2(14.0, 14.0)),
-                icon,
-                icon_col,
-            );
-            let fg = lerp_color(p.text_secondary, p.text_primary, 0.65 + 0.35 * hov);
-            let lg = ui
-                .painter()
-                .layout_no_wrap(label.to_string(), font_medium(12.5), fg);
-            ui.painter().galley(
-                pos2(r.left() + 26.0, r.center().y - lg.size().y * 0.5),
-                lg,
-                fg,
-            );
-            resp.on_hover_cursor(CursorIcon::PointingHand).clicked()
-        };
+        let space_row =
+            |ui: &mut Ui, id_salt: &str, icon: Icon, label: &str, active: bool| -> bool {
+                let (r, resp) = ui.allocate_exact_size(vec2(row_w, 26.0), Sense::click());
+                let hov = anim_bool_eased(ctx, resp.id.with(id_salt), resp.hovered(), 0.10);
+                if active {
+                    ui.painter()
+                        .rect_filled(r, CornerRadius::same(6), p.accent_soft);
+                } else if hov > 0.01 {
+                    ui.painter()
+                        .rect_filled(r, CornerRadius::same(6), with_alpha(p.bg_hover, hov));
+                }
+                let icon_col = if active {
+                    p.accent_text
+                } else {
+                    lerp_color(p.text_secondary, p.accent_text, 0.45 + 0.55 * hov)
+                };
+                draw_icon(
+                    ui.painter(),
+                    Rect::from_center_size(pos2(r.left() + 12.0, r.center().y), vec2(14.0, 14.0)),
+                    icon,
+                    icon_col,
+                );
+                let fg = if active {
+                    p.accent_text
+                } else {
+                    lerp_color(p.text_secondary, p.text_primary, 0.65 + 0.35 * hov)
+                };
+                let lg = ui
+                    .painter()
+                    .layout_no_wrap(label.to_string(), font_medium(12.5), fg);
+                ui.painter().galley(
+                    pos2(r.left() + 26.0, r.center().y - lg.size().y * 0.5),
+                    lg,
+                    fg,
+                );
+                resp.on_hover_cursor(CursorIcon::PointingHand).clicked()
+            };
 
-        if modules.show_media_library && space_row(ui, "mod_media", Icon::Image, s.sb_module_media)
+        if modules.show_media_library
+            && space_row(ui, "mod_media", Icon::Image, s.sb_module_media, false)
         {
             actions.push(ShellAction::OpenSidebarModule(SidebarModule::MediaLibrary).into());
         }
@@ -359,9 +374,20 @@ pub(super) fn render_sidebar_contents(
                     raw.to_string()
                 }
             };
-            if space_row(ui, "mod_lang", Icon::Globe, &lang_label) {
+            if space_row(ui, "mod_lang", Icon::Globe, &lang_label, false) {
                 actions.push(ShellAction::OpenSidebarModule(SidebarModule::English).into());
             }
+        }
+        if modules.show_storyboard
+            && space_row(
+                ui,
+                "mod_storyboard",
+                Icon::Clapperboard,
+                s.sb_module_storyboard,
+                view_mode == ViewMode::Storyboard,
+            )
+        {
+            actions.push(ShellAction::OpenSidebarModule(SidebarModule::Storyboard).into());
         }
     }
 

@@ -7,7 +7,7 @@ use crate::ui::theme::{font_body, font_medium, font_mono, font_semibold, ThemePa
 use crate::ui::viewport_2d::{draw_dot_grid, render_zoom_hud, Viewport2D};
 use crate::ui::{
     CanvasAction, CollectionAction, LayoutClass, NoteAction, PagesKindFilter, ShellAction,
-    UiAction, VaultAction, ViewMode,
+    StoryboardAction, UiAction, VaultAction, ViewMode,
 };
 use eframe::egui::{
     self, pos2, vec2, Color32, CornerRadius, CursorIcon, Margin, Pos2, Rect, Sense, Shape, Stroke,
@@ -139,6 +139,7 @@ fn kind_icon(kind: VaultFileKind) -> Icon {
         VaultFileKind::Board => Icon::Board,
         VaultFileKind::Table => Icon::Table,
         VaultFileKind::Canvas => Icon::Canvas,
+        VaultFileKind::Storyboard => Icon::Clapperboard,
         VaultFileKind::Asset => Icon::Image,
     }
 }
@@ -169,6 +170,9 @@ fn open_action_for(kind: VaultFileKind, rel_path: String, actions: &mut Vec<UiAc
         }
         VaultFileKind::Canvas => {
             actions.push(CanvasAction::OpenCanvas(rel_path).into());
+        }
+        VaultFileKind::Storyboard => {
+            actions.push(StoryboardAction::OpenStoryboard(rel_path).into());
         }
         VaultFileKind::Asset => {
             actions.push(ShellAction::OpenImageLightbox(rel_path).into());

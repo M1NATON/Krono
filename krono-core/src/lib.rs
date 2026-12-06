@@ -16,6 +16,7 @@ pub mod note;
 pub mod path;
 pub mod search;
 pub mod smart_text;
+pub mod storyboard;
 pub mod sync_plan;
 pub mod tasks;
 pub mod templates;

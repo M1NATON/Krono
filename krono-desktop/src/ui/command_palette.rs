@@ -856,6 +856,7 @@ pub fn render_command_palette(
                                                     VaultFileKind::Board => Icon::Board,
                                                     VaultFileKind::Table => Icon::Table,
                                                     VaultFileKind::Canvas => Icon::Canvas,
+                                                    VaultFileKind::Storyboard => Icon::Clapperboard,
                                                     _ => Icon::Document,
                                                 };
                                                 draw_icon(
@@ -982,7 +983,8 @@ pub fn render_command_palette(
                                                             ).into());
                                                             *open = false;
                                                         }
-                                                        VaultFileKind::Canvas => {}
+                                                        VaultFileKind::Canvas
+                                                        | VaultFileKind::Storyboard => {}
                                                         _ => {
                                                             actions.push(ShellAction::OpenInSplit(
                                                                 NavTarget::Note(hit.path.clone()),
@@ -1006,6 +1008,14 @@ pub fn render_command_palette(
                                                             actions.push(CanvasAction::OpenCanvas(
                                                                 hit.path.clone(),
                                                             ).into());
+                                                        }
+                                                        VaultFileKind::Storyboard => {
+                                                            actions.push(
+                                                                crate::ui::StoryboardAction::OpenStoryboard(
+                                                                    hit.path.clone(),
+                                                                )
+                                                                .into(),
+                                                            );
                                                         }
                                                         _ => {
                                                             actions.push(NoteAction::OpenNote(

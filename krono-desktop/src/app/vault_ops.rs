@@ -9,9 +9,10 @@ use crate::storage::{
     vault::{
         audit_vault_assets, delete_note, delete_vault_folder, duplicate_canvas,
         duplicate_collection, duplicate_note, ensure_starter_vault, migrate_diary_hierarchy,
-        move_vault_file_to_folder, read_canvas, read_collection, read_note, rename_canvas,
-        rename_collection, rename_note, rewrite_vault_canvas_links, rewrite_vault_collection_links,
-        rewrite_vault_wikilinks, save_canvas, save_collection, save_note,
+        move_vault_file_to_folder, read_canvas, read_collection, read_note, read_storyboard,
+        rename_canvas, rename_collection, rename_note, rewrite_vault_canvas_links,
+        rewrite_vault_collection_links, rewrite_vault_wikilinks, save_canvas, save_collection,
+        save_note,
     },
 };
 use crate::ui::{
@@ -32,6 +33,7 @@ pub(super) fn nav_target_key(t: &NavTarget) -> Option<String> {
         NavTarget::Note(p) => Some(format!("note:{p}")),
         NavTarget::Collection(p) => Some(format!("col:{p}")),
         NavTarget::Canvas(p) => Some(format!("canvas:{p}")),
+        NavTarget::Storyboard(p) => Some(format!("storyboard:{p}")),
         NavTarget::View(_) => None,
     }
 }
@@ -41,6 +43,8 @@ pub(super) fn nav_target_from_key(k: &str) -> Option<NavTarget> {
         Some(NavTarget::Note(p.to_string()))
     } else if let Some(p) = k.strip_prefix("col:") {
         Some(NavTarget::Collection(p.to_string()))
+    } else if let Some(p) = k.strip_prefix("storyboard:") {
+        Some(NavTarget::Storyboard(p.to_string()))
     } else {
         k.strip_prefix("canvas:")
             .map(|p| NavTarget::Canvas(p.to_string()))
@@ -55,7 +59,7 @@ impl KronoApp {
     pub(super) fn nav_target_exists(&self, t: &NavTarget) -> bool {
         match t {
             NavTarget::Note(p) => self.notes.iter().any(|n| n.path == *p),
-            NavTarget::Collection(p) | NavTarget::Canvas(p) => {
+            NavTarget::Collection(p) | NavTarget::Canvas(p) | NavTarget::Storyboard(p) => {
                 self.collections.iter().any(|c| c.path == *p)
             }
             _ => true,
@@ -67,7 +71,11 @@ impl KronoApp {
             return;
         }
         let remap_target = |t: &mut NavTarget| {
-            if let NavTarget::Note(p) | NavTarget::Collection(p) | NavTarget::Canvas(p) = t {
+            if let NavTarget::Note(p)
+            | NavTarget::Collection(p)
+            | NavTarget::Canvas(p)
+            | NavTarget::Storyboard(p) = t
+            {
                 if p == old_path {
                     *p = new_path.to_string();
                 }
@@ -244,6 +252,7 @@ impl KronoApp {
             self.primary_active_file_path()
                 .and_then(|p| match VaultFileKind::from_path(p) {
                     Some(VaultFileKind::Canvas) => Some(format!("canvas:{p}")),
+                    Some(VaultFileKind::Storyboard) => Some(format!("storyboard:{p}")),
                     Some(VaultFileKind::Board | VaultFileKind::Table) => Some(format!("col:{p}")),
                     Some(VaultFileKind::Markdown | VaultFileKind::EncryptedMarkdown) => {
                         Some(format!("note:{p}"))
@@ -264,6 +273,9 @@ impl KronoApp {
         self.active_canvas.path = None;
         self.active_canvas.dirty = false;
         self.active_canvas.reset_transient();
+        self.active_storyboard.path = None;
+        self.active_storyboard.dirty = false;
+        self.active_storyboard.reset_transient();
         self.split.right = None;
         self.split.active_pane = SplitPane::Left;
         self.view_mode = ViewMode::Editor;
@@ -301,6 +313,10 @@ impl KronoApp {
             NavTarget::Canvas(p) => {
                 self.view_mode == ViewMode::Canvas
                     && self.active_canvas.path.as_deref() == Some(p.as_str())
+            }
+            NavTarget::Storyboard(p) => {
+                self.view_mode == ViewMode::Storyboard
+                    && self.active_storyboard.path.as_deref() == Some(p.as_str())
             }
             NavTarget::View(_) => false,
         };
@@ -357,6 +373,10 @@ impl KronoApp {
                 self.view_mode == ViewMode::Canvas
                     && self.active_canvas.path.as_deref() == Some(p.as_str())
             }
+            NavTarget::Storyboard(p) => {
+                self.view_mode == ViewMode::Storyboard
+                    && self.active_storyboard.path.as_deref() == Some(p.as_str())
+            }
             NavTarget::View(_) => false,
         })
     }
@@ -387,6 +407,11 @@ impl KronoApp {
                 .clone()
                 .map(NavTarget::Collection),
             ViewMode::Canvas => self.active_canvas.path.clone().map(NavTarget::Canvas),
+            ViewMode::Storyboard => self
+                .active_storyboard
+                .path
+                .clone()
+                .map(NavTarget::Storyboard),
             _ => None,
         }
     }
@@ -429,6 +454,17 @@ impl KronoApp {
                     target: target.clone(),
                     title: vault_file_stem(p).to_string(),
                     kind: VaultFileKind::Canvas,
+                }),
+                NavTarget::Storyboard(p) => out.push(TabSwitchEntry {
+                    target: target.clone(),
+                    title: self
+                        .collections
+                        .iter()
+                        .find(|c| &c.path == p)
+                        .map(|c| c.title.clone())
+                        .filter(|s| !s.trim().is_empty())
+                        .unwrap_or_else(|| vault_file_stem(p).to_string()),
+                    kind: VaultFileKind::Storyboard,
                 }),
                 NavTarget::View(_) => {}
             }
@@ -557,7 +593,9 @@ impl KronoApp {
                         }
                     }
                 }
-                NavTarget::Collection(path) | NavTarget::Canvas(path) => {
+                NavTarget::Collection(path)
+                | NavTarget::Canvas(path)
+                | NavTarget::Storyboard(path) => {
                     if let Some(col) = self.collections.iter().find(|c| c.path == *path) {
                         if seen.insert(path.clone()) {
                             let folder_hint = path
@@ -568,6 +606,7 @@ impl KronoApp {
                                 VaultFileKind::Board => Icon::Board,
                                 VaultFileKind::Table => Icon::Table,
                                 VaultFileKind::Canvas => Icon::Canvas,
+                                VaultFileKind::Storyboard => Icon::Clapperboard,
                                 _ => Icon::Document,
                             };
                             out.push(EmptyRecentEntry {
@@ -616,7 +655,10 @@ impl KronoApp {
         }
         if matches!(
             target,
-            NavTarget::Note(_) | NavTarget::Collection(_) | NavTarget::Canvas(_)
+            NavTarget::Note(_)
+                | NavTarget::Collection(_)
+                | NavTarget::Canvas(_)
+                | NavTarget::Storyboard(_)
         ) {
             if let Some(key) = nav_target_key(&target) {
                 self.config.recent_history.retain(|k| k != &key);
@@ -693,6 +735,7 @@ impl KronoApp {
             }
             NavTarget::Collection(p) => self.open_collection(&p),
             NavTarget::Canvas(p) => self.open_canvas(&p),
+            NavTarget::Storyboard(p) => self.open_storyboard(&p),
             NavTarget::View(mode) => {
                 if self.view_mode != mode {
                     self.view_anim_at = Some(Instant::now());
@@ -767,6 +810,24 @@ impl KronoApp {
                         kind: VaultFileKind::Canvas,
                         dirty: is_cur && self.active_canvas.dirty,
                         active: self.view_mode == ViewMode::Canvas && is_cur,
+                        pinned: self.is_tab_pinned(t),
+                    });
+                }
+                NavTarget::Storyboard(p) => {
+                    let title = self
+                        .collections
+                        .iter()
+                        .find(|c| &c.path == p)
+                        .map(|c| c.title.clone())
+                        .filter(|s| !s.trim().is_empty())
+                        .unwrap_or_else(|| vault_file_stem(p).to_string());
+                    let is_cur = self.active_storyboard.path.as_deref() == Some(p.as_str());
+                    out.push(RecentTabItem {
+                        target: t.clone(),
+                        title,
+                        kind: VaultFileKind::Storyboard,
+                        dirty: is_cur && self.active_storyboard.dirty,
+                        active: self.view_mode == ViewMode::Storyboard && is_cur,
                         pinned: self.is_tab_pinned(t),
                     });
                 }
@@ -1159,9 +1220,10 @@ impl KronoApp {
                     }
                 }
                 self.nav.history.retain(|t| match t {
-                    NavTarget::Note(p) | NavTarget::Collection(p) | NavTarget::Canvas(p) => {
-                        p != rel_path
-                    }
+                    NavTarget::Note(p)
+                    | NavTarget::Collection(p)
+                    | NavTarget::Canvas(p)
+                    | NavTarget::Storyboard(p) => p != rel_path,
                     NavTarget::View(_) => true,
                 });
                 if self.nav.cursor >= self.nav.history.len() {
@@ -1193,13 +1255,23 @@ impl KronoApp {
                                 active_removed = true;
                             }
                         }
-                        VaultFileKind::Board | VaultFileKind::Table | VaultFileKind::Canvas => {
+                        VaultFileKind::Board
+                        | VaultFileKind::Table
+                        | VaultFileKind::Canvas
+                        | VaultFileKind::Storyboard => {
                             let _ = self.index.remove_collection(path);
                             self.nav.recent_tabs.retain(|t| {
-                                !matches!(t, NavTarget::Collection(p) | NavTarget::Canvas(p) if p == path)
+                                !matches!(
+                                    t,
+                                    NavTarget::Collection(p)
+                                        | NavTarget::Canvas(p)
+                                        | NavTarget::Storyboard(p)
+                                        if p == path
+                                )
                             });
                             if self.active_collection.path.as_deref() == Some(path.as_str())
                                 || self.active_canvas.path.as_deref() == Some(path.as_str())
+                                || self.active_storyboard.path.as_deref() == Some(path.as_str())
                             {
                                 active_removed = true;
                             }
@@ -1213,7 +1285,8 @@ impl KronoApp {
                             .and_then(|t| match t {
                                 NavTarget::Note(p)
                                 | NavTarget::Collection(p)
-                                | NavTarget::Canvas(p) => Some(p),
+                                | NavTarget::Canvas(p)
+                                | NavTarget::Storyboard(p) => Some(p),
                                 NavTarget::View(_) => None,
                             })
                             .is_none_or(|p| p != *path)
@@ -1223,7 +1296,8 @@ impl KronoApp {
                             .and_then(|t| match t {
                                 NavTarget::Note(p)
                                 | NavTarget::Collection(p)
-                                | NavTarget::Canvas(p) => Some(p),
+                                | NavTarget::Canvas(p)
+                                | NavTarget::Storyboard(p) => Some(p),
                                 NavTarget::View(_) => None,
                             })
                             .is_none_or(|p| p != *path)
@@ -1286,6 +1360,9 @@ impl KronoApp {
         self.active_canvas.path = None;
         self.active_canvas.dirty = false;
         self.active_canvas.reset_transient();
+        self.active_storyboard.path = None;
+        self.active_storyboard.dirty = false;
+        self.active_storyboard.reset_transient();
         self.sync_ui.last_sync_ts = self
             .index
             .get_meta("last_sync_time")
@@ -1374,6 +1451,17 @@ impl KronoApp {
                     &[old_path],
                     &new_path,
                 );
+            }
+            VaultFileKind::Storyboard => {
+                let _ = self.index.remove_collection(old_path);
+                if let Ok((doc, _, _)) = read_storyboard(&self.config.vault_dir, &new_path) {
+                    let _ = self
+                        .index
+                        .upsert_storyboard(&new_path, &doc, modified, size);
+                }
+                if self.active_storyboard.path.as_deref() == Some(old_path) {
+                    self.active_storyboard.path = Some(new_path.clone());
+                }
             }
             VaultFileKind::Asset => return,
         }

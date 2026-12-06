@@ -219,6 +219,8 @@ pub struct AppConfig {
     #[serde(default = "default_true")]
     pub show_module_english: bool,
     #[serde(default)]
+    pub show_module_storyboard: bool,
+    #[serde(default)]
     pub tmdb_language: String,
     #[serde(default = "default_study_language")]
     pub study_language: String,
@@ -392,6 +394,7 @@ impl Default for AppConfig {
             show_sidebar_modules: true,
             show_module_media_library: true,
             show_module_english: true,
+            show_module_storyboard: false,
             tmdb_language: String::new(),
             study_language: default_study_language(),
             ui_zoom: default_ui_zoom(),
@@ -742,6 +745,14 @@ mod tests {
         assert!(bg.glass_ui);
         assert!((bg.opacity - 0.60).abs() < 1e-5);
         assert!((bg.blur_radius - 14.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn storyboard_space_disabled_by_default() {
+        let cfg = AppConfig::default();
+        assert!(!cfg.show_module_storyboard);
+        let legacy: AppConfig = serde_json::from_str("{}").unwrap();
+        assert!(!legacy.show_module_storyboard);
     }
 
     #[test]

@@ -1368,6 +1368,16 @@ impl KronoApp {
             crate::ui::SidebarModule::English => {
                 self.open_or_create_english_workspace();
             }
+            crate::ui::SidebarModule::Storyboard => {
+                self.flush_unsaved_documents();
+                self.active_storyboard.path = None;
+                self.active_storyboard.reset_transient();
+                if self.view_mode != ViewMode::Storyboard {
+                    self.view_anim_at = Some(std::time::Instant::now());
+                }
+                self.view_mode = ViewMode::Storyboard;
+                self.previous_view_mode = ViewMode::Storyboard;
+            }
         }
     }
 }

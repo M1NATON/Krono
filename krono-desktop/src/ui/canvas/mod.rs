@@ -1182,6 +1182,7 @@ pub fn render_canvas_view(
                             VaultFileKind::Board => Icon::Board,
                             VaultFileKind::Table => Icon::Table,
                             VaultFileKind::Canvas => Icon::Canvas,
+                            VaultFileKind::Storyboard => Icon::Clapperboard,
                             VaultFileKind::Asset => Icon::Image,
                             VaultFileKind::EncryptedMarkdown => Icon::Lock,
                             VaultFileKind::Markdown => Icon::Document,

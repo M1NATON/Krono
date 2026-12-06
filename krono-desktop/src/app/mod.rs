@@ -27,6 +27,7 @@ use crate::ui::image_cache::ImageTextureCache;
 use crate::ui::inspector::OutgoingLinkInfo;
 use crate::ui::motion::ease_in_out_cubic;
 use crate::ui::scratchpad::ScratchpadState;
+use crate::ui::storyboard::state::StoryboardEditorState;
 use crate::ui::tasks_view::TasksViewState;
 use crate::ui::theme::{apply_palette, setup_fonts, ThemePalette};
 use crate::ui::vault_map_view::VaultMapState;
@@ -67,6 +68,7 @@ pub(crate) mod mru;
 mod notes;
 mod shortcuts;
 mod split;
+mod storyboard;
 mod sync;
 mod tasks;
 pub(crate) mod vault_crypto;
@@ -221,6 +223,7 @@ pub struct KronoApp {
 
     pub(crate) active_collection: CollectionEditorState,
     pub(crate) active_canvas: CanvasEditorState,
+    pub(crate) active_storyboard: StoryboardEditorState,
     pub(crate) create_modal: CreateModalState,
     pub(crate) image_cache: ImageTextureCache,
     pub(crate) cover_cache: CoverCache,
@@ -481,6 +484,7 @@ impl KronoApp {
             last_edit_at: None,
             active_collection: CollectionEditorState::default(),
             active_canvas: CanvasEditorState::default(),
+            active_storyboard: StoryboardEditorState::default(),
             create_modal: CreateModalState::default(),
             image_cache: ImageTextureCache::default(),
             cover_cache,
@@ -617,7 +621,9 @@ impl KronoApp {
                     if let Some(tgt) = vault_ops::nav_target_from_key(key) {
                         let exists = match &tgt {
                             NavTarget::Note(p) => app.notes.iter().any(|n| n.path == *p),
-                            NavTarget::Collection(p) | NavTarget::Canvas(p) => {
+                            NavTarget::Collection(p)
+                            | NavTarget::Canvas(p)
+                            | NavTarget::Storyboard(p) => {
                                 app.collections.iter().any(|c| c.path == *p)
                             }
                             NavTarget::View(_) => false,
@@ -735,7 +741,10 @@ impl KronoApp {
                 VaultFileKind::Board => counts.boards += 1,
                 VaultFileKind::Table => counts.tables += 1,
                 VaultFileKind::Canvas => counts.canvases += 1,
-                _ => {}
+                VaultFileKind::Storyboard => {}
+                VaultFileKind::Asset
+                | VaultFileKind::Markdown
+                | VaultFileKind::EncryptedMarkdown => {}
             }
         }
         counts
@@ -768,6 +777,9 @@ impl KronoApp {
         }
         if self.active_canvas.dirty {
             self.save_current_canvas();
+        }
+        if self.active_storyboard.dirty {
+            self.save_current_storyboard();
         }
         self.save_split_pane();
     }
@@ -916,6 +928,18 @@ impl eframe::App for KronoApp {
             if let Some(t) = self.active_canvas.last_edit_at {
                 if t.elapsed() >= Duration::from_millis(1200) {
                     self.save_current_canvas();
+                } else {
+                    ctx.request_repaint_after(Duration::from_millis(350));
+                }
+            }
+        }
+        if self.active_storyboard.dirty
+            && !self.active_storyboard.external_conflict
+            && self.config.auto_save_enabled
+        {
+            if let Some(t) = self.active_storyboard.last_edit_at {
+                if t.elapsed() >= Duration::from_millis(1200) {
+                    self.save_current_storyboard();
                 } else {
                     ctx.request_repaint_after(Duration::from_millis(350));
                 }

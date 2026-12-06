@@ -221,9 +221,10 @@ fn row(
 /// Folder of the tab relative to the vault root, or the kind name when the tab sits in the root.
 fn context_label(entry: &TabSwitchEntry, s: &Strings) -> String {
     let folder = match &entry.target {
-        NavTarget::Note(path) | NavTarget::Collection(path) | NavTarget::Canvas(path) => {
-            path.rsplit_once('/').map(|(dir, _)| dir).unwrap_or("")
-        }
+        NavTarget::Note(path)
+        | NavTarget::Collection(path)
+        | NavTarget::Canvas(path)
+        | NavTarget::Storyboard(path) => path.rsplit_once('/').map(|(dir, _)| dir).unwrap_or(""),
         NavTarget::View(_) => "",
     };
     if !folder.is_empty() {
@@ -232,6 +233,7 @@ fn context_label(entry: &TabSwitchEntry, s: &Strings) -> String {
     match &entry.target {
         NavTarget::Collection(_) => s.kind_collection.to_string(),
         NavTarget::Canvas(_) => s.create_kind_canvas.to_string(),
+        NavTarget::Storyboard(_) => s.kind_storyboard.to_string(),
         _ => kind_label(entry.kind, s).to_string(),
     }
 }
@@ -242,6 +244,7 @@ fn kind_label(kind: VaultFileKind, s: &Strings) -> &'static str {
         VaultFileKind::Board => s.create_kind_board,
         VaultFileKind::Table => s.create_kind_table,
         VaultFileKind::Canvas => s.create_kind_canvas,
+        VaultFileKind::Storyboard => s.kind_storyboard,
         VaultFileKind::Asset => "",
     }
 }
@@ -249,6 +252,7 @@ fn kind_label(kind: VaultFileKind, s: &Strings) -> &'static str {
 fn icon_for(kind: VaultFileKind) -> Icon {
     match kind {
         VaultFileKind::Canvas => Icon::Canvas,
+        VaultFileKind::Storyboard => Icon::Clapperboard,
         VaultFileKind::Board => Icon::Board,
         VaultFileKind::Table => Icon::Table,
         VaultFileKind::Asset => Icon::Image,

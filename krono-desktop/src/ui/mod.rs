@@ -40,6 +40,7 @@ pub mod motion;
 pub mod scratchpad;
 pub mod settings;
 pub mod sidebar;
+pub mod storyboard;
 pub mod tab_switcher;
 pub mod table_view;
 pub mod tasks_view;
@@ -88,6 +89,7 @@ pub enum ViewMode {
     Overview,
     Collection,
     Canvas,
+    Storyboard,
     Settings,
 }
 
@@ -96,6 +98,7 @@ pub enum NavTarget {
     Note(String),
     Collection(String),
     Canvas(String),
+    Storyboard(String),
     View(ViewMode),
 }
 
@@ -248,6 +251,7 @@ impl Default for TableColumnWidths {
 pub enum SidebarModule {
     MediaLibrary,
     English,
+    Storyboard,
 }
 
 #[derive(Clone, Debug)]
@@ -255,6 +259,7 @@ pub struct SidebarModulesState {
     pub show_block: bool,
     pub show_media_library: bool,
     pub show_english: bool,
+    pub show_storyboard: bool,
     pub study_language: String,
     pub nav_tasks: bool,
     pub nav_graph: bool,

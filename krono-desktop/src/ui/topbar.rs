@@ -337,6 +337,17 @@ pub fn render_topbar(
                                     }
                                 }
                             }
+                            ViewMode::Storyboard => {
+                                let (ir, _) =
+                                    ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
+                                draw_icon(ui.painter(), ir, Icon::Clapperboard, p.accent_text);
+                                ui.add_space(4.0);
+                                ui.label(
+                                    egui::RichText::new(s.sb_module_storyboard)
+                                        .font(font_medium(13.0))
+                                        .color(p.text_primary),
+                                );
+                            }
                             ViewMode::Settings => {
                                 if back_pill_button(ctx, ui, p, s.back_btn).clicked() {
                                     actions.push(ShellAction::CloseSettings.into());
@@ -657,6 +668,7 @@ fn render_folder_breadcrumbs(
                                                 VaultFileKind::Board => Icon::Board,
                                                 VaultFileKind::Table => Icon::Table,
                                                 VaultFileKind::Canvas => Icon::Canvas,
+                                                VaultFileKind::Storyboard => Icon::Clapperboard,
                                                 _ => Icon::Document,
                                             };
                                             let row_w = ui.available_width();
@@ -830,7 +842,11 @@ fn render_mobile_topbar(
             }
         }
         ViewMode::Table | ViewMode::Board => 104.0,
-        ViewMode::Tasks | ViewMode::Graph | ViewMode::Overview | ViewMode::Settings => 40.0,
+        ViewMode::Tasks
+        | ViewMode::Graph
+        | ViewMode::Overview
+        | ViewMode::Storyboard
+        | ViewMode::Settings => 40.0,
     };
     let left_w = (ui.available_width() - right_reserve).max(64.0);
 
@@ -957,6 +973,16 @@ fn render_mobile_topbar(
                             paint_badge_dot(ui.painter(), dot_r.center(), p.warning);
                         }
                     }
+                    ViewMode::Storyboard => {
+                        if icon_button(ui, p, Icon::ArrowLeft, s.back_btn, false).clicked() {
+                            actions.push(ShellAction::MobileShowNotesList.into());
+                        }
+                        ui.label(
+                            egui::RichText::new(s.sb_module_storyboard)
+                                .font(font_medium(14.5))
+                                .color(p.text_primary),
+                        );
+                    }
                     ViewMode::Settings => {
                         if icon_button(ui, p, Icon::ArrowLeft, s.back_btn, false).clicked() {
                             actions.push(ShellAction::CloseSettings.into());
@@ -1050,7 +1076,11 @@ fn render_mobile_topbar(
                         actions.push(ShellAction::OpenCreateModal(None).into());
                     }
                 }
-                ViewMode::Tasks | ViewMode::Graph | ViewMode::Overview | ViewMode::Settings => {
+                ViewMode::Tasks
+                | ViewMode::Graph
+                | ViewMode::Overview
+                | ViewMode::Storyboard
+                | ViewMode::Settings => {
                     render_mob_sync(ui, actions);
                 }
                 ViewMode::Canvas => {
@@ -1248,6 +1278,7 @@ pub fn render_recent_tabs_bar(
                             VaultFileKind::Board => Icon::Board,
                             VaultFileKind::Table => Icon::Table,
                             VaultFileKind::Canvas => Icon::Canvas,
+                            VaultFileKind::Storyboard => Icon::Clapperboard,
                             _ => Icon::Document,
                         };
                         let fg = if tab.active {
@@ -1560,9 +1591,10 @@ pub fn render_recent_tabs_bar(
             ptr_pos.is_some_and(|pos| pos.y > panel_resp.response.rect.bottom() + 18.0);
         fn tab_path(t: &NavTarget) -> Option<&str> {
             match t {
-                NavTarget::Note(p) | NavTarget::Collection(p) | NavTarget::Canvas(p) => {
-                    Some(p.as_str())
-                }
+                NavTarget::Note(p)
+                | NavTarget::Collection(p)
+                | NavTarget::Canvas(p)
+                | NavTarget::Storyboard(p) => Some(p.as_str()),
                 NavTarget::View(_) => None,
             }
         }
@@ -1675,6 +1707,7 @@ pub fn render_recent_tabs_bar(
                                 VaultFileKind::Board => Icon::Board,
                                 VaultFileKind::Table => Icon::Table,
                                 VaultFileKind::Canvas => Icon::Canvas,
+                                VaultFileKind::Storyboard => Icon::Clapperboard,
                                 _ => Icon::Document,
                             };
                             draw_icon(

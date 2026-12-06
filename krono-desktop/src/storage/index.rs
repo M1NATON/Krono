@@ -12,6 +12,7 @@ use krono_core::{
     search::{
         build_fts5_match_expr, matches_path_filters, matches_status_filters, matches_tag_filters,
     },
+    storyboard::StoryboardDoc,
     sync_plan::count_local_changes,
     tasks::{extract_tasks, TaskRecurrence},
 };
@@ -387,6 +388,7 @@ impl VaultIndex {
         let mut notes_to_upsert = Vec::new();
         let mut cols_to_upsert = Vec::new();
         let mut canvases_to_upsert = Vec::new();
+        let mut storyboards_to_upsert = Vec::new();
         let mut assets_to_upsert = Vec::new();
 
         let needs_schema_refresh =
@@ -422,6 +424,15 @@ impl VaultIndex {
                         canvases_to_upsert.push(f);
                     }
                 }
+                VaultFileKind::Storyboard => {
+                    col_disk_set.insert(f.rel_path.clone());
+                    let unchanged = existing_cols.get(&f.rel_path).is_some_and(|(m, s, sha)| {
+                        *m == f.modified && *s == f.size && !sha.is_empty()
+                    });
+                    if !unchanged {
+                        storyboards_to_upsert.push(f);
+                    }
+                }
                 VaultFileKind::Asset => {
                     asset_disk_set.insert(f.rel_path.clone());
                     let unchanged = existing_assets.get(&f.rel_path).is_some_and(|(m, s, sha)| {
@@ -454,6 +465,7 @@ impl VaultIndex {
             && notes_to_delete.is_empty()
             && cols_to_upsert.is_empty()
             && canvases_to_upsert.is_empty()
+            && storyboards_to_upsert.is_empty()
             && cols_to_delete.is_empty()
             && assets_to_upsert.is_empty()
             && assets_to_delete.is_empty()
@@ -542,6 +554,25 @@ impl VaultIndex {
                 let stem = vault_file_stem(&info.rel_path);
                 if let Ok(doc) = CanvasDoc::parse(&raw, stem) {
                     Self::upsert_canvas_rows_tx(
+                        &tx,
+                        &info.rel_path,
+                        &doc,
+                        info.modified,
+                        info.size,
+                        &sha,
+                    )?;
+                    report.changed_paths.push(info.rel_path);
+                }
+            }
+        }
+        for info in storyboards_to_upsert {
+            if let Ok(raw_bytes) = fs::read(&info.full_path) {
+                let norm = normalize_lf_bytes(&raw_bytes);
+                let sha = git_blob_sha1(&norm);
+                let raw = String::from_utf8_lossy(&norm);
+                let stem = vault_file_stem(&info.rel_path);
+                if let Ok(doc) = StoryboardDoc::parse(&raw, stem) {
+                    Self::upsert_storyboard_rows_tx(
                         &tx,
                         &info.rel_path,
                         &doc,
@@ -682,6 +713,21 @@ impl VaultIndex {
         let blob_sha = git_blob_sha1(&serialized);
         let tx = self.conn.transaction().map_err(|e| e.to_string())?;
         Self::upsert_canvas_rows_tx(&tx, rel_path, doc, modified, size, &blob_sha)?;
+        tx.commit().map_err(|e| e.to_string())
+    }
+
+    pub fn upsert_storyboard(
+        &mut self,
+        rel_path: &str,
+        doc: &StoryboardDoc,
+        modified: i64,
+        size: u64,
+    ) -> Result<(), String> {
+        let json = doc.serialize_pretty()?;
+        let serialized = normalize_lf_bytes(json.as_bytes());
+        let blob_sha = git_blob_sha1(&serialized);
+        let tx = self.conn.transaction().map_err(|e| e.to_string())?;
+        Self::upsert_storyboard_rows_tx(&tx, rel_path, doc, modified, size, &blob_sha)?;
         tx.commit().map_err(|e| e.to_string())
     }
 
@@ -961,6 +1007,61 @@ impl VaultIndex {
                 .execute(params![rel_path, target, context])
                 .map_err(|e| e.to_string())?;
         }
+        Ok(())
+    }
+
+    fn upsert_storyboard_rows_tx(
+        tx: &rusqlite::Transaction<'_>,
+        rel_path: &str,
+        doc: &StoryboardDoc,
+        modified: i64,
+        size: u64,
+        blob_sha: &str,
+    ) -> Result<(), String> {
+        let excerpt: String = doc
+            .scenes
+            .iter()
+            .filter_map(|sc| {
+                let s = sc.title.trim();
+                if s.is_empty() {
+                    None
+                } else {
+                    Some(s.to_string())
+                }
+            })
+            .take(3)
+            .collect::<Vec<_>>()
+            .join(", ");
+        let search_body = doc.search_text();
+        let shot_count: usize = doc.scenes.iter().map(|s| s.shots.len()).sum();
+
+        tx.prepare_cached(
+            "INSERT INTO collections (path, kind, title, item_count, column_count, excerpt, modified, size, pinned, blob_sha)
+             VALUES (?1, 'storyboard', ?2, ?3, ?4, ?5, ?6, ?7, 0, ?8)
+             ON CONFLICT(path) DO UPDATE SET
+               kind = 'storyboard',
+               title = excluded.title,
+               item_count = excluded.item_count,
+               column_count = excluded.column_count,
+               excerpt = excluded.excerpt,
+               modified = excluded.modified,
+               size = excluded.size,
+               blob_sha = excluded.blob_sha",
+        )
+        .map_err(|e| e.to_string())?
+        .execute(params![
+            rel_path,
+            doc.title,
+            doc.scenes.len() as i64,
+            shot_count as i64,
+            excerpt,
+            modified,
+            size as i64,
+            blob_sha,
+        ])
+        .map_err(|e| e.to_string())?;
+
+        Self::replace_fts_tx(tx, rel_path, &doc.title, "", &search_body)?;
         Ok(())
     }
 
@@ -1603,6 +1704,7 @@ fn kind_to_db_str(kind: VaultFileKind) -> &'static str {
         VaultFileKind::Board => "board",
         VaultFileKind::Table => "table",
         VaultFileKind::Canvas => "canvas",
+        VaultFileKind::Storyboard => "storyboard",
         VaultFileKind::Asset => "asset",
         VaultFileKind::EncryptedMarkdown => "encrypted_markdown",
         VaultFileKind::Markdown => "markdown",
@@ -1614,6 +1716,7 @@ fn db_str_to_kind(raw: &str) -> VaultFileKind {
         "board" => VaultFileKind::Board,
         "table" => VaultFileKind::Table,
         "canvas" => VaultFileKind::Canvas,
+        "storyboard" => VaultFileKind::Storyboard,
         "encrypted_markdown" => VaultFileKind::EncryptedMarkdown,
         _ => VaultFileKind::Markdown,
     }

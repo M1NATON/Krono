@@ -8,7 +8,10 @@ use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::motion::{anim_bool_eased, with_alpha};
 use crate::ui::theme::{font_body, font_medium, font_mono, font_semibold, ThemePalette};
 use crate::ui::viewport_2d::{draw_dot_grid, render_zoom_hud, Viewport2D};
-use crate::ui::{CanvasAction, CollectionAction, LayoutClass, NoteAction, ShellAction, UiAction};
+use crate::ui::{
+    CanvasAction, CollectionAction, LayoutClass, NoteAction, ShellAction, StoryboardAction,
+    UiAction,
+};
 use eframe::egui::{
     self, pos2, vec2, Align2, Color32, CornerRadius, CursorIcon, Margin, Pos2, Rect, Sense, Stroke,
     Ui, Vec2,
@@ -589,6 +592,7 @@ impl GraphState {
 fn node_color(p: &ThemePalette, node: &GraphNode, mode: GraphColorMode) -> Color32 {
     match node.kind {
         VaultFileKind::Canvas => p.token_colors(ColorToken::Violet).1,
+        VaultFileKind::Storyboard => p.token_colors(ColorToken::Amber).1,
         VaultFileKind::Board => p.token_colors(ColorToken::Blue).1,
         VaultFileKind::Table => p.token_colors(ColorToken::Teal).1,
         VaultFileKind::Asset => p.text_muted,
@@ -621,6 +625,7 @@ fn open_action_for_node(path: &str, kind: VaultFileKind) -> UiAction {
             CollectionAction::OpenCollection(path.to_string()).into()
         }
         VaultFileKind::Canvas => CanvasAction::OpenCanvas(path.to_string()).into(),
+        VaultFileKind::Storyboard => StoryboardAction::OpenStoryboard(path.to_string()).into(),
         VaultFileKind::Asset => ShellAction::OpenImageLightbox(path.to_string()).into(),
     }
 }
@@ -863,7 +868,7 @@ pub fn render_graph_view(
             VaultFileKind::Board => vis_boards += 1,
             VaultFileKind::Table => vis_tables += 1,
             VaultFileKind::Canvas => vis_canvases += 1,
-            VaultFileKind::Asset => {}
+            VaultFileKind::Storyboard | VaultFileKind::Asset => {}
         }
     }
     let layout_visible_nodes = layout_mask.iter().filter(|&&v| v).count();

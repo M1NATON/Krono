@@ -1931,7 +1931,8 @@ pub fn record_matches_smart_filter(
     }
 
     if let Some(tf) = tag_filter.filter(|s| !s.trim().is_empty()) {
-        if !rec.tags.iter().any(|t| t.eq_ignore_ascii_case(tf.trim())) {
+        let tf_lower = tf.trim().to_lowercase();
+        if !rec.tags.iter().any(|t| t.to_lowercase() == tf_lower) {
             return false;
         }
     }
@@ -2704,5 +2705,48 @@ mod tests {
         let doc = CollectionDoc::parse("   ", "My Board", CollectionViewKind::Board).unwrap();
         assert_eq!(doc.title, "My Board");
         assert_eq!(doc.default_view, CollectionViewKind::Board);
+    }
+
+    #[test]
+    fn record_matches_smart_filter_handles_cyrillic_tags_case_insensitively() {
+        let rec = RecordItem {
+            id: "r1".into(),
+            title: "Задача".into(),
+            tags: vec!["Работа".into()],
+            ..Default::default()
+        };
+        let cols: Vec<ColumnDef> = Vec::new();
+        let today = SimpleDate {
+            year: 2026,
+            month: 12,
+            day: 6,
+        };
+        assert!(record_matches_smart_filter(
+            &rec,
+            &cols,
+            "",
+            DateFilterPreset::All,
+            Some("работа"),
+            None,
+            today,
+        ));
+        assert!(record_matches_smart_filter(
+            &rec,
+            &cols,
+            "",
+            DateFilterPreset::All,
+            Some("РАБОТА"),
+            None,
+            today,
+        ));
+        assert!(!record_matches_smart_filter(
+            &rec,
+            &cols,
+            "",
+            DateFilterPreset::All,
+            Some("учёба"),
+            None,
+            today,
+        ));
     }
 }

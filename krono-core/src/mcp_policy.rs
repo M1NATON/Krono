@@ -292,6 +292,7 @@ pub fn append_to_markdown(existing: &str, addition: &str, heading: Option<&str>)
     };
 
     let mut active_fence: Option<char> = None;
+    let req_title_lower = req_title.to_lowercase();
     let matched = lines.iter().enumerate().find_map(|(idx, line)| {
         let trimmed = line.trim_start();
         if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
@@ -307,9 +308,7 @@ pub fn append_to_markdown(existing: &str, addition: &str, heading: Option<&str>)
             return None;
         }
         let (lvl, title) = parse_atx_heading(line)?;
-        if title.eq_ignore_ascii_case(&req_title)
-            || title.to_lowercase() == req_title.to_lowercase()
-        {
+        if title.to_lowercase() == req_title_lower {
             Some((idx, lvl))
         } else {
             None
@@ -505,6 +504,20 @@ mod tests {
 
         let created = append_to_markdown("# Note\n", "Новая запись", Some("Лог"));
         assert_eq!(created, "# Note\n\n## Лог\nНовая запись\n");
+    }
+
+    #[test]
+    fn append_matches_cyrillic_heading_case_insensitively() {
+        let doc1 = "# Главная\n\n## Заметки\nПервая\n\n## Итоги\nКонец\n";
+        let out1 = append_to_markdown(doc1, "Вторая", Some("ЗАМЕТКИ"));
+        assert_eq!(
+            out1,
+            "# Главная\n\n## Заметки\nПервая\nВторая\n\n## Итоги\nКонец\n"
+        );
+
+        let doc2 = "# Главная\n\n## работа\nЗадача 1\n";
+        let out2 = append_to_markdown(doc2, "Задача 2", Some("## Работа"));
+        assert_eq!(out2, "# Главная\n\n## работа\nЗадача 1\nЗадача 2\n");
     }
 
     #[test]

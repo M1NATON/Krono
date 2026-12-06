@@ -179,6 +179,17 @@ pub(super) fn render_general_tab(
                     actions.push(ShellAction::ConfigChanged.into());
                 }
             });
+            ui.add_space(8.0);
+            setting_row(ui, p, s.settings_sb_show_storyboard, "", 56.0, |ui| {
+                if toggle_switch(
+                    ui,
+                    p,
+                    "sw_sb_mod_storyboard",
+                    &mut cfg.show_module_storyboard,
+                ) {
+                    actions.push(ShellAction::ConfigChanged.into());
+                }
+            });
             if cfg.show_module_english {
                 ui.add_space(8.0);
                 ui.label(

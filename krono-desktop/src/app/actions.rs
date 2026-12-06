@@ -64,6 +64,7 @@ impl KronoApp {
                 UiAction::Task(a) => self.handle_task_action(ctx, a),
                 UiAction::Collection(a) => self.handle_collection_action(ctx, a),
                 UiAction::Canvas(a) => self.handle_canvas_action(ctx, a),
+                UiAction::Storyboard(a) => self.handle_storyboard_action(a),
                 UiAction::Vault(a) => self.handle_vault_action(ctx, a),
                 UiAction::Sync(a) => self.handle_sync_action(ctx, a),
                 UiAction::Crypto(a) => self.handle_crypto_action(ctx, a),
@@ -301,6 +302,11 @@ impl KronoApp {
                         .localize_media_library_in_place(self.config.language == Lang::Ru)
                 {
                     self.save_current_collection();
+                }
+                if !self.config.show_module_storyboard && self.view_mode == ViewMode::Storyboard {
+                    self.flush_unsaved_documents();
+                    self.view_mode = ViewMode::Editor;
+                    self.previous_view_mode = ViewMode::Editor;
                 }
             }
             ShellAction::OpenGraphForNode(path) => {

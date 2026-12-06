@@ -14,6 +14,7 @@ use krono_core::{
         slugify_title, unique_note_path, unique_vault_path, validate_rel_path, validate_vault_path,
         vault_file_stem, VaultFileKind,
     },
+    storyboard::StoryboardDoc,
     templates::{english_lesson_template, render_template, sanitize_template_id, TemplateVars},
 };
 use std::{
@@ -1070,6 +1071,53 @@ pub fn duplicate_canvas(
     doc.title = copy_title;
     let (modified, size) = save_canvas(vault_dir, &new_rel, &doc)?;
     Ok((new_rel, doc, modified, size))
+}
+
+pub fn read_storyboard(
+    vault_dir: &Path,
+    rel_path: &str,
+) -> Result<(StoryboardDoc, i64, u64), String> {
+    let (clean, kind) = validate_vault_path(rel_path)?;
+    if kind != VaultFileKind::Storyboard {
+        return Err(format!("not a storyboard file: {rel_path}"));
+    }
+    let full = full_vault_path(vault_dir, &clean)?;
+    let raw = fs::read_to_string(&full).map_err(|e| format!("read '{clean}': {e}"))?;
+    let stem = vault_file_stem(&clean);
+    let doc = StoryboardDoc::parse(&raw, stem)?;
+    let (modified, size) = file_mtime_and_size(&full);
+    Ok((doc, modified, size))
+}
+
+pub fn save_storyboard(
+    vault_dir: &Path,
+    rel_path: &str,
+    doc: &StoryboardDoc,
+) -> Result<(i64, u64), String> {
+    let (_, kind) = validate_vault_path(rel_path)?;
+    if kind != VaultFileKind::Storyboard {
+        return Err(format!("not a storyboard file: {rel_path}"));
+    }
+    let serialized = doc.serialize_pretty()?;
+    write_note_bytes_atomic(vault_dir, rel_path, serialized.as_bytes())
+}
+
+pub fn create_storyboard(
+    vault_dir: &Path,
+    raw_title_or_path: &str,
+    is_ru: bool,
+    existing_paths: &HashSet<String>,
+) -> Result<(String, StoryboardDoc, i64, u64), String> {
+    let (folder, title) = split_folder_and_title(raw_title_or_path);
+    let rel_path = unique_vault_path(
+        folder.as_deref(),
+        &title,
+        VaultFileKind::Storyboard.extension(),
+        existing_paths,
+    );
+    let doc = StoryboardDoc::new(&title, is_ru);
+    let (modified, size) = save_storyboard(vault_dir, &rel_path, &doc)?;
+    Ok((rel_path, doc, modified, size))
 }
 
 pub type RewrittenCanvas = (String, CanvasDoc, i64, u64);

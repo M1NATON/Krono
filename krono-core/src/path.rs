@@ -7,6 +7,7 @@ pub enum VaultFileKind {
     Board,
     Table,
     Canvas,
+    Storyboard,
     Asset,
 }
 
@@ -20,7 +21,9 @@ pub fn is_image_ext(path: &str) -> bool {
 impl VaultFileKind {
     pub fn from_path(path: &str) -> Option<Self> {
         let lower = path.trim().to_lowercase();
-        if lower.ends_with(".board.json") {
+        if lower.ends_with(".storyboard.json") {
+            Some(Self::Storyboard)
+        } else if lower.ends_with(".board.json") {
             Some(Self::Board)
         } else if lower.ends_with(".table.json") {
             Some(Self::Table)
@@ -48,6 +51,7 @@ impl VaultFileKind {
             Self::Board => ".board.json",
             Self::Table => ".table.json",
             Self::Canvas => ".canvas",
+            Self::Storyboard => ".storyboard.json",
             Self::Asset => ".png",
         }
     }
@@ -58,6 +62,7 @@ pub fn vault_file_stem(path: &str) -> &str {
     let norm = path.trim().rsplit('/').next().unwrap_or(path);
     let lower = norm.to_lowercase();
     for ext in [
+        ".storyboard.json",
         ".board.json",
         ".table.json",
         ".canvas",
@@ -188,6 +193,7 @@ pub fn slugify_title(title: &str) -> String {
     let trimmed_input = title.trim();
     let lower = trimmed_input.to_lowercase();
     let stripped = [
+        ".storyboard.json",
         ".board.json",
         ".table.json",
         ".canvas",
@@ -342,6 +348,7 @@ pub fn conflict_path(rel_path: &str, timestamp: &str) -> String {
     let norm = rel_path.replace('\\', "/");
     let lower = norm.to_lowercase();
     for ext in [
+        ".storyboard.json",
         ".board.json",
         ".table.json",
         ".canvas",
@@ -412,6 +419,27 @@ mod tests {
             conflict_path("scripts/hook.canvas", "20261119-1800"),
             "scripts/hook.conflict-20261119-1800.canvas"
         );
+        assert_eq!(
+            conflict_path("scripts/ep1.storyboard.json", "20261206-1200"),
+            "scripts/ep1.conflict-20261206-1200.storyboard.json"
+        );
+    }
+
+    #[test]
+    fn storyboard_double_extension_is_handled_consistently() {
+        assert_eq!(
+            VaultFileKind::from_path("scripts/ep1.storyboard.json"),
+            Some(VaultFileKind::Storyboard)
+        );
+        assert_eq!(vault_file_stem("scripts/ep1.storyboard.json"), "ep1");
+        assert_eq!(
+            validate_vault_path("scripts\\ep1.storyboard.json").unwrap(),
+            (
+                "scripts/ep1.storyboard.json".into(),
+                VaultFileKind::Storyboard
+            )
+        );
+        assert!(is_syncable("scripts/ep1.storyboard.json"));
     }
 
     #[test]

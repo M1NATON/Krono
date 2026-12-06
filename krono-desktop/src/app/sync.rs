@@ -2,6 +2,7 @@ use super::KronoApp;
 use crate::i18n::{strings, Lang};
 use crate::storage::vault::{
     full_vault_path, import_image_file_to_assets, read_canvas, read_collection, read_note,
+    read_storyboard,
 };
 use crate::sync::{
     secrets::load_github_token,
@@ -183,6 +184,24 @@ impl KronoApp {
                             }
                         }
                     }
+                    if let Some(sb_path) = self.active_storyboard.path.clone() {
+                        if report.touches(&sb_path) {
+                            if self.active_storyboard.dirty {
+                                self.active_storyboard.external_conflict = true;
+                            } else if let Ok((doc, modified, _)) =
+                                read_storyboard(&self.config.vault_dir, &sb_path)
+                            {
+                                self.active_storyboard.doc = doc;
+                                self.active_storyboard.modified = modified;
+                                self.active_storyboard.external_conflict = false;
+                            } else {
+                                self.active_storyboard.path = None;
+                                if self.view_mode == ViewMode::Storyboard {
+                                    self.view_mode = ViewMode::Editor;
+                                }
+                            }
+                        }
+                    }
                     if self
                         .split
                         .right
@@ -268,6 +287,22 @@ impl KronoApp {
                         } else {
                             self.active_canvas.path = None;
                             if self.view_mode == ViewMode::Canvas {
+                                self.view_mode = ViewMode::Editor;
+                            }
+                        }
+                    }
+                    if let Some(sb_path) = self.active_storyboard.path.clone() {
+                        if self.active_storyboard.dirty {
+                            self.active_storyboard.external_conflict = true;
+                        } else if let Ok((doc, modified, _)) =
+                            read_storyboard(&self.config.vault_dir, &sb_path)
+                        {
+                            self.active_storyboard.doc = doc;
+                            self.active_storyboard.modified = modified;
+                            self.active_storyboard.external_conflict = false;
+                        } else {
+                            self.active_storyboard.path = None;
+                            if self.view_mode == ViewMode::Storyboard {
                                 self.view_mode = ViewMode::Editor;
                             }
                         }

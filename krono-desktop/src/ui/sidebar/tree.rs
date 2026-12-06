@@ -56,6 +56,7 @@ impl<'a> TreeEntry<'a> {
             Self::Collection(c) => match c.kind {
                 VaultFileKind::Table => Icon::Table,
                 VaultFileKind::Canvas => Icon::Canvas,
+                VaultFileKind::Storyboard => Icon::Clapperboard,
                 _ => Icon::Board,
             },
         }
@@ -88,6 +89,9 @@ impl<'a> TreeEntry<'a> {
             Self::Collection(c) => match c.kind {
                 VaultFileKind::Canvas => {
                     actions.push(CanvasAction::OpenCanvas(c.path.clone()).into())
+                }
+                VaultFileKind::Storyboard => {
+                    actions.push(crate::ui::StoryboardAction::OpenStoryboard(c.path.clone()).into())
                 }
                 _ => actions.push(CollectionAction::OpenCollection(c.path.clone()).into()),
             },

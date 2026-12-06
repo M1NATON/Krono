@@ -82,6 +82,7 @@ pub enum Icon {
     Hand,
     Lock,
     Unlock,
+    Clapperboard,
 }
 
 fn lucide_char(icon: Icon) -> Option<char> {
@@ -144,6 +145,7 @@ fn lucide_char(icon: Icon) -> Option<char> {
         Icon::Sparkles => Some('\u{e412}'),        // sparkles
         Icon::Graph => Some('\u{e542}'),           // waypoints
         Icon::Canvas => Some('\u{e425}'),          // workflow
+        Icon::Clapperboard => Some('\u{e29b}'),    // clapperboard
         Icon::StickyNote => Some('\u{e303}'),      // sticky-note
         Icon::FilePlus => Some('\u{e0c9}'),        // file-plus
         Icon::Group => Some('\u{e464}'),           // group

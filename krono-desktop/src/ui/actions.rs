@@ -140,6 +140,17 @@ pub enum CanvasAction {
 }
 
 #[derive(Clone, Debug)]
+pub enum StoryboardAction {
+    OpenStoryboard(String),
+    CreateStoryboard,
+    BackToLibrary,
+    DuplicateStoryboard(String),
+    DeleteStoryboard(String),
+    MarkStoryboardDirty,
+    ExportStoryboardToMarkdown,
+}
+
+#[derive(Clone, Debug)]
 pub enum VaultAction {
     OpenCreateModalInFolder(String),
     CreateInFolder {
@@ -259,6 +270,7 @@ pub enum UiAction {
     Task(TaskAction),
     Collection(CollectionAction),
     Canvas(CanvasAction),
+    Storyboard(StoryboardAction),
     Vault(VaultAction),
     Sync(SyncAction),
     Crypto(CryptoAction),
@@ -286,6 +298,12 @@ impl From<CollectionAction> for UiAction {
 impl From<CanvasAction> for UiAction {
     fn from(action: CanvasAction) -> Self {
         Self::Canvas(action)
+    }
+}
+
+impl From<StoryboardAction> for UiAction {
+    fn from(action: StoryboardAction) -> Self {
+        Self::Storyboard(action)
     }
 }
 

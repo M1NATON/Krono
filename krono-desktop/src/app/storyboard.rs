@@ -1,0 +1,213 @@
+use super::KronoApp;
+use crate::i18n::{strings, Lang};
+use crate::storage::vault::{
+    create_note_with_tags, create_storyboard, delete_note, read_storyboard, save_storyboard,
+};
+use crate::ui::{components::ToastKind, NavTarget, StoryboardAction, ViewMode};
+use krono_core::path::{unique_vault_path, vault_file_stem, VaultFileKind};
+use krono_core::storyboard::export_to_markdown;
+use std::time::Instant;
+
+impl KronoApp {
+    pub(crate) fn open_storyboard(&mut self, rel_path: &str) {
+        self.flush_unsaved_documents();
+        match read_storyboard(&self.config.vault_dir, rel_path) {
+            Ok((doc, modified, _)) => {
+                self.active_storyboard.path = Some(rel_path.to_string());
+                self.active_storyboard.doc = doc;
+                self.active_storyboard.modified = modified;
+                self.active_storyboard.dirty = false;
+                self.active_storyboard.last_edit_at = None;
+                self.active_storyboard.external_conflict = false;
+                self.active_storyboard.reset_transient();
+                self.expand_parents(rel_path);
+                if self.view_mode != ViewMode::Storyboard {
+                    self.view_anim_at = Some(Instant::now());
+                }
+                self.view_mode = ViewMode::Storyboard;
+                self.previous_view_mode = ViewMode::Storyboard;
+                self.responsive.last_notes_tab_mode = ViewMode::Storyboard;
+                self.responsive.last_notes_showing_list = false;
+                self.record_nav(NavTarget::Storyboard(rel_path.to_string()));
+            }
+            Err(e) => self.push_toast(e, ToastKind::Error),
+        }
+    }
+
+    pub(super) fn save_current_storyboard(&mut self) {
+        let Some(rel_path) = self.active_storyboard.path.clone() else {
+            return;
+        };
+        if self.active_storyboard.doc.title.trim().is_empty() {
+            let stem = vault_file_stem(&rel_path).to_string();
+            self.active_storyboard.doc.title = if stem.is_empty() {
+                "Untitled".to_string()
+            } else {
+                stem
+            };
+        }
+        let _write_guard = self.watcher.scoped_write();
+        match save_storyboard(
+            &self.config.vault_dir,
+            &rel_path,
+            &self.active_storyboard.doc,
+        ) {
+            Ok((modified, size)) => {
+                self.active_storyboard.modified = modified;
+                self.active_storyboard.dirty = false;
+                self.active_storyboard.external_conflict = false;
+                self.active_storyboard.last_edit_at = None;
+                self.active_storyboard.library_cache.remove(&rel_path);
+                let _ = self.index.upsert_storyboard(
+                    &rel_path,
+                    &self.active_storyboard.doc,
+                    modified,
+                    size,
+                );
+                self.reload_dirty_caches(super::DirtyCaches::CANVAS_SAVE);
+                self.last_local_save_at = Some(Instant::now());
+            }
+            Err(e) => self.push_toast(e, ToastKind::Error),
+        }
+    }
+
+    pub(super) fn create_new_storyboard(&mut self) {
+        self.flush_unsaved_documents();
+        let is_ru = self.config.language == Lang::Ru;
+        let folder = if is_ru { "Сценарии" } else { "Scripts" };
+        let base_title = if is_ru {
+            "Новый сценарий"
+        } else {
+            "New Script"
+        };
+        let raw_path = format!("{folder}/{base_title}");
+        let existing = self.existing_paths_set();
+        let _write_guard = self.watcher.scoped_write();
+        match create_storyboard(&self.config.vault_dir, &raw_path, is_ru, &existing) {
+            Ok((rel_path, doc, modified, size)) => {
+                let _ = self
+                    .index
+                    .upsert_storyboard(&rel_path, &doc, modified, size);
+                self.reload_index_caches();
+                self.open_storyboard(&rel_path);
+            }
+            Err(e) => self.push_toast(e, ToastKind::Error),
+        }
+    }
+
+    pub(super) fn duplicate_storyboard(&mut self, rel_path: &str) {
+        self.flush_unsaved_documents();
+        match read_storyboard(&self.config.vault_dir, rel_path) {
+            Ok((mut doc, _, _)) => {
+                let folder = rel_path.rsplit_once('/').map(|(d, _)| d);
+                let suffix = if self.config.language == Lang::Ru {
+                    " (Копия)"
+                } else {
+                    " (Copy)"
+                };
+                let copy_title = format!("{}{}", doc.title.trim(), suffix);
+                doc.title = copy_title.clone();
+                let existing = self.existing_paths_set();
+                let new_path = unique_vault_path(
+                    folder,
+                    &copy_title,
+                    VaultFileKind::Storyboard.extension(),
+                    &existing,
+                );
+                let _write_guard = self.watcher.scoped_write();
+                match save_storyboard(&self.config.vault_dir, &new_path, &doc) {
+                    Ok((modified, size)) => {
+                        let _ = self
+                            .index
+                            .upsert_storyboard(&new_path, &doc, modified, size);
+                        self.reload_index_caches();
+                    }
+                    Err(e) => self.push_toast(e, ToastKind::Error),
+                }
+            }
+            Err(e) => self.push_toast(e, ToastKind::Error),
+        }
+    }
+
+    pub(super) fn delete_storyboard(&mut self, rel_path: &str) {
+        self.flush_unsaved_documents();
+        let _write_guard = self.watcher.scoped_write();
+        match delete_note(&self.config.vault_dir, rel_path) {
+            Ok(_) => {
+                let _ = self.index.remove_collection(rel_path);
+                self.active_storyboard.library_cache.remove(rel_path);
+                if self.active_storyboard.path.as_deref() == Some(rel_path) {
+                    self.active_storyboard.path = None;
+                    self.active_storyboard.dirty = false;
+                    self.active_storyboard.reset_transient();
+                }
+                self.reload_index_caches();
+                let msg = strings(self.config.language)
+                    .toast_moved_to_trash
+                    .to_string();
+                self.push_toast(msg, ToastKind::Info);
+            }
+            Err(e) => self.push_toast(e, ToastKind::Error),
+        }
+    }
+
+    pub(super) fn export_active_storyboard_to_markdown(&mut self) {
+        if self.active_storyboard.dirty {
+            self.save_current_storyboard();
+        }
+        let Some(sb_path) = self.active_storyboard.path.clone() else {
+            return;
+        };
+        let md_body = export_to_markdown(&self.active_storyboard.doc);
+        let base_title = if self.active_storyboard.doc.title.trim().is_empty() {
+            vault_file_stem(&sb_path).to_string()
+        } else {
+            self.active_storyboard.doc.title.trim().to_string()
+        };
+        let folder = sb_path.rsplit_once('/').map(|(d, _)| d.to_string());
+        let raw_path = match folder {
+            Some(dir) if !dir.is_empty() => format!("{dir}/{base_title}"),
+            _ => base_title.clone(),
+        };
+        let existing = self.existing_paths_set();
+        let _write_guard = self.watcher.scoped_write();
+        match create_note_with_tags(
+            &self.config.vault_dir,
+            &raw_path,
+            None,
+            Vec::new(),
+            &md_body,
+            &existing,
+        ) {
+            Ok((rel_path, doc, modified, size)) => {
+                let _ = self.index.upsert_note(&rel_path, &doc, modified, size);
+                self.reload_index_caches();
+                self.open_note(&rel_path);
+                let msg = strings(self.config.language).sb_exported_toast.to_string();
+                self.push_toast(msg, ToastKind::Success);
+            }
+            Err(e) => self.push_toast(e, ToastKind::Error),
+        }
+    }
+
+    pub(super) fn handle_storyboard_action(&mut self, action: StoryboardAction) {
+        match action {
+            StoryboardAction::OpenStoryboard(path) => self.open_storyboard(&path),
+            StoryboardAction::CreateStoryboard => self.create_new_storyboard(),
+            StoryboardAction::BackToLibrary => {
+                self.flush_unsaved_documents();
+                self.active_storyboard.path = None;
+                self.active_storyboard.reset_transient();
+            }
+            StoryboardAction::DuplicateStoryboard(path) => self.duplicate_storyboard(&path),
+            StoryboardAction::DeleteStoryboard(path) => self.delete_storyboard(&path),
+            StoryboardAction::MarkStoryboardDirty => {
+                self.active_storyboard.dirty = true;
+                self.active_storyboard.last_edit_at = Some(Instant::now());
+            }
+            StoryboardAction::ExportStoryboardToMarkdown => {
+                self.export_active_storyboard_to_markdown();
+            }
+        }
+    }
+}

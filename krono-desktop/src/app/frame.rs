@@ -40,6 +40,7 @@ impl KronoApp {
             ViewMode::Editor => self.current_doc.frontmatter.title.clone(),
             ViewMode::Collection => self.active_collection.doc.title.clone(),
             ViewMode::Canvas => self.active_canvas.doc.title.clone(),
+            ViewMode::Storyboard => self.active_storyboard.doc.title.clone(),
             _ => self
                 .config
                 .vault_dir
@@ -192,6 +193,7 @@ impl KronoApp {
                     show_block: self.config.show_sidebar_modules,
                     show_media_library: self.config.show_module_media_library,
                     show_english: self.config.show_module_english,
+                    show_storyboard: self.config.show_module_storyboard,
                     study_language: self.config.study_language.clone(),
                     nav_tasks: self.config.nav_show_tasks,
                     nav_graph: self.config.nav_show_graph,
@@ -304,6 +306,7 @@ impl KronoApp {
                     bottom: 4,
                 },
                 ViewMode::Table | ViewMode::Tasks => Margin::symmetric(12, 10),
+                ViewMode::Storyboard => Margin::symmetric(12, 10),
                 ViewMode::Settings => Margin::symmetric(10, 10),
             },
             LayoutClass::Compact => match self.view_mode {
@@ -316,6 +319,7 @@ impl KronoApp {
                     bottom: 6,
                 },
                 ViewMode::Table | ViewMode::Tasks => Margin::same(16),
+                ViewMode::Storyboard => Margin::symmetric(16, 12),
                 ViewMode::Settings => Margin::symmetric(16, 14),
             },
             LayoutClass::Desktop => match self.view_mode {
@@ -328,6 +332,7 @@ impl KronoApp {
                     bottom: 6,
                 },
                 ViewMode::Table | ViewMode::Tasks => Margin::same(22),
+                ViewMode::Storyboard => Margin::symmetric(20, 14),
                 ViewMode::Settings => Margin::symmetric(24, 20),
             },
         };
@@ -813,6 +818,21 @@ impl KronoApp {
                             ));
                         }
                     }
+                    ViewMode::Storyboard => {
+                        let storyboards: Vec<&crate::storage::index::CollectionMeta> = self
+                            .collections
+                            .iter()
+                            .filter(|c| c.kind == krono_core::path::VaultFileKind::Storyboard)
+                            .collect();
+                        actions.extend(crate::ui::storyboard::render_storyboard_view(
+                            ui,
+                            &palette,
+                            lang,
+                            &self.config.vault_dir,
+                            &mut self.active_storyboard,
+                            &storyboards,
+                        ));
+                    }
                     ViewMode::Settings => {
                         let prev_tab = self.settings_ui.tab;
                         actions.extend(render_settings_view(
@@ -1227,6 +1247,7 @@ impl KronoApp {
                     show_block: self.config.show_sidebar_modules,
                     show_media_library: self.config.show_module_media_library,
                     show_english: self.config.show_module_english,
+                    show_storyboard: self.config.show_module_storyboard,
                     study_language: self.config.study_language.clone(),
                     nav_tasks: self.config.nav_show_tasks,
                     nav_graph: self.config.nav_show_graph,

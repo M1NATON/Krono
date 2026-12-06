@@ -493,31 +493,67 @@ impl KronoApp {
     }
 
     pub(super) fn sync_and_save_vault_ui_state(&mut self) {
-        let mut next = self.vault_ui_state.clone();
-        next.sidebar = crate::config::SidebarFilterState {
-            pages_filter: self.pages_filter,
-            pages_sort: self.pages_sort,
-            tree_tab: self.sidebar_tree_tab,
-            active_tags: self.active_tag_filters.clone(),
-            tag_mode: self.tag_filter_mode,
-        };
-        next.table = crate::config::TableFilterState {
-            filter_query: self.table_ui.filter_query.clone(),
-            status_filter: self
-                .table_ui
-                .status_filter
-                .map(|st| st.as_yaml_str().to_string()),
-            sort: self.table_ui.sort,
-        };
-        next.board_sort = self.board_ui.sort;
-        if let Some(ref path) = self.active_collection.path {
-            next.collections
-                .insert(path.clone(), self.active_collection.to_filter_state());
+        let mut changed = false;
+
+        let sb = &mut self.vault_ui_state.sidebar;
+        if sb.pages_filter != self.pages_filter {
+            sb.pages_filter = self.pages_filter;
+            changed = true;
         }
-        if next != self.vault_ui_state {
-            self.vault_ui_state = next;
+        if sb.pages_sort != self.pages_sort {
+            sb.pages_sort = self.pages_sort;
+            changed = true;
+        }
+        if sb.tree_tab != self.sidebar_tree_tab {
+            sb.tree_tab = self.sidebar_tree_tab;
+            changed = true;
+        }
+        if sb.active_tags != self.active_tag_filters {
+            sb.active_tags = self.active_tag_filters.clone();
+            changed = true;
+        }
+        if sb.tag_mode != self.tag_filter_mode {
+            sb.tag_mode = self.tag_filter_mode;
+            changed = true;
+        }
+
+        let tbl = &mut self.vault_ui_state.table;
+        if tbl.filter_query != self.table_ui.filter_query {
+            tbl.filter_query = self.table_ui.filter_query.clone();
+            changed = true;
+        }
+        let next_status = self.table_ui.status_filter.map(|st| st.as_yaml_str());
+        if tbl.status_filter.as_deref() != next_status {
+            tbl.status_filter = next_status.map(str::to_string);
+            changed = true;
+        }
+        if tbl.sort != self.table_ui.sort {
+            tbl.sort = self.table_ui.sort;
+            changed = true;
+        }
+
+        if self.vault_ui_state.board_sort != self.board_sort_compat() {
+            self.vault_ui_state.board_sort = self.board_ui.sort;
+            changed = true;
+        }
+
+        if let Some(ref path) = self.active_collection.path {
+            let next_col = self.active_collection.to_filter_state();
+            if self.vault_ui_state.collections.get(path) != Some(&next_col) {
+                self.vault_ui_state
+                    .collections
+                    .insert(path.clone(), next_col);
+                changed = true;
+            }
+        }
+
+        if changed {
             let _ = self.vault_ui_state.save(&self.config.vault_dir);
         }
+    }
+
+    fn board_sort_compat(&self) -> crate::ui::BoardSort {
+        self.board_ui.sort
     }
 
     fn active_tab_index(&self) -> Option<usize> {

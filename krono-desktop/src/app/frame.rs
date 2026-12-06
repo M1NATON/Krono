@@ -116,12 +116,12 @@ impl KronoApp {
         let sync_busy = self.sync_worker.is_busy();
         let sync_configured = self
             .config
-            .is_github_configured(self.has_saved_github_token);
+            .is_github_configured(self.settings_ui.has_saved_github_token);
         let sync_status_text = if sync_busy {
             s.syncing_label.to_string()
         } else if !sync_configured {
             s.sync_not_configured.to_string()
-        } else if let Some(ts) = self.last_sync_ts {
+        } else if let Some(ts) = self.sync_ui.last_sync_ts {
             format_relative_time(lang, ts)
         } else {
             s.synced_label.to_string()
@@ -129,9 +129,9 @@ impl KronoApp {
 
         let sync_ui = SyncUiState {
             busy: sync_busy,
-            angle: self.sync_angle,
+            angle: self.sync_ui.sync_angle,
             configured: sync_configured,
-            pending_changes: self.pending_sync_changes,
+            pending_changes: self.sync_ui.pending_sync_changes,
             status_text: &sync_status_text,
         };
         let can_back = self.can_nav_back();
@@ -347,9 +347,9 @@ impl KronoApp {
             zen_mode: self.zen_mode,
             pane_salt: "",
         };
-        let last_sync_info = self.last_sync_ts.map(|ts| {
+        let last_sync_info = self.sync_ui.last_sync_ts.map(|ts| {
             let rel = format_relative_time(lang, ts);
-            match &self.last_sync_commit {
+            match &self.sync_ui.last_sync_commit {
                 Some(sha) if sha.len() >= 7 => format!("{rel} ({})", &sha[..7]),
                 _ => rel,
             }
@@ -778,7 +778,7 @@ impl KronoApp {
                                 &mut self.active_collection,
                                 &self.notes,
                                 &mut self.cover_cache,
-                                self.has_saved_tmdb_token,
+                                self.settings_ui.has_saved_tmdb_token,
                             ));
                         }
                     }
@@ -814,32 +814,32 @@ impl KronoApp {
                         }
                     }
                     ViewMode::Settings => {
-                        let prev_tab = self.settings_tab;
+                        let prev_tab = self.settings_ui.tab;
                         actions.extend(render_settings_view(
                             ui,
                             &palette,
                             &mut self.config,
-                            &mut self.settings_tab,
+                            &mut self.settings_ui.tab,
                             tab_anim_t,
-                            &mut self.vault_draft,
-                            self.has_saved_github_token,
-                            &mut self.token_replace_mode,
-                            &mut self.token_draft,
-                            self.has_saved_tmdb_token,
-                            &mut self.tmdb_token_replace_mode,
-                            &mut self.tmdb_token_draft,
-                            &self.test_feedback,
+                            &mut self.settings_ui.vault_draft,
+                            self.settings_ui.has_saved_github_token,
+                            &mut self.settings_ui.token_replace_mode,
+                            &mut self.settings_ui.token_draft,
+                            self.settings_ui.has_saved_tmdb_token,
+                            &mut self.settings_ui.tmdb_token_replace_mode,
+                            &mut self.settings_ui.tmdb_token_draft,
+                            &self.settings_ui.test_feedback,
                             last_sync_info.as_deref(),
                             sync_busy,
                             vault_counts,
-                            &mut self.snippet_draft.trigger,
-                            &mut self.snippet_draft.label,
-                            &mut self.snippet_draft.content,
+                            &mut self.settings_ui.snippet_draft.trigger,
+                            &mut self.settings_ui.snippet_draft.label,
+                            &mut self.settings_ui.snippet_draft.content,
                             &self.asset_audit,
                             &mut self.asset_audit_only_unused,
                             &vault_dir_snap,
                             &mut self.image_cache,
-                            &mut self.recording_shortcut,
+                            &mut self.settings_ui.recording_shortcut,
                             UpdateUiState {
                                 checking: self.update_worker.is_checking(),
                                 installing: self.update_worker.is_installing(),
@@ -847,9 +847,9 @@ impl KronoApp {
                                 status_msg: self.update_status_msg.as_deref(),
                             },
                         ));
-                        if self.settings_tab != prev_tab {
+                        if self.settings_ui.tab != prev_tab {
                             self.settings_tab_anim_at = Some(Instant::now());
-                            if self.settings_tab == SettingsTab::Storage {
+                            if self.settings_ui.tab == SettingsTab::Storage {
                                 actions.push(VaultAction::RefreshAssetAudit.into());
                             }
                         }
@@ -1051,7 +1051,7 @@ impl KronoApp {
                                         sc,
                                         &self.notes,
                                         &mut self.cover_cache,
-                                        self.has_saved_tmdb_token,
+                                        self.settings_ui.has_saved_tmdb_token,
                                     ));
                                 }
                             }
@@ -1268,9 +1268,9 @@ impl KronoApp {
         }
 
         // 5. Command Palette Modal
-        let palette_was_open = self.palette_open;
+        let palette_was_open = self.cmd_palette.open;
         let palette_data = crate::ui::command_palette::PaletteData {
-            hits: &self.palette_hits,
+            hits: &self.cmd_palette.hits,
             all_tags: &self.tag_counts,
             notes: &self.notes,
             current_note_title: &self.current_doc.frontmatter.title,
@@ -1282,9 +1282,9 @@ impl KronoApp {
             ctx,
             &palette,
             lang,
-            &mut self.palette_open,
-            &mut self.palette_query,
-            &mut self.palette_selected,
+            &mut self.cmd_palette.open,
+            &mut self.cmd_palette.query,
+            &mut self.cmd_palette.selected,
             &palette_data,
             &mut self.embedded_notes_cache,
         );
@@ -1292,10 +1292,10 @@ impl KronoApp {
             self.refresh_palette_hits();
         }
         actions.extend(pal_actions);
-        if palette_was_open && !self.palette_open {
+        if palette_was_open && !self.cmd_palette.open {
             self.finish_palette_close(ctx);
         }
-        let ctrl_tab_action = self.ctrl_tab.as_ref().and_then(|ctrl_tab| {
+        let ctrl_tab_action = self.nav.ctrl_tab.as_ref().and_then(|ctrl_tab| {
             crate::ui::tab_switcher::render_tab_switcher(
                 ctx,
                 &palette,
@@ -1503,7 +1503,7 @@ impl KronoApp {
         }
 
         // 6b. Interactive [[Wikilink]] Hover Peek Popover
-        let blocking_modal = self.palette_open
+        let blocking_modal = self.cmd_palette.open
             || self.create_modal.open
             || self.rename_target.is_some()
             || self.delete_target.is_some()
@@ -1526,7 +1526,7 @@ impl KronoApp {
         render_toasts(ctx, &palette, &mut self.toasts);
 
         if self.view_mode != ViewMode::Settings {
-            self.recording_shortcut = None;
+            self.settings_ui.recording_shortcut = None;
         }
         if !actions.is_empty() {
             self.handle_actions(ctx, actions);

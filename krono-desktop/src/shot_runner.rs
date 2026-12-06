@@ -739,7 +739,7 @@ impl KronoApp {
         };
         self.refresh_document_derivations();
 
-        self.recent_tabs = vec![
+        self.nav.recent_tabs = vec![
             NavTarget::Note("daily/2026/11/2026-11-20.md".into()),
             NavTarget::Collection(
                 "daily/boards/2026/11/20-noyabrya-2026-zadachi.board.json".into(),
@@ -747,11 +747,11 @@ impl KronoApp {
             NavTarget::Canvas("youtube/features.canvas".into()),
             NavTarget::Note("architecture.md".into()),
         ];
-        self.nav_history = vec![
+        self.nav.history = vec![
             NavTarget::Note("welcome.md".into()),
             NavTarget::Note("daily/2026/11/2026-11-20.md".into()),
         ];
-        self.nav_cursor = 1;
+        self.nav.cursor = 1;
 
         // Custom collection with smart filter panel + saved views + due dates
         let today = today_local();
@@ -895,7 +895,7 @@ impl KronoApp {
         self.config.glass_ui_enabled = true;
         self.config.bg_art_blur_radius = 4.0;
         self.config.github_repo = "krono-notes/demo-vault".into();
-        self.has_saved_github_token = true;
+        self.settings_ui.has_saved_github_token = true;
 
         self.notes = vec![
             NoteMeta {
@@ -1073,17 +1073,17 @@ impl KronoApp {
         self.expanded_folders.insert("projects".into());
         self.expanded_folders.insert("daily".into());
 
-        self.recent_tabs = vec![
+        self.nav.recent_tabs = vec![
             NavTarget::Note("architecture.md".into()),
             NavTarget::Collection("projects/system.canvas".into()),
             NavTarget::Collection("projects/sprint.board.json".into()),
             NavTarget::Note("projects/mcp-server.md".into()),
         ];
-        self.nav_history = vec![
+        self.nav.history = vec![
             NavTarget::Note("release-checklist.md".into()),
             NavTarget::Note("architecture.md".into()),
         ];
-        self.nav_cursor = 1;
+        self.nav.cursor = 1;
 
         self.image_cache
             .insert_demo_texture(ctx, "assets/demo.png", demo_preview_color_image());
@@ -1375,7 +1375,7 @@ impl KronoApp {
             } else {
                 11
             };
-            self.palette_open = false;
+            self.cmd_palette.open = false;
             self.responsive.drawer_sidebar_open = false;
             self.responsive.drawer_inspector_open = false;
             self.rename_target = None;
@@ -1475,7 +1475,7 @@ impl KronoApp {
                         }
                         5 => {
                             self.view_mode = ViewMode::Settings;
-                            self.settings_tab = SettingsTab::Storage;
+                            self.settings_ui.tab = SettingsTab::Storage;
                         }
                         _ => {}
                     }
@@ -1505,10 +1505,10 @@ impl KronoApp {
                         }
                         3 => {
                             self.config.github_repo = "krono-notes/demo-vault".into();
-                            self.has_saved_github_token = true;
+                            self.settings_ui.has_saved_github_token = true;
                             self.config.auto_sync_after_save = true;
                             self.view_mode = ViewMode::Settings;
-                            self.settings_tab = SettingsTab::GitHub;
+                            self.settings_ui.tab = SettingsTab::GitHub;
                         }
                         4 => {
                             self.view_mode = ViewMode::Collection;
@@ -1588,7 +1588,7 @@ impl KronoApp {
                             self.config.accent = AccentPreset::SteelBlue;
                             self.set_target_palette(ctx, true);
                             self.view_mode = ViewMode::Settings;
-                            self.settings_tab = SettingsTab::GitHub;
+                            self.settings_ui.tab = SettingsTab::GitHub;
                         }
                         4 => {
                             ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(

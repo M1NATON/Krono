@@ -73,10 +73,10 @@ impl KronoApp {
                 }
             }
         };
-        for item in &mut self.nav_history {
+        for item in &mut self.nav.history {
             remap_target(item);
         }
-        for item in &mut self.recent_tabs {
+        for item in &mut self.nav.recent_tabs {
             remap_target(item);
         }
         let mut pinned_changed = false;
@@ -107,13 +107,14 @@ impl KronoApp {
             }
         }
         let unpinned: Vec<NavTarget> = self
+            .nav
             .recent_tabs
             .iter()
             .filter(|t| !pinned_targets.contains(t))
             .cloned()
             .collect();
-        self.recent_tabs = pinned_targets;
-        self.recent_tabs.extend(unpinned);
+        self.nav.recent_tabs = pinned_targets;
+        self.nav.recent_tabs.extend(unpinned);
     }
 
     pub(super) fn toggle_pin_tab(&mut self, target: &NavTarget) {
@@ -124,8 +125,8 @@ impl KronoApp {
             self.config.pinned_tabs.remove(pos);
         } else {
             self.config.pinned_tabs.push(key);
-            if !self.recent_tabs.contains(target) {
-                self.recent_tabs.push(target.clone());
+            if !self.nav.recent_tabs.contains(target) {
+                self.nav.recent_tabs.push(target.clone());
             }
         }
         self.sync_pinned_tabs_into_recent();
@@ -133,11 +134,12 @@ impl KronoApp {
     }
 
     pub(super) fn reorder_recent_tab(&mut self, target: &NavTarget, to_index: usize) {
-        let Some(from_idx) = self.recent_tabs.iter().position(|t| t == target) else {
+        let Some(from_idx) = self.nav.recent_tabs.iter().position(|t| t == target) else {
             return;
         };
         let is_pinned = self.is_tab_pinned(target);
         let pinned_count = self
+            .nav
             .recent_tabs
             .iter()
             .filter(|t| self.is_tab_pinned(t))
@@ -145,7 +147,7 @@ impl KronoApp {
         let (min_idx, max_idx) = if is_pinned {
             (0usize, pinned_count.saturating_sub(1))
         } else {
-            (pinned_count, self.recent_tabs.len().saturating_sub(1))
+            (pinned_count, self.nav.recent_tabs.len().saturating_sub(1))
         };
         if min_idx > max_idx {
             return;
@@ -154,10 +156,11 @@ impl KronoApp {
         if target_idx == from_idx {
             return;
         }
-        let item = self.recent_tabs.remove(from_idx);
-        self.recent_tabs.insert(target_idx, item);
+        let item = self.nav.recent_tabs.remove(from_idx);
+        self.nav.recent_tabs.insert(target_idx, item);
         if is_pinned {
             self.config.pinned_tabs = self
+                .nav
                 .recent_tabs
                 .iter()
                 .take(pinned_count)
@@ -231,7 +234,12 @@ impl KronoApp {
     }
 
     pub(super) fn persist_open_tabs_state(&mut self) {
-        self.config.open_tab_keys = self.recent_tabs.iter().filter_map(nav_target_key).collect();
+        self.config.open_tab_keys = self
+            .nav
+            .recent_tabs
+            .iter()
+            .filter_map(nav_target_key)
+            .collect();
         self.config.last_active_tab_key =
             self.primary_active_file_path()
                 .and_then(|p| match VaultFileKind::from_path(p) {
@@ -264,8 +272,8 @@ impl KronoApp {
     }
 
     pub(super) fn close_tab_and_update_view(&mut self, target: &NavTarget) {
-        self.recent_tabs.retain(|t| t != target);
-        self.tab_mru.retain(|t| t != target);
+        self.nav.recent_tabs.retain(|t| t != target);
+        self.nav.tab_mru.retain(|t| t != target);
 
         if let Some(split_right) = &self.split.right {
             let matches_split = match (target, split_right) {
@@ -297,10 +305,10 @@ impl KronoApp {
             NavTarget::View(_) => false,
         };
 
-        if self.recent_tabs.is_empty() {
+        if self.nav.recent_tabs.is_empty() {
             self.enter_empty_state();
         } else if is_active {
-            if let Some(next) = self.recent_tabs.last().cloned() {
+            if let Some(next) = self.nav.recent_tabs.last().cloned() {
                 self.navigate_to_target(next, false);
             }
         }
@@ -336,7 +344,7 @@ impl KronoApp {
     }
 
     fn active_tab_index(&self) -> Option<usize> {
-        self.recent_tabs.iter().position(|t| match t {
+        self.nav.recent_tabs.iter().position(|t| match t {
             NavTarget::Note(p) => {
                 self.view_mode == ViewMode::Editor
                     && self.selected_path.as_deref() == Some(p.as_str())
@@ -354,18 +362,18 @@ impl KronoApp {
     }
 
     pub(super) fn switch_tab_relative(&mut self, delta: isize) {
-        let len = self.recent_tabs.len();
+        let len = self.nav.recent_tabs.len();
         if len == 0 {
             return;
         }
         let cur = self.active_tab_index().unwrap_or(0) as isize;
         let next = (cur + delta).rem_euclid(len as isize) as usize;
-        let target = self.recent_tabs[next].clone();
+        let target = self.nav.recent_tabs[next].clone();
         self.navigate_to_target(target, false);
     }
 
     pub(super) fn switch_tab_index(&mut self, idx: usize) {
-        if let Some(target) = self.recent_tabs.get(idx).cloned() {
+        if let Some(target) = self.nav.recent_tabs.get(idx).cloned() {
             self.navigate_to_target(target, false);
         }
     }
@@ -385,7 +393,7 @@ impl KronoApp {
 
     fn tab_switch_entries(&self) -> Vec<TabSwitchEntry> {
         let mut out = Vec::new();
-        for target in self.tab_mru.merged_with(&self.recent_tabs) {
+        for target in self.nav.tab_mru.merged_with(&self.nav.recent_tabs) {
             match &target {
                 NavTarget::Note(p) => {
                     let title = self
@@ -430,14 +438,14 @@ impl KronoApp {
 
     /// Rebuilds the MRU from the tab bar (startup, session restore, vault switch).
     pub(super) fn seed_tab_mru(&mut self, active: Option<&NavTarget>) {
-        self.tab_mru.seed(&self.recent_tabs, active);
+        self.nav.tab_mru.seed(&self.nav.recent_tabs, active);
     }
 
     /// First `Ctrl+Tab`: switch right away (fast tap) and freeze the MRU list for cycling.
     pub(super) fn ctrl_tab_press(&mut self, ctx: &egui::Context, delta: isize) {
-        if self.ctrl_tab.is_some() {
+        if self.nav.ctrl_tab.is_some() {
             let mut target = None;
-            if let Some(st) = self.ctrl_tab.as_mut() {
+            if let Some(st) = self.nav.ctrl_tab.as_mut() {
                 st.second_press = true;
                 let len = st.entries.len();
                 if len >= 2 {
@@ -465,7 +473,7 @@ impl KronoApp {
             .unwrap_or(if delta > 0 { -1 } else { 0 });
         let selected = (cur_idx + delta).rem_euclid(entries.len() as isize) as usize;
         let target = entries[selected].target.clone();
-        self.ctrl_tab = Some(CtrlTabState {
+        self.nav.ctrl_tab = Some(CtrlTabState {
             original: current,
             entries,
             selected,
@@ -478,30 +486,30 @@ impl KronoApp {
 
     /// `Ctrl` released: the already-applied target becomes the most recent entry.
     pub(super) fn ctrl_tab_commit(&mut self) {
-        self.ctrl_tab = None;
+        self.nav.ctrl_tab = None;
         if let Some(current) = self.active_nav_target() {
-            self.tab_mru.touch(&current);
+            self.nav.tab_mru.touch(&current);
         }
     }
 
     /// Commits the chosen row (`Enter` or click) even while `Ctrl` is still held.
     pub(super) fn ctrl_tab_commit_selected(&mut self, ctx: &egui::Context, idx: Option<usize>) {
-        let Some(st) = self.ctrl_tab.as_mut() else {
+        let Some(st) = self.nav.ctrl_tab.as_mut() else {
             return;
         };
         let Some(entry) = st.entries.get(idx.unwrap_or(st.selected)).cloned() else {
             return;
         };
-        self.ctrl_tab = None;
+        self.nav.ctrl_tab = None;
         if self.active_nav_target().as_ref() != Some(&entry.target) {
             self.navigate_to_target(entry.target.clone(), false);
         }
-        self.tab_mru.touch(&entry.target);
+        self.nav.tab_mru.touch(&entry.target);
         ctx.request_repaint();
     }
 
     pub(super) fn ctrl_tab_cancel(&mut self, ctx: &egui::Context) {
-        let Some(st) = self.ctrl_tab.take() else {
+        let Some(st) = self.nav.ctrl_tab.take() else {
             return;
         };
         if let Some(original) = st.original {
@@ -512,7 +520,7 @@ impl KronoApp {
 
     pub(super) fn close_active_tab(&mut self) {
         if let Some(idx) = self.active_tab_index() {
-            let target = self.recent_tabs[idx].clone();
+            let target = self.nav.recent_tabs[idx].clone();
             self.close_tab_and_update_view(&target);
         }
     }
@@ -603,8 +611,8 @@ impl KronoApp {
     pub(super) fn record_nav(&mut self, target: NavTarget) {
         // Every successful open goes through here, so the MRU cannot drift from the tab bar.
         // Cycling with the Ctrl+Tab overlay must not reorder its frozen snapshot.
-        if self.ctrl_tab.is_none() {
-            self.tab_mru.touch(&target);
+        if self.nav.ctrl_tab.is_none() {
+            self.nav.tab_mru.touch(&target);
         }
         if matches!(
             target,
@@ -616,53 +624,62 @@ impl KronoApp {
                 self.config.recent_history.truncate(12);
                 self.config.last_active_tab_key = Some(key);
             }
-            if !self.recent_tabs.contains(&target) {
-                self.recent_tabs.push(target.clone());
+            if !self.nav.recent_tabs.contains(&target) {
+                self.nav.recent_tabs.push(target.clone());
                 self.sync_pinned_tabs_into_recent();
                 let unpinned_count = self
+                    .nav
                     .recent_tabs
                     .iter()
                     .filter(|t| !self.is_tab_pinned(t))
                     .count();
                 if unpinned_count > 10 {
-                    if let Some(idx) = self.recent_tabs.iter().position(|t| !self.is_tab_pinned(t))
+                    if let Some(idx) = self
+                        .nav
+                        .recent_tabs
+                        .iter()
+                        .position(|t| !self.is_tab_pinned(t))
                     {
-                        self.recent_tabs.remove(idx);
+                        self.nav.recent_tabs.remove(idx);
                     }
                 }
             }
-            self.config.open_tab_keys =
-                self.recent_tabs.iter().filter_map(nav_target_key).collect();
+            self.config.open_tab_keys = self
+                .nav
+                .recent_tabs
+                .iter()
+                .filter_map(nav_target_key)
+                .collect();
             let _ = self.config.save();
         }
-        if self.nav_suppress_push {
+        if self.nav.suppress_push {
             return;
         }
-        if self.nav_history.get(self.nav_cursor) == Some(&target) {
+        if self.nav.history.get(self.nav.cursor) == Some(&target) {
             return;
         }
-        if self.nav_cursor + 1 < self.nav_history.len() {
-            self.nav_history.truncate(self.nav_cursor + 1);
+        if self.nav.cursor + 1 < self.nav.history.len() {
+            self.nav.history.truncate(self.nav.cursor + 1);
         }
-        self.nav_history.push(target);
-        if self.nav_history.len() > 64 {
-            let drop_n = self.nav_history.len() - 64;
-            self.nav_history.drain(0..drop_n);
+        self.nav.history.push(target);
+        if self.nav.history.len() > 64 {
+            let drop_n = self.nav.history.len() - 64;
+            self.nav.history.drain(0..drop_n);
         }
-        self.nav_cursor = self.nav_history.len().saturating_sub(1);
+        self.nav.cursor = self.nav.history.len().saturating_sub(1);
     }
 
     pub(super) fn can_nav_back(&self) -> bool {
-        self.nav_cursor > 0 && self.nav_cursor < self.nav_history.len()
+        self.nav.cursor > 0 && self.nav.cursor < self.nav.history.len()
     }
 
     pub(super) fn can_nav_forward(&self) -> bool {
-        self.nav_cursor + 1 < self.nav_history.len()
+        self.nav.cursor + 1 < self.nav.history.len()
     }
 
     pub(super) fn navigate_to_target(&mut self, target: NavTarget, push_history: bool) {
         if !push_history {
-            self.nav_suppress_push = true;
+            self.nav.suppress_push = true;
         }
         match target {
             NavTarget::Note(p) => {
@@ -687,15 +704,15 @@ impl KronoApp {
                 self.record_nav(NavTarget::View(mode));
             }
         }
-        self.nav_suppress_push = false;
+        self.nav.suppress_push = false;
         self.responsive.mobile_showing_list = false;
         self.responsive.drawer_sidebar_open = false;
         self.responsive.drawer_inspector_open = false;
     }
 
     pub(super) fn build_recent_tab_items(&self) -> Vec<RecentTabItem> {
-        let mut out = Vec::with_capacity(self.recent_tabs.len());
-        for t in &self.recent_tabs {
+        let mut out = Vec::with_capacity(self.nav.recent_tabs.len());
+        for t in &self.nav.recent_tabs {
             match t {
                 NavTarget::Note(p) => {
                     let title = self
@@ -1141,14 +1158,14 @@ impl KronoApp {
                         let _ = self.config.save();
                     }
                 }
-                self.nav_history.retain(|t| match t {
+                self.nav.history.retain(|t| match t {
                     NavTarget::Note(p) | NavTarget::Collection(p) | NavTarget::Canvas(p) => {
                         p != rel_path
                     }
                     NavTarget::View(_) => true,
                 });
-                if self.nav_cursor >= self.nav_history.len() {
-                    self.nav_cursor = self.nav_history.len().saturating_sub(1);
+                if self.nav.cursor >= self.nav.history.len() {
+                    self.nav.cursor = self.nav.history.len().saturating_sub(1);
                 }
                 self.last_local_save_at = Some(Instant::now());
                 let s = strings(self.config.language);
@@ -1169,7 +1186,8 @@ impl KronoApp {
                     match kind {
                         VaultFileKind::Markdown | VaultFileKind::EncryptedMarkdown => {
                             let _ = self.index.remove_note(path);
-                            self.recent_tabs
+                            self.nav
+                                .recent_tabs
                                 .retain(|t| !matches!(t, NavTarget::Note(p) if p == path));
                             if self.selected_path.as_deref() == Some(path.as_str()) {
                                 active_removed = true;
@@ -1177,7 +1195,7 @@ impl KronoApp {
                         }
                         VaultFileKind::Board | VaultFileKind::Table | VaultFileKind::Canvas => {
                             let _ = self.index.remove_collection(path);
-                            self.recent_tabs.retain(|t| {
+                            self.nav.recent_tabs.retain(|t| {
                                 !matches!(t, NavTarget::Collection(p) | NavTarget::Canvas(p) if p == path)
                             });
                             if self.active_collection.path.as_deref() == Some(path.as_str())
@@ -1222,8 +1240,8 @@ impl KronoApp {
                     .retain(|f| f != folder && !f.starts_with(&prefix));
 
                 self.reload_index_caches();
-                if self.recent_tabs.is_empty() || active_removed {
-                    if let Some(next) = self.recent_tabs.last().cloned() {
+                if self.nav.recent_tabs.is_empty() || active_removed {
+                    if let Some(next) = self.nav.recent_tabs.last().cloned() {
                         self.navigate_to_target(next, false);
                     } else {
                         self.enter_empty_state();
@@ -1254,7 +1272,7 @@ impl KronoApp {
         self.index = new_idx;
         self.config.vault_dir = new_dir.clone();
         let _ = self.config.save();
-        self.vault_draft = new_dir.to_string_lossy().to_string();
+        self.settings_ui.vault_draft = new_dir.to_string_lossy().to_string();
         self.cover_cache.set_vault_dir(new_dir.clone());
         self.spellchecker.reload_user_dict(&new_dir);
         self.embedded_notes_cache.clear();
@@ -1268,13 +1286,13 @@ impl KronoApp {
         self.active_canvas.path = None;
         self.active_canvas.dirty = false;
         self.active_canvas.reset_transient();
-        self.last_sync_ts = self
+        self.sync_ui.last_sync_ts = self
             .index
             .get_meta("last_sync_time")
             .ok()
             .flatten()
             .and_then(|v| v.parse::<i64>().ok());
-        self.last_sync_commit = self.index.get_meta("last_sync_commit").ok().flatten();
+        self.sync_ui.last_sync_commit = self.index.get_meta("last_sync_commit").ok().flatten();
         self.reload_index_caches();
         if let Some(first) = self.notes.first().map(|n| n.path.clone()) {
             self.open_note(&first);

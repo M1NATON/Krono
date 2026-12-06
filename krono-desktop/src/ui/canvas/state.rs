@@ -54,6 +54,8 @@ pub struct CanvasEditorState {
     pub resizing_node: Option<ResizingNode>,
     pub connecting_from: Option<(String, CanvasSide)>,
     pub marquee_mode: bool,
+    /// Background drag pans instead of drawing a marquee.
+    pub hand_mode: bool,
     pub marquee_start_world: Option<Pos2>,
     pub marquee_current_world: Option<Pos2>,
     pub smart_guides_x: Vec<f32>,
@@ -99,6 +101,7 @@ impl Default for CanvasEditorState {
             resizing_node: None,
             connecting_from: None,
             marquee_mode: false,
+            hand_mode: false,
             marquee_start_world: None,
             marquee_current_world: None,
             smart_guides_x: Vec::new(),

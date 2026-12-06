@@ -79,6 +79,7 @@ pub enum Icon {
     SwapArrows,
     LayoutGrid,
     SelectBox,
+    Hand,
     Lock,
     Unlock,
 }
@@ -161,6 +162,7 @@ fn lucide_char(icon: Icon) -> Option<char> {
         | Icon::SwapArrows
         | Icon::LayoutGrid
         | Icon::SelectBox
+        | Icon::Hand
         | Icon::Lock
         | Icon::Unlock => None,
     }
@@ -372,6 +374,22 @@ pub fn draw_icon(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
                 );
             }
             return;
+        }
+        Icon::Hand => {
+            let pen = Stroke::new(sw, color);
+            let palm = Rect::from_center_size(c, vec2(side * 0.46, side * 0.40));
+            painter.line_segment([palm.left_top(), palm.right_top()], pen);
+            painter.line_segment([palm.left_top(), palm.left_bottom()], pen);
+            painter.line_segment([palm.right_top(), palm.right_bottom()], pen);
+            painter.line_segment([palm.left_bottom(), palm.right_bottom()], pen);
+            for i in 0..4 {
+                let x = palm.left() + palm.width() * (i as f32 / 3.0);
+                painter.line_segment(
+                    [pos2(x, palm.top()), pos2(x, palm.top() - side * 0.20)],
+                    pen,
+                );
+            }
+            painter.line_segment([palm.left_bottom(), pos2(c.x, c.y + side * 0.34)], pen);
         }
         Icon::SelectBox => {
             let b = Rect::from_center_size(c, vec2(side * 0.68, side * 0.62));

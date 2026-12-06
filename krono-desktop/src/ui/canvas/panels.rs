@@ -10,10 +10,12 @@ use eframe::egui::{
     self, pos2, vec2, Align, Align2, CornerRadius, CursorIcon, Layout, Margin, Pos2, Rect, Sense,
     Stroke, Ui, Vec2,
 };
-use krono_core::canvas::{canvas_folder_for_path, CanvasEnd, CanvasNodeKind};
+use krono_core::canvas::{canvas_folder_for_path, CanvasEdgeStyle, CanvasEnd, CanvasNodeKind};
 use std::collections::HashSet;
 
-use super::geometry::{snap, PALETTE_SWATCHES};
+use super::geometry::{
+    choose_best_sides, edge_points_screen, node_world_rect, port_world_pos, snap, PALETTE_SWATCHES,
+};
 use super::state::CanvasEditorState;
 
 pub(super) fn render_canvas_hud_panels(
@@ -30,9 +32,7 @@ pub(super) fn render_canvas_hud_panels(
     let mut dirty = false;
 
     // 5. External conflict banner (if open canvas changed on disk while dirty)
-    let mut toolbar_top_offset = 12.0;
     if state.external_conflict {
-        toolbar_top_offset = 56.0;
         let banner_r = Rect::from_min_size(
             pos2(canvas_rect.left() + 14.0, canvas_rect.top() + 10.0),
             vec2((canvas_rect.width() - 28.0).max(200.0), 38.0),
@@ -69,17 +69,15 @@ pub(super) fn render_canvas_hud_panels(
     let has_sel_edge = state.selected_edge_id.is_some();
     let compact_tb = layout.is_mobile() || canvas_rect.width() < 620.0;
     let tb_max_w = (canvas_rect.width() - 24.0).max(220.0);
-    let tb_rect = Rect::from_min_size(
-        pos2(
-            canvas_rect.left() + 12.0,
-            canvas_rect.top() + toolbar_top_offset,
-        ),
-        vec2(tb_max_w, 46.0),
+    let tb_w = tb_max_w.min(760.0);
+    let tb_rect = Rect::from_center_size(
+        pos2(canvas_rect.center().x, canvas_rect.bottom() - 36.0),
+        vec2(tb_w, 68.0),
     );
     let mut tb_ui = ui.new_child(
         egui::UiBuilder::new()
             .max_rect(tb_rect)
-            .layout(Layout::top_down(Align::LEFT)),
+            .layout(Layout::top_down(Align::Center)),
     );
     tb_ui.set_clip_rect(ui.clip_rect().intersect(canvas_rect));
     tb_ui.spacing_mut().item_spacing.x = 5.0;
@@ -191,11 +189,20 @@ pub(super) fn render_canvas_hud_panels(
                     p,
                     Icon::SelectBox,
                     s.canvas_marquee_tool,
-                    state.marquee_mode,
+                    state.marquee_mode && !state.hand_mode,
                 )
                 .clicked()
                 {
                     state.marquee_mode = !state.marquee_mode;
+                    if state.marquee_mode {
+                        state.hand_mode = false;
+                    }
+                }
+                if icon_button(ui, p, Icon::Hand, s.canvas_hand, state.hand_mode).clicked() {
+                    state.hand_mode = !state.hand_mode;
+                    if state.hand_mode {
+                        state.marquee_mode = false;
+                    }
                 }
                 if state
                     .path
@@ -243,44 +250,13 @@ pub(super) fn render_canvas_hud_panels(
                 }
 
                 if !compact_tb {
-                    if let Some(sel_id) = state.selected_node_id.clone() {
+                    ui.add_enabled_ui(state.selected_node_id.is_some(), |ui| {
                         if icon_button(ui, p, Icon::Copy, s.canvas_duplicate, false).clicked()
                             && state.duplicate_selected()
                         {
                             dirty = true;
                         }
-                        for (code, tok) in PALETTE_SWATCHES {
-                            let dot = p.token_colors(tok).1;
-                            let is_cur = state
-                                .doc
-                                .nodes
-                                .iter()
-                                .find(|n| n.id == sel_id)
-                                .and_then(|n| n.color.as_deref())
-                                == Some(code);
-                            let (sr, sresp) =
-                                ui.allocate_exact_size(vec2(15.0, 22.0), Sense::click());
-                            ui.painter().circle_filled(sr.center(), 5.2, dot);
-                            if is_cur {
-                                ui.painter().circle_stroke(
-                                    sr.center(),
-                                    7.0,
-                                    Stroke::new(1.3_f32, p.text_primary),
-                                );
-                            }
-                            if sresp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                                state.push_undo();
-                                let sel_set: HashSet<String> =
-                                    state.selected_node_ids_vec().into_iter().collect();
-                                for n in &mut state.doc.nodes {
-                                    if n.id == sel_id || sel_set.contains(&n.id) {
-                                        n.color = Some(code.to_string());
-                                        dirty = true;
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    });
                 }
 
                 if !compact_tb
@@ -310,6 +286,36 @@ pub(super) fn render_canvas_hud_panels(
                 {
                     actions.push(CanvasAction::ExportCanvasToMarkdown.into());
                 }
+
+                ui.add_space(2.0);
+                if icon_button(ui, p, Icon::ZoomOut, "-", false).clicked() {
+                    state
+                        .viewport
+                        .zoom_at(canvas_rect, canvas_rect.center(), 1.0 / 1.2, false);
+                }
+                let pct = format!("{}%", (state.viewport.target_zoom * 100.0).round() as i32);
+                if ui
+                    .add(
+                        egui::Label::new(
+                            egui::RichText::new(pct)
+                                .font(font_mono(11.0))
+                                .color(p.text_secondary),
+                        )
+                        .sense(Sense::click()),
+                    )
+                    .on_hover_cursor(CursorIcon::PointingHand)
+                    .clicked()
+                {
+                    state.viewport.target_zoom = 1.0;
+                }
+                if icon_button(ui, p, Icon::ZoomIn, "+", false).clicked() {
+                    state
+                        .viewport
+                        .zoom_at(canvas_rect, canvas_rect.center(), 1.2, false);
+                }
+                if icon_button(ui, p, Icon::Maximize, s.canvas_fit_all, false).clicked() {
+                    state.needs_fit = true;
+                }
             });
         });
     ctx.data_mut(|d| {
@@ -324,7 +330,7 @@ pub(super) fn render_canvas_hud_panels(
         let sel_r = Rect::from_min_size(
             pos2(
                 canvas_rect.left() + 12.0,
-                tb_frame_resp.response.rect.bottom() + 6.0,
+                (tb_frame_resp.response.rect.top() - 44.0).max(canvas_rect.top() + 8.0),
             ),
             vec2(tb_max_w, 38.0),
         );
@@ -413,13 +419,14 @@ pub(super) fn render_canvas_hud_panels(
     // 7. Floating Bottom-Left Selected Edge Pill (Label, Styles, Flip Direction, Color Swatches)
     if let Some(eid) = state.selected_edge_id.clone() {
         let ep_w = (canvas_rect.width() - 210.0).clamp(220.0, 468.0);
-        let ep_rect = Rect::from_min_size(
-            pos2(
-                canvas_rect.left() + 14.0,
-                (canvas_rect.bottom() - 52.0).max(canvas_rect.top() + 54.0),
-            ),
-            vec2(ep_w, 40.0),
-        );
+        let mut ep_y = (canvas_rect.bottom() - 52.0).max(canvas_rect.top() + 54.0);
+        let dock_r = tb_frame_resp.response.rect;
+        if Rect::from_min_size(pos2(canvas_rect.left() + 14.0, ep_y), vec2(ep_w, 40.0))
+            .intersects(dock_r.expand2(vec2(8.0, 8.0)))
+        {
+            ep_y = (dock_r.top() - 46.0).max(canvas_rect.top() + 8.0);
+        }
+        let ep_rect = Rect::from_min_size(pos2(canvas_rect.left() + 14.0, ep_y), vec2(ep_w, 40.0));
         let mut ep_ui = ui.new_child(egui::UiBuilder::new().max_rect(ep_rect));
         ep_ui.set_clip_rect(ui.clip_rect().intersect(canvas_rect));
         let ep_resp = egui::Frame::NONE
@@ -574,7 +581,7 @@ pub(super) fn render_canvas_hud_panels(
             let mp_rect = Rect::from_min_size(
                 pos2(
                     canvas_rect.left() + 14.0,
-                    (canvas_rect.bottom() - 52.0).max(canvas_rect.top() + 54.0),
+                    (tb_frame_resp.response.rect.top() - 46.0).max(canvas_rect.top() + 54.0),
                 ),
                 vec2(mp_w, 40.0),
             );
@@ -687,7 +694,7 @@ pub(super) fn render_canvas_hud_panels(
         let srect = Rect::from_min_size(
             pos2(
                 canvas_rect.right() - sw - 12.0,
-                tb_frame_resp.response.rect.bottom() + 8.0,
+                (tb_frame_resp.response.rect.top() - 268.0).max(canvas_rect.top() + 8.0),
             ),
             vec2(sw, 260.0),
         );
@@ -773,7 +780,253 @@ pub(super) fn render_canvas_hud_panels(
         ctx.data_mut(|d| d.remove::<Rect>(egui::Id::unique("c_hud_block_search")));
     }
 
+    if render_selection_capsule(ui, p, lang, state, canvas_rect) {
+        dirty = true;
+    }
+    render_resize_badge(ui, p, state, canvas_rect);
+
     dirty
+}
+
+/// Compact object capsule above the selection: palette for nodes/groups, line style for edges.
+fn render_selection_capsule(
+    ui: &mut Ui,
+    p: &ThemePalette,
+    lang: Lang,
+    state: &mut CanvasEditorState,
+    canvas_rect: Rect,
+) -> bool {
+    let s = strings(lang);
+    let capsule_id = egui::Id::unique("c_hud_block_capsule");
+    if state.file_picker_open
+        || state.convert_card_modal.is_some()
+        || state.editing_node_id.is_some()
+    {
+        ui.ctx().data_mut(|d| d.remove::<Rect>(capsule_id));
+        return false;
+    }
+
+    let mut dirty = false;
+    let mut anchor: Option<(Rect, bool, Option<String>)> = None;
+    if let Some(eid) = state.selected_edge_id.clone() {
+        if let Some(e) = state.doc.edges.iter().find(|e| e.id == eid) {
+            if let (Some(f), Some(t)) = (
+                state.doc.nodes.iter().find(|n| n.id == e.from_node),
+                state.doc.nodes.iter().find(|n| n.id == e.to_node),
+            ) {
+                let (auto_fs, auto_ts) = choose_best_sides(f, t);
+                let fs = e.from_side.unwrap_or(auto_fs);
+                let ts = e.to_side.unwrap_or(auto_ts);
+                let p0 = state
+                    .viewport
+                    .world_to_screen(canvas_rect, port_world_pos(f, fs));
+                let p1 = state
+                    .viewport
+                    .world_to_screen(canvas_rect, port_world_pos(t, ts));
+                let pts = edge_points_screen(p0, fs, p1, ts, e.style, state.viewport.zoom);
+                let mid = pts[pts.len() / 2];
+                anchor = Some((Rect::from_center_size(mid, vec2(1.0, 1.0)), true, Some(eid)));
+            }
+        }
+    } else if let Some(nid) = state.selected_node_id.clone() {
+        if let Some(n) = state.doc.nodes.iter().find(|n| n.id == nid) {
+            let r = state
+                .viewport
+                .world_rect_to_screen(canvas_rect, node_world_rect(n));
+            anchor = Some((r, false, None));
+        }
+    }
+
+    let Some((rect, is_edge, edge_id)) = anchor else {
+        ui.ctx().data_mut(|d| d.remove::<Rect>(capsule_id));
+        return false;
+    };
+
+    let cap_w = if is_edge { 132.0 } else { 170.0 };
+    let cap_h = 34.0;
+    let x = (rect.center().x - cap_w * 0.5).clamp(
+        canvas_rect.left() + 8.0,
+        (canvas_rect.right() - cap_w - 8.0).max(canvas_rect.left() + 8.0),
+    );
+    let above = rect.top() - 46.0 - cap_h;
+    let y = if above >= canvas_rect.top() + 8.0 {
+        above
+    } else {
+        rect.bottom() + 46.0
+    };
+    if y + cap_h > canvas_rect.bottom() - 8.0 || x + cap_w > canvas_rect.right() {
+        ui.ctx().data_mut(|d| d.remove::<Rect>(capsule_id));
+        return false;
+    }
+
+    let cap_rect = Rect::from_min_size(pos2(x, y), vec2(cap_w, cap_h));
+    let mut c_ui = ui.new_child(egui::UiBuilder::new().max_rect(cap_rect));
+    c_ui.set_clip_rect(ui.clip_rect().intersect(canvas_rect));
+    let resp = egui::Frame::NONE
+        .fill(p.bg_elevated)
+        .stroke(Stroke::new(1.0_f32, p.border_subtle))
+        .corner_radius(CornerRadius::same(9))
+        .shadow(p.shadow_floating)
+        .inner_margin(Margin::symmetric(7, 4))
+        .show(&mut c_ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                if is_edge {
+                    if let Some(eid) = edge_id.clone() {
+                        let cur_style = state
+                            .doc
+                            .edges
+                            .iter()
+                            .find(|e| e.id == eid)
+                            .map(|e| e.style)
+                            .unwrap_or_default();
+                        for (style, glyph, tip) in [
+                            (CanvasEdgeStyle::Straight, "—", s.canvas_line_straight),
+                            (CanvasEdgeStyle::Curved, "~", s.canvas_line_curved),
+                            (CanvasEdgeStyle::Orthogonal, "90°", s.canvas_line_orthogonal),
+                        ] {
+                            let active = cur_style == style;
+                            let (br, bresp) =
+                                ui.allocate_exact_size(vec2(28.0, 22.0), Sense::click());
+                            ui.painter().rect_filled(
+                                br,
+                                CornerRadius::same(5),
+                                if active {
+                                    p.accent_soft
+                                } else if bresp.hovered() {
+                                    p.bg_hover
+                                } else {
+                                    p.bg_input
+                                },
+                            );
+                            let fg = if active {
+                                p.accent_text
+                            } else {
+                                p.text_secondary
+                            };
+                            let g =
+                                ui.painter()
+                                    .layout_no_wrap(glyph.to_string(), font_mono(11.0), fg);
+                            ui.painter().galley(
+                                pos2(
+                                    br.center().x - g.size().x * 0.5,
+                                    br.center().y - g.size().y * 0.5,
+                                ),
+                                g,
+                                fg,
+                            );
+                            if bresp
+                                .on_hover_cursor(CursorIcon::PointingHand)
+                                .on_hover_text(tip)
+                                .clicked()
+                            {
+                                state.push_undo();
+                                if let Some(e) = state.doc.edges.iter_mut().find(|e| e.id == eid) {
+                                    e.style = style;
+                                    dirty = true;
+                                }
+                            }
+                        }
+                        if icon_button(ui, p, Icon::Trash, s.delete_btn, false).clicked() {
+                            state.push_undo();
+                            state.doc.remove_edge(&eid);
+                            state.selected_edge_id = None;
+                            dirty = true;
+                        }
+                    }
+                } else {
+                    let sel_ids = state.selected_node_ids_vec();
+                    let cur_color = state
+                        .selected_node_id
+                        .as_ref()
+                        .and_then(|id| state.doc.nodes.iter().find(|n| &n.id == id))
+                        .and_then(|n| n.color.clone());
+                    for (code, tok) in PALETTE_SWATCHES {
+                        let dot = p.token_colors(tok).1;
+                        let (sr, sresp) = ui.allocate_exact_size(vec2(16.0, 22.0), Sense::click());
+                        ui.painter().circle_filled(sr.center(), 5.2, dot);
+                        if cur_color.as_deref() == Some(code) {
+                            ui.painter().circle_stroke(
+                                sr.center(),
+                                7.0,
+                                Stroke::new(1.3_f32, p.text_primary),
+                            );
+                        }
+                        if sresp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                            state.push_undo();
+                            for n in &mut state.doc.nodes {
+                                if sel_ids.contains(&n.id) {
+                                    n.color = Some(code.to_string());
+                                    dirty = true;
+                                }
+                            }
+                        }
+                    }
+                    if icon_button(ui, p, Icon::Trash, s.delete_btn, false).clicked() {
+                        state.push_undo();
+                        state.clear_selection();
+                        for nid in &sel_ids {
+                            state.doc.remove_node(nid);
+                        }
+                        dirty = true;
+                    }
+                }
+            });
+        });
+    ui.ctx()
+        .data_mut(|d| d.insert_temp(capsule_id, resp.response.rect));
+    dirty
+}
+
+/// `W × H` pill under the object while its resize handle is being dragged.
+fn render_resize_badge(
+    ui: &mut Ui,
+    p: &ThemePalette,
+    state: &CanvasEditorState,
+    canvas_rect: Rect,
+) {
+    let Some(resz) = state.resizing_node.as_ref() else {
+        return;
+    };
+    let Some(node) = state.doc.nodes.iter().find(|n| n.id == resz.node_id) else {
+        return;
+    };
+    let srect = state
+        .viewport
+        .world_rect_to_screen(canvas_rect, node_world_rect(node));
+    let label = format!(
+        "{} × {}",
+        node.width.round() as i32,
+        node.height.round() as i32
+    );
+    let galley = ui.fonts_mut(|f| f.layout_no_wrap(label, font_mono(11.0), p.text_primary));
+    let pill = Rect::from_center_size(
+        pos2(
+            srect.center().x,
+            (srect.bottom() + 22.0).min(canvas_rect.bottom() - 16.0),
+        ),
+        vec2(galley.size().x + 16.0, galley.size().y + 8.0),
+    );
+    let clipped = ui.clip_rect().intersect(canvas_rect);
+    if !clipped.intersects(pill) {
+        return;
+    }
+    let painter = ui.painter().with_clip_rect(clipped);
+    painter.rect_filled(pill, CornerRadius::same(7), p.bg_elevated);
+    painter.rect_stroke(
+        pill,
+        CornerRadius::same(7),
+        Stroke::new(1.0_f32, p.border_subtle),
+        egui::StrokeKind::Inside,
+    );
+    painter.galley(
+        pos2(
+            pill.center().x - galley.size().x * 0.5,
+            pill.center().y - galley.size().y * 0.5,
+        ),
+        galley,
+        p.text_primary,
+    );
 }
 
 pub(super) fn render_convert_to_note_modal(

@@ -17,7 +17,9 @@ use krono_core::{
     path::VaultFileKind,
 };
 
-use super::geometry::{canvas_accent_color, node_world_rect, snap, PALETTE_SWATCHES};
+use super::geometry::{
+    canvas_accent_color, node_world_rect, snap, text_lod, TextLod, PALETTE_SWATCHES,
+};
 use super::state::CanvasEditorState;
 
 use crate::ui::CanvasAction;
@@ -31,14 +33,17 @@ pub(super) fn render_text_card_body(
     p: &ThemePalette,
     body: &str,
 ) {
+    let base_px = match text_lod(zoom) {
+        TextLod::Full { px } | TextLod::Compact { px } => px,
+    };
     let mut y = inner.top();
     for (li, raw_line) in body.lines().enumerate() {
-        if y > inner.bottom() - 12.0 {
+        if y > inner.bottom() - (6.0 * zoom).max(2.0) {
             break;
         }
         let trimmed = raw_line.trim();
         if trimmed.is_empty() {
-            y += (7.0 * zoom).clamp(4.0, 10.0);
+            y += (7.0 * zoom).clamp(2.5, 10.0);
             continue;
         }
 
@@ -49,8 +54,8 @@ pub(super) fn render_text_card_body(
             .or_else(|| trimmed.strip_prefix("- [x] ").map(|r| (true, r)))
             .or_else(|| trimmed.strip_prefix("- [X] ").map(|r| (true, r)))
         {
-            let font_sz = (12.0 * zoom).clamp(9.0, 15.5);
-            let box_sz = (11.5 * zoom).clamp(8.5, 14.0);
+            let font_sz = (base_px * 0.94).clamp(5.5, 15.5);
+            let box_sz = (11.0 * zoom).clamp(4.5, 14.0);
             let box_r =
                 Rect::from_min_size(pos2(inner.left(), y + 2.0 * zoom), vec2(box_sz, box_sz));
             if done {
@@ -74,7 +79,7 @@ pub(super) fn render_text_card_body(
             );
             let gh = g.size().y.max(box_sz);
             painter.galley(pos2(inner.left() + indent_x, y), g, text_col);
-            y += gh + (3.0 * zoom).clamp(2.0, 5.0);
+            y += gh + (3.0 * zoom).clamp(1.2, 5.0);
             continue;
         }
 
@@ -84,7 +89,11 @@ pub(super) fn render_text_card_body(
         } else {
             trimmed.to_string()
         };
-        let font_sz = ((if is_h || li == 0 { 13.0 } else { 12.0 }) * zoom).clamp(9.0, 16.0);
+        let font_sz = if is_h || li == 0 {
+            (base_px * 1.08).clamp(6.0, 17.0)
+        } else {
+            base_px
+        };
         let font = if is_h || li == 0 {
             font_semibold(font_sz)
         } else {
@@ -98,7 +107,7 @@ pub(super) fn render_text_card_body(
         let g = painter.layout(display, font, col, inner.width().max(40.0));
         let gh = g.size().y;
         painter.galley(pos2(inner.left(), y), g, col);
-        y += gh + (3.0 * zoom).clamp(2.0, 5.0);
+        y += gh + (3.0 * zoom).clamp(1.2, 5.0);
     }
 }
 

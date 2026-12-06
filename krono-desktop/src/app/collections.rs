@@ -1010,7 +1010,7 @@ impl KronoApp {
         spawn_search_multi(
             ctx.clone(),
             self.tmdb_tx.clone(),
-            token.to_string(),
+            token,
             query,
             self.config.language,
             self.config.effective_tmdb_language(),
@@ -1083,7 +1083,7 @@ impl KronoApp {
         spawn_fetch_recommendations(
             ctx.clone(),
             self.tmdb_tx.clone(),
-            token.to_string(),
+            token,
             seed_pairs,
             existing_ids,
             self.config.language,
@@ -1167,7 +1167,7 @@ impl KronoApp {
             spawn_fetch_details(
                 ctx.clone(),
                 self.tmdb_tx.clone(),
-                token.to_string(),
+                token,
                 item,
                 self.active_collection.path.clone(),
                 status_opt,
@@ -1276,7 +1276,7 @@ impl KronoApp {
         spawn_fetch_recommendations(
             ctx.clone(),
             self.tmdb_tx.clone(),
-            token.to_string(),
+            token,
             vec![(kind, tmdb_id)],
             existing_ids,
             self.config.language,
@@ -1310,7 +1310,7 @@ impl KronoApp {
             ctx.clone(),
             self.tmdb_tx.clone(),
             DiscoverGenresReq {
-                token: token.to_string(),
+                token,
                 kind,
                 selected_genre_keys: genre_keys,
                 existing_ids,

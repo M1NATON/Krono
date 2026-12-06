@@ -156,9 +156,8 @@ impl UpdateWorker {
         if self.checking || self.installing {
             return;
         }
-        self.checking = true;
         let tx = self.tx.clone();
-        std::thread::Builder::new()
+        match std::thread::Builder::new()
             .name("krono-update-check".into())
             .spawn(move || {
                 let res = check_latest_release(DEFAULT_UPDATE_REPO, include_prerelease, lang)
@@ -168,24 +167,36 @@ impl UpdateWorker {
                     silent,
                 });
                 ctx.request_repaint();
-            })
-            .ok();
+            }) {
+            Ok(_) => self.checking = true,
+            Err(e) => {
+                let _ = self.tx.send(UpdateEvent::CheckFinished {
+                    update: Err(format!("spawn update check thread: {e}")),
+                    silent,
+                });
+            }
+        }
     }
 
     pub fn start_install(&mut self, update: AvailableUpdate, lang: Lang, ctx: egui::Context) {
         if self.installing {
             return;
         }
-        self.installing = true;
         let tx = self.tx.clone();
-        std::thread::Builder::new()
+        match std::thread::Builder::new()
             .name("krono-update-install".into())
             .spawn(move || {
                 let res = download_and_apply_update(&update, lang);
                 let _ = tx.send(UpdateEvent::InstallFinished(res));
                 ctx.request_repaint();
-            })
-            .ok();
+            }) {
+            Ok(_) => self.installing = true,
+            Err(e) => {
+                let _ = self.tx.send(UpdateEvent::InstallFinished(Err(format!(
+                    "spawn update install thread: {e}"
+                ))));
+            }
+        }
     }
 
     pub fn poll(&mut self) -> Vec<UpdateEvent> {
@@ -471,9 +482,20 @@ pub(crate) fn verify_release_provenance(
     sums_bytes: Option<&[u8]>,
     sig_bytes: Option<&[u8]>,
     pubkey_hex: Option<&str>,
+    require_signature: bool,
     lang: Lang,
 ) -> Result<(), String> {
     let configured_pubkey = pubkey_hex.map(str::trim).filter(|s| !s.is_empty());
+    if require_signature && configured_pubkey.is_none() {
+        return Err(match lang {
+            Lang::Ru => {
+                "Сборка не содержит ключ подписи релиза — автоустановка заблокирована.".into()
+            }
+            Lang::En => {
+                "Build has no release signing key configured — automatic install blocked.".into()
+            }
+        });
+    }
 
     let sums_sha = if let Some(pk) = configured_pubkey {
         let sums = sums_bytes.ok_or_else(|| -> String {
@@ -635,21 +657,13 @@ fn download_and_apply_update(
         sums_bytes.as_deref(),
         sig_bytes.as_deref(),
         RELEASE_SIGNING_PUBKEY_HEX,
+        !cfg!(debug_assertions),
         lang,
     )?;
 
     let update_dir = private_update_dir()?;
-    let safe_name = update
-        .asset_name
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
-        .collect::<String>();
-    let dest_name = if safe_name.is_empty() {
-        "krono_update.bin"
-    } else {
-        &safe_name
-    };
-    let dest_path = update_dir.join(dest_name);
+    let dest_name = sanitize_asset_filename(&update.asset_name);
+    let dest_path = update_dir.join(&dest_name);
     if fs::symlink_metadata(&dest_path).is_ok_and(|m| m.file_type().is_symlink()) {
         return Err("refusing to overwrite symlink in update directory".to_string());
     }
@@ -738,6 +752,18 @@ fn apply_downloaded_package(
     }))
 }
 
+fn sanitize_asset_filename(raw: &str) -> String {
+    let safe: String = raw
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+        .collect();
+    if safe.is_empty() || safe.starts_with('.') || safe.chars().all(|c| c == '.') {
+        "krono_update.bin".to_string()
+    } else {
+        safe
+    }
+}
+
 /// Pure Rust FIPS 180-4 SHA-256 implementation for verifying GitHub Release asset digests
 /// without adding extra external crate dependencies.
 pub fn sha256_hex(data: &[u8]) -> String {
@@ -758,16 +784,7 @@ pub fn sha256_hex(data: &[u8]) -> String {
         0x5be0cd19,
     ];
 
-    let bit_len = (data.len() as u64).wrapping_mul(8);
-    let mut padded = Vec::with_capacity((data.len() + 9).div_ceil(64) * 64);
-    padded.extend_from_slice(data);
-    padded.push(0x80);
-    while (padded.len() % 64) != 56 {
-        padded.push(0);
-    }
-    padded.extend_from_slice(&bit_len.to_be_bytes());
-
-    for chunk in padded.as_chunks::<64>().0 {
+    let compress = |h: &mut [u32; 8], chunk: &[u8]| {
         let mut w = [0u32; 64];
         for i in 0..16 {
             w[i] = u32::from_be_bytes([
@@ -786,7 +803,7 @@ pub fn sha256_hex(data: &[u8]) -> String {
                 .wrapping_add(s1);
         }
 
-        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh] = h;
+        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh] = *h;
         for i in 0..64 {
             let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
             let ch = (e & f) ^ ((!e) & g);
@@ -817,6 +834,22 @@ pub fn sha256_hex(data: &[u8]) -> String {
         h[5] = h[5].wrapping_add(f);
         h[6] = h[6].wrapping_add(g);
         h[7] = h[7].wrapping_add(hh);
+    };
+
+    let (chunks, rem) = data.as_chunks::<64>();
+    for chunk in chunks {
+        compress(&mut h, chunk);
+    }
+
+    let mut tail = [0u8; 128];
+    tail[..rem.len()].copy_from_slice(rem);
+    tail[rem.len()] = 0x80;
+    let tail_blocks = if rem.len() + 1 > 56 { 2 } else { 1 };
+    let total_tail_len = tail_blocks * 64;
+    let bit_len = (data.len() as u64).wrapping_mul(8);
+    tail[total_tail_len - 8..total_tail_len].copy_from_slice(&bit_len.to_be_bytes());
+    for block in tail[..total_tail_len].as_chunks::<64>().0 {
+        compress(&mut h, block);
     }
 
     format!(
@@ -990,6 +1023,7 @@ mod tests {
                 Some(sums.as_bytes()),
                 Some(sig_buf),
                 Some(&pk_hex),
+                true,
                 Lang::En,
             )
             .unwrap();
@@ -1005,6 +1039,7 @@ mod tests {
             Some(tampered_sums.as_bytes()),
             Some(&raw_sig),
             Some(&pk_hex),
+            true,
             Lang::En,
         )
         .is_err());
@@ -1018,6 +1053,21 @@ mod tests {
             Some(sums.as_bytes()),
             None,
             Some(&pk_hex),
+            true,
+            Lang::En,
+        )
+        .is_err());
+
+        // Missing pubkey when signature is required fails closed.
+        assert!(verify_release_provenance(
+            payload,
+            asset_name,
+            payload.len() as u64,
+            Some(&sha),
+            Some(sums.as_bytes()),
+            Some(&raw_sig),
+            None,
+            true,
             Lang::En,
         )
         .is_err());
@@ -1033,8 +1083,40 @@ mod tests {
             Some(sums.as_bytes()),
             Some(&other_sig),
             Some(&pk_hex),
+            true,
             Lang::En,
         )
         .is_err());
+    }
+
+    #[test]
+    fn sanitize_asset_filename_rejects_dots_and_empty() {
+        assert_eq!(sanitize_asset_filename(""), "krono_update.bin");
+        assert_eq!(sanitize_asset_filename("."), "krono_update.bin");
+        assert_eq!(sanitize_asset_filename(".."), "krono_update.bin");
+        assert_eq!(sanitize_asset_filename("..."), "krono_update.bin");
+        assert_eq!(sanitize_asset_filename(".hidden"), "krono_update.bin");
+        assert_eq!(sanitize_asset_filename("../evil.exe"), "krono_update.bin");
+        assert_eq!(
+            sanitize_asset_filename("krono-v0.4.1-setup.exe"),
+            "krono-v0.4.1-setup.exe"
+        );
+    }
+
+    #[test]
+    fn sha256_hex_matches_known_vectors_across_block_boundaries() {
+        assert_eq!(
+            sha256_hex(b""),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
+        assert_eq!(
+            sha256_hex(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        // 56 bytes triggers the two-block padding path in SHA-256.
+        assert_eq!(
+            sha256_hex(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
+            "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
+        );
     }
 }

@@ -35,10 +35,13 @@ exec "${HERE}/usr/bin/krono-desktop" "$@"
 EOF
 chmod +x "${APPDIR}/AppRun"
 
+APPIMAGETOOL_VERSION="1.9.1"
+APPIMAGETOOL_SHA256="e8c1169c4af66c3184d7ee110713d4be04befe671fa358e2c1591ee840553b03"
 TOOL="${WORK_DIR}/appimagetool-x86_64.AppImage"
 curl -fsSL \
-  "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage" \
+  "https://github.com/AppImage/appimagetool/releases/download/${APPIMAGETOOL_VERSION}/appimagetool-x86_64.AppImage" \
   -o "$TOOL"
+echo "${APPIMAGETOOL_SHA256}  ${TOOL}" | sha256sum -c -
 chmod +x "$TOOL"
 
 mkdir -p "$(dirname "$OUT_APPIMAGE")"

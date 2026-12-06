@@ -1,6 +1,7 @@
 use crate::config::AppConfig;
 use crate::i18n::strings;
 use crate::notifications::TaskNotificationTracker;
+#[cfg(debug_assertions)]
 use crate::shot_runner::ShotRunner;
 use crate::storage::cover_cache::CoverCache;
 use crate::storage::index::{
@@ -74,7 +75,6 @@ mod tasks;
 pub(crate) mod vault_crypto;
 mod vault_ops;
 
-#[cfg(debug_assertions)]
 #[derive(Clone, Copy)]
 enum ImagePickTarget {
     Editor,

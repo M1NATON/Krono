@@ -38,6 +38,19 @@ pub enum CanvasEnd {
     Arrow,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CanvasEdgeStyle {
+    #[default]
+    Curved,
+    Straight,
+    Orthogonal,
+}
+
+fn is_curved_style(style: &CanvasEdgeStyle) -> bool {
+    *style == CanvasEdgeStyle::Curved
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CanvasNode {
@@ -139,6 +152,9 @@ pub struct CanvasEdge {
     pub to_side: Option<CanvasSide>,
     #[serde(rename = "toEnd", default, skip_serializing_if = "Option::is_none")]
     pub to_end: Option<CanvasEnd>,
+    /// Routing style; the default curved line stays out of the JSON.
+    #[serde(default, skip_serializing_if = "is_curved_style")]
+    pub style: CanvasEdgeStyle,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -155,6 +171,7 @@ impl Default for CanvasEdge {
             to_node: String::new(),
             to_side: None,
             to_end: Some(CanvasEnd::Arrow),
+            style: CanvasEdgeStyle::Curved,
             color: None,
             label: None,
         }
@@ -598,6 +615,7 @@ impl CanvasDoc {
             from_end: None,
             to_node: to_node.to_string(),
             to_side,
+            style: CanvasEdgeStyle::Curved,
             to_end: Some(CanvasEnd::Arrow),
             color: None,
             label: label
@@ -997,6 +1015,61 @@ mod tests {
         let saved = doc.serialize_pretty().unwrap();
         assert!(saved.contains("scroll_y"));
         assert_eq!(CanvasDoc::parse(&saved, "Ignored").unwrap(), doc);
+    }
+
+    #[test]
+    fn edge_style_roundtrips_and_defaults_to_curved() {
+        // Legacy JSON without `style` reads as a curved line and stays byte-clean.
+        let legacy = r#"{ "nodes": [ { "id": "a", "type": "text", "x": 0, "y": 0, "width": 240, "height": 120 }, { "id": "b", "type": "text", "x": 300, "y": 0, "width": 240, "height": 120 } ], "edges": [ { "id": "e1", "fromNode": "a", "toNode": "b" } ] }"#;
+        let parsed = CanvasDoc::parse(legacy, "C").unwrap();
+        assert_eq!(parsed.edges[0].style, CanvasEdgeStyle::Curved);
+        assert!(!parsed.serialize_pretty().unwrap().contains("style"));
+
+        for style in [
+            CanvasEdgeStyle::Straight,
+            CanvasEdgeStyle::Orthogonal,
+            CanvasEdgeStyle::Curved,
+        ] {
+            let mut doc = parsed.clone();
+            doc.edges[0].style = style;
+            let saved = doc.serialize_pretty().unwrap();
+            if style == CanvasEdgeStyle::Curved {
+                assert!(!saved.contains("\"style\""));
+            } else {
+                assert!(saved.contains("style"));
+            }
+            let reparsed = CanvasDoc::parse(&saved, "Ignored").unwrap();
+            assert_eq!(reparsed.edges[0].style, style);
+            assert_eq!(reparsed, doc);
+        }
+    }
+
+    #[test]
+    fn edges_can_target_groups() {
+        let mut doc = CanvasDoc::default();
+        let group = doc.add_group_node(0.0, 0.0, 320.0, 220.0, "Phase", Some("6"));
+        let card = doc.add_text_node(40.0, 40.0, "Hook", Some("5"));
+        let eid = doc
+            .add_edge(
+                &card,
+                Some(CanvasSide::Right),
+                &group,
+                Some(CanvasSide::Left),
+                Some("inside"),
+            )
+            .unwrap();
+        doc.edges.iter_mut().find(|e| e.id == eid).unwrap().style = CanvasEdgeStyle::Orthogonal;
+
+        let saved = doc.serialize_pretty().unwrap();
+        let reparsed = CanvasDoc::parse(&saved, "Ignored").unwrap();
+        assert_eq!(reparsed.nodes, doc.nodes);
+        assert_eq!(reparsed.edges, doc.edges);
+        let edge = &reparsed.edges[0];
+        assert_eq!(edge.from_node, card);
+        assert_eq!(edge.to_node, group);
+        assert_eq!(edge.from_side, Some(CanvasSide::Right));
+        assert_eq!(edge.to_side, Some(CanvasSide::Left));
+        assert_eq!(edge.style, CanvasEdgeStyle::Orthogonal);
     }
 
     #[test]

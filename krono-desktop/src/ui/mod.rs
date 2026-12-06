@@ -110,7 +110,6 @@ pub struct RecentTabItem {
     pub target: NavTarget,
     pub title: String,
     pub kind: krono_core::path::VaultFileKind,
-    pub dirty: bool,
     pub active: bool,
     pub pinned: bool,
 }
@@ -351,14 +350,11 @@ pub struct EditorDocState<'a> {
 pub struct TopbarDocContext<'a> {
     pub selected_note_path: Option<&'a str>,
     pub note_title: &'a str,
-    pub note_dirty: bool,
     pub active_collection_path: Option<&'a str>,
     pub collection_title: &'a str,
-    pub collection_dirty: bool,
     pub collection_view: CollectionViewKind,
     pub active_canvas_path: Option<&'a str>,
     pub canvas_title: &'a str,
-    pub canvas_dirty: bool,
     pub notes: &'a [krono_core::note::NoteMeta],
     pub collections: &'a [crate::storage::index::CollectionMeta],
 }

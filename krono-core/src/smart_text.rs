@@ -675,6 +675,13 @@ fn convert_html_fragment_to_md(html: &str) -> String {
                     _ => {}
                 }
                 continue;
+            } else {
+                if skip_depth == 0 {
+                    let target = if in_cell { &mut cell_buf } else { &mut out };
+                    target.push('<');
+                }
+                i += 1;
+                continue;
             }
         }
 
@@ -1134,5 +1141,23 @@ mod tests {
         assert_eq!(fwd, ", тест");
         assert_eq!(delete_word_forward(&mut fwd, 1, 4), Some(1));
         assert_eq!(fwd, ",ст");
+    }
+
+    #[test]
+    fn html_to_clean_markdown_does_not_hang_on_unclosed_lt_or_comment() {
+        for input in ["<p>ok</p> <unclosed", "<p>a</p><!--unclosed"] {
+            let owned = input.to_string();
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let res = html_to_clean_markdown(&owned, CleanupLang::En);
+                let _ = tx.send(res);
+            });
+            let out = rx
+                .recv_timeout(std::time::Duration::from_secs(1))
+                .unwrap_or_else(|_| panic!("timed out on input: {input}"));
+            if input.contains("<unclosed") {
+                assert!(out.contains("<unclosed"), "got: {out}");
+            }
+        }
     }
 }

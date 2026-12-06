@@ -61,29 +61,37 @@ impl VaultFileKind {
     }
 }
 
-/// Strips `.board.json`, `.table.json`, `.canvas`, `.md.enc`, `.md`, or image extensions from a path/filename stem.
-pub fn vault_file_stem(path: &str) -> &str {
-    let norm = path.trim().rsplit('/').next().unwrap_or(path);
-    let lower = norm.to_lowercase();
-    for ext in [
-        ".storyboard.json",
-        ".english.json",
-        ".board.json",
-        ".table.json",
-        ".canvas",
-        ".md.enc",
-        ".md",
-        ".jpeg",
-        ".webp",
-        ".png",
-        ".jpg",
-        ".gif",
-    ] {
-        if lower.ends_with(ext) && norm.len() >= ext.len() {
-            return &norm[..norm.len() - ext.len()];
+const KNOWN_EXTENSIONS: &[&str] = &[
+    ".storyboard.json",
+    ".english.json",
+    ".board.json",
+    ".table.json",
+    ".canvas",
+    ".md.enc",
+    ".md",
+    ".jpeg",
+    ".webp",
+    ".png",
+    ".jpg",
+    ".gif",
+];
+
+fn strip_known_extension(s: &str) -> Option<(&str, &str)> {
+    for ext in KNOWN_EXTENSIONS {
+        if s.len() >= ext.len() {
+            let split_at = s.len() - ext.len();
+            if s.is_char_boundary(split_at) && s[split_at..].eq_ignore_ascii_case(ext) {
+                return Some((&s[..split_at], &s[split_at..]));
+            }
         }
     }
-    norm
+    None
+}
+
+/// Strips `.board.json`, `.table.json`, `.canvas`, `.md.enc`, `.md`, or image extensions from a path/filename stem.
+pub fn vault_file_stem(path: &str) -> &str {
+    let norm = path.trim().rsplit(['/', '\\']).next().unwrap_or(path);
+    strip_known_extension(norm).map_or(norm, |(stem, _)| stem)
 }
 
 pub fn is_vault_file(path: &str) -> bool {
@@ -196,29 +204,7 @@ pub fn detect_case_collisions<'a>(
 /// Converts an arbitrary title (Latin or Cyrillic) into a clean filename slug.
 pub fn slugify_title(title: &str) -> String {
     let trimmed_input = title.trim();
-    let lower = trimmed_input.to_lowercase();
-    let stripped = [
-        ".storyboard.json",
-        ".english.json",
-        ".board.json",
-        ".table.json",
-        ".canvas",
-        ".md",
-        ".jpeg",
-        ".webp",
-        ".png",
-        ".jpg",
-        ".gif",
-    ]
-    .iter()
-    .find_map(|ext| {
-        if lower.ends_with(ext) && trimmed_input.len() >= ext.len() {
-            Some(&trimmed_input[..trimmed_input.len() - ext.len()])
-        } else {
-            None
-        }
-    })
-    .unwrap_or(trimmed_input);
+    let stripped = strip_known_extension(trimmed_input).map_or(trimmed_input, |(stem, _)| stem);
 
     let mut slug = String::new();
     let mut prev_dash = false;
@@ -352,26 +338,8 @@ fn percent_encode_segment(seg: &str) -> String {
 /// `dir/note.conflict-YYYYMMDD-HHMM.ext`.
 pub fn conflict_path(rel_path: &str, timestamp: &str) -> String {
     let norm = rel_path.replace('\\', "/");
-    let lower = norm.to_lowercase();
-    for ext in [
-        ".storyboard.json",
-        ".english.json",
-        ".board.json",
-        ".table.json",
-        ".canvas",
-        ".md",
-        ".jpeg",
-        ".webp",
-        ".png",
-        ".jpg",
-        ".gif",
-    ] {
-        if lower.ends_with(ext) && norm.len() >= ext.len() {
-            let split_at = norm.len() - ext.len();
-            let stem = &norm[..split_at];
-            let orig_ext = &norm[split_at..];
-            return format!("{stem}.conflict-{timestamp}{orig_ext}");
-        }
+    if let Some((stem, orig_ext)) = strip_known_extension(&norm) {
+        return format!("{stem}.conflict-{timestamp}{orig_ext}");
     }
     format!("{norm}.conflict-{timestamp}")
 }
@@ -589,5 +557,15 @@ mod tests {
         existing.insert(p2);
         let p3 = unique_note_path(Some("папка"), "План", &existing);
         assert_eq!(p3, "папка/план-3.md");
+    }
+
+    #[test]
+    fn handles_encrypted_md_and_windows_separators() {
+        let cp = conflict_path("notes/secret.md.enc", "20261206-1200");
+        assert_eq!(cp, "notes/secret.conflict-20261206-1200.md.enc");
+        assert!(is_indexable(&cp));
+        assert_eq!(slugify_title("secret.md.enc"), "secret");
+        assert_eq!(vault_file_stem(r"dir\sub\note.md"), "note");
+        assert_eq!(vault_file_stem(r"dir\sub\secret.md.enc"), "secret");
     }
 }

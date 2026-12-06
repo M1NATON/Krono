@@ -1,5 +1,5 @@
 use crate::i18n::{strings, Lang};
-use crate::ui::board_dnd::{BoardDndState, ColumnGeometry};
+use crate::ui::board_dnd::{muted_icon_btn, paint_dnd_slot, BoardDndState, ColumnGeometry};
 use crate::ui::collection_view::{
     render_color_token_picker, CollectionEditorState, CollectionSortDir,
 };
@@ -564,55 +564,14 @@ pub fn render_custom_board(
                             for slot_idx in 0..=others_len {
                                 let gap_t = dnd.slot_gap_factor(&opt.id, slot_idx);
                                 if gap_t > 0.01 {
-                                    let (ph, _) = ui.allocate_exact_size(
-                                        vec2(inner_w, (drag_h * gap_t).max(4.0)),
-                                        Sense::hover(),
+                                    paint_dnd_slot(
+                                        ui,
+                                        p,
+                                        inner_w,
+                                        (drag_h * gap_t).max(4.0),
+                                        gap_t,
+                                        dnd.is_active_target_slot(&opt.id, slot_idx),
                                     );
-                                    if dnd.is_active_target_slot(&opt.id, slot_idx) {
-                                        ui.painter().rect_filled(
-                                            ph,
-                                            CornerRadius::same(10),
-                                            with_alpha(p.accent, gap_t * 0.08),
-                                        );
-                                        let bar_y = ph.center().y;
-                                        ui.painter().line_segment(
-                                            [
-                                                pos2(ph.left() + 12.0, bar_y),
-                                                pos2(ph.right() - 12.0, bar_y),
-                                            ],
-                                            Stroke::new(
-                                                2.0_f32,
-                                                with_alpha(p.accent, gap_t * 0.92),
-                                            ),
-                                        );
-                                        ui.painter().circle_filled(
-                                            pos2(ph.left() + 12.0, bar_y),
-                                            3.5 * gap_t,
-                                            with_alpha(p.accent, gap_t),
-                                        );
-                                        ui.painter().circle_filled(
-                                            pos2(ph.right() - 12.0, bar_y),
-                                            3.5 * gap_t,
-                                            with_alpha(p.accent, gap_t),
-                                        );
-                                    } else {
-                                        ui.painter().rect_filled(
-                                            ph,
-                                            CornerRadius::same(10),
-                                            with_alpha(p.bg_elevated, gap_t * 0.24),
-                                        );
-                                        draw_dashed_rect(
-                                            ui.painter(),
-                                            ph,
-                                            10.0,
-                                            Stroke::new(
-                                                1.25_f32,
-                                                with_alpha(p.border_strong, gap_t * 0.52),
-                                            ),
-                                            6.0,
-                                            4.0,
-                                        );
-                                    }
                                     ui.add_space(10.0 * gap_t);
                                 }
 
@@ -1389,87 +1348,6 @@ fn paint_custom_card(
         );
     }
     resp
-}
-
-fn muted_icon_btn(
-    ui: &mut Ui,
-    p: &ThemePalette,
-    icon: Icon,
-    tooltip: &str,
-    active: bool,
-    vis_alpha: f32,
-) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::click());
-    let hov = anim_bool_eased(ui.ctx(), resp.id.with("hov"), resp.hovered(), 0.10);
-    if active || hov > 0.01 {
-        let fill = if active {
-            p.accent_soft
-        } else {
-            with_alpha(p.bg_hover, hov)
-        };
-        ui.painter().rect_filled(rect, CornerRadius::same(6), fill);
-    }
-    let alpha = vis_alpha.max(hov);
-    if active || alpha >= 0.02 {
-        let fg = if active {
-            p.accent_text
-        } else {
-            with_alpha(lerp_color(p.text_muted, p.text_primary, hov), alpha)
-        };
-        draw_icon(
-            ui.painter(),
-            Rect::from_center_size(rect.center(), vec2(13.5, 13.5)),
-            icon,
-            fg,
-        );
-    }
-    resp.on_hover_cursor(CursorIcon::PointingHand)
-        .on_hover_text(tooltip)
-}
-
-fn draw_dashed_rect(
-    painter: &egui::Painter,
-    rect: Rect,
-    rounding: f32,
-    stroke: Stroke,
-    dash_len: f32,
-    gap_len: f32,
-) {
-    let r = rect.shrink(0.5);
-    let ins = (rounding * 0.45).min(6.0);
-    let edges = [
-        (
-            pos2(r.left() + ins, r.top()),
-            pos2(r.right() - ins, r.top()),
-        ),
-        (
-            pos2(r.right(), r.top() + ins),
-            pos2(r.right(), r.bottom() - ins),
-        ),
-        (
-            pos2(r.right() - ins, r.bottom()),
-            pos2(r.left() + ins, r.bottom()),
-        ),
-        (
-            pos2(r.left(), r.bottom() - ins),
-            pos2(r.left(), r.top() + ins),
-        ),
-    ];
-    let step = dash_len + gap_len;
-    for (a, b) in edges {
-        let diff = b - a;
-        let len = diff.length();
-        if len < 1.0 {
-            continue;
-        }
-        let dir = diff / len;
-        let mut t = 0.0_f32;
-        while t < len {
-            let t_end = (t + dash_len).min(len);
-            painter.line_segment([a + dir * t, a + dir * t_end], stroke);
-            t += step;
-        }
-    }
 }
 
 fn draw_mini_badge_bordered(

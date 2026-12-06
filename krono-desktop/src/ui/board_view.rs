@@ -1,5 +1,5 @@
 use crate::i18n::{status_label, strings, Lang, Strings};
-use crate::ui::board_dnd::{BoardDndState, ColumnGeometry};
+use crate::ui::board_dnd::{muted_icon_btn, paint_dnd_slot, BoardDndState, ColumnGeometry};
 use crate::ui::components::{
     focus_once, icon_button, normalize_tag_input, primary_button, reset_focus_gate,
     secondary_button, status_pill_picker, styled_text_input, tag_autocomplete_input, tag_chip,
@@ -273,15 +273,8 @@ pub fn render_board_view(
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let hdr_alpha = col_hov_t;
-                        if muted_board_icon_btn(
-                            ui,
-                            p,
-                            Icon::Plus,
-                            s.add_card_btn,
-                            is_top_open,
-                            hdr_alpha,
-                        )
-                        .clicked()
+                        if muted_icon_btn(ui, p, Icon::Plus, s.add_card_btn, is_top_open, hdr_alpha)
+                            .clicked()
                         {
                             if is_top_open {
                                 *quick_add_status = None;
@@ -383,50 +376,14 @@ pub fn render_board_view(
                                 skipped_h = 0.0;
                             }
                             let gap_h = (drag_h * gap_t).max(4.0);
-                            let (ph, _) =
-                                ui.allocate_exact_size(vec2(inner_w, gap_h), Sense::hover());
-                            if dnd.is_active_target_slot(&col_id, slot_idx) {
-                                ui.painter().rect_filled(
-                                    ph,
-                                    CornerRadius::same(10),
-                                    with_alpha(p.accent, gap_t * 0.08),
-                                );
-                                let bar_y = ph.center().y;
-                                ui.painter().line_segment(
-                                    [
-                                        pos2(ph.left() + 12.0, bar_y),
-                                        pos2(ph.right() - 12.0, bar_y),
-                                    ],
-                                    Stroke::new(2.0_f32, with_alpha(p.accent, gap_t * 0.92)),
-                                );
-                                ui.painter().circle_filled(
-                                    pos2(ph.left() + 12.0, bar_y),
-                                    3.5 * gap_t,
-                                    with_alpha(p.accent, gap_t),
-                                );
-                                ui.painter().circle_filled(
-                                    pos2(ph.right() - 12.0, bar_y),
-                                    3.5 * gap_t,
-                                    with_alpha(p.accent, gap_t),
-                                );
-                            } else {
-                                ui.painter().rect_filled(
-                                    ph,
-                                    CornerRadius::same(10),
-                                    with_alpha(p.bg_elevated, gap_t * 0.24),
-                                );
-                                draw_dashed_board_rect(
-                                    ui.painter(),
-                                    ph,
-                                    10.0,
-                                    Stroke::new(
-                                        1.25_f32,
-                                        with_alpha(p.border_strong, gap_t * 0.52),
-                                    ),
-                                    6.0,
-                                    4.0,
-                                );
-                            }
+                            paint_dnd_slot(
+                                ui,
+                                p,
+                                inner_w,
+                                gap_h,
+                                gap_t,
+                                dnd.is_active_target_slot(&col_id, slot_idx),
+                            );
                             ui.add_space(10.0 * gap_t);
                             cur_y += gap_h + 10.0 * gap_t;
                         }
@@ -1304,87 +1261,6 @@ fn paint_card_contents(
         );
     }
     resp
-}
-
-fn muted_board_icon_btn(
-    ui: &mut Ui,
-    p: &ThemePalette,
-    icon: Icon,
-    tooltip: &str,
-    active: bool,
-    vis_alpha: f32,
-) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::click());
-    let hov = anim_bool_eased(ui.ctx(), resp.id.with("hov"), resp.hovered(), 0.10);
-    if active || hov > 0.01 {
-        let fill = if active {
-            p.accent_soft
-        } else {
-            with_alpha(p.bg_hover, hov)
-        };
-        ui.painter().rect_filled(rect, CornerRadius::same(6), fill);
-    }
-    let alpha = vis_alpha.max(hov);
-    if active || alpha >= 0.02 {
-        let fg = if active {
-            p.accent_text
-        } else {
-            with_alpha(lerp_color(p.text_muted, p.text_primary, hov), alpha)
-        };
-        draw_icon(
-            ui.painter(),
-            Rect::from_center_size(rect.center(), vec2(13.5, 13.5)),
-            icon,
-            fg,
-        );
-    }
-    resp.on_hover_cursor(CursorIcon::PointingHand)
-        .on_hover_text(tooltip)
-}
-
-fn draw_dashed_board_rect(
-    painter: &egui::Painter,
-    rect: Rect,
-    rounding: f32,
-    stroke: Stroke,
-    dash_len: f32,
-    gap_len: f32,
-) {
-    let r = rect.shrink(0.5);
-    let ins = (rounding * 0.45).min(6.0);
-    let edges = [
-        (
-            pos2(r.left() + ins, r.top()),
-            pos2(r.right() - ins, r.top()),
-        ),
-        (
-            pos2(r.right(), r.top() + ins),
-            pos2(r.right(), r.bottom() - ins),
-        ),
-        (
-            pos2(r.right() - ins, r.bottom()),
-            pos2(r.left() + ins, r.bottom()),
-        ),
-        (
-            pos2(r.left(), r.bottom() - ins),
-            pos2(r.left(), r.top() + ins),
-        ),
-    ];
-    let step = dash_len + gap_len;
-    for (a, b) in edges {
-        let diff = b - a;
-        let len = diff.length();
-        if len < 1.0 {
-            continue;
-        }
-        let dir = diff / len;
-        let mut t = 0.0_f32;
-        while t < len {
-            let t_end = (t + dash_len).min(len);
-            painter.line_segment([a + dir * t, a + dir * t_end], stroke);
-            t += step;
-        }
-    }
 }
 
 fn strip_wikilinks_plain(input: &str) -> String {

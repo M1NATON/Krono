@@ -2,7 +2,9 @@ use super::scene_card::{render_scene_card, SceneCardCtx, SceneCardIo, SceneDragS
 use super::shot_kind_color;
 use super::state::{SceneDragState, StoryboardEditorState};
 use crate::i18n::Strings;
-use crate::ui::board_dnd::{compute_target_index, GHOST_LIFT_Y, HYSTERESIS_PX, SLOT_ANIM_SECS};
+use crate::ui::board_dnd::{
+    compute_target_index, paint_dnd_active_bar, GHOST_LIFT_Y, HYSTERESIS_PX, SLOT_ANIM_SECS,
+};
 use crate::ui::motion::with_alpha;
 use crate::ui::theme::{font_body, font_medium, font_semibold, ThemePalette};
 use eframe::egui::{
@@ -256,34 +258,12 @@ fn paint_animated_slot(
     }
     let gap_t = (h / target_h.max(1.0)).clamp(0.0, 1.0);
     let (ph, _) = ui.allocate_exact_size(vec2(width, h), Sense::hover());
-    ui.painter().rect_filled(
-        ph,
-        CornerRadius::same(10),
-        with_alpha(p.accent, gap_t * 0.08),
-    );
+    paint_dnd_active_bar(ui.painter(), ph, p.accent, gap_t);
     ui.painter().rect_stroke(
         ph,
         CornerRadius::same(10),
         Stroke::new(1.0, with_alpha(p.accent, gap_t * 0.45)),
         egui::StrokeKind::Inside,
-    );
-    let bar_y = ph.center().y;
-    ui.painter().line_segment(
-        [
-            pos2(ph.left() + 12.0, bar_y),
-            pos2(ph.right() - 12.0, bar_y),
-        ],
-        Stroke::new(2.0, with_alpha(p.accent, gap_t * 0.9)),
-    );
-    ui.painter().circle_filled(
-        pos2(ph.left() + 12.0, bar_y),
-        3.5 * gap_t,
-        with_alpha(p.accent, gap_t),
-    );
-    ui.painter().circle_filled(
-        pos2(ph.right() - 12.0, bar_y),
-        3.5 * gap_t,
-        with_alpha(p.accent, gap_t),
     );
 }
 

@@ -21,7 +21,6 @@ use krono_core::storyboard::{
 };
 use landing::render_library;
 use state::{StoryboardEditorState, StoryboardViewMode};
-use std::path::Path;
 
 pub(super) fn shot_kind_token(kind: ShotKind) -> ColorToken {
     match kind {
@@ -79,7 +78,6 @@ pub fn render_storyboard_view(
     ui: &mut Ui,
     p: &ThemePalette,
     lang: Lang,
-    vault_dir: &Path,
     state: &mut StoryboardEditorState,
     storyboards: &[&CollectionMeta],
 ) -> Vec<UiAction> {
@@ -88,7 +86,7 @@ pub fn render_storyboard_view(
     let mut dirty = false;
 
     if state.path.is_none() {
-        render_library(ui, p, lang, vault_dir, state, storyboards, &mut actions);
+        render_library(ui, p, lang, state, storyboards, &mut actions);
         return actions;
     }
 

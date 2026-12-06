@@ -1,11 +1,6 @@
-use crate::storage::index::CollectionMeta;
-use crate::storage::vault::read_storyboard;
 use eframe::egui::Vec2;
-use krono_core::storyboard::{
-    dominant_shot_kind, effective_scene_duration, total_duration_sec, ShotKind, StoryboardDoc,
-};
+use krono_core::storyboard::{ShotKind, StoryboardDoc};
 use std::collections::HashMap;
-use std::path::Path;
 use std::time::Instant;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -54,7 +49,7 @@ pub struct StoryboardEditorState {
     pub card_heights: HashMap<String, f32>,
     pub library_query: String,
     pub library_sort: StoryboardLibrarySort,
-    pub library_cache: HashMap<String, (i64, StoryboardCardSummary)>,
+    pub library_cache: HashMap<String, (i64, Option<StoryboardCardSummary>)>,
 }
 
 impl Default for StoryboardEditorState {
@@ -83,51 +78,5 @@ impl StoryboardEditorState {
         self.scroll_to_scene = None;
         self.drag = None;
         self.card_heights.clear();
-    }
-
-    pub fn ensure_library_summaries(&mut self, vault_dir: &Path, storyboards: &[&CollectionMeta]) {
-        for sb in storyboards {
-            if self
-                .library_cache
-                .get(&sb.path)
-                .is_some_and(|(m, _)| *m == sb.modified)
-            {
-                continue;
-            }
-            if let Ok((doc, _, _)) = read_storyboard(vault_dir, &sb.path) {
-                let preview = doc
-                    .scenes
-                    .iter()
-                    .find_map(|sc| {
-                        let sp = sc.speech.trim();
-                        if !sp.is_empty() {
-                            Some(sp.to_string())
-                        } else if !sc.title.trim().is_empty() {
-                            Some(sc.title.trim().to_string())
-                        } else {
-                            None
-                        }
-                    })
-                    .unwrap_or_default();
-                let rhythm = doc
-                    .scenes
-                    .iter()
-                    .map(|sc| {
-                        (
-                            dominant_shot_kind(sc),
-                            effective_scene_duration(sc, doc.wpm).max(3),
-                        )
-                    })
-                    .collect();
-                let summary = StoryboardCardSummary {
-                    total_sec: total_duration_sec(&doc),
-                    scene_count: doc.scenes.len(),
-                    preview,
-                    rhythm,
-                };
-                self.library_cache
-                    .insert(sb.path.clone(), (sb.modified, summary));
-            }
-        }
     }
 }

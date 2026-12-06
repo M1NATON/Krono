@@ -1743,6 +1743,7 @@ impl KronoApp {
         self.cover_cache.set_vault_dir(new_dir.clone());
         self.spellchecker.reload_user_dict(&new_dir);
         self.embedded_notes_cache.clear();
+        self.cached_custom_templates = None;
         self.watcher.set_vault_dir(new_dir);
         self.vault_crypto.master_password = None;
         self.vault_crypto.locked_note_path = None;

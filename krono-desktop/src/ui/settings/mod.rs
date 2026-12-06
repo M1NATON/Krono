@@ -1,6 +1,6 @@
 use crate::config::AppConfig;
 use crate::i18n::strings;
-use crate::storage::vault::AssetAuditEntry;
+use crate::storage::vault::{AssetAuditEntry, CustomTemplateInfo};
 use crate::sync::updater::{AvailableUpdate, CURRENT_APP_VERSION};
 use crate::ui::components::{
     hairline_h, icon_button, paint_badge_dot, segmented_control, styled_text_input,
@@ -44,6 +44,7 @@ pub(super) struct SettingsCtx<'a> {
     pub(super) asset_audit: &'a [AssetAuditEntry],
     pub(super) asset_audit_only_unused: &'a mut bool,
     pub(super) vault_dir: &'a Path,
+    pub(super) custom_templates: &'a [CustomTemplateInfo],
     pub(super) image_cache: &'a mut ImageTextureCache,
     pub(super) recording_shortcut: &'a mut Option<crate::keybindings::ShortcutAction>,
     pub(super) update_ui: UpdateUiState<'a>,
@@ -82,6 +83,7 @@ pub fn render_settings_view(
     asset_audit: &[AssetAuditEntry],
     asset_audit_only_unused: &mut bool,
     vault_dir: &Path,
+    custom_templates: &[CustomTemplateInfo],
     image_cache: &mut ImageTextureCache,
     recording_shortcut: &mut Option<crate::keybindings::ShortcutAction>,
     update_ui: UpdateUiState<'_>,
@@ -232,6 +234,7 @@ pub fn render_settings_view(
                     asset_audit,
                     asset_audit_only_unused,
                     vault_dir,
+                    custom_templates,
                     image_cache,
                     recording_shortcut,
                     update_ui,
@@ -560,6 +563,7 @@ pub fn render_settings_view(
                             asset_audit,
                             asset_audit_only_unused,
                             vault_dir,
+                            custom_templates,
                             image_cache,
                             recording_shortcut,
                             update_ui,

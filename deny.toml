@@ -1,0 +1,24 @@
+[advisories]
+yanked = "deny"
+ignore = [
+    # Transitive Linux GTK3 dependency via tray-icon 0.19.3 -> gtk 0.18.2; blocked upstream (checked 2026-12-06).
+    { id = "RUSTSEC-2024-0429", reason = "glib 0.18.5 via tray-icon/gtk 0.18.2 (Linux only); VariantStrIter not used" },
+    # Transitive Linux GTK3 proc-macro dependency via glib-macros/gtk3-macros 0.18; blocked upstream (checked 2026-12-06).
+    { id = "RUSTSEC-2024-0370", reason = "proc-macro-error 1.0.4 via gtk 0.18.2 (Linux only); no upgrade available" },
+    # No upstream replacement version released for chrono 0.4.x (checked 2026-12-06).
+    { id = "RUSTSEC-2026-0543", reason = "chrono 0.4.45 unmaintained notice; no fixed upgrade available" },
+    # Transitive Linux D-Bus dependencies via zbus (notify-rust / keyring); no fixed upgrade available (checked 2026-12-06).
+    { id = "RUSTSEC-2026-0370", reason = "zvariant unmaintained via Linux zbus; no fixed upgrade available" },
+    { id = "RUSTSEC-2026-0371", reason = "zbus_names unmaintained via Linux zbus; no fixed upgrade available" },
+    { id = "RUSTSEC-2026-0372", reason = "zvariant_derive unmaintained via Linux zbus; no fixed upgrade available" },
+]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "warn"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

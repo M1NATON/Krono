@@ -29,7 +29,7 @@ pub enum CryptoModalKind {
 }
 
 pub struct VaultCryptoState {
-    master_password: Option<Zeroizing<String>>,
+    pub(super) master_password: Option<Zeroizing<String>>,
     cached_note_keys: HashMap<String, DerivedNoteKey>,
     pub last_activity_at: Instant,
     pub locked_note_path: Option<String>,
@@ -408,6 +408,7 @@ impl KronoApp {
                 }
                 match self.read_decrypted_note(&target_path, &pw) {
                     Ok((doc, modified, _)) => {
+                        self.flush_unsaved_documents();
                         if self.vault_crypto.master_password() != Some(pw.as_str()) {
                             self.vault_crypto.clear_cached_keys();
                         }
@@ -490,6 +491,7 @@ impl KronoApp {
 
                 match self.save_encrypted_note_doc(&rel_path, &doc, &pw) {
                     Ok((modified, _)) => {
+                        self.flush_unsaved_documents();
                         if should_set_master {
                             self.vault_crypto.master_password = Some(pw);
                         }

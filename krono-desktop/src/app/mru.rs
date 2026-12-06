@@ -53,6 +53,12 @@ impl TabMru {
         self.stack.retain(|t| keep(t));
     }
 
+    pub(crate) fn remap(&mut self, mut f: impl FnMut(&mut NavTarget)) {
+        for item in &mut self.stack {
+            f(item);
+        }
+    }
+
     /// Rebuilds the stack from the tab bar, keeping MRU order for still-open tabs and appending
     /// the rest (restored session, opened without going through navigation hooks).
     pub(crate) fn seed(&mut self, open: &[NavTarget], active: Option<&NavTarget>) {

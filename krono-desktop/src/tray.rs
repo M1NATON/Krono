@@ -44,6 +44,19 @@ impl SystemTrayHandle {
         }
     }
 
+    #[cfg(test)]
+    pub fn noop() -> Self {
+        let (_tx, rx) = mpsc::channel();
+        Self {
+            rx,
+            hotkey_label: "",
+            #[cfg(any(target_os = "windows", target_os = "macos"))]
+            _tray: None,
+            #[cfg(any(target_os = "windows", target_os = "macos"))]
+            _hotkey_mgr: None,
+        }
+    }
+
     pub fn poll(&self) -> Vec<TrayCommand> {
         let mut out = Vec::new();
         while let Ok(cmd) = self.rx.try_recv() {

@@ -5,7 +5,8 @@ use crate::ui::icons::Icon;
 use crate::ui::theme::{font_body, font_medium, font_semibold, ThemePalette};
 use crate::ui::{EnglishAction, UiAction};
 use eframe::egui::{
-    self, vec2, Align, Color32, CornerRadius, CursorIcon, Key, Layout, Margin, RichText, Stroke, Ui,
+    self, vec2, Align, Color32, CornerRadius, CursorIcon, Key, Layout, Margin, RichText, Sense,
+    Stroke, Ui,
 };
 use krono_core::english::{is_entry_due, today_epoch_day, VocabEntry, WordStatus};
 
@@ -580,7 +581,7 @@ fn render_vocab_row(
         })
         .response;
 
-    if !is_editing && resp.double_clicked() {
+    if !is_editing && resp.interact(Sense::click()).double_clicked() {
         state.editing_id = Some(entry.id.clone());
         state.edit_en = entry.en.clone();
         state.edit_ru = entry.ru.clone();

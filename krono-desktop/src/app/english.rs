@@ -161,10 +161,11 @@ impl KronoApp {
             slug
         };
         let mut existing_roots: Vec<String> = self
+            .vault
             .notes
             .iter()
             .map(|n| n.path.clone())
-            .chain(self.collections.iter().map(|c| c.path.clone()))
+            .chain(self.vault.collections.iter().map(|c| c.path.clone()))
             .collect();
         if let Ok(rd) = std::fs::read_dir(&self.config.vault_dir) {
             for ent in rd.flatten() {
@@ -206,8 +207,12 @@ impl KronoApp {
         let base_prefix_lower = format!("{base_dir}/").to_lowercase();
 
         // 1. Ensure Vocabulary table exists in this study language folder
-        let mut all_col_paths: Vec<String> =
-            self.collections.iter().map(|c| c.path.clone()).collect();
+        let mut all_col_paths: Vec<String> = self
+            .vault
+            .collections
+            .iter()
+            .map(|c| c.path.clone())
+            .collect();
         for f in crate::storage::vault::list_collection_files(&self.config.vault_dir) {
             if !all_col_paths
                 .iter()
@@ -256,6 +261,7 @@ impl KronoApp {
         // 2. Ensure at least 1 lesson note exists under lessons_dir/
         let lessons_prefix_lower = format!("{lessons_dir}/").to_lowercase();
         let mut lesson_paths: Vec<String> = self
+            .vault
             .notes
             .iter()
             .filter(|n| {
@@ -296,6 +302,7 @@ impl KronoApp {
 
         // 3. Ensure Learning Map canvas exists in this study language folder
         let existing_canvas = self
+            .vault
             .collections
             .iter()
             .find(|c| {
@@ -872,6 +879,7 @@ impl KronoApp {
         let lessons_prefix_lower = format!("{lessons_dir}/").to_lowercase();
 
         let existing_lessons: Vec<String> = self
+            .vault
             .notes
             .iter()
             .filter(|n| {
@@ -910,6 +918,7 @@ impl KronoApp {
         };
 
         let canvas_path = self
+            .vault
             .collections
             .iter()
             .find(|c| {
@@ -990,6 +999,7 @@ impl KronoApp {
             .replace('\\', "/")
             .to_lowercase();
         let matching_paths: std::collections::HashSet<&str> = self
+            .vault
             .notes
             .iter()
             .filter(|n| {
@@ -1002,7 +1012,7 @@ impl KronoApp {
             .lesson_vocab_cache
             .retain(|path, _| matching_paths.contains(path.as_str()));
 
-        for n in &self.notes {
+        for n in &self.vault.notes {
             if !matching_paths.contains(n.path.as_str()) {
                 continue;
             }

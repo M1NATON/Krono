@@ -184,13 +184,13 @@ impl KronoApp {
             }
         }
 
-        for (_, data) in self.embedded_notes_cache.values_mut() {
+        for (_, data) in self.vault.embedded_notes_cache.values_mut() {
             if is_encrypted_note(&data.path) {
                 data.body.zeroize();
                 data.title.zeroize();
             }
         }
-        self.embedded_notes_cache.clear();
+        self.vault.embedded_notes_cache.clear();
 
         let msg: String = match self.config.language {
             Lang::Ru => "Сейф заблокирован — ключи и открытый текст очищены из памяти".into(),

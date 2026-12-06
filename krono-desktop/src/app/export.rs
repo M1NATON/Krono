@@ -83,7 +83,8 @@ fn resolve_transcluded_note_in_vault(
 
 impl KronoApp {
     fn note_pairs_for_export(&self) -> Vec<(String, String)> {
-        self.notes
+        self.vault
+            .notes
             .iter()
             .map(|n| (n.path.clone(), n.title.clone()))
             .collect()

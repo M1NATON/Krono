@@ -54,9 +54,9 @@ impl KronoApp {
         self.local_graph_data = if let Some(path) = &self.selected_path {
             build_local_graph(
                 path,
-                &self.notes,
-                &self.collections,
-                &self.all_links,
+                &self.vault.notes,
+                &self.vault.collections,
+                &self.vault.all_links,
                 self.local_graph_depth,
             )
         } else {
@@ -69,7 +69,8 @@ impl KronoApp {
         if q.is_empty() {
             return None;
         }
-        self.notes
+        self.vault
+            .notes
             .iter()
             .find(|n| {
                 n.title.to_lowercase() == q
@@ -86,8 +87,8 @@ impl KronoApp {
     }
 
     pub(super) fn existing_paths_set(&self) -> HashSet<String> {
-        let mut set: HashSet<String> = self.notes.iter().map(|n| n.path.clone()).collect();
-        for c in &self.collections {
+        let mut set: HashSet<String> = self.vault.notes.iter().map(|n| n.path.clone()).collect();
+        for c in &self.vault.collections {
             set.insert(c.path.clone());
         }
         if let Ok(assets) = self.index.list_asset_paths() {
@@ -221,6 +222,7 @@ impl KronoApp {
             return;
         };
         let prev_title = self
+            .vault
             .notes
             .iter()
             .find(|n| n.path == rel_path)
@@ -339,9 +341,9 @@ impl KronoApp {
         body: &str,
     ) -> std::collections::HashMap<String, crate::ui::markdown_preview::EmbeddedNoteData> {
         Self::collect_embedded_notes_from_parts(
-            &self.notes,
+            &self.vault.notes,
             &self.config.vault_dir,
-            &mut self.embedded_notes_cache,
+            &mut self.vault.embedded_notes_cache,
             body,
         )
     }
@@ -353,9 +355,9 @@ impl KronoApp {
         let mut out = std::collections::HashMap::new();
         let mut queue: Vec<(String, usize)> = paths.iter().map(|p| (p.clone(), 0usize)).collect();
         Self::fill_embedded_notes_queue_parts(
-            &self.notes,
+            &self.vault.notes,
             &self.config.vault_dir,
-            &mut self.embedded_notes_cache,
+            &mut self.vault.embedded_notes_cache,
             &mut queue,
             &mut out,
         );
@@ -547,19 +549,19 @@ impl KronoApp {
 
     pub(super) fn existing_folders_list(&self) -> Vec<String> {
         let mut set = BTreeSet::new();
-        for f in &self.vault_folders {
+        for f in &self.vault.vault_folders {
             if !f.is_empty() && f != "daily" && !f.starts_with("daily/") {
                 set.insert(f.clone());
             }
         }
-        for n in &self.notes {
+        for n in &self.vault.notes {
             if let Some((dir, _)) = n.path.rsplit_once('/') {
                 if dir != "daily" && !dir.starts_with("daily/") {
                     set.insert(dir.to_string());
                 }
             }
         }
-        for c in &self.collections {
+        for c in &self.vault.collections {
             if let Some((dir, _)) = c.path.rsplit_once('/') {
                 if dir != "daily" && !dir.starts_with("daily/") {
                     set.insert(dir.to_string());
@@ -756,6 +758,7 @@ impl KronoApp {
         exclude: Option<&str>,
     ) -> Vec<String> {
         let mut items: Vec<&NoteMeta> = self
+            .vault
             .notes
             .iter()
             .filter(|n| n.status == Some(status) && exclude.is_none_or(|ex| n.path != ex))
@@ -778,7 +781,7 @@ impl KronoApp {
         let mut any_changed = false;
         for (idx, rel_path) in ordered_paths.iter().enumerate() {
             let new_order = ((idx + 1) * 10) as i64;
-            let meta = self.notes.iter().find(|n| &n.path == rel_path);
+            let meta = self.vault.notes.iter().find(|n| &n.path == rel_path);
             let needs_write =
                 meta.is_none_or(|m| m.status != Some(status) || m.board_order != new_order);
             if !needs_write {
@@ -830,6 +833,7 @@ impl KronoApp {
 
     pub(super) fn shift_note_in_board(&mut self, rel_path: &str, delta: isize) {
         let Some(cur_status) = self
+            .vault
             .notes
             .iter()
             .find(|n| n.path == rel_path)
@@ -853,11 +857,11 @@ impl KronoApp {
     pub(super) fn open_or_create_daily_note(&mut self, date: SimpleDate) {
         let nested_rel = daily_note_rel_path(date);
         let legacy_rel = daily_legacy_rel_path(date);
-        let existing_rel = if self.notes.iter().any(|n| n.path == nested_rel)
+        let existing_rel = if self.vault.notes.iter().any(|n| n.path == nested_rel)
             || self.config.vault_dir.join(&nested_rel).exists()
         {
             Some(nested_rel)
-        } else if self.notes.iter().any(|n| n.path == legacy_rel)
+        } else if self.vault.notes.iter().any(|n| n.path == legacy_rel)
             || self.config.vault_dir.join(&legacy_rel).exists()
         {
             Some(legacy_rel)
@@ -867,6 +871,7 @@ impl KronoApp {
 
         if let Some(rel) = existing_rel {
             let day_title = self
+                .vault
                 .notes
                 .iter()
                 .find(|n| n.path == rel)

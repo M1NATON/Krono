@@ -4,9 +4,7 @@ use crate::notifications::TaskNotificationTracker;
 #[cfg(debug_assertions)]
 use crate::shot_runner::ShotRunner;
 use crate::storage::cover_cache::CoverCache;
-use crate::storage::index::{
-    BacklinkHit, CollectionMeta, RawLinkEdge, SearchHit, VaultIndex, VaultTaskRow,
-};
+use crate::storage::index::{BacklinkHit, SearchHit, VaultIndex};
 use crate::storage::vault::{
     ensure_starter_vault, list_vault_folders, migrate_diary_hierarchy, AssetAuditEntry,
 };
@@ -45,12 +43,11 @@ use crate::ui::VaultCounts;
 use crate::ui::ViewMode;
 use chrono::Datelike;
 use eframe::egui;
-use krono_core::collection::CollectionDoc;
 use krono_core::daily::{parse_daily_note_path, SimpleDate};
 use krono_core::markdown::Heading;
-use krono_core::note::{NoteDocument, NoteMeta, NoteStatus};
+use krono_core::note::{NoteDocument, NoteStatus};
 use krono_core::path::VaultFileKind;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -69,11 +66,14 @@ pub(crate) mod mru;
 mod notes;
 mod shortcuts;
 mod split;
+mod state;
 mod storyboard;
 mod sync;
 mod tasks;
 pub(crate) mod vault_crypto;
 mod vault_ops;
+
+pub(crate) use state::*;
 
 #[derive(Clone, Copy)]
 enum ImagePickTarget {
@@ -207,14 +207,7 @@ pub struct KronoApp {
     watcher: VaultWatcher,
     sync_worker: SyncWorker,
 
-    pub(crate) notes: Vec<NoteMeta>,
-    pub(crate) collections: Vec<CollectionMeta>,
-    pub(crate) vault_tasks: Vec<VaultTaskRow>,
-    pub(crate) all_links: Vec<RawLinkEdge>,
-    tag_counts: Vec<(String, usize)>,
-    cached_link_count: usize,
-    resolved_titles: HashSet<String>,
-    pub(crate) vault_revision: u64,
+    pub(crate) vault: VaultCaches,
 
     pub(crate) selected_path: Option<String>,
     pub(crate) current_doc: NoteDocument,
@@ -227,14 +220,10 @@ pub struct KronoApp {
     pub(crate) active_storyboard: StoryboardEditorState,
     pub(crate) active_english: crate::ui::english::state::EnglishHubState,
     pub(crate) create_modal: CreateModalState,
-    cached_custom_templates: Option<Vec<crate::storage::vault::CustomTemplateInfo>>,
     pub(crate) image_cache: ImageTextureCache,
     pub(crate) cover_cache: CoverCache,
     pub(crate) spellchecker: crate::spellcheck::SpellChecker,
-    pub(crate) embedded_notes_cache:
-        HashMap<String, (i64, crate::ui::markdown_preview::EmbeddedNoteData)>,
     pub(crate) lightbox_image: Option<String>,
-    pub(crate) embedded_boards: HashMap<String, CollectionDoc>,
     pending_image_pick: Option<(ImagePickTarget, mpsc::Receiver<Option<PathBuf>>)>,
     pending_export: Option<mpsc::Receiver<Result<String, String>>>,
     last_local_save_at: Option<Instant>,
@@ -287,7 +276,6 @@ pub struct KronoApp {
     pub(crate) delete_target: Option<String>,
     first_run_open: bool,
     first_run_seed_examples: bool,
-    pub(crate) vault_folders: Vec<String>,
     create_subfolder_parent: Option<String>,
     create_subfolder_draft: String,
     toasts: Vec<Toast>,
@@ -301,7 +289,6 @@ pub struct KronoApp {
     // Stage 3: Calendar, Markdown Assist & Sync status
     pub(crate) calendar_year: i32,
     pub(crate) calendar_month: u32,
-    pub(crate) daily_dates: HashSet<SimpleDate>,
     pub(crate) external_conflict_open_note: bool,
     focus_title_next: bool,
     focus_body_next: bool,
@@ -474,14 +461,7 @@ impl KronoApp {
             index,
             watcher,
             sync_worker,
-            notes: Vec::new(),
-            collections: Vec::new(),
-            vault_tasks: Vec::new(),
-            all_links: Vec::new(),
-            tag_counts: Vec::new(),
-            cached_link_count: 0,
-            resolved_titles: HashSet::new(),
-            vault_revision: 1,
+            vault: VaultCaches::default(),
             selected_path: None,
             current_doc: NoteDocument::parse("", ""),
             current_modified: 0,
@@ -492,13 +472,10 @@ impl KronoApp {
             active_storyboard: StoryboardEditorState::default(),
             active_english: crate::ui::english::state::EnglishHubState::default(),
             create_modal: CreateModalState::default(),
-            cached_custom_templates: None,
             image_cache: ImageTextureCache::default(),
             cover_cache,
             spellchecker,
-            embedded_notes_cache: HashMap::new(),
             lightbox_image: None,
-            embedded_boards: HashMap::new(),
             pending_image_pick: None,
             pending_export: None,
             last_local_save_at: None,
@@ -562,7 +539,6 @@ impl KronoApp {
             delete_target: None,
             first_run_open,
             first_run_seed_examples: true,
-            vault_folders: Vec::new(),
             create_subfolder_parent: None,
             create_subfolder_draft: String::new(),
             toasts: Vec::new(),
@@ -578,7 +554,6 @@ impl KronoApp {
             fps_last_cpu_ms: 0.0,
             calendar_year: today.year,
             calendar_month: today.month,
-            daily_dates: HashSet::new(),
             external_conflict_open_note: false,
             focus_title_next: false,
             focus_body_next: false,
@@ -628,11 +603,11 @@ impl KronoApp {
                 for key in &saved_keys {
                     if let Some(tgt) = vault_ops::nav_target_from_key(key) {
                         let exists = match &tgt {
-                            NavTarget::Note(p) => app.notes.iter().any(|n| n.path == *p),
+                            NavTarget::Note(p) => app.vault.notes.iter().any(|n| n.path == *p),
                             NavTarget::Collection(p)
                             | NavTarget::Canvas(p)
                             | NavTarget::Storyboard(p) => {
-                                app.collections.iter().any(|c| c.path == *p)
+                                app.vault.collections.iter().any(|c| c.path == *p)
                             }
                             NavTarget::View(_) => false,
                         };
@@ -655,10 +630,11 @@ impl KronoApp {
                     app.navigate_to_target(tgt, false);
                 } else {
                     let initial_path = app
+                        .vault
                         .notes
                         .iter()
                         .find(|n| n.path.eq_ignore_ascii_case("welcome.md"))
-                        .or_else(|| app.notes.first())
+                        .or_else(|| app.vault.notes.first())
                         .map(|n| n.path.clone());
                     if let Some(first) = initial_path {
                         app.open_note(&first);
@@ -680,44 +656,44 @@ impl KronoApp {
 
     pub(crate) fn reload_dirty_caches(&mut self, dirty: DirtyCaches) {
         if dirty.contains(DirtyCaches::NOTES) {
-            self.notes = self.index.list_notes().unwrap_or_default();
-            self.resolved_titles.clear();
-            self.daily_dates.clear();
-            for n in &self.notes {
-                self.resolved_titles.insert(n.title.to_lowercase());
+            self.vault.notes = self.index.list_notes().unwrap_or_default();
+            self.vault.resolved_titles.clear();
+            self.vault.daily_dates.clear();
+            for n in &self.vault.notes {
+                self.vault.resolved_titles.insert(n.title.to_lowercase());
                 if let Some(no_ext) = n.path.strip_suffix(".md") {
-                    self.resolved_titles.insert(no_ext.to_lowercase());
+                    self.vault.resolved_titles.insert(no_ext.to_lowercase());
                 }
                 if let Some(stem) = std::path::Path::new(&n.path)
                     .file_stem()
                     .and_then(|s| s.to_str())
                 {
-                    self.resolved_titles.insert(stem.to_lowercase());
+                    self.vault.resolved_titles.insert(stem.to_lowercase());
                 }
                 if let Some(date) = parse_daily_note_path(&n.path) {
-                    self.daily_dates.insert(date);
+                    self.vault.daily_dates.insert(date);
                 }
             }
         }
         if dirty.contains(DirtyCaches::COLLECTIONS) {
-            self.collections = self.index.list_collections().unwrap_or_default();
+            self.vault.collections = self.index.list_collections().unwrap_or_default();
         }
         if dirty.contains(DirtyCaches::TASKS) {
-            self.vault_tasks = self.index.list_tasks().unwrap_or_default();
+            self.vault.vault_tasks = self.index.list_tasks().unwrap_or_default();
         }
         if dirty.contains(DirtyCaches::FOLDERS) {
-            self.vault_folders = if self.first_run_open {
+            self.vault.vault_folders = if self.first_run_open {
                 Vec::new()
             } else {
                 list_vault_folders(&self.config.vault_dir)
             };
         }
         if dirty.contains(DirtyCaches::LINKS) {
-            self.all_links = self.index.list_all_links().unwrap_or_default();
-            self.cached_link_count = self.index.total_links_count();
+            self.vault.all_links = self.index.list_all_links().unwrap_or_default();
+            self.vault.cached_link_count = self.index.total_links_count();
         }
         if dirty.contains(DirtyCaches::TAGS) {
-            self.tag_counts = self.index.tag_counts().unwrap_or_default();
+            self.vault.tag_counts = self.index.tag_counts().unwrap_or_default();
         }
         if dirty.contains(DirtyCaches::SYNC) {
             self.sync_ui.pending_sync_changes = if self
@@ -736,19 +712,19 @@ impl KronoApp {
             self.refresh_palette_hits();
         }
         if dirty != DirtyCaches::SYNC {
-            self.vault_revision = self.vault_revision.wrapping_add(1).max(1);
-            self.cached_custom_templates = None;
+            self.vault.vault_revision = self.vault.vault_revision.wrapping_add(1).max(1);
+            self.vault.cached_custom_templates = None;
         }
     }
 
     fn vault_counts(&self) -> VaultCounts {
         let mut counts = VaultCounts {
-            notes: self.notes.len(),
-            tags: self.tag_counts.len(),
-            links: self.cached_link_count,
+            notes: self.vault.notes.len(),
+            tags: self.vault.tag_counts.len(),
+            links: self.vault.cached_link_count,
             ..Default::default()
         };
-        for c in &self.collections {
+        for c in &self.vault.collections {
             match c.kind {
                 VaultFileKind::Board => counts.boards += 1,
                 VaultFileKind::Table => counts.tables += 1,
@@ -1192,14 +1168,7 @@ mod tests {
                 index,
                 watcher,
                 sync_worker: SyncWorker::new(),
-                notes: Vec::new(),
-                collections: Vec::new(),
-                vault_tasks: Vec::new(),
-                all_links: Vec::new(),
-                tag_counts: Vec::new(),
-                cached_link_count: 0,
-                resolved_titles: HashSet::new(),
-                vault_revision: 1,
+                vault: VaultCaches::default(),
                 selected_path: None,
                 current_doc: NoteDocument::parse("", ""),
                 current_modified: 0,
@@ -1210,13 +1179,10 @@ mod tests {
                 active_storyboard: StoryboardEditorState::default(),
                 active_english: crate::ui::english::state::EnglishHubState::default(),
                 create_modal: CreateModalState::default(),
-                cached_custom_templates: None,
                 image_cache: ImageTextureCache::default(),
                 cover_cache: CoverCache::new(vault_dir.clone()),
                 spellchecker: crate::spellcheck::SpellChecker::new(&vault_dir),
-                embedded_notes_cache: HashMap::new(),
                 lightbox_image: None,
-                embedded_boards: HashMap::new(),
                 pending_image_pick: None,
                 pending_export: None,
                 last_local_save_at: None,
@@ -1272,7 +1238,6 @@ mod tests {
                 delete_target: None,
                 first_run_open: false,
                 first_run_seed_examples: false,
-                vault_folders: Vec::new(),
                 create_subfolder_parent: None,
                 create_subfolder_draft: String::new(),
                 toasts: Vec::new(),
@@ -1288,7 +1253,6 @@ mod tests {
                 fps_last_cpu_ms: 0.0,
                 calendar_year: today.year,
                 calendar_month: today.month,
-                daily_dates: HashSet::new(),
                 external_conflict_open_note: false,
                 focus_title_next: false,
                 focus_body_next: false,

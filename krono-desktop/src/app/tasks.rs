@@ -83,7 +83,8 @@ impl KronoApp {
     }
 
     pub(super) fn due_tasks_badge_count(&self, today: SimpleDate) -> usize {
-        self.vault_tasks
+        self.vault
+            .vault_tasks
             .iter()
             .filter(|t| !t.done && t.due_date.is_some_and(|d| d <= today))
             .count()
@@ -132,6 +133,7 @@ impl KronoApp {
         let s = strings(self.config.language);
 
         let mut prev_dates: Vec<SimpleDate> = self
+            .vault
             .daily_dates
             .iter()
             .copied()
@@ -145,6 +147,7 @@ impl KronoApp {
         };
 
         let prev_path = self
+            .vault
             .notes
             .iter()
             .find(|n| parse_daily_note_path(&n.path) == Some(prev_date))
@@ -196,7 +199,7 @@ impl KronoApp {
         let today = today_local();
         if let Some((summary, body)) =
             self.task_notifier
-                .next_due_batch(&self.vault_tasks, today, self.config.language)
+                .next_due_batch(&self.vault.vault_tasks, today, self.config.language)
         {
             let _ = send_task_notification(&summary, &body);
         }
@@ -238,7 +241,7 @@ impl KronoApp {
             _ => title.clone(),
         };
 
-        let existing: HashSet<String> = self.notes.iter().map(|n| n.path.clone()).collect();
+        let existing: HashSet<String> = self.vault.notes.iter().map(|n| n.path.clone()).collect();
         let mut initial_body = format!("# {title}\n\n");
         if let Some(due) = task.due_date {
             initial_body.push_str(&format!("Due: {}\n\n", due.format_iso()));

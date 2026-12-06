@@ -15,10 +15,56 @@ pub(super) fn fast_preview_hash(s: &str) -> u64 {
     h.finish()
 }
 
-pub(super) fn parse_blocks_cached(body: &str) -> std::sync::Arc<Vec<Block>> {
+pub(super) struct ParsedDoc {
+    pub(super) blocks: Vec<Block>,
+    pub(super) heading_levels: Vec<Option<u8>>,
+    pub(super) heading_keys: Vec<Option<String>>,
+    pub(super) heading_plains: Vec<Option<String>>,
+}
+
+impl ParsedDoc {
+    pub(super) fn from_blocks(blocks: Vec<Block>) -> Self {
+        use std::collections::HashMap;
+        let heading_levels: Vec<Option<u8>> = blocks
+            .iter()
+            .map(|b| match b {
+                Block::Heading { level, .. } => Some(*level),
+                _ => None,
+            })
+            .collect();
+        let mut seen_heading_counts: HashMap<String, usize> = HashMap::new();
+        let mut heading_keys: Vec<Option<String>> = vec![None; blocks.len()];
+        let mut heading_plains: Vec<Option<String>> = vec![None; blocks.len()];
+        for (idx, b) in blocks.iter().enumerate() {
+            if let Block::Heading { level, spans } = b {
+                let mut plain = String::new();
+                for sp in spans {
+                    match sp {
+                        Span::Text { text, .. } => plain.push_str(text),
+                        Span::WikiLink { display, .. } => plain.push_str(display),
+                        Span::LineBreak => plain.push(' '),
+                    }
+                }
+                let norm = plain.trim().to_lowercase();
+                let occ = seen_heading_counts.entry(norm.clone()).or_insert(0);
+                *occ += 1;
+                heading_keys[idx] = Some(format!("{level}:{norm}:{}", *occ));
+                heading_plains[idx] = Some(norm);
+            }
+        }
+        Self {
+            blocks,
+            heading_levels,
+            heading_keys,
+            heading_plains,
+        }
+    }
+}
+
+pub(super) fn parse_blocks_cached(body: &str) -> std::sync::Arc<ParsedDoc> {
     use std::cell::RefCell;
     use std::sync::Arc;
-    type Entry = (u64, usize, Arc<Vec<Block>>);
+    type Entry = (u64, usize, Arc<ParsedDoc>);
     thread_local! {
         static CACHE: RefCell<Vec<Entry>> = const { RefCell::new(Vec::new()) };
     }
@@ -31,16 +77,16 @@ pub(super) fn parse_blocks_cached(body: &str) -> std::sync::Arc<Vec<Block>> {
             .position(|(h, l, _)| *h == key_h && *l == key_len)
         {
             let entry = list.remove(pos);
-            let blocks = entry.2.clone();
+            let doc = entry.2.clone();
             list.push(entry);
-            return blocks;
+            return doc;
         }
-        let blocks = Arc::new(parse_blocks(body));
+        let doc = Arc::new(ParsedDoc::from_blocks(parse_blocks(body)));
         if list.len() >= 16 {
             list.remove(0);
         }
-        list.push((key_h, key_len, blocks.clone()));
-        blocks
+        list.push((key_h, key_len, doc.clone()));
+        doc
     })
 }
 
@@ -428,5 +474,32 @@ pub(super) fn try_parse_embed_line(raw: &str) -> Option<Block> {
             target: embed.target,
             alias: embed.alias,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parsed_doc_precomputes_unique_heading_keys_and_plains() {
+        let doc = ParsedDoc::from_blocks(parse_blocks("# Intro\n\n## Intro\n\n## Intro\n"));
+        assert_eq!(doc.heading_levels, vec![Some(1), Some(2), Some(2)]);
+        assert_eq!(
+            doc.heading_keys,
+            vec![
+                Some("1:intro:1".to_string()),
+                Some("2:intro:2".to_string()),
+                Some("2:intro:3".to_string()),
+            ]
+        );
+        assert_eq!(
+            doc.heading_plains,
+            vec![
+                Some("intro".to_string()),
+                Some("intro".to_string()),
+                Some("intro".to_string()),
+            ]
+        );
     }
 }

@@ -168,8 +168,13 @@ impl GraphState {
         notes: &[NoteMeta],
         collections: &[CollectionMeta],
         links: &[RawLinkEdge],
+        vault_revision: u64,
     ) {
-        let fp = data_fingerprint(notes, collections, links);
+        let fp = if vault_revision != 0 {
+            vault_revision
+        } else {
+            data_fingerprint(notes, collections, links)
+        };
         if fp != self.fingerprint
             || (self.nodes.is_empty() && (!notes.is_empty() || !collections.is_empty()))
         {
@@ -641,6 +646,7 @@ pub fn render_graph_view(
     p: &ThemePalette,
     lang: Lang,
     layout: LayoutClass,
+    vault_revision: u64,
     notes: &[NoteMeta],
     collections: &[CollectionMeta],
     links: &[RawLinkEdge],
@@ -648,7 +654,7 @@ pub fn render_graph_view(
 ) -> Vec<UiAction> {
     let s = strings(lang);
     let mut actions = Vec::new();
-    state.sync_if_needed(notes, collections, links);
+    state.sync_if_needed(notes, collections, links, vault_revision);
 
     let canvas_rect = ui.available_rect_before_wrap();
     if canvas_rect.width() < 20.0 || canvas_rect.height() < 20.0 {

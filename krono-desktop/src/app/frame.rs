@@ -713,6 +713,7 @@ impl KronoApp {
                             lang,
                             layout,
                             today,
+                            self.vault_revision,
                             &self.vault_tasks,
                             &mut self.tasks_view_state,
                         ));
@@ -766,6 +767,7 @@ impl KronoApp {
                             &palette,
                             lang,
                             layout,
+                            self.vault_revision,
                             &self.notes,
                             &self.collections,
                             &self.all_links,

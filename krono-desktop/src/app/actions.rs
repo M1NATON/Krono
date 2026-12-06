@@ -316,8 +316,12 @@ impl KronoApp {
                 }
             }
             ShellAction::OpenGraphForNode(path) => {
-                self.graph_state
-                    .sync_if_needed(&self.notes, &self.collections, &self.all_links);
+                self.graph_state.sync_if_needed(
+                    &self.notes,
+                    &self.collections,
+                    &self.all_links,
+                    self.vault_revision,
+                );
                 self.graph_state.focus_node(&path, ctx.viewport_rect());
                 if self.view_mode != ViewMode::Graph {
                     self.view_anim_at = Some(Instant::now());

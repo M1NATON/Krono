@@ -47,37 +47,13 @@ pub(super) fn render_markdown_preview_inner(
     depth: usize,
 ) -> Option<PreviewAction> {
     let s = strings(lang);
-    let blocks = parse_blocks_cached(body);
+    let parsed = parse_blocks_cached(body);
+    let blocks = &parsed.blocks;
+    let heading_levels = &parsed.heading_levels;
+    let heading_keys = &parsed.heading_keys;
+    let heading_plains = &parsed.heading_plains;
     let mut action: Option<PreviewAction> = None;
     let body_sz = font_size.clamp(7.5, 20.0);
-
-    let heading_levels: Vec<Option<u8>> = blocks
-        .iter()
-        .map(|b| match b {
-            Block::Heading { level, .. } => Some(*level),
-            _ => None,
-        })
-        .collect();
-    let mut seen_heading_counts: HashMap<String, usize> = HashMap::new();
-    let mut heading_keys: Vec<Option<String>> = vec![None; blocks.len()];
-    let mut heading_plains: Vec<Option<String>> = vec![None; blocks.len()];
-    for (idx, b) in blocks.iter().enumerate() {
-        if let Block::Heading { level, spans } = b {
-            let mut plain = String::new();
-            for sp in spans {
-                match sp {
-                    Span::Text { text, .. } => plain.push_str(text),
-                    Span::WikiLink { display, .. } => plain.push_str(display),
-                    Span::LineBreak => plain.push(' '),
-                }
-            }
-            let norm = plain.trim().to_lowercase();
-            let occ = seen_heading_counts.entry(norm.clone()).or_insert(0);
-            *occ += 1;
-            heading_keys[idx] = Some(format!("{level}:{norm}:{}", *occ));
-            heading_plains[idx] = Some(norm);
-        }
-    }
 
     let fold_state_id = ui.scope_id().with("md_preview_folded_headings");
     let mut folded_keys: HashSet<String> = ui
@@ -113,8 +89,7 @@ pub(super) fn render_markdown_preview_inner(
         .enumerate()
         .filter_map(|(idx, k)| k.as_ref().filter(|s| folded_keys.contains(*s)).map(|_| idx))
         .collect();
-    let (hidden_blocks, hidden_counts) =
-        compute_folded_block_mask(&heading_levels, &folded_indices);
+    let (hidden_blocks, hidden_counts) = compute_folded_block_mask(heading_levels, &folded_indices);
 
     for (b_idx, block) in blocks.iter().enumerate() {
         if hidden_blocks[b_idx] {

@@ -15,7 +15,7 @@ use eframe::egui::{
 };
 use krono_core::{daily::SimpleDate, markdown::TaskPriority, tasks::TaskRecurrence};
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TasksTab {
@@ -31,6 +31,24 @@ pub struct TasksViewState {
     pub quick_add_draft: String,
     pub tab: TasksTab,
     pub completed_today_collapsed: bool,
+    filter_cache_key: u64,
+    cached_filtered_indices: Vec<usize>,
+    row_heights: HashMap<(String, usize), f32>,
+    last_width_bucket: i32,
+}
+
+fn tasks_filter_cache_key(vault_revision: u64, tasks_len: usize, query: &str) -> u64 {
+    let mut h: u64 = 14695981039346656037;
+    let mut mix = |bytes: &[u8]| {
+        for &b in bytes {
+            h ^= b as u64;
+            h = h.wrapping_mul(1099511628211);
+        }
+    };
+    mix(&vault_revision.to_le_bytes());
+    mix(&tasks_len.to_le_bytes());
+    mix(query.trim().as_bytes());
+    h
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -40,6 +58,7 @@ pub fn render_tasks_view(
     lang: Lang,
     layout: LayoutClass,
     today: SimpleDate,
+    vault_revision: u64,
     tasks: &[VaultTaskRow],
     state: &mut TasksViewState,
 ) -> Vec<UiAction> {
@@ -143,21 +162,35 @@ pub fn render_tasks_view(
     });
     ui.add_space(12.0);
 
-    let q_lower = state.query.trim().to_lowercase();
-    let matches_query = |t: &VaultTaskRow| -> bool {
-        if q_lower.is_empty() {
-            return true;
-        }
-        t.clean_text.to_lowercase().contains(&q_lower)
-            || t.note_title.to_lowercase().contains(&q_lower)
-            || t.path.to_lowercase().contains(&q_lower)
-            || t.tags.iter().any(|tg| tg.to_lowercase().contains(&q_lower))
-    };
+    let width_bucket = (ui.available_width().min(860.0) / 4.0).round() as i32;
+    if state.last_width_bucket != width_bucket {
+        state.row_heights.clear();
+        state.last_width_bucket = width_bucket;
+    }
+
+    let filter_key = tasks_filter_cache_key(vault_revision, tasks.len(), &state.query);
+    if state.filter_cache_key != filter_key {
+        let q_lower = state.query.trim().to_lowercase();
+        state.cached_filtered_indices = tasks
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| {
+                q_lower.is_empty()
+                    || t.clean_text.to_lowercase().contains(&q_lower)
+                    || t.note_title.to_lowercase().contains(&q_lower)
+                    || t.path.to_lowercase().contains(&q_lower)
+                    || t.tags.iter().any(|tg| tg.to_lowercase().contains(&q_lower))
+            })
+            .map(|(i, _)| i)
+            .collect();
+        state.filter_cache_key = filter_key;
+    }
 
     if state.tab == TasksTab::Archive {
         let mut by_date: BTreeMap<Option<SimpleDate>, Vec<&VaultTaskRow>> = BTreeMap::new();
-        for t in tasks {
-            if t.done && matches_query(t) {
+        for &idx in &state.cached_filtered_indices {
+            let t = &tasks[idx];
+            if t.done {
                 by_date.entry(t.completed_at).or_default().push(t);
             }
         }
@@ -209,6 +242,7 @@ pub fn render_tasks_view(
                         today,
                         content_top,
                         viewport,
+                        &mut state.row_heights,
                         &mut actions,
                     );
                     ui.add_space(14.0);
@@ -223,10 +257,8 @@ pub fn render_tasks_view(
     let mut no_date: Vec<&VaultTaskRow> = Vec::new();
     let mut completed_today: Vec<&VaultTaskRow> = Vec::new();
 
-    for t in tasks {
-        if !matches_query(t) {
-            continue;
-        }
+    for &idx in &state.cached_filtered_indices {
+        let t = &tasks[idx];
         if t.done {
             if t.completed_at == Some(today) {
                 completed_today.push(t);
@@ -298,6 +330,7 @@ pub fn render_tasks_view(
                     today,
                     content_top,
                     viewport,
+                    &mut state.row_heights,
                     &mut actions,
                 );
                 ui.add_space(16.0);
@@ -314,6 +347,7 @@ pub fn render_tasks_view(
                     today,
                     content_top,
                     viewport,
+                    &mut state.row_heights,
                     &mut actions,
                 );
                 ui.add_space(16.0);
@@ -330,6 +364,7 @@ pub fn render_tasks_view(
                     today,
                     content_top,
                     viewport,
+                    &mut state.row_heights,
                     &mut actions,
                 );
                 ui.add_space(16.0);
@@ -346,6 +381,7 @@ pub fn render_tasks_view(
                     today,
                     content_top,
                     viewport,
+                    &mut state.row_heights,
                     &mut actions,
                 );
                 ui.add_space(16.0);
@@ -398,6 +434,7 @@ pub fn render_tasks_view(
                                 today,
                                 content_top,
                                 viewport,
+                                &mut state.row_heights,
                                 &mut actions,
                             );
                         });
@@ -491,6 +528,7 @@ fn render_task_section(
     today: SimpleDate,
     content_top: f32,
     viewport: Rect,
+    row_heights: &mut HashMap<(String, usize), f32>,
     actions: &mut Vec<UiAction>,
 ) {
     ui.horizontal(|ui| {
@@ -523,9 +561,39 @@ fn render_task_section(
                 today,
                 content_top,
                 viewport,
+                row_heights,
                 actions,
             );
         });
+}
+
+fn compute_visible_task_slice(
+    heights: &[f32],
+    vis_top: f32,
+    vis_bot: f32,
+) -> (usize, usize, f32, f32) {
+    let mut y = 0.0_f32;
+    let mut first = heights.len();
+    let mut last = heights.len();
+    let mut before_h = 0.0_f32;
+    let mut after_h = 0.0_f32;
+    for (idx, &h) in heights.iter().enumerate() {
+        let next_y = y + h;
+        if first == heights.len() && next_y >= vis_top {
+            first = idx;
+            before_h = y;
+        }
+        if first < heights.len() && y > vis_bot {
+            last = idx;
+            after_h = heights[idx..].iter().sum();
+            break;
+        }
+        y = next_y;
+    }
+    if first == heights.len() {
+        before_h = y;
+    }
+    (first, last, before_h, after_h)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -538,36 +606,51 @@ fn render_virtualized_task_rows(
     today: SimpleDate,
     content_top: f32,
     viewport: Rect,
+    row_heights: &mut HashMap<(String, usize), f32>,
     actions: &mut Vec<UiAction>,
 ) {
-    const ROW_H: f32 = 34.0;
+    const DEFAULT_ROW_H: f32 = 52.0;
     if items.len() <= 30 {
         for (idx, task) in items.iter().enumerate() {
             if idx > 0 {
                 hairline_h(ui, p);
             }
-            render_task_row(ui, p, lang, s, task, today, actions);
+            let h = render_task_row(ui, p, lang, s, task, today, actions);
+            row_heights.insert((task.path.clone(), task.task_idx), h);
         }
         return;
     }
 
+    let spacing_y = ui.spacing().item_spacing.y;
+    let heights: Vec<f32> = items
+        .iter()
+        .enumerate()
+        .map(|(idx, t)| {
+            let base = row_heights
+                .get(&(t.path.clone(), t.task_idx))
+                .copied()
+                .unwrap_or(DEFAULT_ROW_H);
+            base + if idx > 0 { 1.0 + spacing_y * 2.0 } else { 0.0 }
+        })
+        .collect();
+
     let section_top = (ui.cursor().top() - content_top).max(0.0);
     let vis_top = (viewport.min.y - section_top - 64.0).max(0.0);
     let vis_bot = (viewport.max.y - section_top + 64.0).max(0.0);
-    let first = ((vis_top / ROW_H).floor() as usize).min(items.len());
-    let last = ((vis_bot / ROW_H).ceil() as usize).clamp(first, items.len());
+    let (first, last, before_h, after_h) = compute_visible_task_slice(&heights, vis_top, vis_bot);
 
-    if first > 0 {
-        ui.add_space(first as f32 * ROW_H);
+    if before_h > 0.0 {
+        ui.add_space(before_h);
     }
     for (offset, task) in items[first..last].iter().enumerate() {
         if first + offset > 0 {
             hairline_h(ui, p);
         }
-        render_task_row(ui, p, lang, s, task, today, actions);
+        let h = render_task_row(ui, p, lang, s, task, today, actions);
+        row_heights.insert((task.path.clone(), task.task_idx), h);
     }
-    if last < items.len() {
-        ui.add_space((items.len() - last) as f32 * ROW_H);
+    if after_h > 0.0 {
+        ui.add_space(after_h);
     }
 }
 
@@ -579,9 +662,9 @@ fn render_task_row(
     task: &VaultTaskRow,
     today: SimpleDate,
     actions: &mut Vec<UiAction>,
-) {
+) -> f32 {
     let row_id = ui.make_persistent_id(("vault_task_row", &task.path, task.task_idx));
-    ui.horizontal(|ui| {
+    let row_resp = ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
 
         // Checkbox
@@ -722,6 +805,7 @@ fn render_task_row(
             }
         });
     });
+    row_resp.response.rect.height()
 }
 
 fn mini_pill(ui: &mut Ui, bg: Color32, fg: Color32, text: &str) {
@@ -732,4 +816,19 @@ fn mini_pill(ui: &mut Ui, bg: Color32, fg: Color32, text: &str) {
     ui.painter().rect_filled(r, CornerRadius::same(5), bg);
     ui.painter()
         .galley(pos2(r.left() + 6.0, r.center().y - g.size().y * 0.5), g, fg);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compute_visible_task_slice_handles_variable_row_heights() {
+        let heights = vec![44.0, 90.0, 50.0, 80.0, 44.0];
+        let (first, last, before_h, after_h) = compute_visible_task_slice(&heights, 50.0, 180.0);
+        assert_eq!(first, 1);
+        assert_eq!(last, 3);
+        assert_eq!(before_h, 44.0);
+        assert_eq!(after_h, 124.0);
+    }
 }

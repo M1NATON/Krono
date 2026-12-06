@@ -16,7 +16,11 @@ use krono_core::{
     note::NoteMeta,
     path::{vault_file_stem, VaultFileKind},
 };
-use std::{collections::HashSet, path::Path};
+use std::{
+    collections::{HashMap, HashSet},
+    path::Path,
+    sync::Arc,
+};
 
 use geometry::canvas_accent_color;
 use geometry::canvas_world_bounds;
@@ -648,16 +652,19 @@ pub fn render_canvas_view(
         pts: Vec<Pos2>,
         draw_from_arrow: bool,
         draw_arrow: bool,
-        label: Option<String>,
         color: Option<String>,
         label_rect: Option<Rect>,
+        label_galley: Option<Arc<egui::Galley>>,
     }
+    let node_by_id: HashMap<&str, &CanvasNode> =
+        state.doc.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
+    let edge_cull_rect = canvas_rect.expand(60.0);
     let mut edge_draws = Vec::new();
     for e in &state.doc.edges {
-        let Some(from_n) = state.doc.nodes.iter().find(|n| n.id == e.from_node) else {
+        let Some(&from_n) = node_by_id.get(e.from_node.as_str()) else {
             continue;
         };
-        let Some(to_n) = state.doc.nodes.iter().find(|n| n.id == e.to_node) else {
+        let Some(&to_n) = node_by_id.get(e.to_node.as_str()) else {
             continue;
         };
         let (auto_from, auto_to) = choose_best_sides(from_n, to_n);
@@ -668,7 +675,15 @@ pub fn render_canvas_view(
         let sp0 = state.viewport.world_to_screen(canvas_rect, w0);
         let sp3 = state.viewport.world_to_screen(canvas_rect, w3);
         let pts = edge_points_screen(sp0, fs, sp3, ts, e.style, zoom);
+        let mut edge_bbox = Rect::NOTHING;
+        for &pt in &pts {
+            edge_bbox.extend_with(pt);
+        }
+        if !edge_cull_rect.intersects(edge_bbox) {
+            continue;
+        }
         let mut label_rect = None;
+        let mut label_galley = None;
         if zoom >= 0.48 {
             if let Some(lbl) = e.label.as_deref().filter(|l| !l.trim().is_empty()) {
                 let mid = pts[pts.len() / 2];
@@ -681,6 +696,7 @@ pub fn render_canvas_view(
                     mid,
                     vec2(g.size().x + 12.0, g.size().y + 6.0),
                 ));
+                label_galley = Some(g);
             }
         }
         edge_draws.push(EdgeDraw {
@@ -688,9 +704,9 @@ pub fn render_canvas_view(
             pts,
             draw_from_arrow: e.from_end.unwrap_or(CanvasEnd::None) == CanvasEnd::Arrow,
             draw_arrow: e.to_end.unwrap_or(CanvasEnd::Arrow) == CanvasEnd::Arrow,
-            label: e.label.clone(),
             color: e.color.clone(),
             label_rect,
+            label_galley,
         });
     }
 
@@ -740,15 +756,7 @@ pub fn render_canvas_view(
             draw_arrow_head(&painter, p_tip, p_tip - p_next, stroke_col, arrow_sz);
         }
         if zoom >= 0.48 {
-            if let (Some(lbl), Some(lr)) = (
-                ed.label.as_deref().filter(|l| !l.trim().is_empty()),
-                ed.label_rect,
-            ) {
-                let g = painter.layout_no_wrap(
-                    lbl.trim().to_string(),
-                    font_medium((11.0 * zoom).clamp(9.5, 13.0)),
-                    p.text_secondary,
-                );
+            if let (Some(g), Some(lr)) = (ed.label_galley.as_ref(), ed.label_rect) {
                 painter.rect_filled(lr, CornerRadius::same(6), p.bg_elevated);
                 painter.rect_stroke(
                     lr,
@@ -761,7 +769,7 @@ pub fn render_canvas_view(
                         lr.center().x - g.size().x * 0.5,
                         lr.center().y - g.size().y * 0.5,
                     ),
-                    g,
+                    Arc::clone(g),
                     p.text_secondary,
                 );
             }
@@ -769,7 +777,7 @@ pub fn render_canvas_view(
     }
 
     if let (Some((from_id, from_side)), Some(mp)) = (&state.connecting_from, pointer_pos) {
-        if let Some(from_n) = state.doc.nodes.iter().find(|n| n.id == *from_id) {
+        if let Some(&from_n) = node_by_id.get(from_id.as_str()) {
             let w0 = port_world_pos(from_n, *from_side);
             let sp0 = state.viewport.world_to_screen(canvas_rect, w0);
             let dx = mp.x - sp0.x;
@@ -810,12 +818,12 @@ pub fn render_canvas_view(
     let mut external_label_rects: Vec<(Rect, String)> = Vec::new();
 
     for &ci in &content_indices {
-        let node = state.doc.nodes[ci].clone();
-        let wrect = node_world_rect(&node);
+        let wrect = node_world_rect(&state.doc.nodes[ci]);
         let srect = state.viewport.world_rect_to_screen(canvas_rect, wrect);
         if !canvas_rect.expand(40.0).intersects(srect) {
             continue;
         }
+        let node = state.doc.nodes[ci].clone();
 
         let accent = canvas_accent_color(p, node.color.as_deref());
         let selected = state.is_node_selected(&node.id);

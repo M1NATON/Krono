@@ -686,6 +686,7 @@ impl KronoApp {
 
         let existing: std::collections::HashSet<String> =
             self.notes.iter().map(|n| n.path.clone()).collect();
+        let _write_guard = self.watcher.scoped_write();
         match create_note_with_tags(
             &self.config.vault_dir,
             &raw_title_or_path,
@@ -854,6 +855,7 @@ impl KronoApp {
         let raw_title_or_path = format!("{target_folder}/{note_title}");
         let existing: std::collections::HashSet<String> =
             self.notes.iter().map(|n| n.path.clone()).collect();
+        let _write_guard = self.watcher.scoped_write();
         match create_note_with_tags(
             &self.config.vault_dir,
             &raw_title_or_path,

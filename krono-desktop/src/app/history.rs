@@ -174,6 +174,7 @@ impl KronoApp {
         let norm = content.replace("\r\n", "\n");
         let doc = NoteDocument::parse(&norm, &stem);
         let vault_dir = self.config.vault_dir.clone();
+        let _write_guard = self.watcher.scoped_write();
         match write_note_bytes_atomic(&vault_dir, path, norm.as_bytes()) {
             Ok((modified, size)) => {
                 if let Err(e) = self.index.upsert_note(path, &doc, modified, size) {

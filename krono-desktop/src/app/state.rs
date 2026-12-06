@@ -1,8 +1,12 @@
 use crate::storage::index::{BacklinkHit, CollectionMeta, RawLinkEdge, VaultTaskRow};
 use crate::storage::vault::CustomTemplateInfo;
+use crate::ui::bulk_modals::{GlobalReplaceState, TagRenameState};
+use crate::ui::components::Toast;
+use crate::ui::dialogs::CreateModalState;
 use crate::ui::graph_view::LocalGraphData;
 use crate::ui::inspector::OutgoingLinkInfo;
 use crate::ui::markdown_preview::EmbeddedNoteData;
+use crate::ui::{KeyboardNavState, PagesKindFilter, PagesSortOrder, SidebarTreeTab, TagFilterMode};
 use krono_core::collection::CollectionDoc;
 use krono_core::daily::SimpleDate;
 use krono_core::markdown::Heading;
@@ -87,7 +91,55 @@ impl Default for ActiveNoteState {
             focus_body_next: false,
             start_at_top_next: false,
             copied_code_hash: None,
-            copied_code_at: None,
+            copied_code_at: Option::None,
         }
     }
+}
+
+pub(crate) struct SidebarFilterState {
+    pub(crate) active_tag_filters: Vec<String>,
+    pub(crate) tag_filter_mode: TagFilterMode,
+    pub(crate) sidebar_tag_query: String,
+    pub(crate) expanded_folders: HashSet<String>,
+    pub(crate) pages_filter: PagesKindFilter,
+    pub(crate) pages_sort: PagesSortOrder,
+    pub(crate) pages_filter_open: bool,
+    pub(crate) sidebar_tree_tab: SidebarTreeTab,
+    pub(crate) kb_nav: KeyboardNavState,
+    pub(crate) calendar_year: i32,
+    pub(crate) calendar_month: u32,
+}
+
+impl Default for SidebarFilterState {
+    fn default() -> Self {
+        Self {
+            active_tag_filters: Vec::new(),
+            tag_filter_mode: TagFilterMode::Any,
+            sidebar_tag_query: String::new(),
+            expanded_folders: HashSet::new(),
+            pages_filter: PagesKindFilter::All,
+            pages_sort: PagesSortOrder::ModifiedDesc,
+            pages_filter_open: false,
+            sidebar_tree_tab: SidebarTreeTab::Files,
+            kb_nav: KeyboardNavState::default(),
+            calendar_year: 2026,
+            calendar_month: 1,
+        }
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct ModalDialogsState {
+    pub(crate) create_modal: CreateModalState,
+    pub(crate) rename_target: Option<String>,
+    pub(crate) rename_draft: String,
+    pub(crate) delete_target: Option<String>,
+    pub(crate) first_run_open: bool,
+    pub(crate) first_run_seed_examples: bool,
+    pub(crate) create_subfolder_parent: Option<String>,
+    pub(crate) create_subfolder_draft: String,
+    pub(crate) lightbox_image: Option<String>,
+    pub(crate) global_replace: GlobalReplaceState,
+    pub(crate) tag_rename: TagRenameState,
+    pub(crate) toasts: Vec<Toast>,
 }

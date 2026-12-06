@@ -196,7 +196,7 @@ impl KronoApp {
     }
 
     pub(super) fn tick_task_notifications(&mut self) {
-        if !self.config.task_notifications || self.first_run_open {
+        if !self.config.task_notifications || self.modals.first_run_open {
             return;
         }
         let today = today_local();

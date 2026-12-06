@@ -223,11 +223,11 @@ impl KronoApp {
                 actions.push(ShellAction::ResetUiZoom.into());
             }
             let modal_open = self.cmd_palette.open
-                || self.create_modal.open
-                || self.global_replace.open
-                || self.tag_rename.open
-                || self.rename_target.is_some()
-                || self.delete_target.is_some()
+                || self.modals.create_modal.open
+                || self.modals.global_replace.open
+                || self.modals.tag_rename.open
+                || self.modals.rename_target.is_some()
+                || self.modals.delete_target.is_some()
                 || self.active_collection.editing_record_id.is_some();
             if !modal_open {
                 let alt = i.modifiers.alt;
@@ -270,13 +270,13 @@ impl KronoApp {
                 actions.push(ShellAction::ToggleZenMode.into());
             }
             if !self.cmd_palette.open
-                && !self.create_modal.open
-                && !self.global_replace.open
-                && !self.tag_rename.open
-                && self.rename_target.is_none()
-                && self.delete_target.is_none()
+                && !self.modals.create_modal.open
+                && !self.modals.global_replace.open
+                && !self.modals.tag_rename.open
+                && self.modals.rename_target.is_none()
+                && self.modals.delete_target.is_none()
                 && self.vault_crypto.modal.is_none()
-                && self.create_subfolder_parent.is_none()
+                && self.modals.create_subfolder_parent.is_none()
                 && !in_note_find_open
                 && self.nav.ctrl_tab.is_none()
                 && i.key_pressed(egui::Key::Escape)
@@ -404,7 +404,7 @@ impl KronoApp {
                     if !self.config.sidebar_open {
                         self.config.sidebar_open = true;
                     }
-                    self.kb_nav.focus_zone = crate::ui::FocusZone::Sidebar;
+                    self.sidebar.kb_nav.focus_zone = crate::ui::FocusZone::Sidebar;
                     ctx.memory_mut(|m| {
                         if let Some(id) = m.focused() {
                             m.surrender_focus(id);
@@ -412,7 +412,7 @@ impl KronoApp {
                     });
                 }
                 crate::ui::FocusZone::Editor => {
-                    self.kb_nav.focus_zone = crate::ui::FocusZone::Editor;
+                    self.sidebar.kb_nav.focus_zone = crate::ui::FocusZone::Editor;
                     if self.view_mode == ViewMode::Editor {
                         self.note.focus_body_next = true;
                     }
@@ -421,7 +421,7 @@ impl KronoApp {
                     if !self.config.inspector_open {
                         self.config.inspector_open = true;
                     }
-                    self.kb_nav.focus_zone = crate::ui::FocusZone::Inspector;
+                    self.sidebar.kb_nav.focus_zone = crate::ui::FocusZone::Inspector;
                     ctx.memory_mut(|m| {
                         if let Some(id) = m.focused() {
                             m.surrender_focus(id);
@@ -458,9 +458,9 @@ impl KronoApp {
         }
         if paste_image_requested
             && !self.cmd_palette.open
-            && !self.create_modal.open
-            && self.rename_target.is_none()
-            && self.delete_target.is_none()
+            && !self.modals.create_modal.open
+            && self.modals.rename_target.is_none()
+            && self.modals.delete_target.is_none()
             && !title_focused
             && !self.note.adding_tag
             && (canvas_paste_ready

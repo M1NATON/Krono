@@ -155,7 +155,8 @@ impl KronoApp {
                 self.responsive.drawer_inspector_open = false;
             }
             ShellAction::OpenCreateModal(opt_kind) => {
-                self.create_modal
+                self.modals
+                    .create_modal
                     .open_with(opt_kind.unwrap_or(CreateItemKind::Note));
                 self.responsive.drawer_sidebar_open = false;
                 self.responsive.drawer_inspector_open = false;
@@ -333,7 +334,7 @@ impl KronoApp {
                 self.responsive.mobile_showing_list = false;
             }
             ShellAction::OpenImageLightbox(path) => {
-                self.lightbox_image = Some(path);
+                self.modals.lightbox_image = Some(path);
             }
             ShellAction::AddWordToDictionary(word) => {
                 if let Err(e) = self

@@ -16,11 +16,10 @@ use crate::sync::tmdb::TmdbEvent;
 use crate::sync::updater::{AvailableUpdate, UpdateWorker};
 use crate::sync::worker::SyncWorker;
 use crate::tray::SystemTrayHandle;
-use crate::ui::bulk_modals::{GlobalReplaceState, TagRenameState};
 use crate::ui::canvas_view::CanvasEditorState;
 use crate::ui::collection_view::CollectionEditorState;
 use crate::ui::components::{render_toasts, Toast, ToastKind};
-use crate::ui::dialogs::{render_first_run_screen, CreateModalState, FirstRunAction};
+use crate::ui::dialogs::{render_first_run_screen, FirstRunAction};
 use crate::ui::graph_view::GraphState;
 use crate::ui::image_cache::ImageTextureCache;
 use crate::ui::motion::ease_in_out_cubic;
@@ -33,8 +32,6 @@ use crate::ui::BoardSort;
 use crate::ui::EditorMode;
 use crate::ui::LayoutClass;
 use crate::ui::NavTarget;
-use crate::ui::PagesKindFilter;
-use crate::ui::PagesSortOrder;
 use crate::ui::SettingsTab;
 use crate::ui::TableColumnWidths;
 use crate::ui::TableSort;
@@ -45,7 +42,6 @@ use eframe::egui;
 use krono_core::daily::{parse_daily_note_path, SimpleDate};
 use krono_core::note::NoteStatus;
 use krono_core::path::VaultFileKind;
-use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -207,16 +203,16 @@ pub struct KronoApp {
 
     pub(crate) vault: VaultCaches,
     pub(crate) note: ActiveNoteState,
+    pub(crate) sidebar: SidebarFilterState,
+    pub(crate) modals: ModalDialogsState,
 
     pub(crate) active_collection: CollectionEditorState,
     pub(crate) active_canvas: CanvasEditorState,
     pub(crate) active_storyboard: StoryboardEditorState,
     pub(crate) active_english: crate::ui::english::state::EnglishHubState,
-    pub(crate) create_modal: CreateModalState,
     pub(crate) image_cache: ImageTextureCache,
     pub(crate) cover_cache: CoverCache,
     pub(crate) spellchecker: crate::spellcheck::SpellChecker,
-    pub(crate) lightbox_image: Option<String>,
     pending_image_pick: Option<(ImagePickTarget, mpsc::Receiver<Option<PathBuf>>)>,
     pending_export: Option<mpsc::Receiver<Result<String, String>>>,
     last_local_save_at: Option<Instant>,
@@ -234,18 +230,9 @@ pub struct KronoApp {
     note_anim_at: Option<Instant>,
     settings_tab_anim_at: Option<Instant>,
     pub(crate) editor_mode: EditorMode,
-    active_tag_filters: Vec<String>,
-    tag_filter_mode: crate::ui::TagFilterMode,
-    sidebar_tag_query: String,
     pub(crate) vault_ui_state: crate::config::VaultUiState,
-    pub(crate) kb_nav: crate::ui::KeyboardNavState,
-    pub(crate) expanded_folders: HashSet<String>,
 
     // Sidebar / Editor / Table / Board transient UI states
-    pub(crate) pages_filter: PagesKindFilter,
-    pub(crate) pages_sort: PagesSortOrder,
-    pub(crate) pages_filter_open: bool,
-    pub(crate) sidebar_tree_tab: crate::ui::SidebarTreeTab,
     table_ui: TableFilterUiState,
     board_ui: BoardQuickAddState,
     pub(crate) tasks_view_state: TasksViewState,
@@ -256,24 +243,12 @@ pub struct KronoApp {
 
     // Settings & Dialogs & Toasts
     pub(crate) settings_ui: SettingsUiState,
-    pub(crate) rename_target: Option<String>,
-    rename_draft: String,
-    pub(crate) delete_target: Option<String>,
-    first_run_open: bool,
-    first_run_seed_examples: bool,
-    create_subfolder_parent: Option<String>,
-    create_subfolder_draft: String,
-    toasts: Vec<Toast>,
 
     // Sync & Clipboard indicators
     pub(crate) sync_ui: SyncRuntimeState,
     fps_last_frame_at: Option<Instant>,
     fps_ema_ms: f32,
     fps_last_cpu_ms: f32,
-
-    // Stage 3: Calendar, Markdown Assist & Sync status
-    pub(crate) calendar_year: i32,
-    pub(crate) calendar_month: u32,
 
     // Responsive layout & mobile navigation state
     pub(crate) responsive: ResponsiveDrawerState,
@@ -293,10 +268,6 @@ pub struct KronoApp {
     pub(crate) scratchpad: ScratchpadState,
     pub(crate) floating_note: crate::ui::floating_note::FloatingNoteState,
     tray: SystemTrayHandle,
-
-    // Stage 5.1 bulk edit modals
-    pub(crate) global_replace: GlobalReplaceState,
-    pub(crate) tag_rename: TagRenameState,
 
     // Stage 5.2 / 5.3 shell state
     pub(crate) zen_mode: bool,
@@ -441,15 +412,28 @@ impl KronoApp {
             sync_worker,
             vault: VaultCaches::default(),
             note: ActiveNoteState::default(),
+            sidebar: SidebarFilterState {
+                active_tag_filters: vault_ui_state.sidebar.active_tags.clone(),
+                tag_filter_mode: vault_ui_state.sidebar.tag_mode,
+                pages_filter: vault_ui_state.sidebar.pages_filter,
+                pages_sort: vault_ui_state.sidebar.pages_sort,
+                sidebar_tree_tab: vault_ui_state.sidebar.tree_tab,
+                calendar_year: today.year,
+                calendar_month: today.month,
+                ..Default::default()
+            },
+            modals: ModalDialogsState {
+                first_run_open,
+                first_run_seed_examples: true,
+                ..Default::default()
+            },
             active_collection: CollectionEditorState::default(),
             active_canvas: CanvasEditorState::default(),
             active_storyboard: StoryboardEditorState::default(),
             active_english: crate::ui::english::state::EnglishHubState::default(),
-            create_modal: CreateModalState::default(),
             image_cache: ImageTextureCache::default(),
             cover_cache,
             spellchecker,
-            lightbox_image: None,
             pending_image_pick: None,
             pending_export: None,
             last_local_save_at: None,
@@ -465,14 +449,6 @@ impl KronoApp {
             note_anim_at: None,
             settings_tab_anim_at: None,
             editor_mode: EditorMode::Edit,
-            active_tag_filters: vault_ui_state.sidebar.active_tags.clone(),
-            tag_filter_mode: vault_ui_state.sidebar.tag_mode,
-            sidebar_tag_query: String::new(),
-            expanded_folders: HashSet::new(),
-            pages_filter: vault_ui_state.sidebar.pages_filter,
-            pages_sort: vault_ui_state.sidebar.pages_sort,
-            pages_filter_open: false,
-            sidebar_tree_tab: vault_ui_state.sidebar.tree_tab,
             table_ui: TableFilterUiState {
                 filter_query: vault_ui_state.table.filter_query.clone(),
                 status_filter: restored_table_status,
@@ -484,7 +460,6 @@ impl KronoApp {
                 ..Default::default()
             },
             vault_ui_state,
-            kb_nav: crate::ui::KeyboardNavState::default(),
             tasks_view_state: TasksViewState::default(),
             task_notifier: TaskNotificationTracker::default(),
             cmd_palette: CommandPaletteState::default(),
@@ -501,14 +476,6 @@ impl KronoApp {
                 test_feedback: None,
                 snippet_draft: SnippetDraftState::default(),
             },
-            rename_target: None,
-            rename_draft: String::new(),
-            delete_target: None,
-            first_run_open,
-            first_run_seed_examples: true,
-            create_subfolder_parent: None,
-            create_subfolder_draft: String::new(),
-            toasts: Vec::new(),
             sync_ui: SyncRuntimeState {
                 last_sync_ts,
                 last_sync_commit,
@@ -519,8 +486,6 @@ impl KronoApp {
             fps_last_frame_at: None,
             fps_ema_ms: 0.0,
             fps_last_cpu_ms: 0.0,
-            calendar_year: today.year,
-            calendar_month: today.month,
             responsive: ResponsiveDrawerState::default(),
             nav: NavHistoryState::default(),
             vault_map: VaultMapState::default(),
@@ -532,8 +497,6 @@ impl KronoApp {
             scratchpad: ScratchpadState::default(),
             floating_note: Default::default(),
             tray,
-            global_replace: GlobalReplaceState::default(),
-            tag_rename: TagRenameState::default(),
             zen_mode: false,
             applied_custom_titlebar,
             split: split::SplitViewState::default(),
@@ -603,12 +566,12 @@ impl KronoApp {
                 }
             }
         }
-        app.expanded_folders.clear();
+        app.sidebar.expanded_folders.clear();
         Ok(app)
     }
 
     fn push_toast(&mut self, msg: impl Into<String>, kind: ToastKind) {
-        self.toasts.push(Toast::new(msg, kind));
+        self.modals.toasts.push(Toast::new(msg, kind));
     }
 
     pub(crate) fn reload_index_caches(&mut self) {
@@ -643,7 +606,7 @@ impl KronoApp {
             self.vault.vault_tasks = self.index.list_tasks().unwrap_or_default();
         }
         if dirty.contains(DirtyCaches::FOLDERS) {
-            self.vault.vault_folders = if self.first_run_open {
+            self.vault.vault_folders = if self.modals.first_run_open {
                 Vec::new()
             } else {
                 list_vault_folders(&self.config.vault_dir)
@@ -783,7 +746,7 @@ impl eframe::App for KronoApp {
         #[cfg(debug_assertions)]
         self.drive_screenshots(ctx);
 
-        if self.first_run_open {
+        if self.modals.first_run_open {
             let palette = self.palette;
             let lang = self.config.language;
             crate::ui::titlebar::render_custom_titlebar(
@@ -802,10 +765,10 @@ impl eframe::App for KronoApp {
                         &palette,
                         lang,
                         &mut self.settings_ui.vault_draft,
-                        &mut self.first_run_seed_examples,
+                        &mut self.modals.first_run_seed_examples,
                     );
                 });
-            render_toasts(ctx, &palette, &mut self.toasts);
+            render_toasts(ctx, &palette, &mut self.modals.toasts);
             if let Some(act) = first_run_action {
                 match act {
                     FirstRunAction::SetLang(next_lang) => {
@@ -815,14 +778,14 @@ impl eframe::App for KronoApp {
                         let target = self.settings_ui.vault_draft.trim().to_string();
                         if !target.is_empty() {
                             let target_path = std::path::PathBuf::from(&target);
-                            let prep_res = if self.first_run_seed_examples {
+                            let prep_res = if self.modals.first_run_seed_examples {
                                 ensure_starter_vault(&target_path, self.config.language)
                             } else {
                                 std::fs::create_dir_all(&target_path).map_err(|e| e.to_string())
                             };
                             match prep_res {
                                 Ok(()) => {
-                                    self.first_run_open = false;
+                                    self.modals.first_run_open = false;
                                     self.switch_vault(&target);
                                     let _ = self.config.save();
                                     if act == FirstRunAction::StartAndConfigureSync {
@@ -1051,7 +1014,7 @@ impl eframe::App for KronoApp {
         if self.shot_runner.is_some() {
             return;
         }
-        if !self.first_run_open {
+        if !self.modals.first_run_open {
             let _ = self.config.save();
         }
     }
@@ -1132,15 +1095,19 @@ mod tests {
                 sync_worker: SyncWorker::new(),
                 vault: VaultCaches::default(),
                 note: ActiveNoteState::default(),
+                sidebar: SidebarFilterState {
+                    calendar_year: today.year,
+                    calendar_month: today.month,
+                    ..Default::default()
+                },
+                modals: ModalDialogsState::default(),
                 active_collection: CollectionEditorState::default(),
                 active_canvas: CanvasEditorState::default(),
                 active_storyboard: StoryboardEditorState::default(),
                 active_english: crate::ui::english::state::EnglishHubState::default(),
-                create_modal: CreateModalState::default(),
                 image_cache: ImageTextureCache::default(),
                 cover_cache: CoverCache::new(vault_dir.clone()),
                 spellchecker: crate::spellcheck::SpellChecker::new(&vault_dir),
-                lightbox_image: None,
                 pending_image_pick: None,
                 pending_export: None,
                 last_local_save_at: None,
@@ -1156,16 +1123,7 @@ mod tests {
                 note_anim_at: None,
                 settings_tab_anim_at: None,
                 editor_mode: EditorMode::Edit,
-                active_tag_filters: Vec::new(),
-                tag_filter_mode: crate::ui::TagFilterMode::Any,
-                sidebar_tag_query: String::new(),
                 vault_ui_state: crate::config::VaultUiState::default(),
-                kb_nav: crate::ui::KeyboardNavState::default(),
-                expanded_folders: HashSet::new(),
-                pages_filter: PagesKindFilter::All,
-                pages_sort: PagesSortOrder::ModifiedDesc,
-                pages_filter_open: false,
-                sidebar_tree_tab: crate::ui::SidebarTreeTab::Files,
                 table_ui: TableFilterUiState::default(),
                 board_ui: BoardQuickAddState::default(),
                 tasks_view_state: TasksViewState::default(),
@@ -1184,14 +1142,6 @@ mod tests {
                     test_feedback: None,
                     snippet_draft: SnippetDraftState::default(),
                 },
-                rename_target: None,
-                rename_draft: String::new(),
-                delete_target: None,
-                first_run_open: false,
-                first_run_seed_examples: false,
-                create_subfolder_parent: None,
-                create_subfolder_draft: String::new(),
-                toasts: Vec::new(),
                 sync_ui: SyncRuntimeState {
                     last_sync_ts: None,
                     last_sync_commit: None,
@@ -1202,8 +1152,6 @@ mod tests {
                 fps_last_frame_at: None,
                 fps_ema_ms: 0.0,
                 fps_last_cpu_ms: 0.0,
-                calendar_year: today.year,
-                calendar_month: today.month,
                 responsive: ResponsiveDrawerState::default(),
                 nav: NavHistoryState::default(),
                 vault_map: VaultMapState::default(),
@@ -1215,8 +1163,6 @@ mod tests {
                 scratchpad: ScratchpadState::default(),
                 floating_note: Default::default(),
                 tray: crate::tray::SystemTrayHandle::noop(),
-                global_replace: GlobalReplaceState::default(),
-                tag_rename: TagRenameState::default(),
                 zen_mode: false,
                 applied_custom_titlebar: false,
                 split: split::SplitViewState::default(),
@@ -1438,8 +1384,8 @@ mod tests {
             sn.doc.body = "UNSAVED_SPLIT foo".to_string();
             sn.dirty = true;
         }
-        app.global_replace.find = "foo".to_string();
-        app.global_replace.replace = "bar".to_string();
+        app.modals.global_replace.find = "foo".to_string();
+        app.modals.global_replace.replace = "bar".to_string();
         app.scan_global_replace();
         app.apply_global_replace();
         let b_disk = std::fs::read_to_string(dir.join("b.md")).unwrap();

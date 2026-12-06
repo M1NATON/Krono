@@ -382,9 +382,14 @@ impl KronoApp {
                 }
             }
         }
-        self.expanded_folders = self.expanded_folders.iter().map(|p| remap(p)).collect();
+        self.sidebar.expanded_folders = self
+            .sidebar
+            .expanded_folders
+            .iter()
+            .map(|p| remap(p))
+            .collect();
         if !dest.is_empty() {
-            self.expanded_folders.insert(dest.to_string());
+            self.sidebar.expanded_folders.insert(dest.to_string());
         }
         self.config.pinned_folders = self
             .config
@@ -497,24 +502,24 @@ impl KronoApp {
         let mut changed = false;
 
         let sb = &mut self.vault_ui_state.sidebar;
-        if sb.pages_filter != self.pages_filter {
-            sb.pages_filter = self.pages_filter;
+        if sb.pages_filter != self.sidebar.pages_filter {
+            sb.pages_filter = self.sidebar.pages_filter;
             changed = true;
         }
-        if sb.pages_sort != self.pages_sort {
-            sb.pages_sort = self.pages_sort;
+        if sb.pages_sort != self.sidebar.pages_sort {
+            sb.pages_sort = self.sidebar.pages_sort;
             changed = true;
         }
-        if sb.tree_tab != self.sidebar_tree_tab {
-            sb.tree_tab = self.sidebar_tree_tab;
+        if sb.tree_tab != self.sidebar.sidebar_tree_tab {
+            sb.tree_tab = self.sidebar.sidebar_tree_tab;
             changed = true;
         }
-        if sb.active_tags != self.active_tag_filters {
-            sb.active_tags = self.active_tag_filters.clone();
+        if sb.active_tags != self.sidebar.active_tag_filters {
+            sb.active_tags = self.sidebar.active_tag_filters.clone();
             changed = true;
         }
-        if sb.tag_mode != self.tag_filter_mode {
-            sb.tag_mode = self.tag_filter_mode;
+        if sb.tag_mode != self.sidebar.tag_filter_mode {
+            sb.tag_mode = self.sidebar.tag_filter_mode;
             changed = true;
         }
 
@@ -1699,7 +1704,8 @@ impl KronoApp {
                     });
                 }
 
-                self.expanded_folders
+                self.sidebar
+                    .expanded_folders
                     .retain(|f| f != folder && !f.starts_with(&prefix));
                 self.config
                     .pinned_folders
@@ -1766,7 +1772,7 @@ impl KronoApp {
         self.history = super::history::HistoryState::default();
         self.active_english = crate::ui::english::state::EnglishHubState::default();
         self.floating_note.close();
-        self.expanded_folders.clear();
+        self.sidebar.expanded_folders.clear();
         self.note.selected_path = None;
         self.note.dirty = false;
         self.note.external_conflict = false;
@@ -1968,12 +1974,12 @@ impl KronoApp {
             VaultAction::DeleteFolder(folder) => {
                 let clean = folder.trim_end_matches('/');
                 if !clean.is_empty() {
-                    self.delete_target = Some(format!("{clean}/"));
+                    self.modals.delete_target = Some(format!("{clean}/"));
                 }
             }
             VaultAction::OpenCreateModalInFolder(folder) => {
-                self.create_modal.open_with(CreateItemKind::Note);
-                self.create_modal.folder = folder;
+                self.modals.create_modal.open_with(CreateItemKind::Note);
+                self.modals.create_modal.folder = folder;
                 self.responsive.drawer_sidebar_open = false;
                 self.responsive.drawer_inspector_open = false;
             }
@@ -1981,14 +1987,14 @@ impl KronoApp {
                 if !folder.is_empty() {
                     self.expand_parents(&format!("{folder}/_"));
                 }
-                self.create_modal.open_with(kind);
-                self.create_modal.folder = folder;
+                self.modals.create_modal.open_with(kind);
+                self.modals.create_modal.folder = folder;
                 self.responsive.drawer_sidebar_open = false;
                 self.responsive.drawer_inspector_open = false;
             }
             VaultAction::StartCreateSubfolder(parent) => {
-                self.create_subfolder_parent = Some(parent);
-                self.create_subfolder_draft.clear();
+                self.modals.create_subfolder_parent = Some(parent);
+                self.modals.create_subfolder_draft.clear();
                 self.responsive.drawer_sidebar_open = false;
                 self.responsive.drawer_inspector_open = false;
             }
@@ -2016,14 +2022,14 @@ impl KronoApp {
                             .map(|c| c.title.clone())
                     })
                     .unwrap_or_else(|| path.clone());
-                self.rename_draft = current_title;
-                self.rename_target = Some(path);
+                self.modals.rename_draft = current_title;
+                self.modals.rename_target = Some(path);
             }
             VaultAction::DuplicateNote(path) => self.perform_duplicate(&path),
-            VaultAction::RequestDelete(path) => self.delete_target = Some(path),
+            VaultAction::RequestDelete(path) => self.modals.delete_target = Some(path),
             VaultAction::ToggleFolder(folder) => {
-                if !self.expanded_folders.remove(&folder) {
-                    self.expanded_folders.insert(folder);
+                if !self.sidebar.expanded_folders.remove(&folder) {
+                    self.sidebar.expanded_folders.insert(folder);
                 }
             }
             VaultAction::ApplyVaultDir(dir) => self.switch_vault(&dir),
@@ -2081,7 +2087,7 @@ impl KronoApp {
                 let _ = self.config.save();
             }
             VaultAction::CollapseAllFolders => {
-                self.expanded_folders.clear();
+                self.sidebar.expanded_folders.clear();
             }
             VaultAction::ReorderFolderRelative {
                 parent_prefix,

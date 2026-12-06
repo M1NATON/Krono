@@ -106,8 +106,8 @@ impl KronoApp {
                 }
                 TrayCommand::OpenTodayDaily => {
                     let today = today_local();
-                    self.calendar_year = today.year;
-                    self.calendar_month = today.month;
+                    self.sidebar.calendar_year = today.year;
+                    self.sidebar.calendar_month = today.month;
                     self.open_or_create_daily_note(today);
                     self.responsive.mobile_showing_list = false;
                     self.responsive.drawer_sidebar_open = false;

@@ -109,7 +109,7 @@ pub(super) fn render_record_detail_modal(
                         );
                         focus_on_modal_open(
                             ui.ctx(),
-                            egui::Id::unique("record_modal_title_focus_gate"),
+                            egui::Id::unique(("record_modal_title_focus_gate", &rec_id)),
                             r.id,
                         );
                         if r.changed() {

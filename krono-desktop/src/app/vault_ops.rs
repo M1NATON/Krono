@@ -8,11 +8,11 @@ use crate::storage::{
     index::VaultIndex,
     vault::{
         audit_vault_assets, delete_note, delete_vault_folder, duplicate_canvas,
-        duplicate_collection, duplicate_note, ensure_starter_vault, list_vault_files,
-        migrate_diary_hierarchy, move_vault_file_to_folder, read_canvas, read_collection,
-        read_note, read_storyboard, rename_canvas, rename_collection, rename_note,
+        duplicate_collection, duplicate_note, ensure_starter_vault, full_vault_path,
+        list_vault_files, migrate_diary_hierarchy, move_vault_file_to_folder, read_canvas,
+        read_collection, read_note, read_storyboard, rename_canvas, rename_collection, rename_note,
         rewrite_vault_canvas_links, rewrite_vault_collection_links, rewrite_vault_wikilinks,
-        save_canvas, save_collection, save_note,
+        save_canvas, save_collection, save_note, save_storyboard, write_note_bytes_atomic,
     },
 };
 use crate::ui::{
@@ -24,7 +24,7 @@ use crate::ui::{
 };
 use krono_core::{
     note::NoteDocument,
-    path::{vault_file_stem, VaultFileKind},
+    path::{unique_vault_path, vault_file_stem, VaultFileKind},
 };
 use std::{path::PathBuf, time::Instant};
 
@@ -1114,6 +1114,137 @@ impl KronoApp {
             return;
         }
 
+        if matches!(
+            VaultFileKind::from_path(old_path),
+            Some(VaultFileKind::Storyboard)
+        ) {
+            if self.active_storyboard.dirty
+                && self.active_storyboard.path.as_deref() == Some(old_path)
+            {
+                self.save_current_storyboard();
+            }
+            let clean_title = new_title.trim();
+            if clean_title.is_empty() {
+                return;
+            }
+            let existing = self.existing_paths_set();
+            let _write_guard = self.watcher.scoped_write();
+            match read_storyboard(&self.config.vault_dir, old_path) {
+                Ok((mut doc, _, _)) => {
+                    let folder = old_path.rsplit_once('/').map(|(d, _)| d);
+                    let mut filtered_existing = existing;
+                    filtered_existing.remove(old_path);
+                    let new_path = unique_vault_path(
+                        folder,
+                        clean_title,
+                        VaultFileKind::Storyboard.extension(),
+                        &filtered_existing,
+                    );
+                    doc.title = clean_title.to_string();
+                    match save_storyboard(&self.config.vault_dir, &new_path, &doc) {
+                        Ok((modified, size)) => {
+                            if new_path != old_path {
+                                if let Ok(old_full) =
+                                    full_vault_path(&self.config.vault_dir, old_path)
+                                {
+                                    let _ = std::fs::remove_file(old_full);
+                                }
+                                if let Err(e) = self.index.remove_collection(old_path) {
+                                    eprintln!("index remove_collection({old_path}) error: {e}");
+                                    self.push_toast(e, ToastKind::Error);
+                                }
+                            }
+                            if let Err(e) = self
+                                .index
+                                .upsert_storyboard(&new_path, &doc, modified, size)
+                            {
+                                eprintln!("index upsert_storyboard({new_path}) error: {e}");
+                                self.push_toast(e, ToastKind::Error);
+                            }
+                            if self.active_storyboard.path.as_deref() == Some(old_path) {
+                                self.active_storyboard.path = Some(new_path.clone());
+                                self.active_storyboard.doc = doc;
+                                self.active_storyboard.modified = modified;
+                                self.active_storyboard.dirty = false;
+                            }
+                            self.reload_index_caches();
+                            self.remap_nav_path(old_path, &new_path);
+                            self.expand_parents(&new_path);
+                            self.last_local_save_at = Some(Instant::now());
+                        }
+                        Err(e) => self.push_toast(e, ToastKind::Error),
+                    }
+                }
+                Err(e) => self.push_toast(e, ToastKind::Error),
+            }
+            return;
+        }
+        if matches!(
+            VaultFileKind::from_path(old_path),
+            Some(VaultFileKind::EncryptedMarkdown)
+        ) {
+            if self.dirty && self.selected_path.as_deref() == Some(old_path) {
+                self.save_current_note();
+            }
+            let clean_title = new_title.trim();
+            if clean_title.is_empty() {
+                return;
+            }
+            let folder = old_path.rsplit_once('/').map(|(d, _)| d);
+            let mut filtered_existing = self.existing_paths_set();
+            filtered_existing.remove(old_path);
+            let new_path = unique_vault_path(folder, clean_title, "md.enc", &filtered_existing);
+            if new_path == old_path {
+                return;
+            }
+            let _write_guard = self.watcher.scoped_write();
+            let (Ok(old_full), Ok(new_full)) = (
+                full_vault_path(&self.config.vault_dir, old_path),
+                full_vault_path(&self.config.vault_dir, &new_path),
+            ) else {
+                return;
+            };
+            if let Some(parent) = new_full.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            if let Err(e) = std::fs::rename(&old_full, &new_full) {
+                self.push_toast(format!("rename encrypted note: {e}"), ToastKind::Error);
+                return;
+            }
+            let bytes = std::fs::read(&new_full).unwrap_or_default();
+            let meta = std::fs::metadata(&new_full).ok();
+            let modified = meta
+                .as_ref()
+                .and_then(|m| m.modified().ok())
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_millis() as i64)
+                .unwrap_or(0);
+            let size = meta.map(|m| m.len()).unwrap_or(bytes.len() as u64);
+            let blob_sha = krono_core::hash::git_blob_sha1(&bytes);
+            if let Err(e) = self.index.remove_note(old_path) {
+                eprintln!("index remove_note({old_path}) error: {e}");
+                self.push_toast(e, ToastKind::Error);
+            }
+            if let Err(e) = self.index.upsert_encrypted_note(
+                &new_path,
+                vault_file_stem(&new_path),
+                modified,
+                size,
+                &blob_sha,
+            ) {
+                eprintln!("index upsert_encrypted_note({new_path}) error: {e}");
+                self.push_toast(e, ToastKind::Error);
+            }
+            if self.selected_path.as_deref() == Some(old_path) {
+                self.selected_path = Some(new_path.clone());
+            }
+            self.reload_index_caches();
+            self.remap_nav_path(old_path, &new_path);
+            self.expand_parents(&new_path);
+            self.last_local_save_at = Some(Instant::now());
+            return;
+        }
+
         if self.dirty && self.selected_path.as_deref() == Some(old_path) {
             self.save_current_note();
         }
@@ -1226,6 +1357,16 @@ impl KronoApp {
     }
 
     pub(super) fn toggle_pin(&mut self, rel_path: &str) {
+        if matches!(
+            VaultFileKind::from_path(rel_path),
+            Some(
+                VaultFileKind::Storyboard
+                    | VaultFileKind::EncryptedMarkdown
+                    | VaultFileKind::EnglishVocab
+            )
+        ) {
+            return;
+        }
         if VaultFileKind::from_path(rel_path) == Some(VaultFileKind::Canvas) {
             if self.active_canvas.path.as_deref() == Some(rel_path) {
                 self.active_canvas.doc.pinned = !self.active_canvas.doc.pinned;
@@ -1297,6 +1438,43 @@ impl KronoApp {
     }
 
     pub(super) fn perform_duplicate(&mut self, rel_path: &str) {
+        if VaultFileKind::from_path(rel_path) == Some(VaultFileKind::Storyboard) {
+            self.duplicate_storyboard(rel_path);
+            return;
+        }
+        if VaultFileKind::from_path(rel_path) == Some(VaultFileKind::EncryptedMarkdown) {
+            let existing = self.existing_paths_set();
+            let folder = rel_path.rsplit_once('/').map(|(d, _)| d);
+            let copy_title = format!("{} (Copy)", vault_file_stem(rel_path));
+            let new_path = unique_vault_path(folder, &copy_title, "md.enc", &existing);
+            let _write_guard = self.watcher.scoped_write();
+            let Ok(src_full) = full_vault_path(&self.config.vault_dir, rel_path) else {
+                return;
+            };
+            match std::fs::read(&src_full) {
+                Ok(bytes) => {
+                    match write_note_bytes_atomic(&self.config.vault_dir, &new_path, &bytes) {
+                        Ok((modified, size)) => {
+                            let blob_sha = krono_core::hash::git_blob_sha1(&bytes);
+                            if let Err(e) = self.index.upsert_encrypted_note(
+                                &new_path,
+                                vault_file_stem(&new_path),
+                                modified,
+                                size,
+                                &blob_sha,
+                            ) {
+                                eprintln!("index upsert_encrypted_note({new_path}) error: {e}");
+                                self.push_toast(e, ToastKind::Error);
+                            }
+                            self.reload_index_caches();
+                        }
+                        Err(e) => self.push_toast(e, ToastKind::Error),
+                    }
+                }
+                Err(e) => self.push_toast(format!("read encrypted note: {e}"), ToastKind::Error),
+            }
+            return;
+        }
         let existing = self.existing_paths_set();
         if VaultFileKind::from_path(rel_path) == Some(VaultFileKind::Canvas) {
             if self.active_canvas.dirty && self.active_canvas.path.as_deref() == Some(rel_path) {
@@ -1354,10 +1532,18 @@ impl KronoApp {
         let kind = VaultFileKind::from_path(rel_path);
         let is_collection = matches!(kind, Some(VaultFileKind::Board | VaultFileKind::Table));
         let is_canvas = kind == Some(VaultFileKind::Canvas);
+        let is_storyboard = kind == Some(VaultFileKind::Storyboard);
         let _write_guard = self.watcher.scoped_write();
         match delete_note(&self.config.vault_dir, rel_path) {
             Ok(()) => {
-                let target = if is_canvas {
+                let target = if is_storyboard {
+                    if let Err(e) = self.index.remove_collection(rel_path) {
+                        eprintln!("index remove_collection({rel_path}) error: {e}");
+                        self.push_toast(e, ToastKind::Error);
+                    }
+                    self.active_storyboard.library_cache.remove(rel_path);
+                    NavTarget::Storyboard(rel_path.to_string())
+                } else if is_canvas {
                     let _ = self.index.remove_collection(rel_path);
                     NavTarget::Canvas(rel_path.to_string())
                 } else if is_collection {
@@ -1510,7 +1696,10 @@ impl KronoApp {
                 return;
             }
         };
-        let _ = new_idx.sync_from_disk(&new_dir);
+        if let Err(e) = new_idx.sync_from_disk(&new_dir) {
+            eprintln!("index sync_from_disk error: {e}");
+            self.push_toast(e, ToastKind::Error);
+        }
         self.index = new_idx;
         self.config.vault_dir = new_dir.clone();
         let _ = self.config.save();
@@ -1519,6 +1708,17 @@ impl KronoApp {
         self.spellchecker.reload_user_dict(&new_dir);
         self.embedded_notes_cache.clear();
         self.watcher.set_vault_dir(new_dir);
+        self.vault_crypto.master_password = None;
+        self.vault_crypto.locked_note_path = None;
+        self.vault_crypto.clear_modal();
+        self.close_split();
+        self.nav.history.clear();
+        self.nav.cursor = 0;
+        self.nav.recent_tabs.clear();
+        self.history = super::history::HistoryState::default();
+        self.active_english = crate::ui::english::state::EnglishHubState::default();
+        self.floating_note.close();
+        self.expanded_folders.clear();
         self.selected_path = None;
         self.dirty = false;
         self.external_conflict_open_note = false;
@@ -1583,49 +1783,94 @@ impl KronoApp {
 
         match kind {
             VaultFileKind::Markdown => {
-                let _ = self.index.remove_note(old_path);
+                if let Err(e) = self.index.remove_note(old_path) {
+                    eprintln!("index remove_note({old_path}) error: {e}");
+                    self.push_toast(e, ToastKind::Error);
+                }
                 if let Ok((doc, _, _)) = read_note(&self.config.vault_dir, &new_path) {
-                    let _ = self.index.upsert_note(&new_path, &doc, modified, size);
+                    if let Err(e) = self.index.upsert_note(&new_path, &doc, modified, size) {
+                        eprintln!("index upsert_note({new_path}) error: {e}");
+                        self.push_toast(e, ToastKind::Error);
+                    }
                 }
             }
             VaultFileKind::EncryptedMarkdown => {
-                let _ = self.index.remove_note(old_path);
+                if let Err(e) = self.index.remove_note(old_path) {
+                    eprintln!("index remove_note({old_path}) error: {e}");
+                    self.push_toast(e, ToastKind::Error);
+                }
                 let title = vault_file_stem(&new_path);
-                let _ = self
+                let blob_sha = full_vault_path(&self.config.vault_dir, &new_path)
+                    .ok()
+                    .and_then(|p| std::fs::read(p).ok())
+                    .map(|b| krono_core::hash::git_blob_sha1(&b))
+                    .unwrap_or_default();
+                if let Err(e) = self
                     .index
-                    .upsert_encrypted_note(&new_path, title, modified, size, "");
+                    .upsert_encrypted_note(&new_path, title, modified, size, &blob_sha)
+                {
+                    eprintln!("index upsert_encrypted_note({new_path}) error: {e}");
+                    self.push_toast(e, ToastKind::Error);
+                }
             }
             VaultFileKind::Board | VaultFileKind::Table => {
-                let _ = self.index.remove_collection(old_path);
+                if let Err(e) = self.index.remove_collection(old_path) {
+                    eprintln!("index remove_collection({old_path}) error: {e}");
+                    self.push_toast(e, ToastKind::Error);
+                }
                 if let Ok((doc, _, _, col_kind)) =
                     read_collection(&self.config.vault_dir, &new_path)
                 {
-                    let _ = self
+                    if let Err(e) = self
                         .index
-                        .upsert_collection(&new_path, col_kind, &doc, modified, size);
+                        .upsert_collection(&new_path, col_kind, &doc, modified, size)
+                    {
+                        eprintln!("index upsert_collection({new_path}) error: {e}");
+                        self.push_toast(e, ToastKind::Error);
+                    }
                 }
-                let _ =
-                    rewrite_vault_collection_links(&self.config.vault_dir, &[old_path], &new_path);
+                if let Err(e) =
+                    rewrite_vault_collection_links(&self.config.vault_dir, &[old_path], &new_path)
+                {
+                    eprintln!("rewrite_vault_collection_links error: {e}");
+                    self.push_toast(e, ToastKind::Error);
+                }
             }
             VaultFileKind::Canvas => {
-                let _ = self.index.remove_collection(old_path);
-                if let Ok((doc, _, _)) = read_canvas(&self.config.vault_dir, &new_path) {
-                    let _ = self.index.upsert_canvas(&new_path, &doc, modified, size);
+                if let Err(e) = self.index.remove_collection(old_path) {
+                    eprintln!("index remove_collection({old_path}) error: {e}");
+                    self.push_toast(e, ToastKind::Error);
                 }
-                let _ = rewrite_vault_canvas_links(
+                if let Ok((doc, _, _)) = read_canvas(&self.config.vault_dir, &new_path) {
+                    if let Err(e) = self.index.upsert_canvas(&new_path, &doc, modified, size) {
+                        eprintln!("index upsert_canvas({new_path}) error: {e}");
+                        self.push_toast(e, ToastKind::Error);
+                    }
+                }
+                if let Err(e) = rewrite_vault_canvas_links(
                     &self.config.vault_dir,
                     old_path,
                     &new_path,
                     &[old_path],
                     &new_path,
-                );
+                ) {
+                    eprintln!("rewrite_vault_canvas_links error: {e}");
+                    self.push_toast(e, ToastKind::Error);
+                }
             }
             VaultFileKind::Storyboard => {
-                let _ = self.index.remove_collection(old_path);
+                if let Err(e) = self.index.remove_collection(old_path) {
+                    eprintln!("index remove_collection({old_path}) error: {e}");
+                    self.push_toast(e, ToastKind::Error);
+                }
                 if let Ok((doc, _, _)) = read_storyboard(&self.config.vault_dir, &new_path) {
-                    let _ = self
+                    if let Err(e) = self
                         .index
-                        .upsert_storyboard(&new_path, &doc, modified, size);
+                        .upsert_storyboard(&new_path, &doc, modified, size)
+                    {
+                        eprintln!("index upsert_storyboard({new_path}) error: {e}");
+                        self.push_toast(e, ToastKind::Error);
+                    }
                 }
                 if self.active_storyboard.path.as_deref() == Some(old_path) {
                     self.active_storyboard.path = Some(new_path.clone());

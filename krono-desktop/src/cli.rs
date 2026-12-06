@@ -67,32 +67,73 @@ pub fn try_handle_cli() -> Option<i32> {
 fn run_add(text: &str) -> Result<String, String> {
     let config = AppConfig::load();
     let today = today_local_cli();
+    run_add_in_vault(
+        &config.vault_dir,
+        today,
+        config.language,
+        &config.daily_template,
+        text,
+    )
+}
+
+fn run_add_in_vault(
+    vault_dir: &std::path::Path,
+    today: krono_core::daily::SimpleDate,
+    language: crate::i18n::Lang,
+    daily_template: &str,
+    text: &str,
+) -> Result<String, String> {
     let nested = daily_note_rel_path(today);
     let legacy = daily_legacy_rel_path(today);
+    let nested_enc = format!("{nested}.enc");
+    let legacy_enc = format!("{legacy}.enc");
+    if vault_dir.join(&nested_enc).exists() || vault_dir.join(&legacy_enc).exists() {
+        return Err(
+            "Today's daily note is encrypted (.md.enc); unlock and edit it in the app.".to_string(),
+        );
+    }
 
-    let (rel_path, mut doc) = if config.vault_dir.join(&nested).exists() {
-        let (doc, _, _) = read_note(&config.vault_dir, &nested)?;
+    let (rel_path, mut doc) = if vault_dir.join(&nested).exists() {
+        let (doc, _, _) = read_note(vault_dir, &nested)?;
         (nested, doc)
-    } else if config.vault_dir.join(&legacy).exists() {
-        let (doc, _, _) = read_note(&config.vault_dir, &legacy)?;
+    } else if vault_dir.join(&legacy).exists() {
+        let (doc, _, _) = read_note(vault_dir, &legacy)?;
         (legacy, doc)
     } else {
-        let created = create_daily_note_with_template(
-            &config.vault_dir,
-            today,
-            config.language,
-            Some(&config.daily_template),
-        )?;
+        let created =
+            create_daily_note_with_template(vault_dir, today, language, Some(daily_template))?;
         (created.day_path, created.day_doc)
     };
 
     let hh_mm = Local::now().format("%H:%M").to_string();
     doc.body = append_timestamped_entry(&doc.body, &hh_mm, text);
-    let (modified, size) = save_note(&config.vault_dir, &rel_path, &doc)?;
+    let (modified, size) = save_note(vault_dir, &rel_path, &doc)?;
 
-    if let Ok(mut idx) = VaultIndex::open_for_vault(&config.vault_dir) {
+    if let Ok(mut idx) = VaultIndex::open_for_vault(vault_dir) {
         let _ = idx.upsert_note(&rel_path, &doc, modified, size);
     }
 
     Ok(rel_path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn run_add_refuses_to_create_plaintext_when_encrypted_daily_exists() {
+        let dir = std::env::temp_dir().join(format!("krono_cli_enc_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let today = krono_core::daily::SimpleDate::from_ymd(2026, 12, 6).unwrap();
+        let enc_rel = format!("{}.enc", daily_note_rel_path(today));
+        let enc_full = dir.join(&enc_rel);
+        std::fs::create_dir_all(enc_full.parent().unwrap()).unwrap();
+        std::fs::write(&enc_full, b"KRN1...").unwrap();
+
+        let err = run_add_in_vault(&dir, today, crate::i18n::Lang::En, "", "hello").unwrap_err();
+        assert!(err.contains(".md.enc"), "{err}");
+        assert!(!dir.join(daily_note_rel_path(today)).exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

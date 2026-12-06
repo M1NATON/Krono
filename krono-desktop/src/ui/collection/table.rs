@@ -209,6 +209,10 @@ pub(super) fn render_custom_table(
                                             ui.add_space(10.0);
                                             let tr = ui.add(
                                                 egui::TextEdit::singleline(&mut rec.title)
+                                                    .id(ui.make_persistent_id((
+                                                        "col_tbl_title",
+                                                        &rec.id,
+                                                    )))
                                                     .frame(egui::Frame::NONE)
                                                     .hint_text(s.col_row_title_hint)
                                                     .font(font_medium(13.0))

@@ -26,13 +26,10 @@ pub(crate) struct DecodedMask {
     blur_alpha: Vec<u8>,
 }
 
-static MASK_CHRONOS: OnceLock<Option<DecodedMask>> = OnceLock::new();
-static MASK_ASTROLABE: OnceLock<Option<DecodedMask>> = OnceLock::new();
-static MASK_ALEXANDRIA: OnceLock<Option<DecodedMask>> = OnceLock::new();
-static MASK_ATLAS: OnceLock<Option<DecodedMask>> = OnceLock::new();
-static MASK_HERBARIUM: OnceLock<Option<DecodedMask>> = OnceLock::new();
-static MASK_MOUNTAINS: OnceLock<Option<DecodedMask>> = OnceLock::new();
-static MASK_NIGHTSKY: OnceLock<Option<DecodedMask>> = OnceLock::new();
+const MAX_CUSTOM_BG_BYTES: u64 = 25 * 1024 * 1024;
+
+type ActiveMaskSlot = Mutex<Option<(BgArtPreset, Arc<DecodedMask>)>>;
+static ACTIVE_MASK: OnceLock<ActiveMaskSlot> = OnceLock::new();
 
 pub fn set_frame_bg_art(ctx: &egui::Context, settings: BgArtSettings) {
     ctx.data_mut(|d| d.insert_temp(egui::Id::unique(BG_ART_SETTINGS_KEY), settings));
@@ -100,19 +97,18 @@ fn decode_raw_mask(bytes: &[u8]) -> Option<DecodedMask> {
     })
 }
 
-fn get_mask(preset: BgArtPreset) -> Option<&'static DecodedMask> {
-    let slot = match preset {
-        BgArtPreset::Chronos => &MASK_CHRONOS,
-        BgArtPreset::Astrolabe => &MASK_ASTROLABE,
-        BgArtPreset::Alexandria => &MASK_ALEXANDRIA,
-        BgArtPreset::Atlas => &MASK_ATLAS,
-        BgArtPreset::Herbarium => &MASK_HERBARIUM,
-        BgArtPreset::Mountains => &MASK_MOUNTAINS,
-        BgArtPreset::Nightsky => &MASK_NIGHTSKY,
-        BgArtPreset::None | BgArtPreset::Custom => return None,
-    };
+fn get_mask(preset: BgArtPreset) -> Option<Arc<DecodedMask>> {
     let bytes = builtin_bytes(preset)?;
-    slot.get_or_init(|| decode_raw_mask(bytes)).as_ref()
+    let slot = ACTIVE_MASK.get_or_init(|| Mutex::new(None));
+    let mut guard = slot.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((cached_preset, mask)) = guard.as_ref() {
+        if *cached_preset == preset {
+            return Some(Arc::clone(mask));
+        }
+    }
+    let decoded = Arc::new(decode_raw_mask(bytes)?);
+    *guard = Some((preset, Arc::clone(&decoded)));
+    Some(decoded)
 }
 
 fn alpha_to_color_image(w: usize, h: usize, alpha: &[u8]) -> egui::ColorImage {
@@ -382,7 +378,7 @@ static BG_PIPE: OnceLock<Mutex<ActiveBgPipeline>> = OnceLock::new();
 fn build_bg_color_image(
     key: &BgJobKey,
     is_frost: bool,
-    cached_custom: &mut Option<(String, Arc<DecodedCustomSource>)>,
+    cached_custom: &mut Option<(String, i64, u64, Arc<DecodedCustomSource>)>,
 ) -> Result<egui::ColorImage, String> {
     if key.preset == BgArtPreset::Custom {
         let path_str = key
@@ -390,12 +386,27 @@ fn build_bg_color_image(
             .as_deref()
             .filter(|s| !s.trim().is_empty())
             .ok_or_else(|| "missing path".to_string())?;
-        let src = if let Some((_cp, cs)) = cached_custom.as_ref().filter(|(cp, _)| cp == path_str) {
+        let path = Path::new(path_str);
+        let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
+        let size = meta.len();
+        if size > MAX_CUSTOM_BG_BYTES {
+            return Err("custom background exceeds 25 MiB limit".to_string());
+        }
+        let mtime = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0);
+        let src = if let Some((_, _, _, cs)) = cached_custom
+            .as_ref()
+            .filter(|(cp, cm, csz, _)| cp == path_str && *cm == mtime && *csz == size)
+        {
             Arc::clone(cs)
         } else {
-            let bytes = std::fs::read(Path::new(path_str)).map_err(|e| e.to_string())?;
+            let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
             let decoded = Arc::new(decode_custom_source_bytes(&bytes)?);
-            *cached_custom = Some((path_str.to_string(), Arc::clone(&decoded)));
+            *cached_custom = Some((path_str.to_string(), mtime, size, Arc::clone(&decoded)));
             decoded
         };
         return Ok(render_custom_source(
@@ -433,7 +444,7 @@ fn bg_pipeline() -> &'static Mutex<ActiveBgPipeline> {
         std::thread::Builder::new()
             .name("krono-bg-worker".into())
             .spawn(move || {
-                let mut cached_custom: Option<(String, Arc<DecodedCustomSource>)> = None;
+                let mut cached_custom: Option<(String, i64, u64, Arc<DecodedCustomSource>)> = None;
                 while let Ok(job) = job_rx.recv() {
                     if job.req_id != gens[job.slot as usize].load(Ordering::Relaxed) {
                         continue;

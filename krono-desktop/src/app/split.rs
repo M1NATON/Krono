@@ -291,6 +291,7 @@ impl KronoApp {
                                 n2.last_edit_at = None;
                             }
                             self.reload_dirty_caches(super::DirtyCaches::NOTE_CONTENT_SAVE);
+                            self.input.last_local_save_at = Some(Instant::now());
                         }
                         Err(e) => self.push_toast(e, ToastKind::Error),
                     }
@@ -304,6 +305,7 @@ impl KronoApp {
                         n.last_edit_at = None;
                         let _ = self.index.upsert_note(&n.path, &n.doc, modified, size);
                         self.reload_dirty_caches(super::DirtyCaches::NOTE_CONTENT_SAVE);
+                        self.input.last_local_save_at = Some(Instant::now());
                     }
                     Err(e) => self.push_toast(e, ToastKind::Error),
                 }
@@ -326,6 +328,7 @@ impl KronoApp {
                             .index
                             .upsert_collection(path, kind, &c.doc, modified, size);
                         self.reload_dirty_caches(super::DirtyCaches::COLLECTION_SAVE);
+                        self.input.last_local_save_at = Some(Instant::now());
                     }
                     Err(e) => self.push_toast(e, ToastKind::Error),
                 }

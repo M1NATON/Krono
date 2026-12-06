@@ -147,6 +147,7 @@ pub(crate) struct ModalDialogsState {
 
 pub(crate) struct InputTelemetryState {
     pub(crate) last_local_save_at: Option<Instant>,
+    pub(crate) last_window_focused: Option<bool>,
     pub(crate) last_cmd_modifier_at: Option<Instant>,
     pub(crate) v_key_pressed_unmodified: bool,
     pub(crate) insert_key_pressed_unmodified: bool,
@@ -167,6 +168,7 @@ impl InputTelemetryState {
     pub(crate) fn for_palette(palette: ThemePalette) -> Self {
         Self {
             last_local_save_at: None,
+            last_window_focused: None,
             last_cmd_modifier_at: None,
             v_key_pressed_unmodified: false,
             insert_key_pressed_unmodified: false,

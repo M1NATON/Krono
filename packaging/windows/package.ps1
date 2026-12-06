@@ -16,7 +16,7 @@ $BundleDir = Join-Path $StagingRoot "krono-$Version-windows-x86_64"
 try {
     New-Item -ItemType Directory -Force -Path $BundleDir | Out-Null
     Copy-Item -Path $BinaryPath -Destination (Join-Path $BundleDir "krono-desktop.exe") -Force
-    foreach ($doc in @("README.md", "LICENSE", "CHANGELOG.md")) {
+    foreach ($doc in @("README.md", "README.ru.md", "LICENSE", "CHANGELOG.md")) {
         $src = Join-Path $RepoRoot $doc
         if (Test-Path $src) {
             Copy-Item -Path $src -Destination (Join-Path $BundleDir $doc) -Force

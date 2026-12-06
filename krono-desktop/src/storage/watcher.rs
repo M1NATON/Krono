@@ -195,9 +195,10 @@ fn is_relevant_fs_event(ev: &notify::Event, vault_root: &Path) -> bool {
 }
 
 fn snapshot(dir_lock: &Arc<Mutex<PathBuf>>) -> BTreeMap<String, (i64, u64)> {
-    let Ok(dir) = dir_lock.lock() else {
+    let dir = current_vault_dir(dir_lock);
+    if dir.as_os_str().is_empty() {
         return BTreeMap::new();
-    };
+    }
     list_vault_files(&dir)
         .into_iter()
         .map(|f| (f.rel_path, (f.modified, f.size)))
@@ -263,6 +264,21 @@ mod tests {
         );
 
         drop(watcher);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn snapshot_reads_vault_without_holding_mutex() {
+        let dir = std::env::temp_dir().join(format!("krono_snapshot_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("note.md"), b"# Note\n").unwrap();
+
+        let lock = Arc::new(Mutex::new(dir.clone()));
+        let snap = snapshot(&lock);
+        assert!(snap.contains_key("note.md"), "{snap:?}");
+        assert!(lock.try_lock().is_ok());
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

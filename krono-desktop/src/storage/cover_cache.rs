@@ -3,12 +3,14 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
 const MAX_COVER_BYTES: u64 = 5 * 1024 * 1024;
 const WORKER_COUNT: usize = 2;
+static COVER_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CoverLookup {
@@ -165,7 +167,14 @@ fn load_cover_image(
             if krono_core::path::validate_rel_path(rel).is_err() {
                 return Err("invalid cover path".to_string());
             }
-            fs::read(vault_dir.join(rel)).map_err(|e| format!("read cover: {e}"))?
+            let canon_vault =
+                fs::canonicalize(vault_dir).map_err(|e| format!("resolve vault: {e}"))?;
+            let canon_target = fs::canonicalize(canon_vault.join(rel))
+                .map_err(|e| format!("resolve cover: {e}"))?;
+            if !canon_target.starts_with(&canon_vault) {
+                return Err("cover path escapes vault".to_string());
+            }
+            fs::read(&canon_target).map_err(|e| format!("read cover: {e}"))?
         }
         ResolvedSource::Http(url) => {
             let cache_path = cache_file_path(vault_dir, url);
@@ -189,9 +198,10 @@ fn load_cover_image(
             if let Some(parent) = cache_path.parent() {
                 let _ = fs::create_dir_all(parent);
             }
-            let tmp = cache_path.with_extension("tmp");
-            if fs::write(&tmp, &buf).is_ok() {
-                let _ = fs::rename(&tmp, &cache_path);
+            let seq = COVER_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+            let tmp = cache_path.with_extension(format!("tmp.{}.{seq}", std::process::id()));
+            if fs::write(&tmp, &buf).is_ok() && fs::rename(&tmp, &cache_path).is_err() {
+                let _ = fs::remove_file(&tmp);
             }
             buf
         }
@@ -214,8 +224,11 @@ fn resolve_poster_source(raw: &str) -> Option<ResolvedSource> {
     if trimmed.starts_with('/') {
         return Some(ResolvedSource::Http(resolve_tmdb_poster_w342(trimmed)));
     }
-    if trimmed.starts_with("https://") || trimmed.starts_with("http://") {
+    if trimmed.starts_with("https://") {
         return Some(ResolvedSource::Http(trimmed.to_string()));
+    }
+    if trimmed.starts_with("http://") {
+        return None;
     }
     Some(ResolvedSource::VaultRelative(trimmed.to_string()))
 }
@@ -275,5 +288,14 @@ mod tests {
         assert_ne!(p1, p3);
         let norm = p1.to_string_lossy().replace('\\', "/");
         assert!(norm.contains("/.krono/cache/covers/"));
+    }
+
+    #[test]
+    fn rejects_plaintext_http_poster_urls() {
+        assert_eq!(resolve_poster_source("http://example.com/poster.png"), None);
+        assert!(matches!(
+            resolve_poster_source("https://example.com/poster.png"),
+            Some(ResolvedSource::Http(_))
+        ));
     }
 }

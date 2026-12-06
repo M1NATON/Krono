@@ -192,10 +192,29 @@ impl SyncStaging {
     fn create(vault_dir: &Path) -> Result<Self, String> {
         let root = vault_dir.join(".krono").join("sync_staging");
         fs::create_dir_all(&root).map_err(|e| format!("create sync staging root: {e}"))?;
-        // Best-effort cleanup of directories orphaned by a crash/SIGKILL (Drop never ran).
+        // Best-effort cleanup of directories orphaned by a crash/SIGKILL (Drop never ran),
+        // without deleting active staging directories of other running processes.
+        let own_prefix = format!("{}_", std::process::id());
+        let stale_cutoff = SystemTime::now()
+            .checked_sub(std::time::Duration::from_secs(3600))
+            .unwrap_or(UNIX_EPOCH);
         if let Ok(entries) = fs::read_dir(&root) {
             for entry in entries.flatten() {
-                let _ = fs::remove_dir_all(entry.path());
+                let path = entry.path();
+                if !path.is_dir() {
+                    continue;
+                }
+                let is_own = entry
+                    .file_name()
+                    .to_str()
+                    .is_some_and(|n| n.starts_with(&own_prefix));
+                let is_stale = entry
+                    .metadata()
+                    .and_then(|m| m.modified())
+                    .is_ok_and(|mtime| mtime < stale_cutoff);
+                if is_own || is_stale {
+                    let _ = fs::remove_dir_all(path);
+                }
             }
         }
         let nanos = SystemTime::now()
@@ -1402,7 +1421,7 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
 
         let root = dir.join(".krono").join("sync_staging");
-        let orphan = root.join("999_orphan");
+        let orphan = root.join(format!("{}_orphan", std::process::id()));
         fs::create_dir_all(&orphan).unwrap();
         fs::write(orphan.join("x.blob"), b"x").unwrap();
 
@@ -1541,5 +1560,19 @@ mod tests {
             collect_local_hashes_from(&[missing]).is_err(),
             "unreadable local file must fail instead of producing DeleteRemote"
         );
+    }
+
+    #[test]
+    fn sync_staging_preserves_recent_sibling_pid_dir() {
+        let dir =
+            std::env::temp_dir().join(format!("krono_staging_iso_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let sibling = dir.join(".krono/sync_staging/99999999_12345");
+        fs::create_dir_all(&sibling).unwrap();
+
+        let staging = SyncStaging::create(&dir).unwrap();
+        assert!(sibling.exists(), "sibling PID staging dir was deleted");
+        drop(staging);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

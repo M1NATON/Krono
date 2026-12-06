@@ -343,6 +343,7 @@ impl KronoApp {
             });
         }
 
+        let _write_guard = self.watcher.scoped_write();
         let purge_res = purge_vault_file(&self.config.vault_dir, path);
         let _ = self.index.remove_note(path);
         if set_master_if_locked && !self.vault_crypto.is_unlocked() {

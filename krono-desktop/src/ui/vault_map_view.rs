@@ -21,7 +21,30 @@ use std::{
     collections::{BTreeMap, HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
+    sync::Arc,
 };
+
+#[derive(Clone)]
+struct PlacedCard {
+    item: MapItem,
+    wrect: Rect,
+}
+
+#[derive(Clone)]
+struct PlacedGroup {
+    folder_key: String,
+    title: String,
+    wrect: Rect,
+    header_wrect: Rect,
+    cards: Vec<PlacedCard>,
+}
+
+struct CachedVaultMapLayout {
+    cache_key: u64,
+    placed_groups: Vec<PlacedGroup>,
+    resolved_links: Vec<(String, String, Pos2, Pos2)>,
+    all_bounds: Option<Rect>,
+}
 
 pub struct VaultMapState {
     pub viewport: Viewport2D,
@@ -34,6 +57,8 @@ pub struct VaultMapState {
     pub selected_path: Option<String>,
     pub hovered_path: Option<String>,
     pub layout_loaded_for: Option<PathBuf>,
+    manual_pos_rev: u64,
+    cached_layout: Option<Arc<CachedVaultMapLayout>>,
 }
 
 impl Default for VaultMapState {
@@ -49,6 +74,8 @@ impl Default for VaultMapState {
             selected_path: None,
             hovered_path: None,
             layout_loaded_for: None,
+            manual_pos_rev: 0,
+            cached_layout: None,
         }
     }
 }
@@ -60,6 +87,7 @@ impl VaultMapState {
         if let Ok(raw) = fs::read_to_string(p) {
             if let Ok(parsed) = serde_json::from_str::<HashMap<String, [f32; 2]>>(&raw) {
                 self.folder_offsets = parsed;
+                self.manual_pos_rev = self.manual_pos_rev.wrapping_add(1);
             }
         }
     }
@@ -194,12 +222,43 @@ fn resolve_link_target(target_raw: &str, lookup: &HashMap<String, String>) -> Op
 }
 
 #[allow(clippy::too_many_arguments)]
+fn vault_map_cache_key(
+    vault_revision: u64,
+    notes_len: usize,
+    collections_len: usize,
+    links_len: usize,
+    search_query: &str,
+    kind_filter: PagesKindFilter,
+    manual_pos_rev: u64,
+    is_dark: bool,
+    is_ru: bool,
+) -> u64 {
+    let mut h: u64 = 14695981039346656037;
+    let mut mix = |bytes: &[u8]| {
+        for &b in bytes {
+            h ^= b as u64;
+            h = h.wrapping_mul(1099511628211);
+        }
+    };
+    mix(&vault_revision.to_le_bytes());
+    mix(&notes_len.to_le_bytes());
+    mix(&collections_len.to_le_bytes());
+    mix(&links_len.to_le_bytes());
+    mix(search_query.trim().as_bytes());
+    mix(&(kind_filter as u8).to_le_bytes());
+    mix(&manual_pos_rev.to_le_bytes());
+    mix(&[u8::from(is_dark), u8::from(is_ru)]);
+    h
+}
+
+#[allow(clippy::too_many_arguments)]
 pub fn render_vault_map_view(
     ctx: &egui::Context,
     ui: &mut Ui,
     p: &ThemePalette,
     lang: Lang,
     layout: LayoutClass,
+    vault_revision: u64,
     vault_dir: &Path,
     state: &mut VaultMapState,
     notes: &[NoteMeta],
@@ -229,159 +288,196 @@ pub fn render_vault_map_view(
         with_alpha(p.border_hairline, 0.72),
     );
 
-    // 1. Collect & group filtered items by folder
-    let q_lower = state.search_query.trim().to_lowercase();
-    let mut groups: BTreeMap<String, Vec<MapItem>> = BTreeMap::new();
-    let mut item_lookup: HashMap<String, String> = HashMap::new();
+    // 1 & 2. Cached grouping + masonry layout + resolved edges
+    let cache_key = vault_map_cache_key(
+        vault_revision,
+        notes.len(),
+        collections.len(),
+        all_links.len(),
+        &state.search_query,
+        state.kind_filter,
+        state.manual_pos_rev,
+        p.is_dark,
+        lang == Lang::Ru,
+    );
+    let layout_arc: Arc<CachedVaultMapLayout> = match state.cached_layout.as_ref() {
+        Some(existing) if existing.cache_key == cache_key => Arc::clone(existing),
+        _ => {
+            let q_lower = state.search_query.trim().to_lowercase();
+            let mut groups: BTreeMap<String, Vec<MapItem>> = BTreeMap::new();
+            let mut item_lookup: HashMap<String, String> = HashMap::new();
 
-    for n in notes {
-        let stem = vault_file_stem(&n.path).to_lowercase();
-        let no_ext = n.path.trim_end_matches(".md").to_lowercase();
-        item_lookup.insert(n.path.to_lowercase(), n.path.clone());
-        item_lookup.insert(no_ext, n.path.clone());
-        item_lookup.insert(stem, n.path.clone());
-        if !n.title.trim().is_empty() {
-            item_lookup.insert(n.title.trim().to_lowercase(), n.path.clone());
-        }
-        if !kind_matches_filter(VaultFileKind::Markdown, state.kind_filter) {
-            continue;
-        }
-        if !q_lower.is_empty()
-            && !n.title.to_lowercase().contains(&q_lower)
-            && !n.path.to_lowercase().contains(&q_lower)
-            && !n.tags.iter().any(|t| t.to_lowercase().contains(&q_lower))
-        {
-            continue;
-        }
-        let dot = n
-            .status
-            .map(|st| p.status_colors(st).1)
-            .unwrap_or(p.text_muted);
-        groups
-            .entry(folder_of_path(&n.path))
-            .or_default()
-            .push(MapItem {
-                path: n.path.clone(),
-                title: n.title.clone(),
-                kind: VaultFileKind::Markdown,
-                accent: dot,
-                tags: n.tags.clone(),
+            for n in notes {
+                let stem = vault_file_stem(&n.path).to_lowercase();
+                let no_ext = n.path.trim_end_matches(".md").to_lowercase();
+                item_lookup.insert(n.path.to_lowercase(), n.path.clone());
+                item_lookup.insert(no_ext, n.path.clone());
+                item_lookup.insert(stem, n.path.clone());
+                if !n.title.trim().is_empty() {
+                    item_lookup.insert(n.title.trim().to_lowercase(), n.path.clone());
+                }
+                if !kind_matches_filter(VaultFileKind::Markdown, state.kind_filter) {
+                    continue;
+                }
+                if !q_lower.is_empty()
+                    && !n.title.to_lowercase().contains(&q_lower)
+                    && !n.path.to_lowercase().contains(&q_lower)
+                    && !n.tags.iter().any(|t| t.to_lowercase().contains(&q_lower))
+                {
+                    continue;
+                }
+                let dot = n
+                    .status
+                    .map(|st| p.status_colors(st).1)
+                    .unwrap_or(p.text_muted);
+                groups
+                    .entry(folder_of_path(&n.path))
+                    .or_default()
+                    .push(MapItem {
+                        path: n.path.clone(),
+                        title: n.title.clone(),
+                        kind: VaultFileKind::Markdown,
+                        accent: dot,
+                        tags: n.tags.clone(),
+                    });
+            }
+
+            for c in collections {
+                let stem = vault_file_stem(&c.path).to_lowercase();
+                item_lookup.insert(c.path.to_lowercase(), c.path.clone());
+                item_lookup.insert(stem, c.path.clone());
+                if !c.title.trim().is_empty() {
+                    item_lookup.insert(c.title.trim().to_lowercase(), c.path.clone());
+                }
+                if !kind_matches_filter(c.kind, state.kind_filter) {
+                    continue;
+                }
+                if !q_lower.is_empty()
+                    && !c.title.to_lowercase().contains(&q_lower)
+                    && !c.path.to_lowercase().contains(&q_lower)
+                {
+                    continue;
+                }
+                let accent = match c.kind {
+                    VaultFileKind::Board => p.accent,
+                    VaultFileKind::Table => p.warning,
+                    VaultFileKind::Canvas => p.success,
+                    _ => p.text_secondary,
+                };
+                groups
+                    .entry(folder_of_path(&c.path))
+                    .or_default()
+                    .push(MapItem {
+                        path: c.path.clone(),
+                        title: c.title.clone(),
+                        kind: c.kind,
+                        accent,
+                        tags: Vec::new(),
+                    });
+            }
+
+            for items in groups.values_mut() {
+                items.sort_by_key(|a| a.title.to_lowercase());
+            }
+
+            const ITEM_H: f32 = 58.0;
+            const ITEM_GAP: f32 = 8.0;
+            const HEADER_H: f32 = 34.0;
+            const GROUP_PAD: f32 = 12.0;
+            const COL_W: f32 = 248.0;
+            const COL_GAP: f32 = 44.0;
+            const ROW_GAP: f32 = 36.0;
+
+            let col_count = ((groups.len() as f32).sqrt().ceil() as usize).clamp(1, 4);
+            let mut col_heights = vec![0.0_f32; col_count];
+            let mut placed_groups: Vec<PlacedGroup> = Vec::with_capacity(groups.len());
+            let mut card_centers: HashMap<String, Pos2> = HashMap::new();
+            let mut all_bounds: Option<Rect> = None;
+
+            for (folder_key, items) in groups {
+                let best_col = col_heights
+                    .iter()
+                    .enumerate()
+                    .min_by(|a, b| a.1.partial_cmp(b.1).unwrap_or(std::cmp::Ordering::Equal))
+                    .map(|(i, _)| i)
+                    .unwrap_or(0);
+                let base_x = (best_col as f32) * (COL_W + COL_GAP);
+                let base_y = col_heights[best_col];
+                let body_h = (items.len() as f32) * (ITEM_H + ITEM_GAP)
+                    - ITEM_GAP.min(ITEM_GAP * items.len().min(1) as f32);
+                let group_h = HEADER_H + GROUP_PAD + body_h.max(40.0) + GROUP_PAD;
+                col_heights[best_col] = base_y + group_h + ROW_GAP;
+
+                let offset = state
+                    .folder_offsets
+                    .get(&folder_key)
+                    .copied()
+                    .unwrap_or([0.0, 0.0]);
+                let gx = base_x + offset[0];
+                let gy = base_y + offset[1];
+                let wrect = Rect::from_min_size(pos2(gx, gy), vec2(COL_W, group_h));
+                let header_wrect = Rect::from_min_size(pos2(gx, gy), vec2(COL_W, HEADER_H));
+                all_bounds = Some(match all_bounds {
+                    Some(b) => b.union(wrect),
+                    None => wrect,
+                });
+
+                let mut cards = Vec::with_capacity(items.len());
+                let card_w = COL_W - GROUP_PAD * 2.0;
+                for (idx, item) in items.into_iter().enumerate() {
+                    let cy = gy + HEADER_H + GROUP_PAD + (idx as f32) * (ITEM_H + ITEM_GAP);
+                    let crect = Rect::from_min_size(pos2(gx + GROUP_PAD, cy), vec2(card_w, ITEM_H));
+                    card_centers.insert(item.path.clone(), crect.center());
+                    cards.push(PlacedCard { item, wrect: crect });
+                }
+                placed_groups.push(PlacedGroup {
+                    title: pretty_folder_title(lang, &folder_key),
+                    folder_key,
+                    wrect,
+                    header_wrect,
+                    cards,
+                });
+            }
+
+            let mut drawn_edges: HashSet<(String, String)> = HashSet::new();
+            let mut resolved_links = Vec::new();
+            for raw in all_links {
+                let Some(dst) = resolve_link_target(&raw.target_raw, &item_lookup) else {
+                    continue;
+                };
+                if raw.source_path == dst {
+                    continue;
+                }
+                let key = if raw.source_path < dst {
+                    (raw.source_path.clone(), dst.clone())
+                } else {
+                    (dst.clone(), raw.source_path.clone())
+                };
+                if !drawn_edges.insert(key) {
+                    continue;
+                }
+                let (Some(&w_a), Some(&w_b)) =
+                    (card_centers.get(&raw.source_path), card_centers.get(&dst))
+                else {
+                    continue;
+                };
+                resolved_links.push((raw.source_path.clone(), dst, w_a, w_b));
+            }
+
+            let built = Arc::new(CachedVaultMapLayout {
+                cache_key,
+                placed_groups,
+                resolved_links,
+                all_bounds,
             });
-    }
-
-    for c in collections {
-        let stem = vault_file_stem(&c.path).to_lowercase();
-        item_lookup.insert(c.path.to_lowercase(), c.path.clone());
-        item_lookup.insert(stem, c.path.clone());
-        if !c.title.trim().is_empty() {
-            item_lookup.insert(c.title.trim().to_lowercase(), c.path.clone());
+            state.cached_layout = Some(Arc::clone(&built));
+            built
         }
-        if !kind_matches_filter(c.kind, state.kind_filter) {
-            continue;
-        }
-        if !q_lower.is_empty()
-            && !c.title.to_lowercase().contains(&q_lower)
-            && !c.path.to_lowercase().contains(&q_lower)
-        {
-            continue;
-        }
-        let accent = match c.kind {
-            VaultFileKind::Board => p.accent,
-            VaultFileKind::Table => p.warning,
-            VaultFileKind::Canvas => p.success,
-            _ => p.text_secondary,
-        };
-        groups
-            .entry(folder_of_path(&c.path))
-            .or_default()
-            .push(MapItem {
-                path: c.path.clone(),
-                title: c.title.clone(),
-                kind: c.kind,
-                accent,
-                tags: Vec::new(),
-            });
-    }
-
-    for items in groups.values_mut() {
-        items.sort_by_key(|a| a.title.to_lowercase());
-    }
-
-    // 2. Auto masonry layout for folder containers + user folder_offsets
-    const ITEM_H: f32 = 58.0;
-    const ITEM_GAP: f32 = 8.0;
-    const HEADER_H: f32 = 34.0;
-    const GROUP_PAD: f32 = 12.0;
-    const COL_W: f32 = 248.0;
-    const COL_GAP: f32 = 44.0;
-    const ROW_GAP: f32 = 36.0;
-
-    let col_count = ((groups.len() as f32).sqrt().ceil() as usize).clamp(1, 4);
-    let mut col_heights = vec![0.0_f32; col_count];
-
-    struct PlacedCard {
-        item: MapItem,
-        wrect: Rect,
-    }
-    struct PlacedGroup {
-        folder_key: String,
-        title: String,
-        wrect: Rect,
-        header_wrect: Rect,
-        cards: Vec<PlacedCard>,
-    }
-
-    let mut placed_groups: Vec<PlacedGroup> = Vec::with_capacity(groups.len());
-    let mut card_centers: HashMap<String, Pos2> = HashMap::new();
-    let mut all_bounds: Option<Rect> = None;
-
-    for (folder_key, items) in groups {
-        let best_col = col_heights
-            .iter()
-            .enumerate()
-            .min_by(|a, b| a.1.partial_cmp(b.1).unwrap_or(std::cmp::Ordering::Equal))
-            .map(|(i, _)| i)
-            .unwrap_or(0);
-        let base_x = (best_col as f32) * (COL_W + COL_GAP);
-        let base_y = col_heights[best_col];
-        let body_h = (items.len() as f32) * (ITEM_H + ITEM_GAP)
-            - ITEM_GAP.min(ITEM_GAP * items.len().min(1) as f32);
-        let group_h = HEADER_H + GROUP_PAD + body_h.max(40.0) + GROUP_PAD;
-        col_heights[best_col] = base_y + group_h + ROW_GAP;
-
-        let offset = state
-            .folder_offsets
-            .get(&folder_key)
-            .copied()
-            .unwrap_or([0.0, 0.0]);
-        let gx = base_x + offset[0];
-        let gy = base_y + offset[1];
-        let wrect = Rect::from_min_size(pos2(gx, gy), vec2(COL_W, group_h));
-        let header_wrect = Rect::from_min_size(pos2(gx, gy), vec2(COL_W, HEADER_H));
-        all_bounds = Some(match all_bounds {
-            Some(b) => b.union(wrect),
-            None => wrect,
-        });
-
-        let mut cards = Vec::with_capacity(items.len());
-        let card_w = COL_W - GROUP_PAD * 2.0;
-        for (idx, item) in items.into_iter().enumerate() {
-            let cy = gy + HEADER_H + GROUP_PAD + (idx as f32) * (ITEM_H + ITEM_GAP);
-            let crect = Rect::from_min_size(pos2(gx + GROUP_PAD, cy), vec2(card_w, ITEM_H));
-            card_centers.insert(item.path.clone(), crect.center());
-            cards.push(PlacedCard { item, wrect: crect });
-        }
-        placed_groups.push(PlacedGroup {
-            title: pretty_folder_title(lang, &folder_key),
-            folder_key,
-            wrect,
-            header_wrect,
-            cards,
-        });
-    }
+    };
+    let placed_groups = &layout_arc.placed_groups;
 
     if state.needs_fit {
-        if let Some(b) = all_bounds {
+        if let Some(b) = layout_arc.all_bounds {
             state.viewport.fit_bounds(canvas_rect, b, 72.0, true);
         } else {
             state.viewport = Viewport2D::default();
@@ -428,6 +524,7 @@ pub fn render_vault_map_view(
         state
             .folder_offsets
             .insert(fkey.clone(), [orig_off.x + d.x, orig_off.y + d.y]);
+        state.manual_pos_rev = state.manual_pos_rev.wrapping_add(1);
         ctx.set_cursor_icon(CursorIcon::Grabbing);
     }
 
@@ -447,7 +544,7 @@ pub fn render_vault_map_view(
 
     // 3. Paint folder group frames
     let mut add_btn_rects: Vec<(String, Rect)> = Vec::new();
-    for grp in &placed_groups {
+    for grp in placed_groups {
         let srect = state.viewport.world_rect_to_screen(canvas_rect, grp.wrect);
         if !canvas_rect.expand(40.0).intersects(srect) {
             continue;
@@ -526,31 +623,19 @@ pub fn render_vault_map_view(
         .hovered_path
         .as_deref()
         .or(state.selected_path.as_deref());
-    let mut drawn_edges: HashSet<(String, String)> = HashSet::new();
+    let link_cull_rect = canvas_rect.expand(40.0);
     if state.show_links {
-        for raw in all_links {
-            let Some(dst) = resolve_link_target(&raw.target_raw, &item_lookup) else {
-                continue;
-            };
-            if raw.source_path == dst {
-                continue;
-            }
-            let key = if raw.source_path < dst {
-                (raw.source_path.clone(), dst.clone())
-            } else {
-                (dst.clone(), raw.source_path.clone())
-            };
-            if !drawn_edges.insert(key) {
+        for (src, dst, w_a, w_b) in &layout_arc.resolved_links {
+            let sa = state.viewport.world_to_screen(canvas_rect, *w_a);
+            let sb = state.viewport.world_to_screen(canvas_rect, *w_b);
+            let dx = (sb.x - sa.x).abs().max(44.0) * 0.50;
+            let c1 = pos2(sa.x + if sb.x >= sa.x { dx } else { -dx }, sa.y);
+            let c2 = pos2(sb.x - if sb.x >= sa.x { dx } else { -dx }, sb.y);
+            let edge_rect = Rect::from_two_pos(sa, sb).union(Rect::from_two_pos(c1, c2));
+            if !link_cull_rect.intersects(edge_rect) {
                 continue;
             }
-            let (Some(&w_a), Some(&w_b)) =
-                (card_centers.get(&raw.source_path), card_centers.get(&dst))
-            else {
-                continue;
-            };
-            let sa = state.viewport.world_to_screen(canvas_rect, w_a);
-            let sb = state.viewport.world_to_screen(canvas_rect, w_b);
-            let focused = focus_path.is_some_and(|fp| fp == raw.source_path || fp == dst);
+            let focused = focus_path.is_some_and(|fp| fp == src || fp == dst);
             let (col, width) = if focused {
                 (with_alpha(p.accent, 0.88), (2.2 * zoom).clamp(1.3, 3.0))
             } else if focus_path.is_some() {
@@ -558,9 +643,6 @@ pub fn render_vault_map_view(
             } else {
                 (with_alpha(p.accent, 0.22), (1.2 * zoom).clamp(0.8, 1.8))
             };
-            let dx = (sb.x - sa.x).abs().max(44.0) * 0.50;
-            let c1 = pos2(sa.x + if sb.x >= sa.x { dx } else { -dx }, sa.y);
-            let c2 = pos2(sb.x - if sb.x >= sa.x { dx } else { -dx }, sb.y);
             painter.add(Shape::CubicBezier(
                 egui::epaint::CubicBezierShape::from_points_stroke(
                     [sa, c1, c2, sb],
@@ -573,7 +655,7 @@ pub fn render_vault_map_view(
     }
 
     // 5. Paint item cards inside each folder
-    for grp in &placed_groups {
+    for grp in placed_groups {
         for card in &grp.cards {
             let srect = state.viewport.world_rect_to_screen(canvas_rect, card.wrect);
             if !canvas_rect.expand(40.0).intersects(srect) {
@@ -808,6 +890,7 @@ pub fn render_vault_map_view(
                 }
                 if icon_button(ui, p, Icon::RotateCcw, s.overview_reset_layout, false).clicked() {
                     state.folder_offsets.clear();
+                    state.manual_pos_rev = state.manual_pos_rev.wrapping_add(1);
                     state.needs_fit = true;
                     state.save_layout(vault_dir);
                 }
@@ -864,7 +947,14 @@ pub fn render_vault_map_view(
     }
 
     // 9. Bottom-Right Zoom HUD
-    render_zoom_hud(ui, canvas_rect, p, lang, &mut state.viewport, all_bounds);
+    render_zoom_hud(
+        ui,
+        canvas_rect,
+        p,
+        lang,
+        &mut state.viewport,
+        layout_arc.all_bounds,
+    );
 
     actions
 }

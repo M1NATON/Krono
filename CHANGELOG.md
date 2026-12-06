@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.0 (2026-12-06)
+
+### Highlights
+- **Seamless Obsidian-style auto-save**: made local auto-save unconditional across Notes, Split, Collection, Canvas, Storyboard, and English vocab, added window focus-loss (`Alt+Tab`) and close flush while preserving `external_conflict` (`C-07`) protection, kept silent `Ctrl+S`, removed manual Save buttons, dirty dots, and the auto-save toggle, and indexed `EnglishVocab` `blob_sha` so the bottom-left GitHub Sync indicator turns green after sync.
+- **New workspaces & appearance**: added the English Learning Hub (vocab packs, SRS practice modes, sidebar integration), Storyboard / A-V Script workspace, 12 themes + 8 accent presets + WebP background gallery, floating note window, canvas split view, MRU `Ctrl+Tab` switcher, and Canvas FigCraft HUD with two-level LOD and group edges.
+- **Security & reliability**: guarded `external_conflict` autosave/flush, encrypted conflict copies, added Windows `MoveFileExW` retries on `AccessDenied`/`SharingViolation`, Ed25519 release signature verification, TMDB secret redaction, `krono-mcp` atomic/bounded hardening, `deny.toml`, and dependency updates.
+- **Performance**: eliminated full-vault/blob RAM buffering during GitHub Sync (streaming + truncated tree traversal + blob deduplication), virtualized sidebar/gallery/vocab/history/board/table rendering, added O(1) Canvas node lookup, off-UI-thread PDF/HTML/MD export, lazy spellcheck dictionary loading, event-driven tray handling, and bounded caches.
+- **Architecture & quality**: modularized `KronoApp` sub-states, `app/frame/*`, `ui/markdown_editor/*`, `ui/markdown_preview/*`, `ui/sidebar/*`, `ui/collection_gallery/*`, and per-domain `UiAction` enums; centralized vault visibility rules in `krono-core`; optimized CI workflows; **400** passing workspace tests (`140` `krono-core`, `244` `krono-desktop`, `16` `krono-mcp`) and **0** `clippy` warnings.
+
 ## 0.4.1 (2026-12-04)
 
 ### Highlights

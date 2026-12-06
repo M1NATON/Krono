@@ -178,6 +178,7 @@ impl VaultIndex {
                  );
                  CREATE INDEX IF NOT EXISTS idx_links_source ON links(source_path);
                  CREATE INDEX IF NOT EXISTS idx_links_target ON links(target_raw);
+                 CREATE INDEX IF NOT EXISTS idx_links_target_lower ON links(lower(target_raw));
                  CREATE TABLE IF NOT EXISTS sync_state (
                      path TEXT PRIMARY KEY,
                      base_sha TEXT NOT NULL
@@ -1420,13 +1421,13 @@ impl VaultIndex {
         let mut stmt = self
             .conn
             .prepare_cached(
-                "SELECT f.rowid,
-                        f.path,
+                "SELECT f.path,
                         COALESCE(n.title, c.title, f.path),
                         COALESCE(c.kind, 'markdown'),
                         COALESCE(n.excerpt, c.excerpt, ''),
                         COALESCE(n.status, ''),
-                        COALESCE(n.tags, f.tags, '')
+                        COALESCE(n.tags, f.tags, ''),
+                        snippet(notes_fts, 3, '', '', '…', 16)
                  FROM notes_fts f
                  LEFT JOIN notes n ON n.path = f.path
                  LEFT JOIN collections c ON c.path = f.path
@@ -1438,18 +1439,18 @@ impl VaultIndex {
 
         let rows = stmt
             .query_map(params![fts_query, fetch_limit], |row| {
-                let rowid: i64 = row.get(0)?;
-                let path: String = row.get(1)?;
-                let title: String = row.get(2)?;
-                let kind_str: String = row.get(3)?;
-                let fallback_excerpt: String = row.get(4)?;
-                let status_raw: String = row.get(5)?;
-                let tags_raw: String = row.get(6)?;
+                let path: String = row.get(0)?;
+                let title: String = row.get(1)?;
+                let kind_str: String = row.get(2)?;
+                let fallback_excerpt: String = row.get(3)?;
+                let status_raw: String = row.get(4)?;
+                let tags_raw: String = row.get(5)?;
+                let snippet_raw: String = row.get::<_, String>(6).unwrap_or_default();
                 Ok((
-                    rowid,
                     status_raw,
                     tags_raw,
                     fallback_excerpt,
+                    snippet_raw,
                     SearchHit {
                         path,
                         title,
@@ -1460,36 +1461,19 @@ impl VaultIndex {
             })
             .map_err(|e| e.to_string())?;
 
-        let mut winners: Vec<(i64, String, SearchHit)> = Vec::with_capacity(50);
-        for (rowid, status_raw, tags_raw, fallback_excerpt, hit) in rows.flatten() {
+        let mut out = Vec::with_capacity(50);
+        for (status_raw, tags_raw, fallback_excerpt, snippet_raw, mut hit) in rows.flatten() {
             if matches_filters(&hit.path, &status_raw, &tags_raw) {
-                winners.push((rowid, fallback_excerpt, hit));
-                if winners.len() >= 50 {
+                hit.snippet = if snippet_raw.trim().is_empty() {
+                    fallback_excerpt
+                } else {
+                    snippet_raw.split_whitespace().collect::<Vec<_>>().join(" ")
+                };
+                out.push(hit);
+                if out.len() >= 50 {
                     break;
                 }
             }
-        }
-
-        let mut snip_stmt = self
-            .conn
-            .prepare_cached(
-                "SELECT snippet(notes_fts, 3, '', '', '…', 16)
-                 FROM notes_fts
-                 WHERE notes_fts MATCH ?1 AND rowid = ?2",
-            )
-            .map_err(|e| e.to_string())?;
-
-        let mut out = Vec::with_capacity(winners.len());
-        for (rowid, fallback_excerpt, mut hit) in winners {
-            let snippet_raw: String = snip_stmt
-                .query_row(params![fts_query, rowid], |row| row.get(0))
-                .unwrap_or_default();
-            hit.snippet = if snippet_raw.trim().is_empty() {
-                fallback_excerpt
-            } else {
-                snippet_raw.split_whitespace().collect::<Vec<_>>().join(" ")
-            };
-            out.push(hit);
         }
         Ok(out)
     }
@@ -2524,6 +2508,57 @@ mod tests {
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].path, "b.md");
 
+        drop(idx);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn backlinks_query_uses_lower_target_index_and_search_returns_snippet() {
+        let dir = std::env::temp_dir().join(format!("krono_idx_plan_snip_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("target.md"),
+            "---\ntitle: Target Note\n---\n\nBody.\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.join("ref.md"),
+            "---\ntitle: Ref Note\n---\n\nSee [[TARGET NOTE]] and UniqueSnippetNeedle here.\n",
+        )
+        .unwrap();
+
+        let mut idx = VaultIndex::open_for_vault(&dir).unwrap();
+        idx.sync_from_disk(&dir).unwrap();
+
+        let mut plan_stmt = idx
+            .conn
+            .prepare(
+                "EXPLAIN QUERY PLAN
+                 SELECT l.source_path
+                 FROM links l
+                 WHERE lower(l.target_raw) = lower(?1)",
+            )
+            .unwrap();
+        let details: Vec<String> = plan_stmt
+            .query_map(params!["target note"], |row| row.get::<_, String>(3))
+            .unwrap()
+            .flatten()
+            .collect();
+        assert!(
+            details.iter().any(|d| d.contains("idx_links_target_lower")),
+            "expected idx_links_target_lower in query plan: {details:?}"
+        );
+
+        let hits = idx.search("UniqueSnippetNeedle").unwrap();
+        assert_eq!(hits.len(), 1);
+        assert!(
+            hits[0].snippet.contains("UniqueSnippetNeedle"),
+            "expected inline FTS5 snippet, got: {:?}",
+            hits[0].snippet
+        );
+
+        drop(plan_stmt);
         drop(idx);
         let _ = fs::remove_dir_all(&dir);
     }

@@ -1538,40 +1538,58 @@ pub fn audit_vault_assets(vault_dir: &Path) -> Vec<AssetAuditEntry> {
         return Vec::new();
     }
 
-    let doc_contents: Vec<(String, String)> = all_files
-        .iter()
-        .filter(|f| !f.kind.is_binary())
-        .filter_map(|f| {
-            fs::read_to_string(&f.full_path)
-                .ok()
-                .map(|raw| (f.rel_path.clone(), raw.replace('\\', "/").to_lowercase()))
+    struct AssetPattern {
+        rel_path: String,
+        size: u64,
+        rel_lower: String,
+        pct_lower: String,
+        wiki_exact: String,
+        wiki_alias: String,
+    }
+
+    let patterns: Vec<AssetPattern> = assets
+        .into_iter()
+        .map(|asset| {
+            let rel_lower = asset.rel_path.replace('\\', "/").to_lowercase();
+            let pct_lower = rel_lower.replace(' ', "%20");
+            let file_name = rel_lower.rsplit('/').next().unwrap_or(&rel_lower);
+            let wiki_exact = format!("[[{file_name}]]");
+            let wiki_alias = format!("[[{file_name}|");
+            AssetPattern {
+                rel_path: asset.rel_path,
+                size: asset.size,
+                rel_lower,
+                pct_lower,
+                wiki_exact,
+                wiki_alias,
+            }
         })
         .collect();
 
-    let mut entries = Vec::with_capacity(assets.len());
-    for asset in assets {
-        let rel_lower = asset.rel_path.replace('\\', "/").to_lowercase();
-        let pct_lower = rel_lower.replace(' ', "%20");
-        let file_name = rel_lower.rsplit('/').next().unwrap_or(&rel_lower);
-        let wiki_exact = format!("[[{file_name}]]");
-        let wiki_alias = format!("[[{file_name}|");
-        let mut refs = Vec::new();
-
-        for (doc_path, hay) in &doc_contents {
-            if hay.contains(&rel_lower)
-                || hay.contains(&pct_lower)
-                || hay.contains(&wiki_exact)
-                || hay.contains(&wiki_alias)
+    let mut refs: Vec<Vec<String>> = vec![Vec::new(); patterns.len()];
+    for f in all_files.iter().filter(|f| !f.kind.is_binary()) {
+        let Ok(raw) = fs::read_to_string(&f.full_path) else {
+            continue;
+        };
+        let hay = raw.replace('\\', "/").to_lowercase();
+        for (idx, pat) in patterns.iter().enumerate() {
+            if hay.contains(&pat.rel_lower)
+                || hay.contains(&pat.pct_lower)
+                || hay.contains(&pat.wiki_exact)
+                || hay.contains(&pat.wiki_alias)
             {
-                refs.push(doc_path.clone());
+                refs[idx].push(f.rel_path.clone());
             }
         }
+    }
 
+    let mut entries = Vec::with_capacity(patterns.len());
+    for (pat, asset_refs) in patterns.into_iter().zip(refs) {
         entries.push(AssetAuditEntry {
-            rel_path: asset.rel_path,
-            size: asset.size,
-            ref_count: refs.len(),
-            referenced_by: refs,
+            rel_path: pat.rel_path,
+            size: pat.size,
+            ref_count: asset_refs.len(),
+            referenced_by: asset_refs,
         });
     }
 
@@ -2168,5 +2186,34 @@ mod move_tests {
             .any(|e| e.file_name().to_str() == Some("report.pdf"));
         let _ = fs::remove_dir_all(&dir);
         assert!(found_pdf, "non-vault report.pdf must be moved to .trash");
+    }
+
+    #[test]
+    fn audit_vault_assets_streams_docs_and_sorts_orphans_first() {
+        let id = MOVE_TEST_ID.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "krono_asset_audit_test_{}_{}",
+            std::process::id(),
+            id
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("assets")).unwrap();
+        fs::write(dir.join("assets/used pic.png"), b"1234567890").unwrap();
+        fs::write(dir.join("assets/orphan.png"), b"1234").unwrap();
+        fs::write(
+            dir.join("note.md"),
+            "---\ntitle: Note\n---\n\n![img](assets/used%20pic.png)\n",
+        )
+        .unwrap();
+
+        let entries = audit_vault_assets(&dir);
+        let _ = fs::remove_dir_all(&dir);
+
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].rel_path, "assets/orphan.png");
+        assert_eq!(entries[0].ref_count, 0);
+        assert_eq!(entries[1].rel_path, "assets/used pic.png");
+        assert_eq!(entries[1].ref_count, 1);
+        assert_eq!(entries[1].referenced_by, vec!["note.md".to_string()]);
     }
 }

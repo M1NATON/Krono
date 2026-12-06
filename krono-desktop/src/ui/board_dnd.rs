@@ -1,4 +1,9 @@
-use eframe::egui::{self, vec2, CursorIcon, Pos2, Rect, Vec2};
+use crate::ui::icons::{draw_icon, Icon};
+use crate::ui::motion::{anim_bool_eased, lerp_color, with_alpha};
+use crate::ui::theme::ThemePalette;
+use eframe::egui::{
+    self, pos2, vec2, Color32, CornerRadius, CursorIcon, Pos2, Rect, Sense, Stroke, Ui, Vec2,
+};
 use std::collections::HashMap;
 
 pub const DRAG_THRESHOLD_PX: f32 = 6.0;
@@ -508,6 +513,141 @@ impl BoardDndState {
                 None
             }
         }
+    }
+}
+
+pub fn muted_icon_btn(
+    ui: &mut Ui,
+    p: &ThemePalette,
+    icon: Icon,
+    tooltip: &str,
+    active: bool,
+    vis_alpha: f32,
+) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::click());
+    let hov = anim_bool_eased(ui.ctx(), resp.id.with("hov"), resp.hovered(), 0.10);
+    if active || hov > 0.01 {
+        let fill = if active {
+            p.accent_soft
+        } else {
+            with_alpha(p.bg_hover, hov)
+        };
+        ui.painter().rect_filled(rect, CornerRadius::same(6), fill);
+    }
+    let alpha = vis_alpha.max(hov);
+    if active || alpha >= 0.02 {
+        let fg = if active {
+            p.accent_text
+        } else {
+            with_alpha(lerp_color(p.text_muted, p.text_primary, hov), alpha)
+        };
+        draw_icon(
+            ui.painter(),
+            Rect::from_center_size(rect.center(), vec2(13.5, 13.5)),
+            icon,
+            fg,
+        );
+    }
+    resp.on_hover_cursor(CursorIcon::PointingHand)
+        .on_hover_text(tooltip)
+}
+
+pub fn draw_dashed_rect(
+    painter: &egui::Painter,
+    rect: Rect,
+    rounding: f32,
+    stroke: Stroke,
+    dash_len: f32,
+    gap_len: f32,
+) {
+    let r = rect.shrink(0.5);
+    let ins = (rounding * 0.45).min(6.0);
+    let edges = [
+        (
+            pos2(r.left() + ins, r.top()),
+            pos2(r.right() - ins, r.top()),
+        ),
+        (
+            pos2(r.right(), r.top() + ins),
+            pos2(r.right(), r.bottom() - ins),
+        ),
+        (
+            pos2(r.right() - ins, r.bottom()),
+            pos2(r.left() + ins, r.bottom()),
+        ),
+        (
+            pos2(r.left(), r.bottom() - ins),
+            pos2(r.left(), r.top() + ins),
+        ),
+    ];
+    let step = dash_len + gap_len;
+    for (a, b) in edges {
+        let diff = b - a;
+        let len = diff.length();
+        if len < 1.0 {
+            continue;
+        }
+        let dir = diff / len;
+        let mut t = 0.0_f32;
+        while t < len {
+            let t_end = (t + dash_len).min(len);
+            painter.line_segment([a + dir * t, a + dir * t_end], stroke);
+            t += step;
+        }
+    }
+}
+
+pub fn paint_dnd_active_bar(painter: &egui::Painter, rect: Rect, accent: Color32, alpha: f32) {
+    painter.rect_filled(
+        rect,
+        CornerRadius::same(10),
+        with_alpha(accent, alpha * 0.08),
+    );
+    let bar_y = rect.center().y;
+    painter.line_segment(
+        [
+            pos2(rect.left() + 12.0, bar_y),
+            pos2(rect.right() - 12.0, bar_y),
+        ],
+        Stroke::new(2.0_f32, with_alpha(accent, alpha * 0.92)),
+    );
+    painter.circle_filled(
+        pos2(rect.left() + 12.0, bar_y),
+        3.5 * alpha,
+        with_alpha(accent, alpha),
+    );
+    painter.circle_filled(
+        pos2(rect.right() - 12.0, bar_y),
+        3.5 * alpha,
+        with_alpha(accent, alpha),
+    );
+}
+
+pub fn paint_dnd_slot(
+    ui: &mut Ui,
+    p: &ThemePalette,
+    width: f32,
+    height: f32,
+    gap_t: f32,
+    is_active: bool,
+) {
+    let (ph, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+    if is_active {
+        paint_dnd_active_bar(ui.painter(), ph, p.accent, gap_t);
+    } else {
+        ui.painter().rect_filled(
+            ph,
+            CornerRadius::same(10),
+            with_alpha(p.bg_elevated, gap_t * 0.24),
+        );
+        draw_dashed_rect(
+            ui.painter(),
+            ph,
+            10.0,
+            Stroke::new(1.25_f32, with_alpha(p.border_strong, gap_t * 0.52)),
+            6.0,
+            4.0,
+        );
     }
 }
 

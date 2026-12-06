@@ -31,7 +31,7 @@ pub(super) fn render_flat_folder_row(
 ) {
     let s = strings(lang);
     let indent = (depth as f32) * 14.0;
-    let folder_h = if compact_touch { 34.0 } else { 25.0 };
+    let folder_h = if compact_touch { 38.0 } else { 28.0 };
     let folder_drag_id = egui::Id::unique("krono_folder_drag");
     let active_drag = ui
         .ctx()

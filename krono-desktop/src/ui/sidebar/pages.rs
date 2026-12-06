@@ -47,6 +47,105 @@ pub(super) fn render_pages_and_tags_tree_inner(
     pages_ui: &mut PagesTreeUiState<'_>,
     actions: &mut Vec<UiAction>,
 ) {
+    render_pages_tree_impl(
+        ui,
+        p,
+        lang,
+        notes,
+        collections,
+        vault_folders,
+        tag_counts,
+        selected_path,
+        selected_collection_path,
+        selected_canvas_path,
+        active_tags,
+        expanded_folders,
+        pinned_folders,
+        folder_order,
+        view_mode,
+        show_tags_cloud,
+        compact_touch,
+        show_inline_header,
+        None,
+        modules,
+        pages_ui,
+        actions,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn render_pages_tree_virtualized(
+    ui: &mut Ui,
+    p: &ThemePalette,
+    lang: Lang,
+    notes: &[NoteMeta],
+    collections: &[CollectionMeta],
+    vault_folders: &[String],
+    tag_counts: &[(String, usize)],
+    selected_path: Option<&str>,
+    selected_collection_path: Option<&str>,
+    selected_canvas_path: Option<&str>,
+    active_tags: &[String],
+    expanded_folders: &HashSet<String>,
+    pinned_folders: &[String],
+    folder_order: &[String],
+    view_mode: ViewMode,
+    max_scroll_h: f32,
+    modules: Option<&SidebarModulesState>,
+    pages_ui: &mut PagesTreeUiState<'_>,
+    actions: &mut Vec<UiAction>,
+) {
+    render_pages_tree_impl(
+        ui,
+        p,
+        lang,
+        notes,
+        collections,
+        vault_folders,
+        tag_counts,
+        selected_path,
+        selected_collection_path,
+        selected_canvas_path,
+        active_tags,
+        expanded_folders,
+        pinned_folders,
+        folder_order,
+        view_mode,
+        false,
+        false,
+        false,
+        Some(max_scroll_h),
+        modules,
+        pages_ui,
+        actions,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_pages_tree_impl(
+    ui: &mut Ui,
+    p: &ThemePalette,
+    lang: Lang,
+    notes: &[NoteMeta],
+    collections: &[CollectionMeta],
+    vault_folders: &[String],
+    tag_counts: &[(String, usize)],
+    selected_path: Option<&str>,
+    selected_collection_path: Option<&str>,
+    selected_canvas_path: Option<&str>,
+    active_tags: &[String],
+    expanded_folders: &HashSet<String>,
+    pinned_folders: &[String],
+    folder_order: &[String],
+    view_mode: ViewMode,
+    show_tags_cloud: bool,
+    compact_touch: bool,
+    show_inline_header: bool,
+    virtual_max_h: Option<f32>,
+    modules: Option<&SidebarModulesState>,
+    pages_ui: &mut PagesTreeUiState<'_>,
+    actions: &mut Vec<UiAction>,
+) {
     let s = strings(lang);
     let cache_key = sidebar_cache_key(
         pages_ui.vault_revision,
@@ -93,7 +192,7 @@ pub(super) fn render_pages_and_tags_tree_inner(
         }
     };
 
-    if !cached.pinned.is_empty() {
+    if virtual_max_h.is_none() && !cached.pinned.is_empty() {
         ui.horizontal(|ui| {
             section_heading(ui, p, s.pinned_section);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -462,7 +561,11 @@ pub(super) fn render_pages_and_tags_tree_inner(
     };
 
     let mut folder_geoms: Vec<FolderRowGeom> = Vec::new();
-    for row in &cached.rows {
+    let render_flat_row = |ui: &mut Ui,
+                           row: &FlatSidebarRow,
+                           drop_target: &mut Option<String>,
+                           folder_geoms: &mut Vec<FolderRowGeom>,
+                           actions: &mut Vec<UiAction>| {
         match row {
             FlatSidebarRow::Folder {
                 folder_path,
@@ -490,9 +593,9 @@ pub(super) fn render_pages_and_tags_tree_inner(
                     *is_daily_inner,
                     compact_touch,
                     active_item_drag.as_ref(),
-                    &mut drop_target,
+                    drop_target,
                     kb_sel,
-                    &mut folder_geoms,
+                    folder_geoms,
                     actions,
                 );
             }
@@ -525,6 +628,89 @@ pub(super) fn render_pages_and_tags_tree_inner(
                     actions,
                 );
             }
+        }
+    };
+
+    if let Some(max_scroll_h) = virtual_max_h {
+        let row_h = if compact_touch { 38.0 } else { 28.0 };
+        let pinned_prefix = if cached.pinned.is_empty() {
+            0
+        } else {
+            cached.pinned.len() + 2
+        };
+        let total_rows = pinned_prefix + cached.rows.len();
+
+        let mut sa = egui::ScrollArea::vertical()
+            .id_salt("sidebar_tree_scroll")
+            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
+            .max_height(max_scroll_h);
+        if kb_moved {
+            if let Some(sel_k) = kb_sel.map(|(k, _)| k) {
+                if let Some(tree_pos) = cached.kb_rows.iter().position(|r| r.key() == sel_k) {
+                    let target_y = ((pinned_prefix + tree_pos) as f32) * row_h;
+                    let target_offset = (target_y - max_scroll_h * 0.5).max(0.0);
+                    sa = sa.vertical_scroll_offset(target_offset);
+                }
+            }
+        }
+
+        sa.show_rows(ui, row_h, total_rows, |ui, row_range| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            for idx in row_range {
+                if idx < pinned_prefix {
+                    if idx == 0 {
+                        ui.allocate_ui_with_layout(
+                            vec2(ui.available_width().max(80.0), row_h),
+                            egui::Layout::left_to_right(egui::Align::Center),
+                            |ui| {
+                                section_heading(ui, p, s.pinned_section);
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        ui.add_space(6.0);
+                                        ui.label(
+                                            egui::RichText::new(cached.pinned.len().to_string())
+                                                .font(font_mono(11.0))
+                                                .color(p.text_muted),
+                                        );
+                                    },
+                                );
+                            },
+                        );
+                    } else if idx <= cached.pinned.len() {
+                        let entry = cached.pinned[idx - 1].resolve(notes, collections);
+                        render_entry_row_with_menu(
+                            ui,
+                            p,
+                            lang,
+                            entry,
+                            ("pin_row", entry.path()),
+                            true,
+                            entry.is_selected(
+                                view_mode,
+                                selected_path,
+                                selected_collection_path,
+                                selected_canvas_path,
+                            ),
+                            0.0,
+                            compact_touch,
+                            actions,
+                        );
+                    } else {
+                        ui.allocate_exact_size(
+                            vec2(ui.available_width().max(60.0), row_h),
+                            Sense::hover(),
+                        );
+                    }
+                } else {
+                    let row = &cached.rows[idx - pinned_prefix];
+                    render_flat_row(ui, row, &mut drop_target, &mut folder_geoms, actions);
+                }
+            }
+        });
+    } else {
+        for row in &cached.rows {
+            render_flat_row(ui, row, &mut drop_target, &mut folder_geoms, actions);
         }
     }
     if !compact_touch {

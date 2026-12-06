@@ -1,4 +1,4 @@
-use super::pages::render_pages_and_tags_tree_inner;
+use super::pages::render_pages_tree_virtualized;
 use super::search::{render_search_trigger, render_search_trigger_with_width};
 use super::tags::render_tags_tab_list;
 use crate::i18n::{strings, Lang};
@@ -616,39 +616,37 @@ pub(super) fn render_sidebar_contents(
 
     // 4. Dense File Tree or Tags Tab (~85% height)
     let scroll_h = (ui.available_height() - 42.0).max(80.0);
-    egui::ScrollArea::vertical()
-        .id_salt("sidebar_tree_scroll")
-        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
-        .max_height(scroll_h)
-        .show(ui, |ui| {
-            if *pages_ui.tree_tab == crate::ui::SidebarTreeTab::Tags {
+    if *pages_ui.tree_tab == crate::ui::SidebarTreeTab::Tags {
+        egui::ScrollArea::vertical()
+            .id_salt("sidebar_tree_scroll")
+            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
+            .max_height(scroll_h)
+            .show(ui, |ui| {
                 render_tags_tab_list(ui, p, lang, tag_counts, pages_ui, actions);
-            } else {
-                render_pages_and_tags_tree_inner(
-                    ui,
-                    p,
-                    lang,
-                    notes,
-                    collections,
-                    vault_folders,
-                    tag_counts,
-                    selected_path,
-                    selected_collection_path,
-                    selected_canvas_path,
-                    active_tags,
-                    expanded_folders,
-                    pinned_folders,
-                    folder_order,
-                    view_mode,
-                    false,
-                    false,
-                    false,
-                    Some(&modules),
-                    pages_ui,
-                    actions,
-                );
-            }
-        });
+            });
+    } else {
+        render_pages_tree_virtualized(
+            ui,
+            p,
+            lang,
+            notes,
+            collections,
+            vault_folders,
+            tag_counts,
+            selected_path,
+            selected_collection_path,
+            selected_canvas_path,
+            active_tags,
+            expanded_folders,
+            pinned_folders,
+            folder_order,
+            view_mode,
+            scroll_h,
+            Some(&modules),
+            pages_ui,
+            actions,
+        );
+    }
 
     // 5. Pinned Footer (Sync + Language + Theme + Settings)
     let compact_footer = ui.available_width() < 185.0;

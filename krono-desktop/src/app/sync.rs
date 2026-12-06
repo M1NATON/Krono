@@ -318,7 +318,7 @@ impl KronoApp {
                 } => {
                     let msg = format!("{}: {}", s.update_available_badge, upd.tag_name);
                     self.update_status_msg = None;
-                    self.available_update = Some(upd);
+                    self.available_update = Some(*upd);
                     self.push_toast(msg, ToastKind::Info);
                 }
                 UpdateEvent::CheckFinished {

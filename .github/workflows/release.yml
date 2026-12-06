@@ -13,6 +13,8 @@ on:
 
 permissions:
   contents: write
+  id-token: write
+  attestations: write
 
 env:
   CARGO_TERM_COLOR: always
@@ -100,6 +102,7 @@ jobs:
       - name: Build release binary
         env:
           KRONO_VERSION: ${{ steps.meta.outputs.version }}
+          KRONO_RELEASE_PUBKEY_HEX: ${{ vars.KRONO_RELEASE_PUBKEY_HEX }}
         run: cargo build --release --locked --target "${{ matrix.target }}" -p krono-desktop
 
       - name: Package Windows Installer (.exe) & Portable ZIP
@@ -207,6 +210,34 @@ jobs:
             echo "prerelease=false" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Generate SHA256SUMS
+        shell: bash
+        working-directory: release-assets
+        run: |
+          shopt -s nullglob
+          files=(*.exe *.zip *.AppImage *.tar.gz *.dmg)
+          if [ ${#files[@]} -gt 0 ]; then
+            sha256sum "${files[@]}" > SHA256SUMS
+          fi
+
+      - name: Sign SHA256SUMS (Ed25519)
+        if: ${{ env.HAS_SIGNING_KEY == 'true' }}
+        env:
+          HAS_SIGNING_KEY: ${{ secrets.KRONO_RELEASE_SIGNING_KEY != '' }}
+          SIGNING_KEY_PEM: ${{ secrets.KRONO_RELEASE_SIGNING_KEY }}
+        shell: bash
+        run: |
+          KEY_FILE="${RUNNER_TEMP}/krono_release_signing.pem"
+          trap 'rm -f "$KEY_FILE"' EXIT
+          printf '%s\n' "$SIGNING_KEY_PEM" > "$KEY_FILE"
+          chmod 600 "$KEY_FILE"
+          openssl pkeyutl -sign -inkey "$KEY_FILE" -rawin -in release-assets/SHA256SUMS -out release-assets/SHA256SUMS.sig
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: release-assets/*
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -230,3 +261,4 @@ jobs:
             release-assets/*.AppImage
             release-assets/*.tar.gz
             release-assets/*.dmg
+            release-assets/SHA256SUMS*

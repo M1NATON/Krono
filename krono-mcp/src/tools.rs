@@ -1,13 +1,16 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
 use std::time::{Duration, UNIX_EPOCH};
 
 use krono_core::index_schema::{DirScope, NOTES_FTS_SELECT, NOTES_TABLE, SQLITE_BUSY_TIMEOUT_MS};
 use krono_core::mcp_policy::{
     append_to_markdown, extract_search_snippet, slice_markdown_for_read, McpPolicy,
 };
-use krono_core::note::NoteDocument;
+use krono_core::note::{parse_tags_value, NoteDocument};
 use krono_core::path::{path_in_dir, vault_file_stem};
 use krono_core::search::{
     build_fts5_match_expr, matches_path_filters, matches_status_filters, matches_tag_filters,
@@ -48,9 +51,9 @@ pub struct SearchResultItem {
 }
 
 pub struct VaultSandbox {
-    vault_root: PathBuf,
     canonical_vault: PathBuf,
     policy: McpPolicy,
+    index_conn: Mutex<Option<Connection>>,
 }
 
 impl VaultSandbox {
@@ -64,9 +67,9 @@ impl VaultSandbox {
             ));
         }
         Ok(Self {
-            vault_root,
             canonical_vault,
             policy,
+            index_conn: Mutex::new(None),
         })
     }
 
@@ -431,17 +434,39 @@ impl VaultSandbox {
         limit: usize,
         folder_filter: Option<&str>,
     ) -> Option<Vec<SearchResultItem>> {
-        let db_path = self.vault_root.join(".krono").join("index.db");
+        let db_path = self.canonical_vault.join(".krono").join("index.db");
+        let mut conn_guard = self.index_conn.lock().ok()?;
         if !db_path.is_file() {
+            *conn_guard = None;
             return None;
         }
-        let conn = Connection::open_with_flags(
-            &db_path,
-            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )
-        .ok()?;
-        let _ = conn.busy_timeout(Duration::from_millis(SQLITE_BUSY_TIMEOUT_MS));
+        if conn_guard.is_none() {
+            let opened = Connection::open_with_flags(
+                &db_path,
+                OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+            )
+            .ok()?;
+            let _ = opened.busy_timeout(Duration::from_millis(SQLITE_BUSY_TIMEOUT_MS));
+            *conn_guard = Some(opened);
+        }
+        let res = {
+            let conn = conn_guard.as_ref()?;
+            self.run_index_query(conn, parsed, limit, folder_filter)
+        };
+        if res.is_none() {
+            // Drop cached connection on SQL/schema failure so next call can reopen cleanly.
+            *conn_guard = None;
+        }
+        res
+    }
 
+    fn run_index_query(
+        &self,
+        conn: &Connection,
+        parsed: &ParsedSearchQuery,
+        limit: usize,
+        folder_filter: Option<&str>,
+    ) -> Option<Vec<SearchResultItem>> {
         let dir_scope = match folder_filter {
             Some(dir) => DirScope::for_dirs(&[dir]),
             None if self.policy.allow_all() => DirScope::unrestricted(),
@@ -463,7 +488,7 @@ impl VaultSandbox {
             .collect();
 
         let disk_stamps = self.collect_allowed_file_stamps(folder_filter).ok()?;
-        let db_stamps = Self::load_db_note_stamps(&conn, &dir_scope.clause, &dir_params);
+        let db_stamps = Self::load_db_note_stamps(conn, &dir_scope.clause, &dir_params);
 
         let mut stale_paths = HashSet::new();
         let mut hits = Vec::new();
@@ -541,7 +566,7 @@ impl VaultSandbox {
             }
             let title = row.get::<_, String>(1).unwrap_or_default();
             let status = row.get::<_, String>(2).unwrap_or_default();
-            let tags_json = row.get::<_, String>(3).unwrap_or_default();
+            let tags_raw = row.get::<_, String>(3).unwrap_or_default();
             let excerpt = row.get::<_, String>(4).unwrap_or_default();
 
             if !self.policy.is_rel_path_allowed(&path) {
@@ -555,7 +580,7 @@ impl VaultSandbox {
             if !matches_path_filters(&path, &parsed.paths) {
                 continue;
             }
-            let tags: Vec<String> = serde_json::from_str(&tags_json).unwrap_or_default();
+            let tags = parse_tags_value(&tags_raw);
             if !matches_tag_filters(&tags, &parsed.tags, true) {
                 continue;
             }
@@ -569,7 +594,7 @@ impl VaultSandbox {
             };
             let snippet = if parsed.terms.is_empty() {
                 extract_search_snippet(&excerpt, &[], 180)
-            } else {
+            } else if fs::metadata(&canonical).is_ok_and(|m| m.len() <= MAX_READ_FILE_BYTES) {
                 match fs::read_to_string(&canonical) {
                     Ok(raw) => {
                         let doc = NoteDocument::parse(&raw, vault_file_stem(&path));
@@ -577,6 +602,8 @@ impl VaultSandbox {
                     }
                     Err(_) => extract_search_snippet(&excerpt, &parsed.terms, 180),
                 }
+            } else {
+                extract_search_snippet(&excerpt, &parsed.terms, 180)
             };
             seen_paths.insert(path.clone());
             hits.push(SearchResultItem {
@@ -615,22 +642,96 @@ impl VaultSandbox {
     }
 }
 
+static MCP_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
 fn write_file_atomic(target: &Path, bytes: &[u8]) -> Result<(), String> {
-    if let Some(parent) = target.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("create parent dir: {e}"))?;
+    let parent = target
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .ok_or_else(|| "target path has no parent directory".to_string())?;
+    fs::create_dir_all(parent).map_err(|e| format!("create parent dir: {e}"))?;
+    let fname = target
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("note");
+    let seq = MCP_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp = parent.join(format!(".{fname}.tmp.{}.{seq}", std::process::id()));
+
+    let write_res = (|| -> std::io::Result<()> {
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        Ok(())
+    })();
+    if let Err(e) = write_res {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("write temp file: {e}"));
     }
-    let tmp = target.with_extension("krono.mcp.tmp");
-    fs::write(&tmp, bytes).map_err(|e| format!("write temp file: {e}"))?;
-    if fs::rename(&tmp, target).is_err() {
-        if target.exists() {
-            let _ = fs::remove_file(target);
-        }
-        fs::rename(&tmp, target).map_err(|e| {
-            let _ = fs::remove_file(&tmp);
-            format!("rename temp file: {e}")
-        })?;
+
+    if let Err(e) = replace_file_atomic(&tmp, target) {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("rename temp file: {e}"));
     }
     Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn replace_file_atomic(tmp: &Path, target: &Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+
+    const MOVEFILE_REPLACE_EXISTING: u32 = 0x1;
+    const MOVEFILE_WRITE_THROUGH: u32 = 0x8;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn MoveFileExW(
+            lp_existing_file_name: *const u16,
+            lp_new_file_name: *const u16,
+            dw_flags: u32,
+        ) -> i32;
+    }
+
+    let mut src_w: Vec<u16> = tmp.as_os_str().encode_wide().collect();
+    let mut dst_w: Vec<u16> = target.as_os_str().encode_wide().collect();
+    if src_w.contains(&0) || dst_w.contains(&0) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "path contains interior NUL",
+        ));
+    }
+    src_w.push(0);
+    dst_w.push(0);
+
+    for attempt in 0..8 {
+        // SAFETY: Both pointers refer to valid, NUL-terminated UTF-16 buffers with
+        // no interior NULs that stay alive for the duration of `MoveFileExW`, and
+        // Win32 `MoveFileExW` does not retain either pointer after returning.
+        let ok = unsafe {
+            MoveFileExW(
+                src_w.as_ptr(),
+                dst_w.as_ptr(),
+                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+            )
+        };
+        if ok != 0 {
+            return Ok(());
+        }
+        let err = std::io::Error::last_os_error();
+        if matches!(err.raw_os_error(), Some(5 | 32)) && attempt < 7 {
+            std::thread::sleep(Duration::from_millis(5));
+            continue;
+        }
+        return Err(err);
+    }
+    unreachable!()
+}
+
+#[cfg(not(target_os = "windows"))]
+fn replace_file_atomic(tmp: &Path, target: &Path) -> std::io::Result<()> {
+    fs::rename(tmp, target)
 }
 
 #[cfg(test)]
@@ -961,6 +1062,143 @@ mod tests {
         let filtered = sb.search("stdio", None, Some("notes")).unwrap();
         assert_eq!(filtered["source"], "index.db");
         assert_eq!(filtered["hits"].as_array().unwrap().len(), 1);
+
+        let _ = fs::remove_dir_all(&vault);
+    }
+
+    #[test]
+    fn index_search_parses_csv_tags_from_krono_desktop_schema() {
+        use krono_core::index_schema::{NOTES_DDL, NOTES_FTS_DDL};
+
+        let vault = temp_vault();
+        let db_path = vault.join(".krono").join("index.db");
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute_batch(NOTES_DDL).unwrap();
+        conn.execute_batch(NOTES_FTS_DDL).unwrap();
+
+        let meta = fs::metadata(vault.join("notes/plan.md")).unwrap();
+        let modified = meta
+            .modified()
+            .unwrap()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as i64;
+        conn.execute(
+            &format!(
+                "INSERT INTO {NOTES_TABLE} (path, title, status, tags, excerpt, modified, size, word_count, pinned, board_order, blob_sha, encrypted)
+                 VALUES (?1, ?2, 'todo', 'work, mcp', '', ?3, ?4, 3, 0, 0, '', 0)"
+            ),
+            rusqlite::params!["notes/plan.md", "План", modified, meta.len() as i64],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO notes_fts (path, title, tags, body) VALUES (?1, ?2, ?3, ?4)",
+            rusqlite::params![
+                "notes/plan.md",
+                "План",
+                "work, mcp",
+                "Локальный MCP сервер на stdio"
+            ],
+        )
+        .unwrap();
+        drop(conn);
+
+        let policy = McpPolicy::new(&["notes".to_string()], false, false).unwrap();
+        let sb = VaultSandbox::new(vault.clone(), policy).unwrap();
+
+        let res = sb.search("#work", None, None).unwrap();
+        assert_eq!(res["source"], "index.db", "{res}");
+        let hits = res["hits"].as_array().unwrap();
+        assert_eq!(hits.len(), 1, "expected CSV tag 'work' to match: {res}");
+        assert_eq!(hits[0]["path"], "notes/plan.md");
+
+        let _ = fs::remove_dir_all(&vault);
+    }
+
+    #[test]
+    fn write_file_atomic_handles_concurrent_same_stem_and_overwrite() {
+        let vault = temp_vault();
+        let p_md = vault.join("notes/shared.md");
+        let p_txt = vault.join("notes/shared.txt");
+        write_file_atomic(&p_md, b"initial md").unwrap();
+        write_file_atomic(&p_txt, b"initial txt").unwrap();
+
+        let handles: Vec<_> = (0..8)
+            .map(|i| {
+                let target = if i % 2 == 0 {
+                    p_md.clone()
+                } else {
+                    p_txt.clone()
+                };
+                std::thread::spawn(move || {
+                    for iter in 0..10 {
+                        let data = format!("worker {i} iter {iter}");
+                        write_file_atomic(&target, data.as_bytes()).unwrap();
+                    }
+                })
+            })
+            .collect();
+        for h in handles {
+            h.join().unwrap();
+        }
+
+        let md_content = fs::read_to_string(&p_md).unwrap();
+        let txt_content = fs::read_to_string(&p_txt).unwrap();
+        assert!(md_content.starts_with("worker "));
+        assert!(txt_content.starts_with("worker "));
+        let leftover: Vec<_> = fs::read_dir(vault.join("notes"))
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().contains(".tmp."))
+            .collect();
+        assert!(leftover.is_empty(), "leftover tmp files: {leftover:?}");
+
+        let _ = fs::remove_dir_all(&vault);
+    }
+
+    #[test]
+    fn index_search_skips_full_read_above_max_file_bytes() {
+        use krono_core::index_schema::{NOTES_DDL, NOTES_FTS_DDL};
+
+        let vault = temp_vault();
+        let big_path = vault.join("notes/huge.md");
+        let big_body = "x".repeat(MAX_READ_FILE_BYTES as usize + 64);
+        fs::write(&big_path, big_body).unwrap();
+
+        let db_path = vault.join(".krono").join("index.db");
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute_batch(NOTES_DDL).unwrap();
+        conn.execute_batch(NOTES_FTS_DDL).unwrap();
+
+        let meta = fs::metadata(&big_path).unwrap();
+        let modified = meta
+            .modified()
+            .unwrap()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as i64;
+        conn.execute(
+            &format!(
+                "INSERT INTO {NOTES_TABLE} (path, title, status, tags, excerpt, modified, size, word_count, pinned, board_order, blob_sha, encrypted)
+                 VALUES (?1, ?2, '', '[]', 'fallback excerpt for huge', ?3, ?4, 1, 0, 0, '', 0)"
+            ),
+            rusqlite::params!["notes/huge.md", "Huge", modified, meta.len() as i64],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO notes_fts (path, title, tags, body) VALUES (?1, ?2, '', ?3)",
+            rusqlite::params!["notes/huge.md", "Huge", "oversized needle"],
+        )
+        .unwrap();
+        drop(conn);
+
+        let policy = McpPolicy::new(&["notes".to_string()], false, false).unwrap();
+        let sb = VaultSandbox::new(vault.clone(), policy).unwrap();
+
+        let res = sb.search("needle", None, None).unwrap();
+        let hits = res["hits"].as_array().unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0]["snippet"], "fallback excerpt for huge");
 
         let _ = fs::remove_dir_all(&vault);
     }

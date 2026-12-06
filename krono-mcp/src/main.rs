@@ -93,6 +93,54 @@ fn parse_args() -> Result<CliArgs, i32> {
     })
 }
 
+const MAX_STDIN_LINE_BYTES: usize = 4 * 1024 * 1024;
+
+fn read_bounded_line(reader: &mut impl BufRead, max_bytes: usize) -> io::Result<Option<String>> {
+    let mut buf = Vec::new();
+    let mut oversized = false;
+    loop {
+        let available = reader.fill_buf()?;
+        if available.is_empty() {
+            if buf.is_empty() && !oversized {
+                return Ok(None);
+            }
+            break;
+        }
+        if let Some(nl_pos) = available.iter().position(|&b| b == b'\n') {
+            let chunk = &available[..nl_pos];
+            if !oversized && buf.len() + chunk.len() <= max_bytes {
+                buf.extend_from_slice(chunk);
+            } else {
+                oversized = true;
+                buf.clear();
+            }
+            reader.consume(nl_pos + 1);
+            break;
+        }
+        if !oversized && buf.len() + available.len() <= max_bytes {
+            buf.extend_from_slice(available);
+        } else {
+            oversized = true;
+            buf.clear();
+        }
+        let len = available.len();
+        reader.consume(len);
+    }
+
+    if oversized {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("stdin line exceeds {max_bytes} byte limit"),
+        ));
+    }
+    if buf.last() == Some(&b'\r') {
+        buf.pop();
+    }
+    String::from_utf8(buf)
+        .map(Some)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+}
+
 fn main() {
     let cli = match parse_args() {
         Ok(c) => c,
@@ -124,14 +172,19 @@ fn main() {
     );
 
     let stdin = io::stdin();
+    let mut reader = stdin.lock();
     let stdout = io::stdout();
     let mut out = io::BufWriter::new(stdout.lock());
 
-    for line_res in stdin.lock().lines() {
-        let line = match line_res {
-            Ok(l) => l,
+    loop {
+        let line = match read_bounded_line(&mut reader, MAX_STDIN_LINE_BYTES) {
+            Ok(Some(l)) => l,
+            Ok(None) => break,
             Err(e) => {
                 eprintln!("krono-mcp: stdin read error: {e}");
+                if e.kind() == io::ErrorKind::InvalidData {
+                    continue;
+                }
                 break;
             }
         };
@@ -144,5 +197,28 @@ fn main() {
                 break;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn read_bounded_line_reads_normal_and_rejects_oversized() {
+        let input = b"hello\r\n0123456789abcdef\nnext\n";
+        let mut cursor = io::Cursor::new(&input[..]);
+
+        assert_eq!(
+            read_bounded_line(&mut cursor, 10).unwrap().as_deref(),
+            Some("hello")
+        );
+        let err = read_bounded_line(&mut cursor, 10).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+        assert_eq!(
+            read_bounded_line(&mut cursor, 10).unwrap().as_deref(),
+            Some("next")
+        );
+        assert_eq!(read_bounded_line(&mut cursor, 10).unwrap(), None);
     }
 }

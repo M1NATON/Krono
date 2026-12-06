@@ -17,6 +17,7 @@ use krono_core::{
     storyboard::StoryboardDoc,
     templates::{english_lesson_template, render_template, sanitize_template_id, TemplateVars},
 };
+use std::collections::HashMap;
 use std::{
     collections::HashSet,
     fs,
@@ -1149,6 +1150,27 @@ pub fn save_storyboard(
     write_note_bytes_atomic(vault_dir, rel_path, serialized.as_bytes())
 }
 
+pub fn load_vault_map_layout(vault_dir: &Path) -> HashMap<String, [f32; 2]> {
+    let p = vault_dir.join(".krono").join("vault_map_layout.json");
+    if let Ok(raw) = fs::read_to_string(p) {
+        if let Ok(parsed) = serde_json::from_str::<HashMap<String, [f32; 2]>>(&raw) {
+            return parsed;
+        }
+    }
+    HashMap::new()
+}
+
+pub fn save_vault_map_layout(
+    vault_dir: &Path,
+    offsets: &HashMap<String, [f32; 2]>,
+) -> Result<(), String> {
+    let dir = vault_dir.join(".krono");
+    fs::create_dir_all(&dir).map_err(|e| format!("create_dir_all '{}': {e}", dir.display()))?;
+    let json = serde_json::to_string_pretty(offsets)
+        .map_err(|e| format!("serialize vault_map_layout: {e}"))?;
+    write_file_atomic(&dir.join("vault_map_layout.json"), json.as_bytes())
+}
+
 pub fn read_english_vocab(
     vault_dir: &Path,
     rel_path: &str,
@@ -1936,6 +1958,22 @@ mod tests {
         let listed = list_vault_folders(&dir);
         assert!(listed.contains(&"проекты".to_string()));
         assert!(listed.contains(&"проекты/идеи-2026".to_string()));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn vault_map_layout_roundtrip() {
+        let dir = std::env::temp_dir().join(format!("krono_vmap_layout_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let mut offsets = HashMap::new();
+        offsets.insert("notes".to_string(), [120.5, -44.0]);
+        save_vault_map_layout(&dir, &offsets).unwrap();
+
+        let loaded = load_vault_map_layout(&dir);
+        assert_eq!(loaded.get("notes"), Some(&[120.5, -44.0]));
 
         let _ = fs::remove_dir_all(&dir);
     }

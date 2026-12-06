@@ -197,6 +197,7 @@ pub enum VaultAction {
     ExportNotePdf,
     ExportNoteAsPdf(String),
     ExportNoteAsMarkdown(String),
+    SaveVaultMapLayout,
 }
 
 #[derive(Clone, Debug)]

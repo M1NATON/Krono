@@ -19,8 +19,7 @@ use krono_core::{
 };
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
-    fs,
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::Arc,
 };
 
@@ -81,23 +80,10 @@ impl Default for VaultMapState {
 }
 
 impl VaultMapState {
-    pub fn load_layout(&mut self, vault_dir: &Path) {
-        self.layout_loaded_for = Some(vault_dir.to_path_buf());
-        let p = vault_dir.join(".krono").join("vault_map_layout.json");
-        if let Ok(raw) = fs::read_to_string(p) {
-            if let Ok(parsed) = serde_json::from_str::<HashMap<String, [f32; 2]>>(&raw) {
-                self.folder_offsets = parsed;
-                self.manual_pos_rev = self.manual_pos_rev.wrapping_add(1);
-            }
-        }
-    }
-
-    pub fn save_layout(&self, vault_dir: &Path) {
-        let dir = vault_dir.join(".krono");
-        let _ = fs::create_dir_all(&dir);
-        if let Ok(json) = serde_json::to_string_pretty(&self.folder_offsets) {
-            let _ = fs::write(dir.join("vault_map_layout.json"), json);
-        }
+    pub fn apply_loaded_layout(&mut self, vault_dir: PathBuf, offsets: HashMap<String, [f32; 2]>) {
+        self.layout_loaded_for = Some(vault_dir);
+        self.folder_offsets = offsets;
+        self.manual_pos_rev = self.manual_pos_rev.wrapping_add(1);
     }
 }
 
@@ -259,7 +245,6 @@ pub fn render_vault_map_view(
     lang: Lang,
     layout: LayoutClass,
     vault_revision: u64,
-    vault_dir: &Path,
     state: &mut VaultMapState,
     notes: &[NoteMeta],
     collections: &[CollectionMeta],
@@ -267,10 +252,6 @@ pub fn render_vault_map_view(
 ) -> Vec<UiAction> {
     let s = strings(lang);
     let mut actions = Vec::new();
-
-    if state.layout_loaded_for.as_deref() != Some(vault_dir) {
-        state.load_layout(vault_dir);
-    }
 
     let canvas_rect = ui.available_rect_before_wrap();
     if canvas_rect.width() < 20.0 || canvas_rect.height() < 20.0 {
@@ -515,7 +496,7 @@ pub fn render_vault_map_view(
     // Dragging folder group update
     if !primary_down {
         if state.dragging_folder.take().is_some() {
-            state.save_layout(vault_dir);
+            actions.push(VaultAction::SaveVaultMapLayout.into());
         }
     } else if let (Some((ref fkey, start_w, orig_off)), Some(wp)) =
         (state.dragging_folder.clone(), pointer_world)
@@ -892,7 +873,7 @@ pub fn render_vault_map_view(
                     state.folder_offsets.clear();
                     state.manual_pos_rev = state.manual_pos_rev.wrapping_add(1);
                     state.needs_fit = true;
-                    state.save_layout(vault_dir);
+                    actions.push(VaultAction::SaveVaultMapLayout.into());
                 }
             });
         });

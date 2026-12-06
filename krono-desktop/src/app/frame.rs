@@ -775,6 +775,15 @@ impl KronoApp {
                         ));
                     }
                     ViewMode::Overview => {
+                        if self.vault_map.layout_loaded_for.as_deref()
+                            != Some(self.config.vault_dir.as_path())
+                        {
+                            let offsets = crate::storage::vault::load_vault_map_layout(
+                                &self.config.vault_dir,
+                            );
+                            self.vault_map
+                                .apply_loaded_layout(self.config.vault_dir.clone(), offsets);
+                        }
                         actions.extend(render_vault_map_view(
                             ctx,
                             ui,
@@ -782,7 +791,6 @@ impl KronoApp {
                             lang,
                             layout,
                             self.vault_revision,
-                            &self.config.vault_dir,
                             &mut self.vault_map,
                             &self.notes,
                             &self.collections,

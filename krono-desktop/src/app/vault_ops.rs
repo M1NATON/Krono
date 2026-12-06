@@ -2096,6 +2096,15 @@ impl KronoApp {
             }
             VaultAction::ExportNoteAsPdf(path) => self.export_note_pdf(ctx, &path),
             VaultAction::ExportNoteAsMarkdown(path) => self.export_note_markdown(ctx, &path),
+            VaultAction::SaveVaultMapLayout => {
+                let _guard = self.watcher.scoped_write();
+                if let Err(e) = crate::storage::vault::save_vault_map_layout(
+                    &self.config.vault_dir,
+                    &self.vault_map.folder_offsets,
+                ) {
+                    self.push_toast(e, ToastKind::Error);
+                }
+            }
         }
     }
 }

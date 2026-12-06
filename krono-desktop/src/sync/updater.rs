@@ -1,5 +1,7 @@
 use crate::config::open_in_file_manager;
 use crate::i18n::Lang;
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
+use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use eframe::egui;
 use serde::Deserialize;
 use std::{
@@ -13,6 +15,7 @@ use std::{
 };
 
 pub const DEFAULT_UPDATE_REPO: &str = "M1NATON/Krono";
+const RELEASE_SIGNING_PUBKEY_HEX: Option<&str> = option_env!("KRONO_RELEASE_PUBKEY_HEX");
 pub const CURRENT_APP_VERSION: &str = env!("KRONO_APP_VERSION");
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -93,6 +96,8 @@ pub struct AvailableUpdate {
     pub asset_url: String,
     pub asset_size: u64,
     pub asset_sha256: Option<String>,
+    pub sums_url: Option<String>,
+    pub sums_sig_url: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -109,7 +114,7 @@ pub enum UpdateApplyOutcome {
 #[derive(Clone, Debug)]
 pub enum UpdateEvent {
     CheckFinished {
-        update: Result<Option<AvailableUpdate>, String>,
+        update: Result<Option<Box<AvailableUpdate>>, String>,
         silent: bool,
     },
     InstallFinished(Result<UpdateApplyOutcome, String>),
@@ -156,7 +161,8 @@ impl UpdateWorker {
         std::thread::Builder::new()
             .name("krono-update-check".into())
             .spawn(move || {
-                let res = check_latest_release(DEFAULT_UPDATE_REPO, include_prerelease, lang);
+                let res = check_latest_release(DEFAULT_UPDATE_REPO, include_prerelease, lang)
+                    .map(|opt| opt.map(Box::new));
                 let _ = tx.send(UpdateEvent::CheckFinished {
                     update: res,
                     silent,
@@ -300,6 +306,16 @@ fn check_latest_release(
             .as_deref()
             .and_then(|d| d.strip_prefix("sha256:"))
             .map(|s| s.trim().to_lowercase());
+        let sums_url = rel
+            .assets
+            .iter()
+            .find(|a| a.name == "SHA256SUMS")
+            .map(|a| a.browser_download_url.clone());
+        let sums_sig_url = rel
+            .assets
+            .iter()
+            .find(|a| a.name == "SHA256SUMS.sig")
+            .map(|a| a.browser_download_url.clone());
         AvailableUpdate {
             tag_name: rel.tag_name.clone(),
             title: if rel.name.trim().is_empty() {
@@ -314,6 +330,8 @@ fn check_latest_release(
             asset_url: asset.browser_download_url,
             asset_size: asset.size,
             asset_sha256: sha,
+            sums_url,
+            sums_sig_url,
         }
     }))
 }
@@ -366,6 +384,164 @@ pub(crate) fn verify_downloaded_asset(
         });
     }
     Ok(())
+}
+
+const MAX_SUMS_BYTES: u64 = 1024 * 1024;
+const MAX_SIG_BYTES: u64 = 4096;
+
+fn decode_hex_bytes(hex: &str) -> Option<Vec<u8>> {
+    let hex = hex.trim();
+    if !hex.len().is_multiple_of(2) {
+        return None;
+    }
+    let mut out = Vec::with_capacity(hex.len() / 2);
+    for pair in hex.as_bytes().as_chunks::<2>().0 {
+        let s = std::str::from_utf8(pair).ok()?;
+        out.push(u8::from_str_radix(s, 16).ok()?);
+    }
+    Some(out)
+}
+
+pub(crate) fn parse_sha256sums(content: &str, asset_name: &str) -> Option<String> {
+    for line in content.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let mut parts = trimmed.splitn(2, char::is_whitespace);
+        let hash = parts.next()?.trim();
+        let file = parts
+            .next()?
+            .trim()
+            .trim_start_matches('*')
+            .trim_start_matches("./");
+        if file == asset_name && hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Some(hash.to_ascii_lowercase());
+        }
+    }
+    None
+}
+
+pub(crate) fn decode_ed25519_signature(raw: &[u8]) -> Result<Signature, String> {
+    if raw.len() == 64 {
+        return Signature::from_slice(raw).map_err(|e| format!("invalid Ed25519 signature: {e}"));
+    }
+    let text = std::str::from_utf8(raw)
+        .map_err(|_| "invalid Ed25519 signature encoding".to_string())?
+        .trim();
+    if text.len() == 128 {
+        if let Some(bytes) = decode_hex_bytes(text) {
+            return Signature::from_slice(&bytes)
+                .map_err(|e| format!("invalid Ed25519 hex signature: {e}"));
+        }
+    }
+    let decoded = BASE64
+        .decode(text)
+        .map_err(|_| "invalid Ed25519 signature format".to_string())?;
+    Signature::from_slice(&decoded).map_err(|e| format!("invalid Ed25519 signature bytes: {e}"))
+}
+
+pub(crate) fn verify_ed25519_signature(
+    pubkey_hex: &str,
+    message: &[u8],
+    sig_bytes: &[u8],
+    lang: Lang,
+) -> Result<(), String> {
+    let key_bytes = decode_hex_bytes(pubkey_hex)
+        .and_then(|b| <[u8; 32]>::try_from(b).ok())
+        .ok_or_else(|| "invalid release public key configuration".to_string())?;
+    let verifying_key = VerifyingKey::from_bytes(&key_bytes)
+        .map_err(|e| format!("invalid release public key: {e}"))?;
+    let sig = decode_ed25519_signature(sig_bytes).map_err(|e| match lang {
+        Lang::Ru => format!("Некорректная подпись релиза: {e}"),
+        Lang::En => format!("Invalid release signature: {e}"),
+    })?;
+    verifying_key.verify(message, &sig).map_err(|_| match lang {
+        Lang::Ru => "Криптографическая подпись SHA256SUMS.sig не прошла проверку.".into(),
+        Lang::En => "SHA256SUMS.sig cryptographic signature verification failed.".into(),
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn verify_release_provenance(
+    bytes: &[u8],
+    asset_name: &str,
+    expected_size: u64,
+    api_sha256: Option<&str>,
+    sums_bytes: Option<&[u8]>,
+    sig_bytes: Option<&[u8]>,
+    pubkey_hex: Option<&str>,
+    lang: Lang,
+) -> Result<(), String> {
+    let configured_pubkey = pubkey_hex.map(str::trim).filter(|s| !s.is_empty());
+
+    let sums_sha = if let Some(pk) = configured_pubkey {
+        let sums = sums_bytes.ok_or_else(|| -> String {
+            match lang {
+                Lang::Ru => "Релиз не содержит файл SHA256SUMS для проверки подписи.".into(),
+                Lang::En => "Release is missing SHA256SUMS for signature verification.".into(),
+            }
+        })?;
+        let sig = sig_bytes.ok_or_else(|| -> String {
+            match lang {
+                Lang::Ru => {
+                    "Релиз не содержит подпись SHA256SUMS.sig — автоустановка заблокирована.".into()
+                }
+                Lang::En => "Release is missing SHA256SUMS.sig — automatic install blocked.".into(),
+            }
+        })?;
+        verify_ed25519_signature(pk, sums, sig, lang)?;
+        let sums_text =
+            std::str::from_utf8(sums).map_err(|_| "SHA256SUMS is not valid UTF-8".to_string())?;
+        let sha = parse_sha256sums(sums_text, asset_name).ok_or_else(|| match lang {
+            Lang::Ru => format!("Файл '{asset_name}' не найден в подписанном SHA256SUMS."),
+            Lang::En => format!("Asset '{asset_name}' not found in signed SHA256SUMS."),
+        })?;
+        Some(sha)
+    } else if let Some(sums) = sums_bytes {
+        let sums_text =
+            std::str::from_utf8(sums).map_err(|_| "SHA256SUMS is not valid UTF-8".to_string())?;
+        parse_sha256sums(sums_text, asset_name)
+    } else {
+        None
+    };
+
+    if let (Some(api_sha), Some(s_sha)) = (
+        api_sha256.map(str::trim).filter(|s| !s.is_empty()),
+        sums_sha.as_deref(),
+    ) {
+        if !api_sha.eq_ignore_ascii_case(s_sha) {
+            return Err(match lang {
+                Lang::Ru => "Контрольная сумма GitHub API не совпадает с SHA256SUMS.".into(),
+                Lang::En => "GitHub API digest does not match SHA256SUMS.".into(),
+            });
+        }
+    }
+
+    let effective_sha = sums_sha.as_deref().or(api_sha256);
+    verify_downloaded_asset(bytes, expected_size, effective_sha, lang)
+}
+
+fn fetch_small_asset(
+    agent: &ureq::Agent,
+    url: &str,
+    max_bytes: u64,
+    label: &str,
+) -> Result<Vec<u8>, String> {
+    let resp = agent
+        .get(url)
+        .set("User-Agent", "Krono-Desktop-Updater")
+        .call()
+        .map_err(|e| format!("download {label}: {e}"))?;
+    let mut buf = Vec::new();
+    resp.into_reader()
+        .take(max_bytes + 1)
+        .read_to_end(&mut buf)
+        .map_err(|e| format!("read {label}: {e}"))?;
+    if buf.len() as u64 > max_bytes {
+        return Err(format!("{label} exceeds maximum allowed size"));
+    }
+    Ok(buf)
 }
 
 fn private_update_dir() -> Result<PathBuf, String> {
@@ -432,10 +608,33 @@ fn download_and_apply_update(
         .read_to_end(&mut bytes)
         .map_err(|e| format!("read update stream: {e}"))?;
 
-    verify_downloaded_asset(
+    let sums_bytes = match update.sums_url.as_deref() {
+        Some(url) => Some(fetch_small_asset(
+            &agent,
+            url,
+            MAX_SUMS_BYTES,
+            "SHA256SUMS",
+        )?),
+        None => None,
+    };
+    let sig_bytes = match update.sums_sig_url.as_deref() {
+        Some(url) => Some(fetch_small_asset(
+            &agent,
+            url,
+            MAX_SIG_BYTES,
+            "SHA256SUMS.sig",
+        )?),
+        None => None,
+    };
+
+    verify_release_provenance(
         &bytes,
+        &update.asset_name,
         update.asset_size,
         update.asset_sha256.as_deref(),
+        sums_bytes.as_deref(),
+        sig_bytes.as_deref(),
+        RELEASE_SIGNING_PUBKEY_HEX,
         lang,
     )?;
 
@@ -758,5 +957,84 @@ mod tests {
         let data = b"abc";
         let sha = sha256_hex(data);
         verify_downloaded_asset(data, data.len() as u64, Some(&sha), Lang::Ru).unwrap();
+    }
+
+    #[test]
+    fn verifies_ed25519_signed_sha256sums_and_rejects_tampering() {
+        use ed25519_dalek::{Signer, SigningKey};
+
+        let sk = SigningKey::from_bytes(&[7u8; 32]);
+        let pk_hex: String = sk
+            .verifying_key()
+            .to_bytes()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+
+        let payload = b"krono-release-binary";
+        let sha = sha256_hex(payload);
+        let asset_name = "krono-v0.4.2-windows-x86_64-setup.exe";
+        let sums = format!("{sha}  {asset_name}\n");
+        let sig = sk.sign(sums.as_bytes());
+        let raw_sig = sig.to_bytes();
+        let hex_sig: String = raw_sig.iter().map(|b| format!("{b:02x}")).collect();
+        let b64_sig = BASE64.encode(raw_sig);
+
+        // Raw 64-byte, hex, and base64 signatures all verify cleanly.
+        for sig_buf in [raw_sig.as_slice(), hex_sig.as_bytes(), b64_sig.as_bytes()] {
+            verify_release_provenance(
+                payload,
+                asset_name,
+                payload.len() as u64,
+                Some(&sha),
+                Some(sums.as_bytes()),
+                Some(sig_buf),
+                Some(&pk_hex),
+                Lang::En,
+            )
+            .unwrap();
+        }
+
+        // Tampered SHA256SUMS fails verification.
+        let tampered_sums = format!("{}  {asset_name}\n", "f".repeat(64));
+        assert!(verify_release_provenance(
+            payload,
+            asset_name,
+            payload.len() as u64,
+            Some(&sha),
+            Some(tampered_sums.as_bytes()),
+            Some(&raw_sig),
+            Some(&pk_hex),
+            Lang::En,
+        )
+        .is_err());
+
+        // Missing signature when pubkey is configured fails closed.
+        assert!(verify_release_provenance(
+            payload,
+            asset_name,
+            payload.len() as u64,
+            Some(&sha),
+            Some(sums.as_bytes()),
+            None,
+            Some(&pk_hex),
+            Lang::En,
+        )
+        .is_err());
+
+        // Wrong signing key fails verification.
+        let other_sk = SigningKey::from_bytes(&[9u8; 32]);
+        let other_sig = other_sk.sign(sums.as_bytes()).to_bytes();
+        assert!(verify_release_provenance(
+            payload,
+            asset_name,
+            payload.len() as u64,
+            Some(&sha),
+            Some(sums.as_bytes()),
+            Some(&other_sig),
+            Some(&pk_hex),
+            Lang::En,
+        )
+        .is_err());
     }
 }

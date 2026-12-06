@@ -61,9 +61,9 @@ impl KronoApp {
 
     pub(super) fn nav_target_exists(&self, t: &NavTarget) -> bool {
         match t {
-            NavTarget::Note(p) => self.notes.iter().any(|n| n.path == *p),
+            NavTarget::Note(p) => self.vault.notes.iter().any(|n| n.path == *p),
             NavTarget::Collection(p) | NavTarget::Canvas(p) | NavTarget::Storyboard(p) => {
-                self.collections.iter().any(|c| c.path == *p)
+                self.vault.collections.iter().any(|c| c.path == *p)
             }
             _ => true,
         }
@@ -109,7 +109,7 @@ impl KronoApp {
     }
 
     pub(super) fn sync_pinned_tabs_into_recent(&mut self) {
-        let index_loaded = !self.notes.is_empty() || !self.collections.is_empty();
+        let index_loaded = !self.vault.notes.is_empty() || !self.vault.collections.is_empty();
         let mut pinned_targets = Vec::new();
         for key in &self.config.pinned_tabs {
             if let Some(t) = nav_target_from_key(key) {
@@ -199,14 +199,15 @@ impl KronoApp {
                 siblings.push(candidate.to_string());
             }
         };
-        for f in &self.vault_folders {
+        for f in &self.vault.vault_folders {
             push_if_sibling(f);
         }
         for p in self
+            .vault
             .notes
             .iter()
             .map(|n| n.path.as_str())
-            .chain(self.collections.iter().map(|c| c.path.as_str()))
+            .chain(self.vault.collections.iter().map(|c| c.path.as_str()))
         {
             let mut cur = p.rsplit_once('/').map(|(dir, _)| dir).unwrap_or("");
             while !cur.is_empty() {
@@ -619,6 +620,7 @@ impl KronoApp {
             match &target {
                 NavTarget::Note(p) => {
                     let title = self
+                        .vault
                         .notes
                         .iter()
                         .find(|n| &n.path == p)
@@ -632,7 +634,7 @@ impl KronoApp {
                     });
                 }
                 NavTarget::Collection(p) => {
-                    let meta = self.collections.iter().find(|c| &c.path == p);
+                    let meta = self.vault.collections.iter().find(|c| &c.path == p);
                     let title = meta
                         .map(|c| c.title.clone())
                         .filter(|s| !s.trim().is_empty())
@@ -655,6 +657,7 @@ impl KronoApp {
                 NavTarget::Storyboard(p) => out.push(TabSwitchEntry {
                     target: target.clone(),
                     title: self
+                        .vault
                         .collections
                         .iter()
                         .find(|c| &c.path == p)
@@ -771,7 +774,7 @@ impl KronoApp {
             };
             match &target {
                 NavTarget::Note(path) => {
-                    if let Some(meta) = self.notes.iter().find(|n| n.path == *path) {
+                    if let Some(meta) = self.vault.notes.iter().find(|n| n.path == *path) {
                         if seen.insert(path.clone()) {
                             let folder_hint = path
                                 .rsplit_once('/')
@@ -793,7 +796,7 @@ impl KronoApp {
                 NavTarget::Collection(path)
                 | NavTarget::Canvas(path)
                 | NavTarget::Storyboard(path) => {
-                    if let Some(col) = self.collections.iter().find(|c| c.path == *path) {
+                    if let Some(col) = self.vault.collections.iter().find(|c| c.path == *path) {
                         if seen.insert(path.clone()) {
                             let folder_hint = path
                                 .rsplit_once('/')
@@ -819,7 +822,7 @@ impl KronoApp {
             }
         }
 
-        for note in &self.notes {
+        for note in &self.vault.notes {
             if out.len() >= 4 {
                 break;
             }
@@ -956,6 +959,7 @@ impl KronoApp {
             match t {
                 NavTarget::Note(p) => {
                     let title = self
+                        .vault
                         .notes
                         .iter()
                         .find(|n| &n.path == p)
@@ -973,7 +977,7 @@ impl KronoApp {
                     });
                 }
                 NavTarget::Collection(p) => {
-                    let meta = self.collections.iter().find(|c| &c.path == p);
+                    let meta = self.vault.collections.iter().find(|c| &c.path == p);
                     let title = meta
                         .map(|c| c.title.clone())
                         .filter(|s| !s.trim().is_empty())
@@ -994,6 +998,7 @@ impl KronoApp {
                 }
                 NavTarget::Canvas(p) => {
                     let title = self
+                        .vault
                         .collections
                         .iter()
                         .find(|c| &c.path == p)
@@ -1012,6 +1017,7 @@ impl KronoApp {
                 }
                 NavTarget::Storyboard(p) => {
                     let title = self
+                        .vault
                         .collections
                         .iter()
                         .find(|c| &c.path == p)
@@ -1284,7 +1290,12 @@ impl KronoApp {
         if self.dirty && self.selected_path.as_deref() == Some(old_path) {
             self.save_current_note();
         }
-        let old_meta = self.notes.iter().find(|n| n.path == old_path).cloned();
+        let old_meta = self
+            .vault
+            .notes
+            .iter()
+            .find(|n| n.path == old_path)
+            .cloned();
         let existing = self.existing_paths_set();
         let _write_guard = self.watcher.scoped_write();
         match rename_note(&self.config.vault_dir, old_path, new_title, &existing) {
@@ -1742,8 +1753,8 @@ impl KronoApp {
         self.settings_ui.vault_draft = new_dir.to_string_lossy().to_string();
         self.cover_cache.set_vault_dir(new_dir.clone());
         self.spellchecker.reload_user_dict(&new_dir);
-        self.embedded_notes_cache.clear();
-        self.cached_custom_templates = None;
+        self.vault.embedded_notes_cache.clear();
+        self.vault.cached_custom_templates = None;
         self.watcher.set_vault_dir(new_dir);
         self.vault_crypto.master_password = None;
         self.vault_crypto.locked_note_path = None;
@@ -1776,7 +1787,7 @@ impl KronoApp {
             .and_then(|v| v.parse::<i64>().ok());
         self.sync_ui.last_sync_commit = self.index.get_meta("last_sync_commit").ok().flatten();
         self.reload_index_caches();
-        if let Some(first) = self.notes.first().map(|n| n.path.clone()) {
+        if let Some(first) = self.vault.notes.first().map(|n| n.path.clone()) {
             self.open_note(&first);
         }
         let active = self.active_nav_target();
@@ -1992,12 +2003,14 @@ impl KronoApp {
             }
             VaultAction::StartRename(path) => {
                 let current_title = self
+                    .vault
                     .notes
                     .iter()
                     .find(|n| n.path == path)
                     .map(|n| n.title.clone())
                     .or_else(|| {
-                        self.collections
+                        self.vault
+                            .collections
                             .iter()
                             .find(|c| c.path == path)
                             .map(|c| c.title.clone())

@@ -216,6 +216,7 @@ impl KronoApp {
 
     pub(super) fn ensure_storyboard_library_summaries(&mut self) {
         let active_paths: HashSet<&str> = self
+            .vault
             .collections
             .iter()
             .filter(|c| c.kind == VaultFileKind::Storyboard)
@@ -226,6 +227,7 @@ impl KronoApp {
             .retain(|path, _| active_paths.contains(path.as_str()));
 
         for sb in self
+            .vault
             .collections
             .iter()
             .filter(|c| c.kind == VaultFileKind::Storyboard)

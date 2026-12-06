@@ -259,10 +259,10 @@ impl KronoApp {
                 }
                 if self.current_doc.body.contains("![[") {
                     let refs = extract_embedded_boards(&self.current_doc.body);
-                    if refs.len() != self.embedded_boards.len() {
+                    if refs.len() != self.vault.embedded_boards.len() {
                         self.refresh_embedded_boards();
                     }
-                } else if !self.embedded_boards.is_empty() {
+                } else if !self.vault.embedded_boards.is_empty() {
                     self.refresh_embedded_boards();
                 }
             }
@@ -317,10 +317,10 @@ impl KronoApp {
             }
             ShellAction::OpenGraphForNode(path) => {
                 self.graph_state.sync_if_needed(
-                    &self.notes,
-                    &self.collections,
-                    &self.all_links,
-                    self.vault_revision,
+                    &self.vault.notes,
+                    &self.vault.collections,
+                    &self.vault.all_links,
+                    self.vault.vault_revision,
                 );
                 self.graph_state.focus_node(&path, ctx.viewport_rect());
                 if self.view_mode != ViewMode::Graph {
@@ -371,7 +371,7 @@ impl KronoApp {
                 self.zen_mode = !self.zen_mode;
                 if self.zen_mode {
                     if self.selected_path.is_none() {
-                        if let Some(first) = self.notes.first().map(|n| n.path.clone()) {
+                        if let Some(first) = self.vault.notes.first().map(|n| n.path.clone()) {
                             self.open_note(&first);
                         }
                     }

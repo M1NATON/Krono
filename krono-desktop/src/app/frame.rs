@@ -64,9 +64,9 @@ impl KronoApp {
             && self.editor_mode != crate::ui::EditorMode::Edit
         {
             Self::collect_embedded_notes_from_parts(
-                &self.notes,
+                &self.vault.notes,
                 &self.config.vault_dir,
-                &mut self.embedded_notes_cache,
+                &mut self.vault.embedded_notes_cache,
                 &self.current_doc.body,
             )
         } else if self.view_mode == ViewMode::Canvas {
@@ -159,7 +159,7 @@ impl KronoApp {
         if !self.zen_mode && layout.is_desktop() && desktop_sidebar_t > 0.02 {
             let mut sb_w = self.config.sidebar_width;
             let mut pages_ui = PagesTreeUiState {
-                vault_revision: self.vault_revision,
+                vault_revision: self.vault.vault_revision,
                 filter: &mut self.pages_filter,
                 sort: &mut self.pages_sort,
                 filter_open: &mut self.pages_filter_open,
@@ -175,7 +175,7 @@ impl KronoApp {
                 year: &mut self.calendar_year,
                 month: &mut self.calendar_month,
                 today,
-                daily_dates: &self.daily_dates,
+                daily_dates: &self.vault.daily_dates,
             };
             actions.extend(render_sidebar(
                 root_ui,
@@ -183,10 +183,10 @@ impl KronoApp {
                 lang,
                 &mut sb_w,
                 desktop_sidebar_t,
-                &self.notes,
-                &self.collections,
-                &self.vault_folders,
-                &self.tag_counts,
+                &self.vault.notes,
+                &self.vault.collections,
+                &self.vault.vault_folders,
+                &self.vault.tag_counts,
                 self.selected_path.as_deref(),
                 self.active_collection.path.as_deref(),
                 self.active_canvas.path.as_deref(),
@@ -249,8 +249,8 @@ impl KronoApp {
             active_canvas_path: self.active_canvas.path.as_deref(),
             canvas_title: &self.active_canvas.doc.title,
             canvas_dirty: self.active_canvas.dirty,
-            notes: &self.notes,
-            collections: &self.collections,
+            notes: &self.vault.notes,
+            collections: &self.vault.collections,
         };
         if !self.zen_mode {
             actions.extend(render_topbar(
@@ -383,6 +383,7 @@ impl KronoApp {
 
         let today = today_local();
         let available_boards: Vec<(String, String)> = self
+            .vault
             .collections
             .iter()
             .filter(|c| c.kind == VaultFileKind::Board)
@@ -481,9 +482,9 @@ impl KronoApp {
                 if sn.editor_mode != crate::ui::EditorMode::Edit =>
             {
                 Self::collect_embedded_notes_from_parts(
-                    &self.notes,
+                    &self.vault.notes,
                     &self.config.vault_dir,
-                    &mut self.embedded_notes_cache,
+                    &mut self.vault.embedded_notes_cache,
                     &sn.doc.body,
                 )
             }
@@ -606,7 +607,7 @@ impl KronoApp {
                     ViewMode::Editor => {
                         if layout.is_mobile() && self.responsive.mobile_showing_list {
                             let mut pages_ui = PagesTreeUiState {
-                                vault_revision: self.vault_revision,
+                                vault_revision: self.vault.vault_revision,
                                 filter: &mut self.pages_filter,
                                 sort: &mut self.pages_sort,
                                 filter_open: &mut self.pages_filter_open,
@@ -622,17 +623,17 @@ impl KronoApp {
                                 year: &mut self.calendar_year,
                                 month: &mut self.calendar_month,
                                 today,
-                                daily_dates: &self.daily_dates,
+                                daily_dates: &self.vault.daily_dates,
                             };
                             actions.extend(render_mobile_notes_list(
                                 ctx,
                                 ui,
                                 &palette,
                                 lang,
-                                &self.notes,
-                                &self.collections,
-                                &self.vault_folders,
-                                &self.tag_counts,
+                                &self.vault.notes,
+                                &self.vault.collections,
+                                &self.vault.vault_folders,
+                                &self.vault.tag_counts,
                                 self.selected_path.as_deref(),
                                 self.active_collection.path.as_deref(),
                                 self.active_canvas.path.as_deref(),
@@ -687,15 +688,15 @@ impl KronoApp {
                                 self.editor_mode,
                                 prefs,
                                 &self.config.custom_slash_snippets,
-                                &self.notes,
+                                &self.vault.notes,
                                 &mut self.focus_title_next,
                                 &mut self.focus_body_next,
                                 note_t.min(view_t),
-                                &self.resolved_titles,
+                                &self.vault.resolved_titles,
                                 self.copied_code_hash,
                                 &self.config.vault_dir,
                                 &mut self.image_cache,
-                                &self.embedded_boards,
+                                &self.vault.embedded_boards,
                                 &available_boards,
                                 &embedded_notes,
                                 &mut self.spellchecker,
@@ -713,8 +714,8 @@ impl KronoApp {
                             lang,
                             layout,
                             today,
-                            self.vault_revision,
-                            &self.vault_tasks,
+                            self.vault.vault_revision,
+                            &self.vault.vault_tasks,
                             &mut self.tasks_view_state,
                         ));
                     }
@@ -727,7 +728,7 @@ impl KronoApp {
                             &palette,
                             lang,
                             layout,
-                            &self.notes,
+                            &self.vault.notes,
                             &mut self.table_ui.filter_query,
                             &mut self.table_ui.status_filter,
                             &self.active_tag_filters,
@@ -740,8 +741,12 @@ impl KronoApp {
                         if view_t < 0.99 {
                             ui.add_space((1.0 - view_t) * 6.0);
                         }
-                        let mut board_tags: Vec<String> =
-                            self.tag_counts.iter().map(|(t, _)| t.clone()).collect();
+                        let mut board_tags: Vec<String> = self
+                            .vault
+                            .tag_counts
+                            .iter()
+                            .map(|(t, _)| t.clone())
+                            .collect();
                         board_tags.sort_by_key(|a| a.to_lowercase());
                         actions.extend(render_board_view(
                             ui,
@@ -749,7 +754,7 @@ impl KronoApp {
                             lang,
                             layout,
                             &mut self.responsive.mobile_board_tab,
-                            &self.notes,
+                            &self.vault.notes,
                             &self.active_tag_filters,
                             self.tag_filter_mode,
                             &mut self.board_ui.quick_add_status,
@@ -767,10 +772,10 @@ impl KronoApp {
                             &palette,
                             lang,
                             layout,
-                            self.vault_revision,
-                            &self.notes,
-                            &self.collections,
-                            &self.all_links,
+                            self.vault.vault_revision,
+                            &self.vault.notes,
+                            &self.vault.collections,
+                            &self.vault.all_links,
                             &mut self.graph_state,
                         ));
                     }
@@ -790,11 +795,11 @@ impl KronoApp {
                             &palette,
                             lang,
                             layout,
-                            self.vault_revision,
+                            self.vault.vault_revision,
                             &mut self.vault_map,
-                            &self.notes,
-                            &self.collections,
-                            &self.all_links,
+                            &self.vault.notes,
+                            &self.vault.collections,
+                            &self.vault.all_links,
                         ));
                     }
                     ViewMode::Collection => {
@@ -815,7 +820,7 @@ impl KronoApp {
                                 layout,
                                 today,
                                 &mut self.active_collection,
-                                &self.notes,
+                                &self.vault.notes,
                                 &mut self.cover_cache,
                                 self.settings_ui.has_saved_tmdb_token,
                             ));
@@ -831,9 +836,9 @@ impl KronoApp {
                             let canvas_md_ctx = crate::ui::canvas_view::CanvasMarkdownCtx {
                                 today,
                                 heading_serif: self.config.heading_serif,
-                                resolved_titles: &self.resolved_titles,
+                                resolved_titles: &self.vault.resolved_titles,
                                 copied_code_hash: self.copied_code_hash,
-                                embedded_boards: &self.embedded_boards,
+                                embedded_boards: &self.vault.embedded_boards,
                                 available_boards: &available_boards,
                                 embedded_notes: &embedded_notes,
                             };
@@ -844,8 +849,8 @@ impl KronoApp {
                                 lang,
                                 layout,
                                 &mut self.active_canvas,
-                                &self.notes,
-                                &self.collections,
+                                &self.vault.notes,
+                                &self.vault.collections,
                                 &self.config.vault_dir,
                                 &mut self.image_cache,
                                 &canvas_md_ctx,
@@ -857,6 +862,7 @@ impl KronoApp {
                             self.ensure_storyboard_library_summaries();
                         }
                         let storyboards: Vec<&crate::storage::index::CollectionMeta> = self
+                            .vault
                             .collections
                             .iter()
                             .filter(|c| c.kind == krono_core::path::VaultFileKind::Storyboard)
@@ -878,9 +884,9 @@ impl KronoApp {
                         let canvas_md_ctx = crate::ui::canvas_view::CanvasMarkdownCtx {
                             today,
                             heading_serif: self.config.heading_serif,
-                            resolved_titles: &self.resolved_titles,
+                            resolved_titles: &self.vault.resolved_titles,
                             copied_code_hash: self.copied_code_hash,
-                            embedded_boards: &self.embedded_boards,
+                            embedded_boards: &self.vault.embedded_boards,
                             available_boards: &available_boards,
                             embedded_notes: &embedded_notes,
                         };
@@ -888,8 +894,8 @@ impl KronoApp {
                             lang,
                             layout,
                             study_title: &study_title,
-                            notes: &self.notes,
-                            collections: &self.collections,
+                            notes: &self.vault.notes,
+                            collections: &self.vault.collections,
                             vault_dir: &self.config.vault_dir,
                             canvas_md_ctx: &canvas_md_ctx,
                         };
@@ -908,7 +914,8 @@ impl KronoApp {
                         let custom_templates: &[crate::storage::vault::CustomTemplateInfo] =
                             if self.settings_ui.tab == SettingsTab::Editor {
                                 let vault_dir = &self.config.vault_dir;
-                                self.cached_custom_templates
+                                self.vault
+                                    .cached_custom_templates
                                     .get_or_insert_with(|| list_custom_templates(vault_dir))
                                     .as_slice()
                             } else {
@@ -1125,15 +1132,15 @@ impl KronoApp {
                                         sn.editor_mode,
                                         right_prefs,
                                         &self.config.custom_slash_snippets,
-                                        &self.notes,
+                                        &self.vault.notes,
                                         &mut sn.focus_title_next,
                                         &mut sn.focus_body_next,
                                         1.0,
-                                        &self.resolved_titles,
+                                        &self.vault.resolved_titles,
                                         self.copied_code_hash,
                                         &self.config.vault_dir,
                                         &mut self.image_cache,
-                                        &self.embedded_boards,
+                                        &self.vault.embedded_boards,
                                         &available_boards,
                                         &right_embedded_notes,
                                         &mut self.spellchecker,
@@ -1149,7 +1156,7 @@ impl KronoApp {
                                         LayoutClass::Compact,
                                         today,
                                         sc,
-                                        &self.notes,
+                                        &self.vault.notes,
                                         &mut self.cover_cache,
                                         self.settings_ui.has_saved_tmdb_token,
                                     ));
@@ -1285,7 +1292,7 @@ impl KronoApp {
         // 6. Overlay Drawers for Compact & Mobile viewports (AFTER CentralPanel)
         if layout == LayoutClass::Compact && drawer_sidebar_t > 0.02 {
             let mut pages_ui = PagesTreeUiState {
-                vault_revision: self.vault_revision,
+                vault_revision: self.vault.vault_revision,
                 filter: &mut self.pages_filter,
                 sort: &mut self.pages_sort,
                 filter_open: &mut self.pages_filter_open,
@@ -1301,17 +1308,17 @@ impl KronoApp {
                 year: &mut self.calendar_year,
                 month: &mut self.calendar_month,
                 today,
-                daily_dates: &self.daily_dates,
+                daily_dates: &self.vault.daily_dates,
             };
             let (d_actions, dismissed) = render_sidebar_drawer(
                 ctx,
                 &palette,
                 lang,
                 drawer_sidebar_t,
-                &self.notes,
-                &self.collections,
-                &self.vault_folders,
-                &self.tag_counts,
+                &self.vault.notes,
+                &self.vault.collections,
+                &self.vault.vault_folders,
+                &self.vault.tag_counts,
                 self.selected_path.as_deref(),
                 self.active_collection.path.as_deref(),
                 self.active_canvas.path.as_deref(),
@@ -1380,8 +1387,8 @@ impl KronoApp {
         let palette_was_open = self.cmd_palette.open;
         let palette_data = crate::ui::command_palette::PaletteData {
             hits: &self.cmd_palette.hits,
-            all_tags: &self.tag_counts,
-            notes: &self.notes,
+            all_tags: &self.vault.tag_counts,
+            notes: &self.vault.notes,
             current_note_title: &self.current_doc.frontmatter.title,
             current_note_body: &self.current_doc.body,
             current_headings: &self.cached_headings,
@@ -1395,7 +1402,7 @@ impl KronoApp {
             &mut self.cmd_palette.query,
             &mut self.cmd_palette.selected,
             &palette_data,
-            &mut self.embedded_notes_cache,
+            &mut self.vault.embedded_notes_cache,
         );
         if q_changed {
             self.refresh_palette_hits();
@@ -1425,6 +1432,7 @@ impl KronoApp {
         if self.create_modal.open {
             let vault_dir = &self.config.vault_dir;
             let custom_templates = self
+                .vault
                 .cached_custom_templates
                 .get_or_insert_with(|| list_custom_templates(vault_dir));
             if let Some(act) = render_create_item_modal(
@@ -1505,11 +1513,11 @@ impl KronoApp {
             let md = crate::ui::floating_note::FloatingPreviewCtx {
                 today,
                 heading_serif: self.config.heading_serif,
-                resolved_titles: &self.resolved_titles,
+                resolved_titles: &self.vault.resolved_titles,
                 copied_code_hash: self.copied_code_hash,
                 vault_dir: &self.config.vault_dir,
                 image_cache: &mut self.image_cache,
-                embedded_boards: &self.embedded_boards,
+                embedded_boards: &self.vault.embedded_boards,
                 available_boards: &available_boards,
                 embedded_notes: &floating_notes,
             };
@@ -1550,8 +1558,12 @@ impl KronoApp {
             crate::ui::bulk_modals::BulkModalOutcome::None => {}
         }
         if self.tag_rename.open {
-            let existing_tags: Vec<String> =
-                self.tag_counts.iter().map(|(t, _)| t.clone()).collect();
+            let existing_tags: Vec<String> = self
+                .vault
+                .tag_counts
+                .iter()
+                .map(|(t, _)| t.clone())
+                .collect();
             match crate::ui::bulk_modals::render_tag_rename_modal(
                 ctx,
                 &palette,
@@ -1628,10 +1640,10 @@ impl KronoApp {
                 ctx,
                 &palette,
                 lang,
-                self.vault_revision,
-                &self.notes,
+                self.vault.vault_revision,
+                &self.vault.notes,
                 &self.config.vault_dir,
-                &mut self.embedded_notes_cache,
+                &mut self.vault.embedded_notes_cache,
             ));
         }
 

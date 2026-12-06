@@ -180,13 +180,15 @@ impl KronoApp {
             })
             .cloned()
             .or_else(|| {
-                self.notes
+                self.vault
+                    .notes
                     .iter()
                     .find(|n| primary.as_deref() != Some(n.path.as_str()))
                     .map(|n| NavTarget::Note(n.path.clone()))
             })
             .or_else(|| {
-                self.collections
+                self.vault
+                    .collections
                     .iter()
                     .find(|c| {
                         c.kind != VaultFileKind::Canvas

@@ -303,11 +303,12 @@ impl KronoApp {
     }
 
     pub(super) fn refresh_embedded_boards(&mut self) {
-        self.embedded_boards.clear();
+        self.vault.embedded_boards.clear();
         let targets = extract_embedded_boards(&self.current_doc.body);
         for target in targets {
             let norm_t = target.trim().replace('\\', "/").to_lowercase();
             let resolved = self
+                .vault
                 .collections
                 .iter()
                 .find(|c| {
@@ -322,13 +323,13 @@ impl KronoApp {
                 })
                 .map(|c| c.path.clone())
                 .unwrap_or_else(|| target.trim().replace('\\', "/"));
-            if self.embedded_boards.contains_key(&resolved) {
+            if self.vault.embedded_boards.contains_key(&resolved) {
                 continue;
             }
             if let Ok((doc, _, _, VaultFileKind::Board)) =
                 read_collection(&self.config.vault_dir, &resolved)
             {
-                self.embedded_boards.insert(resolved, doc);
+                self.vault.embedded_boards.insert(resolved, doc);
             }
         }
     }
@@ -459,7 +460,8 @@ impl KronoApp {
         doc: &CollectionDoc,
         modified: i64,
     ) {
-        self.embedded_boards
+        self.vault
+            .embedded_boards
             .insert(board_path.to_string(), doc.clone());
         if self.active_collection.path.as_deref() == Some(board_path) {
             self.active_collection.doc = doc.clone();
@@ -685,7 +687,7 @@ impl KronoApp {
         }
 
         let existing: std::collections::HashSet<String> =
-            self.notes.iter().map(|n| n.path.clone()).collect();
+            self.vault.notes.iter().map(|n| n.path.clone()).collect();
         let _write_guard = self.watcher.scoped_write();
         match create_note_with_tags(
             &self.config.vault_dir,
@@ -854,7 +856,7 @@ impl KronoApp {
         };
         let raw_title_or_path = format!("{target_folder}/{note_title}");
         let existing: std::collections::HashSet<String> =
-            self.notes.iter().map(|n| n.path.clone()).collect();
+            self.vault.notes.iter().map(|n| n.path.clone()).collect();
         let _write_guard = self.watcher.scoped_write();
         match create_note_with_tags(
             &self.config.vault_dir,
@@ -1326,7 +1328,7 @@ impl KronoApp {
         let is_ru = self.config.language == Lang::Ru;
         match module {
             crate::ui::SidebarModule::MediaLibrary => {
-                let found = self.collections.iter().find_map(|c| {
+                let found = self.vault.collections.iter().find_map(|c| {
                     let t = c.title.to_lowercase();
                     let p = c.path.to_lowercase();
                     if t.contains("кинотек")

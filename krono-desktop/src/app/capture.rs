@@ -163,11 +163,11 @@ impl KronoApp {
                 let today = today_local();
                 let nested_rel = daily_note_rel_path(today);
                 let legacy_rel = daily_legacy_rel_path(today);
-                let existing_rel = if self.notes.iter().any(|n| n.path == nested_rel)
+                let existing_rel = if self.vault.notes.iter().any(|n| n.path == nested_rel)
                     || self.config.vault_dir.join(&nested_rel).exists()
                 {
                     Some(nested_rel)
-                } else if self.notes.iter().any(|n| n.path == legacy_rel)
+                } else if self.vault.notes.iter().any(|n| n.path == legacy_rel)
                     || self.config.vault_dir.join(&legacy_rel).exists()
                 {
                     Some(legacy_rel)
@@ -266,7 +266,8 @@ impl KronoApp {
                     Lang::En => "Quick Note",
                 };
                 let (title, body) = split_scratchpad_note(&raw, fallback);
-                let existing: HashSet<String> = self.notes.iter().map(|n| n.path.clone()).collect();
+                let existing: HashSet<String> =
+                    self.vault.notes.iter().map(|n| n.path.clone()).collect();
                 let _write_guard = self.watcher.scoped_write();
                 match create_note_with_tags(
                     &self.config.vault_dir,
@@ -304,7 +305,7 @@ impl KronoApp {
         let start = today.add_days(-6);
 
         let mut inputs: Vec<DailyReviewInput> = Vec::new();
-        for note in &self.notes {
+        for note in &self.vault.notes {
             let Some(d) = parse_daily_note_path(&note.path) else {
                 continue;
             };

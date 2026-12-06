@@ -212,7 +212,7 @@ fn demo_storyboard_canvas() -> CanvasDoc {
 
 impl KronoApp {
     fn seed_stage5_demo(&mut self) {
-        self.notes = vec![
+        self.vault.notes = vec![
             NoteMeta {
                 path: "welcome.md".into(),
                 title: "Добро пожаловать в Krono".into(),
@@ -292,7 +292,7 @@ impl KronoApp {
             },
         ];
 
-        self.collections = vec![
+        self.vault.collections = vec![
             CollectionMeta {
                 path: "youtube/video_script.canvas".into(),
                 kind: VaultFileKind::Canvas,
@@ -315,7 +315,7 @@ impl KronoApp {
             },
         ];
 
-        self.all_links = vec![
+        self.vault.all_links = vec![
             RawLinkEdge {
                 source_path: "welcome.md".into(),
                 target_raw: "Architecture".into(),
@@ -372,8 +372,11 @@ impl KronoApp {
         self.expanded_folders.insert("daily".into());
 
         self.graph_state = GraphState::default();
-        self.graph_state
-            .rebuild(&self.notes, &self.collections, &self.all_links);
+        self.graph_state.rebuild(
+            &self.vault.notes,
+            &self.vault.collections,
+            &self.vault.all_links,
+        );
 
         self.active_canvas = CanvasEditorState {
             path: Some("youtube/video_script.canvas".into()),
@@ -384,7 +387,7 @@ impl KronoApp {
     }
 
     fn seed_polish_demo(&mut self) {
-        self.notes = vec![
+        self.vault.notes = vec![
             NoteMeta {
                 path: "welcome.md".into(),
                 title: "Добро пожаловать в Krono".into(),
@@ -464,7 +467,7 @@ impl KronoApp {
             },
         ];
 
-        self.collections = vec![
+        self.vault.collections = vec![
             CollectionMeta {
                 path: "youtube/video_script.canvas".into(),
                 kind: VaultFileKind::Canvas,
@@ -497,7 +500,7 @@ impl KronoApp {
             },
         ];
 
-        self.all_links = vec![
+        self.vault.all_links = vec![
             RawLinkEdge {
                 source_path: "daily/2026/11/2026-11-19.md".into(),
                 target_raw: "Ноябрь 2026".into(),
@@ -528,12 +531,12 @@ impl KronoApp {
             },
         ];
 
-        self.daily_dates.clear();
+        self.vault.daily_dates.clear();
         if let Some(d) = SimpleDate::from_ymd(2026, 11, 19) {
-            self.daily_dates.insert(d);
+            self.vault.daily_dates.insert(d);
         }
         if let Some(d) = SimpleDate::from_ymd(2026, 11, 20) {
-            self.daily_dates.insert(d);
+            self.vault.daily_dates.insert(d);
         }
 
         self.expanded_folders.insert("daily".into());
@@ -558,8 +561,11 @@ impl KronoApp {
         self.dirty = false;
 
         self.graph_state = GraphState::default();
-        self.graph_state
-            .rebuild(&self.notes, &self.collections, &self.all_links);
+        self.graph_state.rebuild(
+            &self.vault.notes,
+            &self.vault.collections,
+            &self.vault.all_links,
+        );
 
         self.active_canvas = CanvasEditorState {
             path: Some("youtube/video_script.canvas".into()),
@@ -573,7 +579,7 @@ impl KronoApp {
     fn seed_features_demo(&mut self, ctx: &egui::Context) {
         self.seed_polish_demo();
         self.expanded_folders.insert("daily/boards".into());
-        self.collections.push(CollectionMeta {
+        self.vault.collections.push(CollectionMeta {
             path: "projects/tasks.board.json".into(),
             kind: VaultFileKind::Board,
             title: "Задачи релиза".into(),
@@ -583,7 +589,7 @@ impl KronoApp {
             modified: 220,
             pinned: false,
         });
-        self.collections.push(CollectionMeta {
+        self.vault.collections.push(CollectionMeta {
             path: "daily/boards/20-noyabrya-2026-zadachi.board.json".into(),
             kind: VaultFileKind::Board,
             title: "20 ноября 2026 — Задачи".into(),
@@ -662,8 +668,9 @@ impl KronoApp {
         };
         self.dirty = false;
         self.refresh_document_derivations();
-        self.embedded_boards.clear();
-        self.embedded_boards
+        self.vault.embedded_boards.clear();
+        self.vault
+            .embedded_boards
             .insert("projects/tasks.board.json".into(), demo_board.clone());
 
         demo_board.title = "20 ноября 2026 — Задачи".into();
@@ -699,13 +706,14 @@ impl KronoApp {
 
         // Organize diary boards into daily/boards/YYYY/MM/ and add a 2nd diary month folder
         if let Some(c) = self
+            .vault
             .collections
             .iter_mut()
             .find(|c| c.path == "daily/boards/20-noyabrya-2026-zadachi.board.json")
         {
             c.path = "daily/boards/2026/11/20-noyabrya-2026-zadachi.board.json".into();
         }
-        self.collections.push(CollectionMeta {
+        self.vault.collections.push(CollectionMeta {
             path: "daily/boards/2026/10/obzor-oktyabrya-zadachi.board.json".into(),
             kind: VaultFileKind::Board,
             title: "Обзор октября — Задачи".into(),
@@ -719,7 +727,7 @@ impl KronoApp {
         self.expanded_folders.insert("daily/boards/2026/11".into());
 
         // Set explicit board_order on notes for built-in Kanban showcase
-        for (i, n) in self.notes.iter_mut().enumerate() {
+        for (i, n) in self.vault.notes.iter_mut().enumerate() {
             n.board_order = ((i + 1) * 10) as i64;
         }
 
@@ -898,7 +906,7 @@ impl KronoApp {
         self.config.github_repo = "krono-notes/demo-vault".into();
         self.settings_ui.has_saved_github_token = true;
 
-        self.notes = vec![
+        self.vault.notes = vec![
             NoteMeta {
                 path: "architecture.md".into(),
                 title: "Krono Core Architecture".into(),
@@ -989,7 +997,7 @@ impl KronoApp {
             },
         ];
 
-        self.collections = vec![
+        self.vault.collections = vec![
             CollectionMeta {
                 path: "projects/system.canvas".into(),
                 kind: VaultFileKind::Canvas,
@@ -1022,7 +1030,7 @@ impl KronoApp {
             },
         ];
 
-        self.all_links = vec![
+        self.vault.all_links = vec![
             RawLinkEdge {
                 source_path: "architecture.md".into(),
                 target_raw: "Local AI MCP Server".into(),
@@ -1069,7 +1077,7 @@ impl KronoApp {
             },
         ];
 
-        self.vault_folders = vec!["projects".into(), "daily".into()];
+        self.vault.vault_folders = vec!["projects".into(), "daily".into()];
         self.expanded_folders.clear();
         self.expanded_folders.insert("projects".into());
         self.expanded_folders.insert("daily".into());
@@ -1269,8 +1277,11 @@ impl KronoApp {
         };
 
         self.graph_state = GraphState::default();
-        self.graph_state
-            .rebuild(&self.notes, &self.collections, &self.all_links);
+        self.graph_state.rebuild(
+            &self.vault.notes,
+            &self.vault.collections,
+            &self.vault.all_links,
+        );
         self.graph_state.selected_path = Some("architecture.md".into());
         self.graph_state.filters_open = Some(false);
         self.graph_state.needs_fit = true;

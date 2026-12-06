@@ -409,7 +409,7 @@ impl KronoApp {
                     self.external_conflict_open_note = false;
                     self.vault_crypto.locked_note_path = None;
                     self.selected_path = None;
-                    if let Some(first) = self.notes.first().map(|n| n.path.clone()) {
+                    if let Some(first) = self.vault.notes.first().map(|n| n.path.clone()) {
                         self.open_note(&first);
                     }
                 }
@@ -430,7 +430,7 @@ impl KronoApp {
             self.dirty = false;
             self.external_conflict_open_note = false;
             self.selected_path = None;
-            if let Some(first) = self.notes.first().map(|n| n.path.clone()) {
+            if let Some(first) = self.vault.notes.first().map(|n| n.path.clone()) {
                 self.open_note(&first);
             }
         }

@@ -118,7 +118,6 @@ pub(super) struct ItemDragState {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FolderDropZone {
     Before,
-    Inside,
     After,
 }
 
@@ -126,19 +125,13 @@ pub fn classify_drop_zone(
     pointer_y: f32,
     row_top: f32,
     row_bottom: f32,
-    allow_reorder: bool,
+    _allow_reorder: bool,
 ) -> FolderDropZone {
-    if !allow_reorder {
-        return FolderDropZone::Inside;
-    }
-    let h = (row_bottom - row_top).max(1.0);
-    let frac = ((pointer_y - row_top) / h).clamp(0.0, 1.0);
-    if frac < 0.30 {
+    let mid = (row_top + row_bottom) * 0.5;
+    if pointer_y < mid {
         FolderDropZone::Before
-    } else if frac > 0.70 {
-        FolderDropZone::After
     } else {
-        FolderDropZone::Inside
+        FolderDropZone::After
     }
 }
 
@@ -159,19 +152,10 @@ pub(super) fn resolve_folder_drop_target(
         let allow_reorder = cand.parent_prefix == src_parent
             && cand.is_pinned == src_pinned
             && !cand.is_daily_inner;
-        let mut zone =
-            classify_drop_zone(pos_y, cand.rect.top(), cand.rect.bottom(), allow_reorder);
-        if zone == FolderDropZone::Inside && !is_folder_move_allowed(src_path, &cand.folder_path) {
-            if allow_reorder {
-                zone = if pos_y < cand.rect.center().y {
-                    FolderDropZone::Before
-                } else {
-                    FolderDropZone::After
-                };
-            } else {
-                return None;
-            }
+        if !allow_reorder {
+            return None;
         }
+        let zone = classify_drop_zone(pos_y, cand.rect.top(), cand.rect.bottom(), true);
         return Some((cand.folder_path.clone(), zone, cand.is_open, cand.rect));
     }
 
@@ -211,6 +195,12 @@ pub fn is_folder_move_allowed(src_folder: &str, dest_parent: &str) -> bool {
     if src.is_empty() {
         return false;
     }
+    let is_daily = |p: &str| {
+        p.eq_ignore_ascii_case("daily") || p.to_ascii_lowercase().starts_with("daily/")
+    };
+    if is_daily(src) || is_daily(dest) {
+        return false;
+    }
     if src.eq_ignore_ascii_case(dest) {
         return false;
     }
@@ -238,7 +228,6 @@ pub fn compute_reordered_siblings(
     let insert_idx = match zone {
         FolderDropZone::Before => target_idx,
         FolderDropZone::After => target_idx + 1,
-        FolderDropZone::Inside => return None,
     };
     out.insert(insert_idx.min(out.len()), item);
     if out == siblings {
@@ -267,7 +256,6 @@ pub(super) struct FolderDragState {
     pub(super) is_pinned: bool,
     pub(super) start_pos: egui::Pos2,
     pub(super) drop_target: Option<(String, FolderDropZone)>,
-    pub(super) hover_expand: Option<(String, std::time::Instant)>,
     pub(super) active: bool,
 }
 
@@ -783,7 +771,7 @@ mod tests {
         );
         assert_eq!(
             classify_drop_zone(114.0, 100.0, 128.0, true),
-            FolderDropZone::Inside
+            FolderDropZone::After
         );
         assert_eq!(
             classify_drop_zone(126.0, 100.0, 128.0, true),
@@ -791,7 +779,7 @@ mod tests {
         );
         assert_eq!(
             classify_drop_zone(102.0, 100.0, 128.0, false),
-            FolderDropZone::Inside
+            FolderDropZone::Before
         );
 
         assert!(!is_folder_move_allowed("a", "a"));
@@ -801,6 +789,39 @@ mod tests {
         assert!(is_folder_move_allowed("a/b", ""));
         assert!(is_folder_move_allowed("a", "c"));
         assert!(is_folder_move_allowed("a/b", "c/d"));
+
+        // Daily system folder and its children cannot be moved or targeted
+        assert!(!is_folder_move_allowed("daily", "other"));
+        assert!(!is_folder_move_allowed("daily/2026", ""));
+        assert!(!is_folder_move_allowed("other", "daily"));
+        assert!(!is_folder_move_allowed("other", "daily/2026"));
+
+        let geoms = vec![
+            FolderRowGeom {
+                parent_prefix: String::new(),
+                folder_path: "a".into(),
+                is_pinned: false,
+                is_daily_inner: false,
+                is_open: false,
+                rect: Rect::from_min_max(egui::pos2(0.0, 100.0), egui::pos2(200.0, 125.0)),
+            },
+            FolderRowGeom {
+                parent_prefix: "a".into(),
+                folder_path: "a/sub".into(),
+                is_pinned: false,
+                is_daily_inner: false,
+                is_open: false,
+                rect: Rect::from_min_max(egui::pos2(0.0, 130.0), egui::pos2(200.0, 155.0)),
+            },
+        ];
+        // Dragging root folder over a nested folder must not nest it
+        assert!(resolve_folder_drop_target(140.0, "b", "", false, &geoms).is_none());
+        // Dragging root folder over a pinned/unpinned sibling only reorders Before/After
+        let sib_hit = resolve_folder_drop_target(110.0, "b", "", false, &geoms);
+        assert!(matches!(
+            sib_hit,
+            Some((ref p, FolderDropZone::Before, _, _)) if p == "a"
+        ));
     }
 
     #[test]

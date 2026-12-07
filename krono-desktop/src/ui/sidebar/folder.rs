@@ -1,4 +1,4 @@
-use super::tree::{FolderDragState, FolderRowGeom, ItemDragState};
+use super::tree::{is_folder_move_allowed, FolderDragState, FolderRowGeom, ItemDragState};
 use crate::i18n::{strings, Lang};
 use crate::ui::components::{context_menu_row, hairline_h};
 use crate::ui::icons::{draw_icon, Icon};
@@ -23,6 +23,7 @@ pub(super) fn render_flat_folder_row(
     is_daily_boards: bool,
     is_daily_inner: bool,
     compact_touch: bool,
+    vault_folders: &[String],
     active_item_drag: Option<&ItemDragState>,
     drop_target: &mut Option<String>,
     kb_sel: Option<(&str, bool)>,
@@ -63,7 +64,6 @@ pub(super) fn render_flat_folder_row(
                 is_pinned,
                 start_pos: pos,
                 drop_target: None,
-                hover_expand: None,
                 active: false,
             };
             ui.ctx().data_mut(|d| d.insert_temp(folder_drag_id, st));
@@ -262,6 +262,57 @@ pub(super) fn render_flat_folder_row(
                 {
                     actions.push(VaultAction::StartCreateSubfolder(folder_ctx.clone()).into());
                     ui.close();
+                }
+                let can_move_to_root = is_folder_move_allowed(folder_path, "");
+                let move_targets: Vec<&String> = vault_folders
+                    .iter()
+                    .filter(|dest| is_folder_move_allowed(folder_path, dest))
+                    .collect();
+                if can_move_to_root || !move_targets.is_empty() {
+                    ui.menu_button(s.folder_ctx_move_to, |ui| {
+                        ui.set_min_width(172.0);
+                        if can_move_to_root
+                            && context_menu_row(
+                                ui,
+                                p,
+                                Icon::Folder,
+                                s.folder_ctx_move_to_root,
+                                false,
+                            )
+                            .clicked()
+                        {
+                            actions.push(
+                                VaultAction::MoveFolderToFolder {
+                                    src_folder: folder_ctx.clone(),
+                                    dest_parent: String::new(),
+                                }
+                                .into(),
+                            );
+                            ui.close();
+                        }
+                        if can_move_to_root && !move_targets.is_empty() {
+                            ui.add_space(3.0);
+                            hairline_h(ui, p);
+                            ui.add_space(3.0);
+                        }
+                        egui::ScrollArea::vertical()
+                            .max_height(260.0)
+                            .show(ui, |ui| {
+                                for dest in &move_targets {
+                                    if context_menu_row(ui, p, Icon::Folder, dest, false).clicked()
+                                    {
+                                        actions.push(
+                                            VaultAction::MoveFolderToFolder {
+                                                src_folder: folder_ctx.clone(),
+                                                dest_parent: (*dest).clone(),
+                                            }
+                                            .into(),
+                                        );
+                                        ui.close();
+                                    }
+                                }
+                            });
+                    });
                 }
                 ui.add_space(3.0);
                 hairline_h(ui, p);

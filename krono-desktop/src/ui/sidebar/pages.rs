@@ -1,7 +1,7 @@
 use super::folder::render_flat_folder_row;
 use super::rows::{render_entry_row_with_menu, render_entry_row_with_menu_kb};
 use super::tree::{
-    build_flat_sidebar_tree, is_folder_move_allowed, resolve_folder_drop_target, sidebar_cache_key,
+    build_flat_sidebar_tree, resolve_folder_drop_target, sidebar_cache_key,
     CachedSidebarTree, FlatSidebarRow, FolderDragState, FolderDropZone, FolderRowGeom,
     ItemDragState, SidebarKbRow,
 };
@@ -592,6 +592,7 @@ fn render_pages_tree_impl(
                     *is_daily_boards,
                     *is_daily_inner,
                     compact_touch,
+                    vault_folders,
                     active_item_drag.as_ref(),
                     drop_target,
                     kb_sel,
@@ -734,99 +735,16 @@ fn render_pages_tree_impl(
                     ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
                     ui.ctx().request_repaint();
 
-                    let mut next_target: Option<(String, FolderDropZone, bool, Rect)> = None;
-                    if st.folder_path.contains('/') {
-                        let root_w = ui.available_width().max(80.0);
-                        let (root_rect, _) =
-                            ui.allocate_exact_size(vec2(root_w, 26.0), Sense::hover());
-                        let root_hovered = root_rect.contains(pos);
-                        ui.painter().rect_filled(
-                            root_rect,
-                            CornerRadius::same(6),
-                            if root_hovered {
-                                with_alpha(p.accent, 0.16)
-                            } else {
-                                with_alpha(p.bg_elevated, 0.65)
-                            },
-                        );
-                        ui.painter().rect_stroke(
-                            root_rect,
-                            CornerRadius::same(6),
-                            Stroke::new(
-                                if root_hovered { 1.4_f32 } else { 1.0_f32 },
-                                if root_hovered {
-                                    p.accent
-                                } else {
-                                    p.border_hairline
-                                },
-                            ),
-                            egui::StrokeKind::Inside,
-                        );
-                        let root_lbl = if lang == Lang::Ru {
-                            "В корень хранилища"
-                        } else {
-                            "Move to vault root"
-                        };
-                        let rg = ui.painter().layout_no_wrap(
-                            root_lbl.to_string(),
-                            font_medium(11.5),
-                            if root_hovered {
-                                p.accent_text
-                            } else {
-                                p.text_muted
-                            },
-                        );
-                        ui.painter().galley(
-                            pos2(
-                                root_rect.center().x - rg.size().x * 0.5,
-                                root_rect.center().y - rg.size().y * 0.5,
-                            ),
-                            rg,
-                            if root_hovered {
-                                p.accent_text
-                            } else {
-                                p.text_muted
-                            },
-                        );
-                        if root_hovered {
-                            next_target =
-                                Some((String::new(), FolderDropZone::Inside, true, root_rect));
-                        }
-                    }
+                    let next_target = resolve_folder_drop_target(
+                        pos.y,
+                        &st.folder_path,
+                        &st.parent_prefix,
+                        st.is_pinned,
+                        &folder_geoms,
+                    );
 
-                    if next_target.is_none() {
-                        next_target = resolve_folder_drop_target(
-                            pos.y,
-                            &st.folder_path,
-                            &st.parent_prefix,
-                            st.is_pinned,
-                            &folder_geoms,
-                        );
-                    }
-
-                    if let Some((ref t_path, zone, t_open, t_rect)) = next_target {
+                    if let Some((ref t_path, zone, _t_open, t_rect)) = next_target {
                         st.drop_target = Some((t_path.clone(), zone));
-                        if zone == FolderDropZone::Inside
-                            && !t_open
-                            && !t_path.is_empty()
-                            && is_folder_move_allowed(&st.folder_path, t_path)
-                        {
-                            let now = std::time::Instant::now();
-                            match &st.hover_expand {
-                                Some((prev_p, started)) if prev_p == t_path => {
-                                    if now.duration_since(*started).as_millis() >= 550 {
-                                        actions
-                                            .push(VaultAction::ToggleFolder(t_path.clone()).into());
-                                        st.hover_expand = None;
-                                    }
-                                }
-                                _ => {
-                                    st.hover_expand = Some((t_path.clone(), now));
-                                }
-                            }
-                        } else {
-                            st.hover_expand = None;
-                        }
 
                         match zone {
                             FolderDropZone::Before => {
@@ -853,25 +771,9 @@ fn render_pages_tree_impl(
                                     p.accent,
                                 );
                             }
-                            FolderDropZone::Inside => {
-                                if !t_path.is_empty() {
-                                    ui.painter().rect_filled(
-                                        t_rect,
-                                        CornerRadius::same(6),
-                                        with_alpha(p.accent, 0.14),
-                                    );
-                                    ui.painter().rect_stroke(
-                                        t_rect,
-                                        CornerRadius::same(6),
-                                        Stroke::new(1.0_f32, p.accent),
-                                        egui::StrokeKind::Inside,
-                                    );
-                                }
-                            }
                         }
                     } else {
                         st.drop_target = None;
-                        st.hover_expand = None;
                     }
 
                     let gg = ui.ctx().fonts_mut(|f| {
@@ -930,15 +832,6 @@ fn render_pages_tree_impl(
                                     folder_path: st.folder_path,
                                     target_folder,
                                     place_after: zone == FolderDropZone::After,
-                                }
-                                .into(),
-                            );
-                        }
-                        FolderDropZone::Inside => {
-                            actions.push(
-                                VaultAction::MoveFolderToFolder {
-                                    src_folder: st.folder_path,
-                                    dest_parent: target_folder,
                                 }
                                 .into(),
                             );

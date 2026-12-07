@@ -195,9 +195,8 @@ pub fn is_folder_move_allowed(src_folder: &str, dest_parent: &str) -> bool {
     if src.is_empty() {
         return false;
     }
-    let is_daily = |p: &str| {
-        p.eq_ignore_ascii_case("daily") || p.to_ascii_lowercase().starts_with("daily/")
-    };
+    let is_daily =
+        |p: &str| p.eq_ignore_ascii_case("daily") || p.to_ascii_lowercase().starts_with("daily/");
     if is_daily(src) || is_daily(dest) {
         return false;
     }

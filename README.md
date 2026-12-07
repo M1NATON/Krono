@@ -10,7 +10,7 @@ Notes, Kanban boards, custom databases, an infinite Canvas, a Knowledge Graph, a
 <p>
   <img src="https://img.shields.io/badge/status-early%20alpha-E06C75?style=flat-square" alt="Early Alpha" />
   <a href="../../actions/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-Windows%20%7C%20Linux%20%7C%20macOS-5A8BE0?style=flat-square&logo=githubactions&logoColor=white" alt="CI" /></a>
-  <a href="../../releases"><img src="https://img.shields.io/badge/release-v0.5.0-4FA876?style=flat-square" alt="Release v0.5.0" /></a>
+  <a href="../../releases"><img src="https://img.shields.io/badge/release-v0.5.1-4FA876?style=flat-square" alt="Release v0.5.1" /></a>
   <img src="https://img.shields.io/badge/Rust-eframe%200.37%20%2B%20SQLite%20FTS5-D99B43?style=flat-square&logo=rust&logoColor=white" alt="Rust eframe + SQLite FTS5" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-8C8980?style=flat-square" alt="MIT License" /></a>
 </p>
@@ -168,8 +168,8 @@ Workflows in [.github/workflows](.github/workflows):
 - **`release.yml`** — builds and publishes Windows installer/ZIP, Linux AppImage/tar.gz, and macOS `.dmg` (`arm64` & `x86_64`) automatically on version tags:
 
 ```sh
-git tag v0.5.0
-git push origin v0.5.0
+git tag v0.5.1
+git push origin v0.5.1
 ```
 
 ---

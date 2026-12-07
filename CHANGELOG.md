@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.1 (2026-12-07)
+
+### Fixes
+- **Safe folder hierarchy & Diary protection**: disabled drag-and-drop nesting of folders into other folders (drag-and-drop now only reorders sibling folders), protected the system `daily` folder and its children from being moved or targeted, and added a right-click **Move to…** submenu (including **Vault root** for nested folders).
+- **Linux packaging**: updated `appimagetool` 1.9.1 SHA-256 checksum in the release workflow.
+
 ## 0.5.0 (2026-12-06)
 
 ### Highlights

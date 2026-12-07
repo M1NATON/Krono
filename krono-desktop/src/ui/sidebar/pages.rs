@@ -1,9 +1,8 @@
 use super::folder::render_flat_folder_row;
 use super::rows::{render_entry_row_with_menu, render_entry_row_with_menu_kb};
 use super::tree::{
-    build_flat_sidebar_tree, resolve_folder_drop_target, sidebar_cache_key,
-    CachedSidebarTree, FlatSidebarRow, FolderDragState, FolderDropZone, FolderRowGeom,
-    ItemDragState, SidebarKbRow,
+    build_flat_sidebar_tree, resolve_folder_drop_target, sidebar_cache_key, CachedSidebarTree,
+    FlatSidebarRow, FolderDragState, FolderDropZone, FolderRowGeom, ItemDragState, SidebarKbRow,
 };
 use crate::i18n::{strings, Lang};
 use crate::storage::index::CollectionMeta;

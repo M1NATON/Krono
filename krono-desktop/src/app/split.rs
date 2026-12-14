@@ -522,7 +522,23 @@ impl KronoApp {
                 }
             }
         }
-        self.on_local_commit(LocalCommit::with_baseline(&saved_path, sha, caches));
+        let prev_md_sha = self.vault.open_doc_saved_shas.get(&saved_path).cloned();
+        self.on_local_commit(LocalCommit::with_baseline(&saved_path, sha.clone(), caches));
+        if let Some(SplitContent::Note(n)) = &self.split.right {
+            if n.doc
+                .frontmatter
+                .extra_lines
+                .iter()
+                .any(|(key, _)| key.trim().eq_ignore_ascii_case("storyboard"))
+            {
+                self.sync_linked_storyboard_from_note(
+                    &saved_path,
+                    &n.doc.clone(),
+                    prev_md_sha.as_deref(),
+                    &sha,
+                );
+            }
+        }
         Ok(())
     }
 

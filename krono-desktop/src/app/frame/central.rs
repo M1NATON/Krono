@@ -655,6 +655,8 @@ impl KronoApp {
                     lang,
                     &mut self.active_storyboard,
                     &storyboards,
+                    &self.config.vault_dir,
+                    &mut self.image_cache,
                 );
                 actions.extend(UiAction::bind_all_to_document(
                     edits,

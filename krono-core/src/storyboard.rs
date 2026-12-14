@@ -1,7 +1,79 @@
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
+use std::fmt::Write;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProductionStage {
+    #[default]
+    Idea,
+    Script,
+    Filming,
+    Editing,
+    Published,
+}
+impl ProductionStage {
+    pub const ALL: [Self; 5] = [
+        Self::Idea,
+        Self::Script,
+        Self::Filming,
+        Self::Editing,
+        Self::Published,
+    ];
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SceneStatus {
+    #[default]
+    Draft,
+    Ready,
+    Filmed,
+    Edited,
+}
+impl SceneStatus {
+    pub const ALL: [Self; 4] = [Self::Draft, Self::Ready, Self::Filmed, Self::Edited];
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum StoryboardTemplate {
+    Blank,
+    YouTubeEssay,
+    ShortsReels,
+    PodcastInterview,
+    FilmCommercial,
+}
+impl StoryboardTemplate {
+    pub const ALL: [Self; 5] = [
+        Self::Blank,
+        Self::YouTubeEssay,
+        Self::ShortsReels,
+        Self::PodcastInterview,
+        Self::FilmCommercial,
+    ];
+}
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StoryboardBrief {
+    pub logline: String,
+    pub thumbnail_idea: String,
+    pub target_sec: u32,
+    pub stage: ProductionStage,
+    pub template: String,
+}
+fn default_schema_version() -> u32 {
+    1
+}
 
 pub const DEFAULT_WPM: u32 = 130;
+pub const MIN_WPM: u32 = 60;
+pub const MAX_WPM: u32 = 240;
+
+pub fn clamp_wpm(wpm: u32) -> u32 {
+    if wpm == 0 {
+        DEFAULT_WPM
+    } else {
+        wpm.clamp(MIN_WPM, MAX_WPM)
+    }
+}
 
 fn default_wpm() -> u32 {
     DEFAULT_WPM
@@ -24,6 +96,12 @@ pub enum ShotKind {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Shot {
     #[serde(default)]
+    pub camera: String,
+    #[serde(default)]
+    pub audio: String,
+    #[serde(default)]
+    pub done: bool,
+    #[serde(default)]
     pub id: String,
     #[serde(default)]
     pub kind: ShotKind,
@@ -35,6 +113,10 @@ pub struct Shot {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Scene {
+    #[serde(default)]
+    pub act: String,
+    #[serde(default)]
+    pub status: SceneStatus,
     #[serde(default)]
     pub id: String,
     #[serde(default)]
@@ -52,6 +134,8 @@ pub struct Scene {
 impl Default for Scene {
     fn default() -> Self {
         Self {
+            act: String::new(),
+            status: SceneStatus::Draft,
             id: String::new(),
             title: String::new(),
             duration_sec: 0,
@@ -64,6 +148,18 @@ impl Default for Scene {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StoryboardDoc {
+    #[serde(default)]
+    pub brief: StoryboardBrief,
+    #[serde(default)]
+    pub linked_md_path: Option<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub md_preamble: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linked_md_sha: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linked_sb_content_sha: Option<String>,
+    #[serde(default = "default_schema_version")]
+    pub schema_version: u32,
     #[serde(default)]
     pub title: String,
     #[serde(default = "default_wpm")]
@@ -78,8 +174,22 @@ impl Default for StoryboardDoc {
             title: String::new(),
             wpm: DEFAULT_WPM,
             scenes: Vec::new(),
+            brief: StoryboardBrief::default(),
+            linked_md_path: None,
+            md_preamble: String::new(),
+            linked_md_sha: None,
+            linked_sb_content_sha: None,
+            schema_version: default_schema_version(),
         }
     }
+}
+
+/// Canonical content excludes both revision stamps to avoid self-reference.
+pub fn storyboard_content_json(doc: &StoryboardDoc) -> Result<String, String> {
+    let mut content = doc.clone();
+    content.linked_md_sha = None;
+    content.linked_sb_content_sha = None;
+    content.serialize_pretty()
 }
 
 impl StoryboardDoc {
@@ -98,9 +208,156 @@ impl StoryboardDoc {
                     kind: ShotKind::ARoll,
                     note: String::new(),
                     image_path: None,
+                    ..Shot::default()
                 }],
                 speech: String::new(),
+                ..Scene::default()
             }],
+            ..Self::default()
+        }
+    }
+
+    pub fn from_template(title: &str, template: StoryboardTemplate, is_ru: bool) -> Self {
+        use ShotKind::*;
+        use StoryboardTemplate::*;
+        let local = |ru, en| if is_ru { ru } else { en };
+        type Starter = (&'static str, ShotKind, &'static str, &'static str);
+        let (name, target, rows): (&str, u32, &[Starter]) = match template {
+            Blank => return Self::new(title, is_ru),
+            YouTubeEssay => (
+                "youtube_essay",
+                480,
+                &[
+                    (local("Хук", "Hook"), ARoll, "CU", local("Голос", "VO")),
+                    (
+                        local("Контекст и проблема", "Context & Problem"),
+                        BRoll,
+                        local("Общий план", "Wide"),
+                        local("Атмосфера", "Ambience"),
+                    ),
+                    (
+                        local("Разбор решения", "Deep Dive"),
+                        OnScreen,
+                        local("Запись экрана", "Screen capture"),
+                        "VO",
+                    ),
+                    (
+                        local("Вывод и CTA", "Takeaway & CTA"),
+                        ARoll,
+                        "MS",
+                        local("Музыка", "Music"),
+                    ),
+                ],
+            ),
+            ShortsReels => (
+                "shorts_reels",
+                45,
+                &[
+                    (local("0–3 сек Хук", "0–3s Hook"), ARoll, "CU 9:16", "SFX"),
+                    (local("Суть", "Core Punch"), BRoll, "9:16", "VO"),
+                    (
+                        local("Финал / Петля", "Loop / CTA"),
+                        OnScreen,
+                        "CU 9:16",
+                        local("Петля", "Loop"),
+                    ),
+                ],
+            ),
+            PodcastInterview => (
+                "podcast_interview",
+                1800,
+                &[
+                    (
+                        local("Тизер", "Cold Open"),
+                        ARoll,
+                        "CU",
+                        local("Гость", "Guest"),
+                    ),
+                    (
+                        local("Представление гостя", "Guest Intro"),
+                        ARoll,
+                        "MS",
+                        local("Ведущий", "Host"),
+                    ),
+                    (
+                        local("Блок вопросов", "Core Topics"),
+                        ARoll,
+                        local("Два плана", "Two-shot"),
+                        local("Два микрофона", "Dual mic"),
+                    ),
+                    (
+                        local("Блиц и аутро", "Rapid Fire & Outro"),
+                        ARoll,
+                        "CU",
+                        local("Музыка", "Music"),
+                    ),
+                ],
+            ),
+            FilmCommercial => (
+                "film_commercial",
+                60,
+                &[
+                    (
+                        local("Завязка / Кадр 1", "Opening Frame"),
+                        BRoll,
+                        local("Общий план", "Wide"),
+                        local("Атмосфера", "Ambience"),
+                    ),
+                    (
+                        local("Конфликт / Ритм", "Conflict & Rhythm"),
+                        Sfx,
+                        "CU",
+                        "SFX",
+                    ),
+                    (
+                        local("Кульминация / Продукт", "Climax / Reveal"),
+                        BRoll,
+                        local("Макро", "Macro"),
+                        local("Акцент", "Hit"),
+                    ),
+                    (
+                        local("Пэкшот / Слоган", "Packshot / Tagline"),
+                        OnScreen,
+                        local("Статика", "Static"),
+                        "VO",
+                    ),
+                ],
+            ),
+        };
+        Self {
+            title: title.trim().into(),
+            wpm: if template == ShortsReels {
+                155
+            } else {
+                DEFAULT_WPM
+            },
+            brief: StoryboardBrief {
+                template: name.into(),
+                target_sec: target,
+                stage: if template == PodcastInterview {
+                    ProductionStage::Idea
+                } else {
+                    ProductionStage::Script
+                },
+                ..Default::default()
+            },
+            scenes: rows
+                .iter()
+                .enumerate()
+                .map(|(i, &(title, kind, camera, audio))| Scene {
+                    id: format!("sc_{}", i + 1),
+                    title: title.into(),
+                    shots: vec![Shot {
+                        id: format!("sh_{}", i + 1),
+                        kind,
+                        camera: camera.into(),
+                        audio: audio.into(),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
         }
     }
 
@@ -110,9 +367,7 @@ impl StoryboardDoc {
         if doc.title.trim().is_empty() {
             doc.title = fallback_title.trim().to_string();
         }
-        if doc.wpm == 0 {
-            doc.wpm = DEFAULT_WPM;
-        }
+        doc.wpm = clamp_wpm(doc.wpm);
         let mut used_scene_ids: std::collections::HashSet<String> = doc
             .scenes
             .iter()
@@ -174,11 +429,30 @@ impl StoryboardDoc {
         if !self.title.trim().is_empty() {
             parts.push(self.title.trim().to_string());
         }
+        parts.extend(
+            [
+                &self.brief.logline,
+                &self.brief.thumbnail_idea,
+                &self.md_preamble,
+            ]
+            .into_iter()
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned),
+        );
         for sc in &self.scenes {
+            if !sc.act.trim().is_empty() {
+                parts.push(sc.act.trim().into());
+            }
             if !sc.title.trim().is_empty() {
                 parts.push(sc.title.trim().to_string());
             }
             for sh in &sc.shots {
+                for text in [&sh.camera, &sh.audio] {
+                    if !text.trim().is_empty() {
+                        parts.push(text.trim().into());
+                    }
+                }
                 if !sh.note.trim().is_empty() {
                     parts.push(sh.note.trim().to_string());
                 }
@@ -222,7 +496,7 @@ pub fn estimate_duration_sec(speech: &str, wpm: u32) -> u32 {
     if words == 0 {
         return 0;
     }
-    let rate = u64::from(if wpm == 0 { DEFAULT_WPM } else { wpm });
+    let rate = u64::from(clamp_wpm(wpm));
     (words * 60).div_ceil(rate).max(1) as u32
 }
 
@@ -294,6 +568,492 @@ fn shot_kind_tag(kind: ShotKind) -> &'static str {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShotListItem {
+    pub scene_idx: usize,
+    pub shot_idx: usize,
+    pub scene_id: String,
+    pub shot_id: String,
+    pub scene_title: String,
+    pub timecode: (u32, u32),
+    pub shot: Shot,
+}
+pub fn collect_shot_list(
+    doc: &StoryboardDoc,
+    kind_filter: Option<ShotKind>,
+    pending_only: bool,
+) -> Vec<ShotListItem> {
+    let mut out = Vec::new();
+    for (scene_idx, (sc, timecode)) in doc.scenes.iter().zip(compute_timecodes(doc)).enumerate() {
+        for (shot_idx, shot) in sc.shots.iter().enumerate() {
+            if kind_filter.is_none_or(|k| shot.kind == k) && !(pending_only && shot.done) {
+                out.push(ShotListItem {
+                    scene_idx,
+                    shot_idx,
+                    scene_id: sc.id.clone(),
+                    shot_id: shot.id.clone(),
+                    scene_title: sc.title.clone(),
+                    timecode,
+                    shot: shot.clone(),
+                });
+            }
+        }
+    }
+    out
+}
+pub fn shot_completion_counts(doc: &StoryboardDoc) -> (usize, usize) {
+    doc.scenes
+        .iter()
+        .flat_map(|s| &s.shots)
+        .fold((0, 0), |(done, total), s| {
+            (done + usize::from(s.done), total + 1)
+        })
+}
+pub fn extract_scene_wikilinks(scene: &Scene) -> Vec<String> {
+    let mut seen = HashSet::new();
+    std::iter::once(&scene.speech)
+        .chain(scene.shots.iter().map(|s| &s.note))
+        .flat_map(|s| s.split("[[").skip(1))
+        .filter_map(|s| s.split_once("]]"))
+        .map(|(s, _)| s.split_once('|').map_or(s, |(name, _)| name).trim())
+        .filter(|s| !s.is_empty() && seen.insert(*s))
+        .map(str::to_owned)
+        .collect()
+}
+
+fn inline(s: &str) -> String {
+    s.replace("\r\n", " ").replace(['\r', '\n'], " ")
+}
+fn encode(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('>', "&gt;")
+        .replace('<', "&lt;")
+        .replace('|', "&#124;")
+        .replace('·', "&#183;")
+        .replace('\n', "&#10;")
+        .replace('\r', "&#13;")
+}
+fn decode(s: &str) -> String {
+    s.replace("&#13;", "\r")
+        .replace("&#10;", "\n")
+        .replace("&#183;", "·")
+        .replace("&#124;", "|")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
+}
+fn enum_key(value: impl std::fmt::Debug) -> String {
+    format!("{value:?}").to_ascii_lowercase()
+}
+pub fn to_editable_markdown(doc: &StoryboardDoc) -> String {
+    let mut out = format!(
+        "# {}\n\n<!-- krono-script: v1 | wpm:{} | target:{} | stage:{} -->\n",
+        inline(&doc.title),
+        clamp_wpm(doc.wpm),
+        doc.brief.target_sec,
+        enum_key(doc.brief.stage)
+    );
+    for (label, v) in [
+        ("Logline", &doc.brief.logline),
+        ("Thumbnail", &doc.brief.thumbnail_idea),
+    ] {
+        if !v.trim().is_empty() {
+            let _ = writeln!(out, "> **{label}:** {}", inline(v));
+        }
+    }
+    let preamble_lines: Vec<&str> = doc.md_preamble.lines().collect();
+    let preamble = prose(&preamble_lines);
+    if !preamble.is_empty() {
+        let _ = writeln!(out, "\n{preamble}");
+    }
+    for (sc, (start, end)) in doc.scenes.iter().zip(compute_timecodes(doc)) {
+        let dur = if sc.auto_duration {
+            "auto".into()
+        } else {
+            format!("manual:{}", sc.duration_sec)
+        };
+        let _ = writeln!(
+            out,
+            "\n## {} – {} · {} <!-- sc:{} | act:{} | status:{} | dur:{dur} -->\n",
+            format_timecode_compact(start),
+            format_timecode_compact(end),
+            inline(&sc.title),
+            encode(&sc.id),
+            encode(&sc.act),
+            enum_key(sc.status)
+        );
+        for sh in &sc.shots {
+            let check = if sh.done { 'x' } else { ' ' };
+            let _ = write!(out, "- [{check}] **[{}]**", shot_kind_tag(sh.kind));
+            if !sh.note.is_empty() {
+                let _ = write!(out, " {}", inline(&sh.note));
+            }
+            if !sh.camera.is_empty() || !sh.audio.is_empty() {
+                let _ = write!(
+                    out,
+                    " *(cam: {} · audio: {})*",
+                    encode(&sh.camera),
+                    encode(&sh.audio)
+                );
+            }
+            let _ = writeln!(out, " <!-- sh:{} -->", encode(&sh.id));
+        }
+        if !sc.speech.is_empty() {
+            if !sc.shots.is_empty() {
+                out.push('\n');
+            }
+            let _ = writeln!(out, "{}", sc.speech);
+        }
+    }
+    out
+}
+
+fn comment<'a>(s: &'a str, key: &str) -> (&'a str, &'a str) {
+    if let Some((text, meta)) = s
+        .trim_end()
+        .strip_suffix("-->")
+        .and_then(|s| s.rsplit_once("<!--"))
+        .filter(|(_, meta)| meta.trim().starts_with(key))
+    {
+        return (text.trim_end(), meta.trim());
+    }
+    (s, "")
+}
+fn value<'a>(meta: &'a str, key: &str) -> Option<&'a str> {
+    meta.split('|')
+        .filter_map(|s| s.split_once(':'))
+        .find_map(|(k, v)| (k.trim() == key).then(|| v.trim()))
+}
+fn scene_title(s: &str) -> &str {
+    let clock = |s: &str| {
+        s.trim().split_once(':').is_some_and(|(m, s)| {
+            !m.is_empty() && s.len() == 2 && m.bytes().chain(s.bytes()).all(|b| b.is_ascii_digit())
+        })
+    };
+    if let Some((_, title)) = s.split_once('·').filter(|(prefix, _)| {
+        prefix
+            .split_once(['–', '—', '-'])
+            .is_some_and(|(a, b)| clock(a) && clock(b))
+    }) {
+        title.trim()
+    } else {
+        s.trim()
+    }
+}
+
+struct Bullet<'a> {
+    id: Option<String>,
+    kind: ShotKind,
+    done: Option<bool>,
+    note: &'a str,
+    camera: Option<String>,
+    audio: Option<String>,
+}
+fn shot_prefix(line: &str) -> Option<(Option<bool>, &str)> {
+    let line = line
+        .trim()
+        .strip_prefix(['-', '*'])?
+        .strip_prefix(' ')?
+        .trim_start();
+    let (done, line) = if let Some(rest) = line.strip_prefix("[ ]") {
+        (Some(false), rest)
+    } else if let Some(rest) = line
+        .strip_prefix("[x]")
+        .or_else(|| line.strip_prefix("[X]"))
+    {
+        (Some(true), rest)
+    } else {
+        (None, line)
+    };
+    Some((done, line.trim_start().strip_prefix("**[")?))
+}
+fn bullet(done: Option<bool>, line: &str) -> Option<Bullet<'_>> {
+    let (tag, text) = line.split_once("]**")?;
+    let kind = match tag.trim().to_lowercase().replace('-', "").as_str() {
+        "aroll" => ShotKind::ARoll,
+        "broll" => ShotKind::BRoll,
+        "sfx" => ShotKind::Sfx,
+        "onscreen" | "экран" => ShotKind::OnScreen,
+        _ => return None,
+    };
+    let (text, meta) = comment(text, "sh:");
+    if text.contains("<!-- sh:") {
+        return None;
+    }
+    let mut b = Bullet {
+        id: value(meta, "sh").map(decode),
+        kind,
+        done,
+        note: text.trim(),
+        camera: None,
+        audio: None,
+    };
+    if let Some((note, hints)) = b.note.strip_suffix(")*").and_then(|s| s.rsplit_once("*(")) {
+        for part in hints.split('·') {
+            if let Some(cam) = part.trim().strip_prefix("cam:") {
+                b.camera = Some(decode(cam.trim()));
+            } else if let Some(audio) = part.trim().strip_prefix("audio:") {
+                b.audio = Some(decode(audio.trim()));
+            }
+        }
+        if b.camera.is_some() || b.audio.is_some() {
+            b.note = note.trim_end();
+        }
+    }
+    Some(b)
+}
+#[derive(Default)]
+struct Section<'a> {
+    heading: &'a str,
+    meta: &'a str,
+    shots: Vec<Bullet<'a>>,
+    lines: Vec<&'a str>,
+}
+fn prose(lines: &[&str]) -> String {
+    let start = lines
+        .iter()
+        .position(|s| !s.trim().is_empty())
+        .unwrap_or(lines.len());
+    let end = lines
+        .iter()
+        .rposition(|s| !s.trim().is_empty())
+        .map_or(start, |i| i + 1);
+    lines[start..end].join("\n")
+}
+fn update_inline(field: &mut String, text: &str) {
+    if inline(field).trim() != text.trim() {
+        *field = text.trim().into();
+    }
+}
+fn fresh(prefix: &str, used: &mut HashSet<String>) -> String {
+    let mut n = used.len() + 1;
+    loop {
+        let id = format!("{prefix}_{n}");
+        if used.insert(id.clone()) {
+            return id;
+        }
+        n += 1;
+    }
+}
+
+pub fn apply_editable_markdown(doc: &mut StoryboardDoc, md: &str) -> Result<bool, String> {
+    let md = md.replace("\r\n", "\n");
+    if md.trim().is_empty() || md == to_editable_markdown(doc) {
+        return Ok(false);
+    }
+    let mut next = doc.clone();
+    let mut sections = Vec::<Section>::new();
+    let mut preamble = Vec::new();
+    let mut fence = None;
+    let mut titled = false;
+    for raw in md.lines() {
+        let line = raw.trim_start();
+        let mut literal = fence.is_some() || raw.starts_with("    ") || raw.starts_with('\t');
+        if let Some(c @ ('`' | '~')) = line.chars().next() {
+            let count = line.chars().take_while(|v| *v == c).count();
+            if let Some((marker, len)) = fence {
+                if c == marker && count >= len && line[count..].trim().is_empty() {
+                    fence = None;
+                }
+            } else if count >= 3 && !literal {
+                fence = Some((c, count));
+                literal = true;
+            }
+        }
+        if !literal {
+            if let Some(title) = line
+                .strip_prefix("# ")
+                .filter(|s| !titled && !s.trim().is_empty())
+            {
+                update_inline(&mut next.title, title);
+                titled = true;
+                continue;
+            }
+            if let Some(header) = line.strip_prefix("## ") {
+                let (heading, meta) = comment(header, "sc:");
+                sections.push(Section {
+                    heading: scene_title(heading),
+                    meta,
+                    ..Default::default()
+                });
+                continue;
+            }
+            if let Some(section) = sections.last_mut() {
+                if let Some((done, tag)) = shot_prefix(line) {
+                    let b = bullet(done, tag).ok_or("Incomplete shot tag in Markdown")?;
+                    section.shots.push(b);
+                    continue;
+                }
+                if !comment(line, "sh:").1.is_empty() || line.contains("<!-- sh:") {
+                    return Err("Incomplete shot tag in Markdown".into());
+                }
+            } else {
+                let (_, meta) = comment(line, "krono-script:");
+                if !meta.is_empty() {
+                    if let Some(rate) = value(meta, "wpm").and_then(|s| s.parse::<u32>().ok()) {
+                        next.wpm = clamp_wpm(rate);
+                    }
+                    if let Some(target) = value(meta, "target").and_then(|s| s.parse().ok()) {
+                        next.brief.target_sec = target;
+                    }
+                    if let Some(stage) = value(meta, "stage")
+                        .and_then(|s| ProductionStage::ALL.into_iter().find(|v| enum_key(v) == s))
+                    {
+                        next.brief.stage = stage;
+                    }
+                    continue;
+                }
+                if let Some(v) = line
+                    .strip_prefix("> **Logline:**")
+                    .or_else(|| line.strip_prefix("> **Идея:**"))
+                {
+                    update_inline(&mut next.brief.logline, v);
+                    continue;
+                }
+                if let Some(v) = line
+                    .strip_prefix("> **Thumbnail:**")
+                    .or_else(|| line.strip_prefix("> **Обложка:**"))
+                {
+                    update_inline(&mut next.brief.thumbnail_idea, v);
+                    continue;
+                }
+            }
+        }
+        if let Some(section) = sections.last_mut() {
+            section.lines.push(raw);
+        } else {
+            preamble.push(raw);
+        }
+    }
+    if sections.is_empty() {
+        next.md_preamble.clear();
+        let speech = prose(&preamble);
+        if !speech.is_empty() {
+            if next.scenes.is_empty() {
+                next.scenes.push(Scene {
+                    id: next.next_scene_id(),
+                    ..Default::default()
+                });
+            }
+            next.scenes[0].speech = speech;
+        }
+    } else {
+        next.md_preamble = prose(&preamble);
+        let mut reserved = HashSet::new();
+        let mut reserved_shots = HashSet::new();
+        let mut claimed_titles = HashSet::new();
+        for section in &sections {
+            let id = value(section.meta, "sc").map(decode);
+            if !doc.scenes.iter().any(|s| Some(&s.id) == id.as_ref()) {
+                claimed_titles.insert(section.heading);
+            }
+            if id.is_some_and(|id| !reserved.insert(id))
+                || section
+                    .shots
+                    .iter()
+                    .filter_map(|b| b.id.as_ref())
+                    .any(|id| !reserved_shots.insert(id.clone()))
+            {
+                return Err("Duplicate scene or shot id in Markdown".into());
+            }
+        }
+        let mut ids = doc.scenes.iter().map(|s| s.id.clone()).collect();
+        let mut shots: BTreeMap<_, _> = doc
+            .scenes
+            .iter()
+            .flat_map(|s| &s.shots)
+            .map(|s| (s.id.clone(), s))
+            .collect();
+        let mut shot_ids = shots.keys().cloned().collect();
+        let mut matched = HashSet::new();
+        next.scenes.clear();
+        for (sec_idx, section) in sections.into_iter().enumerate() {
+            let meta = section.meta;
+            let id = value(meta, "sc").map(decode);
+            let available = doc.scenes.iter().filter(|s| !matched.contains(&s.id));
+            let old = available
+                .clone()
+                .find(|s| Some(&s.id) == id.as_ref())
+                .or_else(|| {
+                    let mut named = available.filter(|s| {
+                        !reserved.contains(&s.id) && inline(&s.title).trim() == section.heading
+                    });
+                    let first = named.next()?;
+                    named.next().is_none().then_some(first)
+                })
+                .or_else(|| {
+                    doc.scenes.get(sec_idx).filter(|s| {
+                        id.is_none()
+                            && !reserved.contains(&s.id)
+                            && !matched.contains(&s.id)
+                            && !claimed_titles.contains(inline(&s.title).trim())
+                    })
+                });
+            let mut scene = old.cloned().unwrap_or_else(|| Scene {
+                id: fresh("sc", &mut ids),
+                ..Default::default()
+            });
+            matched.insert(scene.id.clone());
+            update_inline(&mut scene.title, section.heading);
+            if let Some(act) = value(meta, "act") {
+                scene.act = decode(act);
+            }
+            if let Some(status) = value(meta, "status")
+                .and_then(|s| SceneStatus::ALL.into_iter().find(|v| enum_key(v) == s))
+            {
+                scene.status = status;
+            }
+            if let Some(dur) = value(meta, "dur") {
+                if dur == "auto" {
+                    scene.auto_duration = true;
+                } else if let Some(t) = dur.strip_prefix("manual:").and_then(|s| s.parse().ok()) {
+                    scene.auto_duration = false;
+                    scene.duration_sec = t;
+                }
+            }
+            let speech = prose(&section.lines);
+            if prose(&scene.speech.lines().collect::<Vec<_>>()) != speech {
+                scene.speech = speech;
+            }
+            let original = std::mem::take(&mut scene.shots);
+            for (idx, b) in section.shots.into_iter().enumerate() {
+                let prior = b.id.as_ref().and_then(|id| shots.remove(id)).or_else(|| {
+                    let free =
+                        |sh: &&Shot| !reserved_shots.contains(&sh.id) && shots.contains_key(&sh.id);
+                    let candidate = original
+                        .iter()
+                        .filter(free)
+                        .find(|s| inline(&s.note).trim() == b.note)
+                        .or_else(|| original.get(idx).filter(free))?;
+                    shots.remove(&candidate.id)
+                });
+                let mut sh = prior.cloned().unwrap_or_else(|| Shot {
+                    id: fresh("sh", &mut shot_ids),
+                    ..Default::default()
+                });
+                sh.kind = b.kind;
+                update_inline(&mut sh.note, b.note);
+                if let Some(done) = b.done {
+                    sh.done = done;
+                }
+                if let Some(cam) = b.camera {
+                    sh.camera = cam;
+                }
+                if let Some(audio) = b.audio {
+                    sh.audio = audio;
+                }
+                scene.shots.push(sh);
+            }
+            next.scenes.push(scene);
+        }
+    }
+    if next == *doc {
+        return Ok(false);
+    }
+    *doc = next;
+    Ok(true)
+}
+
 pub fn export_to_markdown(doc: &StoryboardDoc) -> String {
     let mut out = String::new();
     let title = if doc.title.trim().is_empty() {
@@ -307,7 +1067,7 @@ pub fn export_to_markdown(doc: &StoryboardDoc) -> String {
         "Total: {} · {} scenes · {} WPM\n\n",
         format_duration_mmss(total),
         doc.scenes.len(),
-        if doc.wpm == 0 { DEFAULT_WPM } else { doc.wpm }
+        clamp_wpm(doc.wpm)
     ));
 
     let timecodes = compute_timecodes(doc);
@@ -348,6 +1108,147 @@ mod tests {
     use super::*;
 
     #[test]
+    fn templates_and_legacy() {
+        let old = StoryboardDoc::parse(r#"{"scenes":[{"shots":[{}]}]}"#, "X").unwrap();
+        assert_eq!(old.schema_version, 1);
+        assert_eq!(old.brief, StoryboardBrief::default());
+        assert_eq!(old.linked_md_path, None);
+        assert_eq!(old.scenes[0].status, SceneStatus::Draft);
+        assert_eq!(shot_completion_counts(&old), (0, 1));
+        for ru in [true, false] {
+            for t in StoryboardTemplate::ALL {
+                let mut d = StoryboardDoc::from_template("Test", t, ru);
+                assert!(!d.scenes.is_empty());
+                assert_eq!(
+                    d.scenes.iter().map(|s| &s.id).collect::<HashSet<_>>().len(),
+                    d.scenes.len()
+                );
+                let list = collect_shot_list(&d, None, false);
+                assert_eq!(
+                    list.iter()
+                        .map(|s| &s.shot_id)
+                        .collect::<HashSet<_>>()
+                        .len(),
+                    list.len()
+                );
+                let md = to_editable_markdown(&d);
+                assert_eq!(apply_editable_markdown(&mut d, &md), Ok(false));
+                assert_eq!(
+                    apply_editable_markdown(&mut d, &md.replace('\n', "\r\n")),
+                    Ok(false)
+                );
+            }
+        }
+    }
+    #[test]
+    fn commentless_rename_and_invalid_tags() {
+        let mut doc = StoryboardDoc::new("Old", false);
+        let scene = &mut doc.scenes[0];
+        scene.act = "Act II".into();
+        scene.status = SceneStatus::ALL[1];
+        scene.auto_duration = false;
+        scene.duration_sec = 31;
+        scene.shots[0].image_path = Some("frame.png".into());
+        let mut expected = scene.clone();
+        expected.title = "Renamed".into();
+        apply_editable_markdown(&mut doc, "## Renamed\n- **[A-roll]**").unwrap();
+        assert_eq!(doc.scenes[0], expected);
+        let before = doc.clone();
+        for bad in [
+            "## A <!-- sc:a -->\n## B <!-- sc:a -->",
+            "## A\n- **[SFX]** <!-- sh:a -->\n- **[SFX]** <!-- sh:a -->",
+            "## A\n- **[A-roll",
+            "## A\n* [x] **[unknown]**",
+        ] {
+            assert!(apply_editable_markdown(&mut doc, bad).is_err());
+            assert_eq!(doc, before);
+        }
+        apply_editable_markdown(&mut doc, "## Inserted\n## Renamed\n- **[A-roll]**").unwrap();
+        assert_eq!(doc.scenes[1], expected);
+    }
+
+    #[test]
+    fn preamble_roundtrip_and_stamps() {
+        let mut doc = StoryboardDoc::new("Title", false);
+        let text = "Intro [[Link]]\n\nSecond\n\n- one\n- two";
+        let md = to_editable_markdown(&doc).replacen("## ", &format!("{text}\n\n## "), 1);
+        assert_eq!(apply_editable_markdown(&mut doc, &md), Ok(true));
+        assert_eq!(doc.md_preamble, text);
+        assert!(doc.search_text().contains(text));
+        assert_eq!(to_editable_markdown(&doc), md);
+        assert_eq!(apply_editable_markdown(&mut doc, &md), Ok(false));
+        let content = storyboard_content_json(&doc).unwrap();
+        doc.linked_md_sha = Some("md".into());
+        doc.linked_sb_content_sha = Some("sb".into());
+        assert_eq!(storyboard_content_json(&doc).unwrap(), content);
+        apply_editable_markdown(&mut doc, "plain").unwrap();
+        assert!(doc.md_preamble.is_empty());
+        assert_eq!(doc.scenes[0].speech, "plain");
+    }
+
+    #[test]
+    fn markdown_wpm_limits() {
+        for (rate, expected) in [(0, DEFAULT_WPM), (1, 60), (150, 150), (300, 240)] {
+            assert_eq!(clamp_wpm(rate), expected);
+            let mut doc = StoryboardDoc::default();
+            apply_editable_markdown(&mut doc, &format!("<!-- krono-script: v1 | wpm:{rate} -->"))
+                .unwrap();
+            assert_eq!(doc.wpm, expected);
+        }
+    }
+
+    #[test]
+    fn edit_script() {
+        let mut d = StoryboardDoc::new("Old", false);
+        let sc = &mut d.scenes[0];
+        sc.act = "One --> | Two".into();
+        sc.auto_duration = false;
+        sc.duration_sec = 25;
+        sc.shots[0].image_path = Some("image".into());
+        sc.speech = "Before\n\n```\n## Literal\n- **[SFX]** sound\n```".into();
+        let md = to_editable_markdown(&d)
+            .replace("Old", "New")
+            .replace("Scene 1", "Intro")
+            .replace(
+                "[ ] **[A-roll]**",
+                "[X] **[B-roll]** [[Мир|Alias]] *(cam: CU · audio: VO)*",
+            )
+            .replace("Before", "[[Note]] [[Мир]]");
+        assert_eq!(apply_editable_markdown(&mut d, &md), Ok(true));
+        assert_eq!(apply_editable_markdown(&mut d, &md), Ok(false));
+        assert_eq!(apply_editable_markdown(&mut d, ""), Ok(false));
+        assert_eq!(d.title, "New");
+        assert_eq!(d.scenes.len(), 1);
+        let s = &d.scenes[0];
+        assert_eq!(s.id, "sc_1");
+        assert_eq!(s.title, "Intro");
+        assert_eq!(s.act, "One --> | Two");
+        assert!(!s.auto_duration);
+        assert_eq!(s.duration_sec, 25);
+        let sh = &s.shots[0];
+        assert_eq!(sh.id, "sh_1");
+        assert_eq!(sh.image_path.as_deref(), Some("image"));
+        assert_eq!(sh.note, "[[Мир|Alias]]");
+        assert_eq!(sh.camera, "CU");
+        assert_eq!(sh.audio, "VO");
+        assert_eq!(extract_scene_wikilinks(s), ["Note", "Мир"]);
+        assert_eq!(shot_completion_counts(&d), (1, 1));
+        assert!(collect_shot_list(&d, None, true).is_empty());
+        assert_eq!(
+            collect_shot_list(&d, Some(ShotKind::BRoll), false)[0].timecode,
+            (0, 25)
+        );
+        apply_editable_markdown(
+            &mut d,
+            "## Intro\n- **[ARoll]** Edited\n## New Scene\n- **[B-roll]** New shot",
+        )
+        .unwrap();
+        assert_ne!(d.scenes[0].id, d.scenes[1].id);
+        assert_ne!(d.scenes[0].shots[0].id, d.scenes[1].shots[0].id);
+        assert!(d.scenes[0].shots[0].done);
+        assert_eq!(d.scenes[0].shots[0].image_path.as_deref(), Some("image"));
+    }
+    #[test]
     fn estimate_duration_handles_empty_cyrillic_latin_and_zero_wpm() {
         assert_eq!(estimate_duration_sec("", 130), 0);
         assert_eq!(estimate_duration_sec("   \n\t ", 130), 0);
@@ -379,6 +1280,7 @@ mod tests {
                     auto_duration: true,
                     shots: vec![],
                     speech: "one two three four".into(), // 4 words @ 120 wpm = 2s
+                    ..Scene::default()
                 },
                 Scene {
                     id: "sc_2".into(),
@@ -387,8 +1289,10 @@ mod tests {
                     auto_duration: false,
                     shots: vec![],
                     speech: "ignored".into(),
+                    ..Scene::default()
                 },
             ],
+            ..StoryboardDoc::default()
         };
         assert_eq!(compute_timecodes(&doc), vec![(0, 2), (2, 17)]);
         assert_eq!(total_duration_sec(&doc), 17);
@@ -410,16 +1314,20 @@ mod tests {
                         kind: ShotKind::ARoll,
                         note: "Ведущий в кадре".into(),
                         image_path: None,
+                        ..Shot::default()
                     },
                     Shot {
                         id: "sh_2".into(),
                         kind: ShotKind::Sfx,
                         note: "Свист".into(),
                         image_path: None,
+                        ..Shot::default()
                     },
                 ],
                 speech: "Всем привет!".into(),
+                ..Scene::default()
             }],
+            ..StoryboardDoc::default()
         };
         let md = export_to_markdown(&doc);
         assert!(md.contains("# Ролик 1"));
@@ -470,5 +1378,40 @@ mod tests {
             .flat_map(|s| s.shots.iter().map(|sh| sh.id.as_str()))
             .collect();
         assert_eq!(sh_ids.len(), 3, "duplicate shot ids: {:?}", doc.scenes);
+    }
+
+    #[test]
+    fn orphaned_sh_marker_and_indented_preamble_code_block_are_safe() {
+        let mut doc = StoryboardDoc::new("Code Preamble", false);
+        doc.scenes[0].shots[0].image_path = Some("assets/keep.png".into());
+        let md = to_editable_markdown(&doc);
+
+        // Damaging the opening `**[` while leaving `<!-- sh:... -->` (at end OR followed by text) must reject instead of turning shot into prose.
+        let broken_open = md.replacen("- [ ] **[A-roll]**", "- [ ] [A-roll]**", 1);
+        assert!(apply_editable_markdown(&mut doc.clone(), &broken_open).is_err());
+        let broken_trailing = broken_open
+            .lines()
+            .map(|l| {
+                if l.contains("<!-- sh:") {
+                    format!("{l} trailing text")
+                } else {
+                    l.to_string()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(apply_editable_markdown(&mut doc.clone(), &broken_trailing).is_err());
+
+        // Indented code block at the very start of preamble must preserve leading 4-space indentation.
+        let indented_preamble = "    let code = 42;\n    assert_eq!(code, 42);\n\nIntro note";
+        let with_pre = md.replacen("\n## ", &format!("\n{indented_preamble}\n\n## "), 1);
+        assert_eq!(apply_editable_markdown(&mut doc, &with_pre), Ok(true));
+        assert_eq!(doc.md_preamble, indented_preamble);
+        let emitted = to_editable_markdown(&doc);
+        assert!(
+            emitted.contains("\n    let code = 42;\n    assert_eq!(code, 42);\n"),
+            "lost indentation in emitted preamble:\n{emitted}"
+        );
+        assert_eq!(apply_editable_markdown(&mut doc, &emitted), Ok(false));
     }
 }

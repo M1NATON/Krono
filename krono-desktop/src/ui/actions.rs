@@ -143,6 +143,12 @@ pub enum CanvasAction {
 
 #[derive(Clone, Debug)]
 pub enum StoryboardAction {
+    CreateStoryboardFromTemplate(krono_core::storyboard::StoryboardTemplate),
+    SyncOrOpenLinkedMarkdown,
+    OpenLinkedMarkdownInSplit,
+    PullLinkedMarkdown,
+    PickShotImage { scene_idx: usize, shot_idx: usize },
+    ClearShotImage { scene_idx: usize, shot_idx: usize },
     OpenStoryboard(String),
     CreateStoryboard,
     BackToLibrary,
@@ -389,6 +395,11 @@ impl UiAction {
                 | Self::Storyboard(
                     StoryboardAction::MarkStoryboardDirty
                         | StoryboardAction::ExportStoryboardToMarkdown
+                        | StoryboardAction::SyncOrOpenLinkedMarkdown
+                        | StoryboardAction::OpenLinkedMarkdownInSplit
+                        | StoryboardAction::PullLinkedMarkdown
+                        | StoryboardAction::PickShotImage { .. }
+                        | StoryboardAction::ClearShotImage { .. }
                 )
         )
     }

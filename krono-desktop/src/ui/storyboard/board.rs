@@ -16,10 +16,11 @@ use krono_core::storyboard::{
 
 pub(super) fn render_board(
     ui: &mut Ui,
-    p: &ThemePalette,
-    s: &Strings,
     state: &mut StoryboardEditorState,
+    studio: &mut super::Studio<'_>,
 ) -> bool {
+    let (p, s) = (studio.p, studio.s);
+    let mut duplicate_scene = None;
     let mut dirty = false;
     let timecodes = compute_timecodes(&state.doc);
     let total_scenes = state.doc.scenes.len();
@@ -27,7 +28,10 @@ pub(super) fn render_board(
     let next_scene_id = state.doc.next_scene_id();
     let next_shot_id = state.doc.next_shot_id();
 
-    if state.drag.is_some() && ui.ctx().input(|i| i.key_pressed(egui::Key::Escape)) {
+    if state.drag.is_some()
+        && !crate::ui::is_frame_modal_open(ui.ctx())
+        && ui.ctx().input(|i| i.key_pressed(egui::Key::Escape))
+    {
         state.drag = None;
     }
 
@@ -97,8 +101,13 @@ pub(super) fn render_board(
                             drag_start: &mut drag_start,
                             swap_pair: &mut swap_pair,
                             remove_scene: &mut remove_scene,
+                            duplicate_scene: &mut duplicate_scene,
                         };
-                        dirty |= render_scene_card(ui, p, s, scene, &card_ctx, &mut card_io);
+                        dirty |= ui
+                            .push_id(&scene_id, |ui| {
+                                render_scene_card(ui, studio, scene, &card_ctx, &mut card_io)
+                            })
+                            .inner;
                     });
 
                 let rect = card_resp.response.rect;
@@ -178,8 +187,10 @@ pub(super) fn render_board(
                         kind: ShotKind::ARoll,
                         note: String::new(),
                         image_path: None,
+                        ..Default::default()
                     }],
                     speech: String::new(),
+                    ..Default::default()
                 });
                 dirty = true;
             }
@@ -224,6 +235,11 @@ pub(super) fn render_board(
         }
     }
 
+    if let Some(idx) = duplicate_scene {
+        duplicate(&mut state.doc, idx);
+        state.scroll_to_scene = Some(idx + 1);
+        dirty = true;
+    }
     if let Some((a, b)) = swap_pair {
         if a < state.doc.scenes.len() && b < state.doc.scenes.len() {
             state.doc.scenes.swap(a, b);
@@ -238,6 +254,18 @@ pub(super) fn render_board(
     }
 
     dirty
+}
+
+fn duplicate(doc: &mut krono_core::storyboard::StoryboardDoc, idx: usize) {
+    let mut copy = doc.scenes[idx].clone();
+    copy.id = doc.next_scene_id();
+    let shots = std::mem::take(&mut copy.shots);
+    doc.scenes.insert(idx + 1, copy);
+    // Generate against the document including each previously assigned ID.
+    for mut shot in shots {
+        shot.id = doc.next_shot_id();
+        doc.scenes[idx + 1].shots.push(shot);
+    }
 }
 
 fn paint_animated_slot(

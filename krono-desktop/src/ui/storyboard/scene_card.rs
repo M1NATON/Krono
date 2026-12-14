@@ -1,15 +1,13 @@
-use super::{next_shot_kind, shot_kind_color, shot_kind_label, shot_kind_token};
-use crate::i18n::Strings;
-use crate::ui::components::hairline_h;
-use crate::ui::icons::{draw_icon, Icon};
-use crate::ui::motion::with_alpha;
-use crate::ui::theme::{font_body, font_medium, font_semibold, ThemePalette};
-use eframe::egui::{
-    self, pos2, vec2, Align, Color32, CornerRadius, CursorIcon, Layout, Margin, Pos2, RichText,
-    Sense, Stroke, Ui, Vec2,
-};
+use super::{icon_label, pill, shot_kind_label, shot_kind_token, status_color, Studio, KINDS};
+use crate::ui::components::{hairline_h, icon_button};
+use crate::ui::icons::Icon;
+use crate::ui::image_cache::ImageProfile;
+use crate::ui::theme::{font_body, font_medium, font_semibold};
+use crate::ui::{NoteAction, ShellAction, StoryboardAction};
+use eframe::egui::{self, pos2, vec2, CursorIcon, Pos2, RichText, Sense, Stroke, Ui, Vec2};
 use krono_core::storyboard::{
-    effective_scene_duration, format_timecode_compact, Scene, Shot, ShotKind,
+    effective_scene_duration, estimate_duration_sec, extract_scene_wikilinks,
+    format_timecode_compact, Scene, SceneStatus, Shot,
 };
 
 pub(super) struct SceneDragStart {
@@ -17,7 +15,6 @@ pub(super) struct SceneDragStart {
     pub grab_offset: Vec2,
     pub card_size: Vec2,
 }
-
 pub(super) struct SceneCardCtx<'a> {
     pub idx: usize,
     pub total_scenes: usize,
@@ -27,189 +24,123 @@ pub(super) struct SceneCardCtx<'a> {
     pub est_size: Vec2,
     pub card_min: Pos2,
 }
-
 pub(super) struct SceneCardIo<'a> {
     pub drag_start: &'a mut Option<SceneDragStart>,
     pub swap_pair: &'a mut Option<(usize, usize)>,
     pub remove_scene: &'a mut Option<usize>,
+    pub duplicate_scene: &'a mut Option<usize>,
 }
 
 pub(super) fn render_scene_card(
     ui: &mut Ui,
-    p: &ThemePalette,
-    s: &Strings,
+    studio: &mut Studio<'_>,
     scene: &mut Scene,
-    card_ctx: &SceneCardCtx<'_>,
+    card: &SceneCardCtx<'_>,
     io: &mut SceneCardIo<'_>,
 ) -> bool {
-    let idx = card_ctx.idx;
-    let total_scenes = card_ctx.total_scenes;
-    let tc = card_ctx.tc;
-    let wpm = card_ctx.wpm;
-    let next_shot_id = card_ctx.next_shot_id;
+    let (p, s, idx) = (studio.p, studio.s, card.idx);
     let mut dirty = false;
-
-    // Header row
-    let hdr_resp = ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 6.0;
-
-        // Drag handle `⋮⋮`
-        let (handle_r, handle_resp) = ui.allocate_exact_size(vec2(18.0, 22.0), Sense::drag());
-        let grip_col = if handle_resp.hovered() {
-            p.accent_text
-        } else {
-            p.text_muted
-        };
-        for dx in [-2.5_f32, 2.5_f32] {
-            for dy in [-4.5_f32, 0.0_f32, 4.5_f32] {
+    let header = ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 5.;
+        let (rect, handle) = ui.allocate_exact_size(vec2(18., 22.), Sense::drag());
+        for dx in [-2.5, 2.5] {
+            for dy in [-4.5, 0., 4.5] {
                 ui.painter().circle_filled(
-                    pos2(handle_r.center().x + dx, handle_r.center().y + dy),
+                    rect.center() + vec2(dx, dy),
                     1.2,
-                    grip_col,
-                );
-            }
-        }
-        if handle_resp.on_hover_cursor(CursorIcon::Grab).drag_started() {
-            let ptr = ui
-                .ctx()
-                .input(|i| i.pointer.interact_pos())
-                .unwrap_or(handle_r.center());
-            *io.drag_start = Some(SceneDragStart {
-                idx,
-                grab_offset: ptr - card_ctx.card_min,
-                card_size: card_ctx.est_size,
-            });
-        }
-
-        // Borderless scene title
-        let title_w = (ui.available_width() - 210.0).clamp(110.0, 320.0);
-        let title_id = ui.make_persistent_id(("sb_scene_title", &scene.id));
-        let title_resp = ui.add(
-            egui::TextEdit::singleline(&mut scene.title)
-                .id(title_id)
-                .frame(egui::Frame::NONE)
-                .hint_text(s.sb_scene_title_hint)
-                .font(font_semibold(15.0))
-                .text_color(p.text_primary)
-                .desired_width(title_w),
-        );
-        if title_resp.has_focus() {
-            let r = title_resp.rect.expand2(vec2(4.0, 2.0));
-            ui.painter().line_segment(
-                [pos2(r.left(), r.bottom()), pos2(r.right(), r.bottom())],
-                Stroke::new(1.5, p.accent),
-            );
-        } else if title_resp.hovered() {
-            let r = title_resp.rect.expand2(vec2(4.0, 2.0));
-            ui.painter()
-                .rect_filled(r, CornerRadius::same(4), with_alpha(p.bg_hover, 0.35));
-        }
-        if title_resp.changed() {
-            dirty = true;
-        }
-
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            // Muted trash icon (brightens on hover)
-            let (tr_r, tr_resp) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::click());
-            let tr_col = if tr_resp.hovered() {
-                p.danger
-            } else {
-                with_alpha(p.text_muted, 0.45)
-            };
-            draw_icon(ui.painter(), tr_r.shrink(4.0), Icon::Trash, tr_col);
-            if tr_resp
-                .on_hover_cursor(CursorIcon::PointingHand)
-                .on_hover_text(s.sb_delete_scene)
-                .clicked()
-            {
-                *io.remove_scene = Some(idx);
-            }
-
-            // Auto toggle
-            let auto_btn =
-                egui::Button::new(RichText::new(s.sb_auto_dur).font(font_medium(11.0)).color(
-                    if scene.auto_duration {
+                    if handle.hovered() {
                         p.accent_text
                     } else {
                         p.text_muted
                     },
-                ))
-                .fill(if scene.auto_duration {
-                    p.accent_soft
-                } else {
-                    p.bg_sidebar
-                })
-                .stroke(Stroke::new(
-                    1.0,
-                    if scene.auto_duration {
-                        p.accent
-                    } else {
-                        p.border_hairline
-                    },
-                ))
-                .corner_radius(CornerRadius::same(5));
-            if ui
-                .add(auto_btn)
-                .on_hover_cursor(CursorIcon::PointingHand)
-                .clicked()
-            {
-                if scene.auto_duration {
-                    scene.duration_sec = effective_scene_duration(scene, wpm);
-                }
-                scene.auto_duration = !scene.auto_duration;
-                dirty = true;
+                );
             }
-
+        }
+        if handle.on_hover_cursor(CursorIcon::Grab).drag_started() {
+            let pointer = ui
+                .ctx()
+                .input(|i| i.pointer.interact_pos())
+                .unwrap_or(rect.center());
+            *io.drag_start = Some(SceneDragStart {
+                idx,
+                grab_offset: pointer - card.card_min,
+                card_size: card.est_size,
+            });
+        }
+        dirty |= ui
+            .add(
+                egui::TextEdit::singleline(&mut scene.act)
+                    .desired_width(78.)
+                    .hint_text(s.sb_act)
+                    .font(font_medium(11.))
+                    .frame(
+                        egui::Frame::NONE
+                            .fill(p.bg_sidebar)
+                            .corner_radius(7)
+                            .inner_margin(4),
+                    ),
+            )
+            .changed();
+        let width = (ui.available_size_before_wrap().x - 405.).max(110.);
+        dirty |= ui
+            .add(
+                egui::TextEdit::singleline(&mut scene.title)
+                    .desired_width(width)
+                    .hint_text(s.sb_scene_title_hint)
+                    .frame(egui::Frame::NONE)
+                    .font(font_semibold(15.)),
+            )
+            .changed();
+        let status = scene.status as usize;
+        if ui
+            .add(pill(s.sb_statuses[status], status_color(p, scene.status)))
+            .clicked()
+        {
+            scene.status = SceneStatus::ALL[(status + 1) % SceneStatus::ALL.len()];
+            dirty = true;
+        }
+        ui.add(
+            pill(
+                format!(
+                    "{} – {}",
+                    format_timecode_compact(card.tc.0),
+                    format_timecode_compact(card.tc.1)
+                ),
+                p.text_secondary,
+            )
+            .sense(Sense::hover()),
+        );
+        let duration = effective_scene_duration(scene, card.wpm);
+        if ui
+            .selectable_label(scene.auto_duration, s.sb_auto_dur)
+            .clicked()
+        {
             if scene.auto_duration {
-                let eff = effective_scene_duration(scene, wpm);
-                egui::Frame::NONE
-                    .fill(p.bg_sidebar)
-                    .stroke(Stroke::new(1.0, p.border_hairline))
-                    .corner_radius(CornerRadius::same(5))
-                    .inner_margin(Margin::symmetric(6, 3))
-                    .show(ui, |ui| {
-                        ui.label(
-                            RichText::new(format!("{eff}{}", s.sb_sec_suffix))
-                                .font(font_medium(11.5))
-                                .color(p.text_secondary),
-                        );
-                    });
-            } else if ui
-                .add(
-                    egui::DragValue::new(&mut scene.duration_sec)
-                        .range(0..=3600)
-                        .suffix(s.sb_sec_suffix),
-                )
-                .changed()
-            {
-                dirty = true;
+                scene.duration_sec = duration;
             }
-
-            let tc_txt = format!(
-                "{} – {}",
-                format_timecode_compact(tc.0),
-                format_timecode_compact(tc.1)
-            );
-            egui::Frame::NONE
-                .fill(p.bg_sidebar)
-                .corner_radius(CornerRadius::same(5))
-                .inner_margin(Margin::symmetric(7, 3))
-                .show(ui, |ui| {
-                    ui.label(
-                        RichText::new(tc_txt)
-                            .font(font_medium(11.5))
-                            .color(p.text_muted),
-                    );
-                });
-        });
+            scene.auto_duration = !scene.auto_duration;
+            dirty = true;
+        }
+        if scene.auto_duration {
+            ui.small(format!("{duration}{}", s.sb_sec_suffix));
+        } else {
+            dirty |= ui
+                .add(egui::DragValue::new(&mut scene.duration_sec).suffix(s.sb_sec_suffix))
+                .changed();
+        }
+        if icon_button(ui, p, Icon::Copy, s.sb_ctx_duplicate, false).clicked() {
+            *io.duplicate_scene = Some(idx);
+        }
+        if icon_button(ui, p, Icon::Trash, s.sb_delete_scene, false).clicked() {
+            *io.remove_scene = Some(idx);
+        }
     });
-
-    hdr_resp.response.context_menu(|ui| {
+    header.response.context_menu(|ui| {
         if idx > 0 && ui.button(s.sb_move_up).clicked() {
             *io.swap_pair = Some((idx, idx - 1));
             ui.close();
         }
-        if idx + 1 < total_scenes && ui.button(s.sb_move_down).clicked() {
+        if idx + 1 < card.total_scenes && ui.button(s.sb_move_down).clicked() {
             *io.swap_pair = Some((idx, idx + 1));
             ui.close();
         }
@@ -218,184 +149,216 @@ pub(super) fn render_scene_card(
             ui.close();
         }
     });
-
-    ui.add_space(6.0);
     hairline_h(ui, p);
-    ui.add_space(8.0);
-
-    // Body: Left (35% Shots) | 1px divider | Right (65% Speech)
-    let total_w = ui.available_width().max(240.0);
-    let left_w = (total_w * 0.35).clamp(150.0, 320.0);
-    let right_w = (total_w - left_w - 22.0).max(160.0);
-    let mut remove_shot: Option<usize> = None;
-
-    let body_resp = ui.horizontal_top(|ui| {
-        ui.spacing_mut().item_spacing.x = 10.0;
-
-        ui.allocate_ui_with_layout(vec2(left_w, 0.0), Layout::top_down(Align::LEFT), |ui| {
-            ui.set_width(left_w);
-            ui.spacing_mut().item_spacing.y = 5.0;
-            ui.label(
-                RichText::new(s.sb_col_shots)
-                    .font(font_medium(10.5))
-                    .color(p.text_muted),
-            );
-            for (si, shot) in scene.shots.iter_mut().enumerate() {
-                let (pill_bg, dot_col, txt_col) = p.token_colors(shot_kind_token(shot.kind));
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 5.0;
-                    let kind_btn = egui::Button::new(
-                        RichText::new(shot_kind_label(shot.kind, s))
-                            .font(font_medium(11.0))
-                            .color(txt_col),
-                    )
-                    .fill(pill_bg)
-                    .stroke(Stroke::new(1.0, dot_col))
-                    .corner_radius(CornerRadius::same(5));
-                    if ui
-                        .add(kind_btn)
-                        .on_hover_cursor(CursorIcon::PointingHand)
-                        .clicked()
-                    {
-                        shot.kind = next_shot_kind(shot.kind);
-                        dirty = true;
-                    }
-
-                    let note_w = (ui.available_width() - 22.0).max(60.0);
-                    let note_id = ui.make_persistent_id(("sb_shot_note", &scene.id, &shot.id));
-                    let has_foc = ui.ctx().memory(|m| m.has_focus(note_id));
-                    egui::Frame::NONE
-                        .fill(if has_foc {
-                            with_alpha(p.bg_hover, 0.55)
-                        } else {
-                            Color32::TRANSPARENT
-                        })
-                        .stroke(if has_foc {
-                            Stroke::new(1.0, p.accent)
-                        } else {
-                            Stroke::NONE
-                        })
-                        .corner_radius(CornerRadius::same(5))
-                        .inner_margin(Margin::symmetric(5, 3))
-                        .show(ui, |ui| {
-                            if ui
-                                .add(
-                                    egui::TextEdit::singleline(&mut shot.note)
-                                        .id(note_id)
-                                        .frame(egui::Frame::NONE)
-                                        .hint_text(s.sb_shot_note_hint)
-                                        .font(font_body(12.5))
-                                        .text_color(p.text_primary)
-                                        .desired_width((note_w - 10.0).max(40.0)),
-                                )
-                                .changed()
-                            {
-                                dirty = true;
-                            }
-                        });
-
-                    let (cl_r, cl_resp) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::click());
-                    let cl_col = if cl_resp.hovered() {
-                        p.danger
-                    } else {
-                        with_alpha(p.text_muted, 0.40)
-                    };
-                    draw_icon(ui.painter(), cl_r.shrink(3.5), Icon::Close, cl_col);
-                    if cl_resp
-                        .on_hover_cursor(CursorIcon::PointingHand)
-                        .on_hover_text(s.sb_delete_shot)
-                        .clicked()
-                    {
-                        remove_shot = Some(si);
-                    }
-                });
-            }
-
-            let add_shot_btn = egui::Button::new(
-                RichText::new(s.sb_add_shot)
-                    .font(font_medium(11.5))
-                    .color(shot_kind_color(p, ShotKind::ARoll)),
-            )
-            .fill(Color32::TRANSPARENT)
-            .stroke(Stroke::new(1.0, p.border_hairline))
-            .corner_radius(CornerRadius::same(5));
-            if ui
-                .add(add_shot_btn)
-                .on_hover_cursor(CursorIcon::PointingHand)
-                .clicked()
-            {
-                scene.shots.push(Shot {
-                    id: format!("{next_shot_id}_{}", scene.shots.len() + 1),
-                    kind: ShotKind::BRoll,
-                    note: String::new(),
-                    image_path: None,
-                });
-                dirty = true;
-            }
+    let width = ui.available_width();
+    if width < 570. {
+        dirty |= shots(ui, studio, scene, card);
+        hairline_h(ui, p);
+        dirty |= speech(ui, studio, scene, card.wpm);
+    } else {
+        let left = (width - 24.) * 0.4;
+        let body = ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 24.;
+            ui.vertical(|ui| {
+                ui.set_width(left);
+                dirty |= shots(ui, studio, scene, card);
+            });
+            ui.vertical(|ui| {
+                ui.set_width(width - left - 24.);
+                dirty |= speech(ui, studio, scene, card.wpm);
+            });
         });
+        let rect = body.response.rect;
+        ui.painter().vline(
+            rect.left() + left + 12.,
+            rect.y_range(),
+            Stroke::new(1., p.border_subtle),
+        );
+    }
+    dirty
+}
 
-        let sep_x = ui.next_widget_position().x;
-        ui.add_space(2.0);
-
-        ui.allocate_ui_with_layout(vec2(right_w, 0.0), Layout::top_down(Align::LEFT), |ui| {
-            ui.set_width(right_w);
-            ui.spacing_mut().item_spacing.y = 5.0;
-            ui.label(
-                RichText::new(s.sb_col_speech)
-                    .font(font_medium(10.5))
-                    .color(p.text_muted),
-            );
-            let sp_id = ui.make_persistent_id(("sb_scene_speech", &scene.id));
-            let has_foc = ui.ctx().memory(|m| m.has_focus(sp_id));
-            egui::Frame::NONE
-                .fill(if has_foc {
-                    with_alpha(p.bg_hover, 0.45)
-                } else {
-                    with_alpha(p.bg_sidebar, 0.35)
-                })
-                .stroke(Stroke::new(
-                    1.0,
-                    if has_foc { p.accent } else { p.border_hairline },
-                ))
-                .corner_radius(CornerRadius::same(7))
-                .inner_margin(Margin::symmetric(8, 6))
-                .show(ui, |ui| {
-                    if ui
-                        .add(
-                            egui::TextEdit::multiline(&mut scene.speech)
-                                .id(sp_id)
-                                .frame(egui::Frame::NONE)
-                                .hint_text(s.sb_speech_hint)
-                                .font(font_body(15.0))
-                                .text_color(p.text_primary)
-                                .desired_rows(4)
-                                .desired_width((right_w - 16.0).max(120.0)),
-                        )
-                        .changed()
-                    {
-                        dirty = true;
-                    }
-                });
-        });
-        sep_x
-    });
-
-    let sep_x = body_resp.inner;
-    let body_r = body_resp.response.rect;
-    ui.painter().line_segment(
-        [
-            pos2(sep_x, body_r.top() + 2.0),
-            pos2(sep_x, body_r.bottom() - 2.0),
-        ],
-        Stroke::new(1.0, p.border_subtle),
+fn shots(ui: &mut Ui, studio: &mut Studio<'_>, scene: &mut Scene, card: &SceneCardCtx<'_>) -> bool {
+    let (p, s) = (studio.p, studio.s);
+    let mut dirty = false;
+    let mut remove = None;
+    ui.label(
+        RichText::new(s.sb_col_shots)
+            .font(font_medium(11.))
+            .color(p.text_muted),
     );
+    for (idx, shot) in scene.shots.iter_mut().enumerate() {
+        ui.push_id(&shot.id, |ui| {
+            ui.spacing_mut().item_spacing = vec2(4., 3.);
+            ui.horizontal(|ui| {
+                dirty |= ui.checkbox(&mut shot.done, "").changed();
+                let color = p.token_colors(shot_kind_token(shot.kind)).2;
+                if ui.add(pill(shot_kind_label(shot.kind, s), color)).clicked() {
+                    shot.kind = KINDS[(shot.kind as usize + 1) % KINDS.len()];
+                    dirty = true;
+                }
+                let width = (ui.available_width() - 32.).max(36.);
+                dirty |= ui
+                    .add(
+                        egui::TextEdit::singleline(&mut shot.note)
+                            .desired_width(width)
+                            .frame(egui::Frame::NONE)
+                            .hint_text(s.sb_shot_note_hint),
+                    )
+                    .changed();
+                if ui
+                    .small_button("×")
+                    .on_hover_text(s.sb_delete_shot)
+                    .clicked()
+                {
+                    remove = Some(idx);
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
+                for (value, hint, width) in [
+                    (&mut shot.camera, s.sb_camera, 64.),
+                    (&mut shot.audio, s.sb_audio, 76.),
+                ] {
+                    dirty |= ui
+                        .add(
+                            egui::TextEdit::singleline(value)
+                                .font(font_body(11.5))
+                                .text_color(p.text_secondary)
+                                .hint_text(hint)
+                                .desired_width(width),
+                        )
+                        .changed();
+                }
+                media(ui, studio, card.idx, idx, shot.image_path.as_deref());
+            });
+        });
+    }
+    if let Some(idx) = remove {
+        scene.shots.remove(idx);
+        dirty = true;
+    }
+    if ui.add(pill(s.sb_add_shot, p.accent_text)).clicked() {
+        scene.shots.push(Shot {
+            id: card.next_shot_id.into(),
+            ..Default::default()
+        });
+        dirty = true;
+    }
+    dirty
+}
 
-    if let Some(si) = remove_shot {
-        if si < scene.shots.len() {
-            scene.shots.remove(si);
-            dirty = true;
+fn speech(ui: &mut Ui, studio: &mut Studio<'_>, scene: &mut Scene, wpm: u32) -> bool {
+    let (p, s) = (studio.p, studio.s);
+    ui.horizontal_wrapped(|ui| {
+        ui.label(
+            RichText::new(s.sb_col_speech)
+                .font(font_medium(11.))
+                .color(p.text_muted),
+        );
+        ui.add_space((ui.available_size_before_wrap().x - 122.).max(0.));
+        ui.small(format!(
+            "{} {} · ~{}{}",
+            scene.speech.split_whitespace().count(),
+            s.sb_words,
+            estimate_duration_sec(&scene.speech, wpm),
+            s.sb_sec_suffix
+        ));
+    });
+    let dirty = ui
+        .add(
+            egui::TextEdit::multiline(&mut scene.speech)
+                .font(font_body(14.))
+                .desired_rows(4)
+                .desired_width(f32::INFINITY)
+                .hint_text(s.sb_speech_hint)
+                .frame(egui::Frame::NONE),
+        )
+        .changed();
+    let links = extract_scene_wikilinks(scene);
+    if !links.is_empty() {
+        ui.horizontal_wrapped(|ui| {
+            for link in links {
+                if icon_label(ui, p, Icon::Link, &link).clicked() {
+                    studio
+                        .actions
+                        .push(NoteAction::OpenOrCreateWikilink(link).into());
+                }
+            }
+        });
+    }
+    dirty
+}
+
+pub(super) fn thumbnail(
+    ui: &mut Ui,
+    studio: &mut Studio<'_>,
+    path: &str,
+    sense: Sense,
+) -> egui::Response {
+    let size = vec2(48., 30.);
+    let (rect, response) = ui.allocate_exact_size(size, sense);
+    if ui.is_rect_visible(rect) {
+        if let Some((texture, original)) = studio.image_cache.get_or_load_with_profile(
+            ui.ctx(),
+            studio.vault_dir,
+            path,
+            ImageProfile::Thumb,
+        ) {
+            let scale = (size.x / original.x).max(size.y / original.y);
+            let uv = egui::Rect::from_center_size(pos2(0.5, 0.5), size / (original * scale));
+            egui::Image::new((texture, size))
+                .uv(uv)
+                .corner_radius(5)
+                .paint_at(ui, rect);
+        } else {
+            ui.painter().rect_filled(rect, 5, studio.p.bg_sidebar);
+            crate::ui::icons::draw_icon(
+                ui.painter(),
+                rect.shrink2(vec2(16., 7.)),
+                Icon::Image,
+                studio.p.text_muted,
+            );
         }
     }
-
-    dirty
+    response
+}
+pub(super) fn media(
+    ui: &mut Ui,
+    studio: &mut Studio<'_>,
+    scene_idx: usize,
+    shot_idx: usize,
+    path: Option<&str>,
+) {
+    if let Some(path) = path {
+        if thumbnail(ui, studio, path, Sense::click())
+            .on_hover_cursor(CursorIcon::PointingHand)
+            .on_hover_text(path)
+            .clicked()
+        {
+            studio
+                .actions
+                .push(ShellAction::OpenImageLightbox(path.into()).into());
+        }
+        if ui
+            .small_button("×")
+            .on_hover_text(studio.s.sb_clear_image)
+            .clicked()
+        {
+            studio.actions.push(
+                StoryboardAction::ClearShotImage {
+                    scene_idx,
+                    shot_idx,
+                }
+                .into(),
+            );
+        }
+    } else if icon_button(ui, studio.p, Icon::Image, studio.s.sb_pick_image, false).clicked() {
+        studio.actions.push(
+            StoryboardAction::PickShotImage {
+                scene_idx,
+                shot_idx,
+            }
+            .into(),
+        );
+    }
 }

@@ -1,11 +1,9 @@
 use crate::app::KronoApp;
 use crate::i18n::Lang;
 use crate::ui::{
-    components::render_toasts,
-    mobile_nav::render_mobile_bottom_bar,
-    theme::ThemePalette,
-    topbar::{render_recent_tabs_bar, render_topbar},
-    LayoutClass, RecentTabItem, ShellAction, SyncUiState, TopbarDocContext, UiAction, ViewMode,
+    components::render_toasts, mobile_nav::render_mobile_bottom_bar, theme::ThemePalette,
+    topbar::render_topbar, LayoutClass, RecentTabItem, ShellAction, SyncUiState, TopbarDocContext,
+    UiAction, ViewMode,
 };
 use eframe::egui::{self, Margin};
 
@@ -79,6 +77,7 @@ impl KronoApp {
             self.responsive.drawer_inspector_open
         };
         let topbar_doc = TopbarDocContext {
+            mode_switcher_style: self.config.editor_mode_switcher_style,
             selected_note_path: self.note.selected_path.as_deref(),
             note_title: &self.note.current_doc.frontmatter.title,
             active_collection_path: self.active_collection.path.as_deref(),
@@ -103,15 +102,8 @@ impl KronoApp {
             sync_ui,
             can_back,
             can_forward,
-        ));
-
-        actions.extend(render_recent_tabs_bar(
-            root_ui,
-            palette,
-            lang,
-            layout,
             recent_items,
-            self.view_mode,
+            self.split.right.is_some(),
         ));
     }
 

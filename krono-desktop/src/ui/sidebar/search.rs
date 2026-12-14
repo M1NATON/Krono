@@ -122,6 +122,43 @@ pub(super) fn entry_matches_filter(entry: TreeEntry<'_>, filter: PagesKindFilter
     }
 }
 
-pub(super) fn is_system_root_folder(_top_seg: &str, _modules: &SidebarModulesState) -> bool {
-    false
+pub(super) fn is_system_root_folder(top_seg: &str, modules: &SidebarModulesState) -> bool {
+    use super::tree::normalize_folder_key;
+    let root = normalize_folder_key(top_seg);
+    let root = root.as_str();
+    if matches!(root, "daily" | "дневник" | "ежедневник") {
+        return true;
+    }
+    if !modules.show_block || root.is_empty() {
+        return false;
+    }
+    if modules.show_media_library
+        && matches!(root, "кинотека" | "media" | "media library" | "медиатека")
+        || modules.show_storyboard
+            && matches!(
+                root,
+                "сценарии" | "сценарий" | "storyboard" | "storyboards" | "scripts"
+            )
+    {
+        return true;
+    }
+    if !modules.show_english {
+        return false;
+    }
+    let language = normalize_folder_key(&modules.study_language);
+    if language.is_empty() || matches!(language.as_str(), "english" | "английский" | "angliiskii")
+    {
+        return matches!(root, "английский" | "english" | "angliiskii");
+    }
+    root == language
+        || crate::config::STUDY_LANGUAGE_PRESETS
+            .iter()
+            .any(|&(id, ru, en)| {
+                let aliases = [id, ru, en];
+                aliases.iter().any(|alias| {
+                    alias.eq_ignore_ascii_case(root) || normalize_folder_key(alias) == root
+                }) && aliases
+                    .iter()
+                    .any(|alias| normalize_folder_key(alias) == language)
+            })
 }

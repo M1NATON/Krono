@@ -99,7 +99,7 @@ impl<'a> TreeEntry<'a> {
     }
 }
 
-fn normalize_folder_key(seg: &str) -> String {
+pub(super) fn normalize_folder_key(seg: &str) -> String {
     seg.trim()
         .to_lowercase()
         .replace("и\u{0306}", "й")
@@ -401,7 +401,9 @@ pub(super) fn sidebar_cache_key(
     }
 
     let mod_bits: u8 = modules.map_or(0, |m| {
-        u8::from(m.show_english)
+        fnv_mix(&mut h, m.study_language.as_bytes());
+        0x10 | (u8::from(m.show_block) << 3)
+            | u8::from(m.show_english)
             | (u8::from(m.show_storyboard) << 1)
             | (u8::from(m.show_media_library) << 2)
     });
@@ -647,18 +649,31 @@ pub(super) fn build_flat_sidebar_tree(
     let mut tables_n = 0usize;
     let mut canvases_n = 0usize;
     let mut filtered_count = 0usize;
-    let hide_system = !show_system_folders && active_tags.is_empty();
+    // Resolve language aliases once per distinct root, even in large vaults.
+    let filter_modules = modules.filter(|_| !show_system_folders && active_tags.is_empty());
+    let mut hidden_roots = std::collections::HashMap::<String, bool>::new();
+    let mut hidden = |top: &str| {
+        let Some(m) = filter_modules else {
+            return false;
+        };
+        if let Some(&result) = hidden_roots.get(top) {
+            return result;
+        }
+        let result = super::search::is_system_root_folder(top, m);
+        hidden_roots.insert(top.to_owned(), result);
+        result
+    };
 
     for (idx, note) in notes.iter().enumerate() {
         if !crate::ui::note_matches_tag_filters(&note.tags, active_tags, tag_mode) {
             continue;
         }
-        if hide_system {
-            if let (Some(m), Some((top, _))) = (modules, note.path.split_once('/')) {
-                if super::search::is_system_root_folder(top, m) {
-                    continue;
-                }
-            }
+        if note
+            .path
+            .split_once('/')
+            .is_some_and(|(top, _)| hidden(top))
+        {
+            continue;
         }
         notes_n += 1;
         let entry = TreeEntry::Note(note);
@@ -672,12 +687,8 @@ pub(super) fn build_flat_sidebar_tree(
 
     if active_tags.is_empty() {
         for (idx, col) in collections.iter().enumerate() {
-            if hide_system {
-                if let (Some(m), Some((top, _))) = (modules, col.path.split_once('/')) {
-                    if super::search::is_system_root_folder(top, m) {
-                        continue;
-                    }
-                }
+            if col.path.split_once('/').is_some_and(|(top, _)| hidden(top)) {
+                continue;
             }
             match col.kind {
                 VaultFileKind::Board => boards_n += 1,
@@ -695,8 +706,7 @@ pub(super) fn build_flat_sidebar_tree(
         }
         for folder in vault_folders {
             let top = folder.split('/').next().unwrap_or(folder.as_str());
-            if hide_system && modules.is_some_and(|m| super::search::is_system_root_folder(top, m))
-            {
+            if hidden(top) {
                 continue;
             }
             ensure_idx_folder(&mut root, folder);

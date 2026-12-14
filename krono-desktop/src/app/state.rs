@@ -135,6 +135,7 @@ impl Default for SidebarFilterState {
 
 #[derive(Default)]
 pub(crate) struct ModalDialogsState {
+    pub(crate) markdown_help_open: bool,
     pub(crate) create_modal: CreateModalState,
     pub(crate) rename_target: Option<String>,
     pub(crate) rename_draft: String,

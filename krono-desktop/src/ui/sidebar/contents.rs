@@ -9,9 +9,8 @@ use crate::ui::icons::{draw_icon, draw_sync_icon, Icon};
 use crate::ui::motion::{anim_bool_eased, lerp_color, with_alpha};
 use crate::ui::theme::{font_medium, font_mono, font_semibold, ThemePalette};
 use crate::ui::{
-    CalendarUiState, NoteAction, PagesKindFilter, PagesSortOrder, PagesTreeUiState, SettingsTab,
-    ShellAction, SidebarModule, SidebarModulesState, SyncAction, SyncUiState, UiAction,
-    VaultAction, ViewMode,
+    CalendarUiState, PagesKindFilter, PagesSortOrder, PagesTreeUiState, SettingsTab, ShellAction,
+    SidebarModule, SidebarModulesState, SyncAction, SyncUiState, UiAction, VaultAction, ViewMode,
 };
 use eframe::egui;
 use eframe::egui::{pos2, vec2, CornerRadius, CursorIcon, Rect, Sense, Stroke, Ui};
@@ -45,12 +44,29 @@ pub(super) fn render_sidebar_contents(
 ) {
     let s = strings(lang);
 
+    let create_button = |ui: &mut Ui| {
+        let (rect, resp) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::click());
+        let hover = anim_bool_eased(ctx, resp.id.with("hover"), resp.hovered(), 0.1);
+        ui.painter().rect_filled(
+            rect,
+            CornerRadius::same(6),
+            lerp_color(p.accent_soft, p.bg_selected, hover),
+        );
+        draw_icon(ui.painter(), rect.shrink(7.0), Icon::Plus, p.accent_text);
+        resp.on_hover_cursor(CursorIcon::PointingHand)
+            .on_hover_text(format!("{} ({})", s.action_new_note, shortcut_label("N")))
+            .clicked()
+    };
+
     // 1. Quiet Header (skip duplicate brand header when custom_titlebar is enabled)
     if modules.custom_titlebar {
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
-            let search_w = (ui.available_width() - 36.0).max(48.0);
+            ui.spacing_mut().item_spacing.x = 4.0;
+            let search_w = (ui.available_width() - 64.0).max(48.0);
             render_search_trigger_with_width(ctx, ui, p, lang, true, Some(search_w), actions);
+            if create_button(ui) {
+                actions.push(ShellAction::OpenCreateModal(None).into());
+            }
             if icon_button(
                 ui,
                 p,
@@ -66,7 +82,7 @@ pub(super) fn render_sidebar_contents(
     } else {
         ui.horizontal(|ui| {
             let (logo_rect, _) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::hover());
-            draw_icon(ui.painter(), logo_rect, Icon::Logo, p.text_primary);
+            crate::ui::icons::draw_logo_badge(ui.painter(), logo_rect, p.is_dark, p.border_subtle);
             ui.add_space(4.0);
             ui.label(
                 egui::RichText::new(s.app_name)
@@ -86,7 +102,7 @@ pub(super) fn render_sidebar_contents(
                 {
                     actions.push(ShellAction::ToggleSidebar.into());
                 }
-                if icon_button(ui, p, Icon::Plus, s.tooltip_new_note, false).clicked() {
+                if create_button(ui) {
                     actions.push(ShellAction::OpenCreateModal(None).into());
                 }
             });
@@ -101,177 +117,124 @@ pub(super) fn render_sidebar_contents(
     let avail_nav_w = ui.available_width().max(120.0);
     let compact_nav = avail_nav_w < 215.0;
     let nav_gap = if compact_nav { 3.0 } else { 4.0 };
-    let nav_count = 2usize
+    let nav_count = 1usize
         + usize::from(modules.nav_tasks)
         + usize::from(modules.nav_graph)
         + usize::from(modules.nav_overview);
-    let nav_btn_w = ((avail_nav_w - nav_gap * (nav_count.saturating_sub(1) as f32))
-        / (nav_count as f32))
-        .clamp(24.0, 48.0);
+    let nav_btn_w =
+        (avail_nav_w - 6.0 - nav_gap * (nav_count.saturating_sub(1) as f32)) / nav_count as f32;
     let nav_btn_h = if compact_nav { 26.0 } else { 28.0 };
     let nav_icon_sz = if compact_nav { 13.5 } else { 15.0 };
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing = vec2(nav_gap, 3.0);
-        let nav_icon_btn = |ui: &mut Ui,
-                            icon: Icon,
-                            tip: &str,
-                            active: bool,
-                            badge: bool|
-         -> egui::Response {
-            let (rect, resp) = ui.allocate_exact_size(vec2(nav_btn_w, nav_btn_h), Sense::click());
-            let hov = anim_bool_eased(ctx, resp.id.with("hov"), resp.hovered(), 0.10);
-            if active {
-                ui.painter()
-                    .rect_filled(rect, CornerRadius::same(6), p.accent_soft);
-                ui.painter().rect_stroke(
-                    rect,
-                    CornerRadius::same(6),
-                    Stroke::new(1.0_f32, with_alpha(p.accent, 0.55)),
-                    egui::StrokeKind::Inside,
+    egui::Frame::NONE
+        .fill(p.bg_input)
+        .stroke(Stroke::new(1.0, p.border_hairline))
+        .corner_radius(CornerRadius::same(7))
+        .inner_margin(2)
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing = vec2(nav_gap, 3.0);
+                let nav_icon_btn = |ui: &mut Ui,
+                                    icon: Icon,
+                                    tip: &str,
+                                    active: bool,
+                                    badge: bool|
+                 -> egui::Response {
+                    let (rect, resp) =
+                        ui.allocate_exact_size(vec2(nav_btn_w, nav_btn_h), Sense::click());
+                    let hov = anim_bool_eased(ctx, resp.id.with("hov"), resp.hovered(), 0.10);
+                    if active {
+                        ui.painter()
+                            .rect_filled(rect, CornerRadius::same(6), p.bg_elevated);
+                    } else if hov > 0.01 {
+                        ui.painter().rect_filled(
+                            rect,
+                            CornerRadius::same(6),
+                            with_alpha(p.bg_hover, hov),
+                        );
+                    }
+                    let col = if active {
+                        p.accent_text
+                    } else {
+                        lerp_color(p.text_muted, p.text_primary, hov)
+                    };
+                    draw_icon(
+                        ui.painter(),
+                        Rect::from_center_size(rect.center(), vec2(nav_icon_sz, nav_icon_sz)),
+                        icon,
+                        col,
+                    );
+                    if badge {
+                        paint_badge_dot(
+                            ui.painter(),
+                            pos2(rect.right() - 5.0, rect.top() + 5.0),
+                            p.accent,
+                        );
+                    }
+                    resp.on_hover_cursor(CursorIcon::PointingHand)
+                        .on_hover_text(tip)
+                };
+
+                let notes_active = matches!(
+                    view_mode,
+                    ViewMode::Editor | ViewMode::Collection | ViewMode::Canvas
                 );
-            } else if hov > 0.01 {
-                ui.painter()
-                    .rect_filled(rect, CornerRadius::same(6), with_alpha(p.bg_hover, hov));
-            }
-            let col = if active {
-                p.accent_text
-            } else {
-                lerp_color(p.text_muted, p.text_primary, hov)
-            };
-            draw_icon(
-                ui.painter(),
-                Rect::from_center_size(rect.center(), vec2(nav_icon_sz, nav_icon_sz)),
-                icon,
-                col,
-            );
-            if badge {
-                paint_badge_dot(
-                    ui.painter(),
-                    pos2(rect.right() - 5.0, rect.top() + 5.0),
-                    p.accent,
-                );
-            }
-            resp.on_hover_cursor(CursorIcon::PointingHand)
-                .on_hover_text(tip)
-        };
-
-        let notes_active = matches!(
-            view_mode,
-            ViewMode::Editor | ViewMode::Collection | ViewMode::Canvas
-        );
-        if nav_icon_btn(ui, Icon::Notes, s.nav_notes, notes_active, false).clicked() {
-            actions.push(ShellAction::ReturnToNotesTab.into());
-        }
-        if modules.nav_tasks
-            && nav_icon_btn(
-                ui,
-                Icon::Task,
-                s.nav_tasks,
-                view_mode == ViewMode::Tasks,
-                due_tasks_badge > 0,
-            )
-            .clicked()
-        {
-            actions.push(ShellAction::SetViewMode(ViewMode::Tasks).into());
-        }
-        if nav_icon_btn(ui, Icon::CalendarDays, s.sb_nav_diary_today, false, false).clicked() {
-            actions.push(NoteAction::OpenTodayNote.into());
-        }
-        if modules.nav_graph
-            && nav_icon_btn(
-                ui,
-                Icon::Graph,
-                s.nav_graph,
-                view_mode == ViewMode::Graph,
-                false,
-            )
-            .clicked()
-        {
-            actions.push(ShellAction::SetViewMode(ViewMode::Graph).into());
-        }
-        if modules.nav_overview
-            && nav_icon_btn(
-                ui,
-                Icon::LayoutGrid,
-                s.nav_overview,
-                view_mode == ViewMode::Overview,
-                false,
-            )
-            .clicked()
-        {
-            actions.push(ShellAction::SetViewMode(ViewMode::Overview).into());
-        }
-    });
-
-    ui.add_space(7.0);
-
-    // 2b. Full-width Create CTA button (theme- & glass-aware)
-    {
-        let btn_w = ui.available_width().max(80.0);
-        let (crect, cresp) = ui.allocate_exact_size(vec2(btn_w, 30.0), Sense::click());
-        let chov = anim_bool_eased(ctx, cresp.id.with("hov"), cresp.hovered(), 0.11);
-        let fill = lerp_color(
-            p.accent_soft,
-            with_alpha(p.accent, if p.is_dark { 0.34 } else { 0.24 }),
-            chov,
-        );
-        let border = with_alpha(p.accent, 0.36 + 0.34 * chov);
-        ui.painter().rect_filled(crect, CornerRadius::same(6), fill);
-        ui.painter().rect_stroke(
-            crect,
-            CornerRadius::same(6),
-            Stroke::new(1.0_f32, border),
-            egui::StrokeKind::Inside,
-        );
-        draw_icon(
-            ui.painter(),
-            Rect::from_center_size(
-                pos2(crect.left() + 14.0, crect.center().y),
-                vec2(13.0, 13.0),
-            ),
-            Icon::Plus,
-            p.accent_text,
-        );
-        let create_lbl = if lang == Lang::Ru {
-            "Создать"
-        } else {
-            "Create"
-        };
-        let cg =
-            ui.painter()
-                .layout_no_wrap(create_lbl.to_string(), font_medium(12.5), p.accent_text);
-        ui.painter().galley(
-            pos2(crect.left() + 27.0, crect.center().y - cg.size().y * 0.5),
-            cg,
-            p.accent_text,
-        );
-        if btn_w >= 140.0 {
-            let sc_g = ui.painter().layout_no_wrap(
-                shortcut_label("N"),
-                font_mono(10.5),
-                with_alpha(p.accent_text, 0.72),
-            );
-            ui.painter().galley(
-                pos2(
-                    crect.right() - 10.0 - sc_g.size().x,
-                    crect.center().y - sc_g.size().y * 0.5,
-                ),
-                sc_g,
-                with_alpha(p.accent_text, 0.72),
-            );
-        }
-        if cresp
-            .on_hover_cursor(CursorIcon::PointingHand)
-            .on_hover_text(s.action_new_note)
-            .clicked()
-        {
-            actions.push(ShellAction::OpenCreateModal(None).into());
-        }
-    }
+                if nav_icon_btn(ui, Icon::Notes, s.nav_notes, notes_active, false).clicked() {
+                    actions.push(ShellAction::ReturnToNotesTab.into());
+                }
+                if modules.nav_tasks
+                    && nav_icon_btn(
+                        ui,
+                        Icon::Task,
+                        s.nav_tasks,
+                        view_mode == ViewMode::Tasks,
+                        due_tasks_badge > 0,
+                    )
+                    .clicked()
+                {
+                    actions.push(ShellAction::SetViewMode(ViewMode::Tasks).into());
+                }
+                if modules.nav_graph
+                    && nav_icon_btn(
+                        ui,
+                        Icon::Graph,
+                        s.nav_graph,
+                        view_mode == ViewMode::Graph,
+                        false,
+                    )
+                    .clicked()
+                {
+                    actions.push(ShellAction::SetViewMode(ViewMode::Graph).into());
+                }
+                if modules.nav_overview
+                    && nav_icon_btn(
+                        ui,
+                        Icon::LayoutGrid,
+                        s.nav_overview,
+                        view_mode == ViewMode::Overview,
+                        false,
+                    )
+                    .clicked()
+                {
+                    actions.push(ShellAction::SetViewMode(ViewMode::Overview).into());
+                }
+            })
+        });
 
     ui.add_space(6.0);
     hairline_h(ui, p);
     ui.add_space(6.0);
+
+    let spaces_hdr = if lang == Lang::Ru {
+        "ПРОСТРАНСТВА"
+    } else {
+        "SPACES"
+    };
+    ui.label(
+        egui::RichText::new(spaces_hdr)
+            .font(font_medium(10.0))
+            .color(p.text_muted),
+    );
+    ui.add_space(3.0);
 
     render_diary_calendar(
         ctx,
@@ -287,26 +250,7 @@ pub(super) fn render_sidebar_contents(
         false,
         actions,
     );
-
-    if modules.show_block
-        && (modules.show_media_library || modules.show_english || modules.show_storyboard)
-    {
-        ui.add_space(6.0);
-        hairline_h(ui, p);
-        ui.add_space(5.0);
-
-        let spaces_hdr = if lang == Lang::Ru {
-            "ПРОСТРАНСТВА"
-        } else {
-            "SPACES"
-        };
-        ui.label(
-            egui::RichText::new(spaces_hdr)
-                .font(font_medium(10.0))
-                .color(p.text_muted),
-        );
-        ui.add_space(3.0);
-
+    if modules.show_block {
         let row_w = ui.available_width().max(80.0);
         let space_row =
             |ui: &mut Ui, id_salt: &str, icon: Icon, label: &str, active: bool| -> bool {
@@ -664,42 +608,6 @@ pub(super) fn render_sidebar_contents(
             };
             let max_sync_w = (ui.available_width() - right_controls_w).max(22.0);
             let show_sync_text = max_sync_w >= 44.0;
-            let (rect, resp) = ui.allocate_exact_size(vec2(max_sync_w, 28.0), Sense::click());
-            let hov = anim_bool_eased(ctx, resp.id.with("hov"), resp.hovered(), 0.10);
-            if hov > 0.01 {
-                ui.painter()
-                    .rect_filled(rect, CornerRadius::same(6), with_alpha(p.bg_hover, hov));
-            }
-
-            let icon_x = if show_sync_text {
-                rect.left() + 11.0
-            } else {
-                rect.center().x
-            };
-            if sync.busy {
-                let ir = Rect::from_center_size(
-                    pos2(
-                        if show_sync_text {
-                            rect.left() + 12.0
-                        } else {
-                            rect.center().x
-                        },
-                        rect.center().y,
-                    ),
-                    vec2(13.0, 13.0),
-                );
-                draw_sync_icon(ui.painter(), ir, sync_col, sync.angle);
-            } else {
-                let dot_col = if !sync.configured {
-                    p.text_muted
-                } else if sync.pending_changes > 0 {
-                    p.warning
-                } else {
-                    p.success
-                };
-                paint_badge_dot(ui.painter(), pos2(icon_x, rect.center().y), dot_col);
-            }
-
             let footer_sync_label = if sync.configured && !sync.busy && sync.pending_changes > 0 {
                 format!(
                     "{} {} · {}",
@@ -708,29 +616,87 @@ pub(super) fn render_sidebar_contents(
             } else {
                 sync.status_text.to_string()
             };
+            let resp = if sync.busy
+                && ui
+                    .painter()
+                    .layout_no_wrap(footer_sync_label.clone(), font_medium(12.5), sync_col)
+                    .size()
+                    .x
+                    + 32.0
+                    <= max_sync_w
+            {
+                crate::ui::components::ghost_sync_button(
+                    ui,
+                    p,
+                    &footer_sync_label,
+                    true,
+                    sync.angle,
+                    sync.configured,
+                )
+            } else {
+                let (rect, resp) = ui.allocate_exact_size(vec2(max_sync_w, 28.0), Sense::click());
+                let hov = anim_bool_eased(ctx, resp.id.with("hov"), resp.hovered(), 0.10);
+                if hov > 0.01 {
+                    ui.painter().rect_filled(
+                        rect,
+                        CornerRadius::same(6),
+                        with_alpha(p.bg_hover, hov),
+                    );
+                }
 
-            if show_sync_text {
-                let mut job = egui::text::LayoutJob::single_section(
-                    footer_sync_label.clone(),
-                    egui::TextFormat {
-                        font_id: font_medium(12.0),
-                        color: lerp_color(sync_col, p.text_primary, hov),
-                        ..Default::default()
-                    },
-                );
-                job.wrap = egui::text::TextWrapping {
-                    max_width: (max_sync_w - 24.0).max(16.0),
-                    max_rows: 1,
-                    break_anywhere: true,
-                    overflow_character: Some('…'),
+                let icon_x = if show_sync_text {
+                    rect.left() + 11.0
+                } else {
+                    rect.center().x
                 };
-                let g = ui.fonts_mut(|f| f.layout_job(job));
-                ui.painter().galley(
-                    pos2(rect.left() + 21.0, rect.center().y - g.size().y * 0.5),
-                    g,
-                    sync_col,
-                );
-            }
+                if sync.busy {
+                    let ir = Rect::from_center_size(
+                        pos2(
+                            if show_sync_text {
+                                rect.left() + 12.0
+                            } else {
+                                rect.center().x
+                            },
+                            rect.center().y,
+                        ),
+                        vec2(13.0, 13.0),
+                    );
+                    draw_sync_icon(ui.painter(), ir, sync_col, sync.angle);
+                } else {
+                    let dot_col = if !sync.configured {
+                        p.text_muted
+                    } else if sync.pending_changes > 0 {
+                        p.warning
+                    } else {
+                        p.success
+                    };
+                    paint_badge_dot(ui.painter(), pos2(icon_x, rect.center().y), dot_col);
+                }
+
+                if show_sync_text {
+                    let mut job = egui::text::LayoutJob::single_section(
+                        footer_sync_label.clone(),
+                        egui::TextFormat {
+                            font_id: font_medium(12.0),
+                            color: lerp_color(sync_col, p.text_primary, hov),
+                            ..Default::default()
+                        },
+                    );
+                    job.wrap = egui::text::TextWrapping {
+                        max_width: (max_sync_w - 24.0).max(16.0),
+                        max_rows: 1,
+                        break_anywhere: true,
+                        overflow_character: Some('…'),
+                    };
+                    let g = ui.fonts_mut(|f| f.layout_job(job));
+                    ui.painter().galley(
+                        pos2(rect.left() + 21.0, rect.center().y - g.size().y * 0.5),
+                        g,
+                        sync_col,
+                    );
+                }
+                resp
+            };
             if resp
                 .on_hover_cursor(CursorIcon::PointingHand)
                 .on_hover_text(footer_sync_label)

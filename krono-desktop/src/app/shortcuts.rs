@@ -93,19 +93,13 @@ fn note_eligible(main_note: bool, right_active: bool, right_note: bool) -> bool 
 }
 
 impl KronoApp {
-    pub(super) fn handle_shortcuts(&mut self, ctx: &egui::Context) {
-        if self.view_mode == ViewMode::Settings && self.settings_ui.recording_shortcut.is_some() {
-            return;
-        }
-        let title_focused = ctx.memory(|m| {
-            m.has_focus(egui::Id::unique("krono_doc_title_input"))
-                || m.has_focus(egui::Id::unique(("krono_doc_title_input", "right")))
-        });
-        let wants_text = ctx.egui_wants_keyboard_input();
-        let in_note_find_open = crate::ui::editor_view::is_any_in_note_find_open(ctx);
-        let kb = &self.config.keybindings;
-        let composing = keybindings::is_ime_composing_ctx(ctx);
-        let blocking_modal_open = composing
+    pub(crate) fn is_any_modal_open(&self) -> bool {
+        self.cmd_palette.open || self.has_blocking_modal()
+    }
+
+    fn has_blocking_modal(&self) -> bool {
+        self.modals.first_run_open
+            || self.modals.markdown_help_open
             || self.modals.create_modal.open
             || self.modals.global_replace.open
             || self.modals.tag_rename.open
@@ -120,7 +114,22 @@ impl KronoApp {
                 && (self.active_canvas.file_picker_open
                     || self.active_canvas.convert_card_modal.is_some()))
             || matches!(&self.split.right, Some(super::split::SplitContent::Collection(c)) if c.editing_record_id.is_some())
-            || self.nav.ctrl_tab.is_some();
+            || self.nav.ctrl_tab.is_some()
+    }
+
+    pub(super) fn handle_shortcuts(&mut self, ctx: &egui::Context) {
+        if self.view_mode == ViewMode::Settings && self.settings_ui.recording_shortcut.is_some() {
+            return;
+        }
+        let title_focused = ctx.memory(|m| {
+            m.has_focus(egui::Id::unique("krono_doc_title_input"))
+                || m.has_focus(egui::Id::unique(("krono_doc_title_input", "right")))
+        });
+        let wants_text = ctx.egui_wants_keyboard_input();
+        let in_note_find_open = crate::ui::editor_view::is_any_in_note_find_open(ctx);
+        let kb = &self.config.keybindings;
+        let composing = keybindings::is_ime_composing_ctx(ctx);
+        let blocking_modal_open = composing || self.has_blocking_modal();
         let has_editable_note_open = note_eligible(
             self.view_mode == ViewMode::Editor && self.note.selected_path.is_some(),
             self.split.right.is_some() && self.split.active_pane == super::split::SplitPane::Right,

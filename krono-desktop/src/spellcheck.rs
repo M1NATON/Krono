@@ -258,6 +258,38 @@ fn fence_marker(trimmed: &str) -> Option<char> {
     }
 }
 
+fn technical_token(token: &str) -> bool {
+    let bare = token.trim_start_matches(['(', '[', '"', '\'', ',']);
+    if bare.starts_with('-')
+        || bare
+            .strip_prefix(['#', '@'])
+            .and_then(|s| s.chars().next())
+            .is_some_and(is_word_char)
+    {
+        return true;
+    }
+    if let Some((a, b)) = token
+        .trim_matches(['(', '[', '"', '\'', ',', '.', ';', ':', '!', '?', ')', ']'])
+        .split_once('/')
+    {
+        return a.is_empty()
+            || b.is_empty()
+            || !a.chars().chain(b.chars()).all(char::is_alphabetic);
+    }
+    if token.contains('\\') || token.contains("::") {
+        return true;
+    }
+    let ascii_id = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-');
+    token
+        .as_bytes()
+        .windows(3)
+        .any(|w| w[1] == b'.' && ascii_id(w[0]) && ascii_id(w[2]))
+        || token.match_indices('@').any(|(i, _)| {
+            token[..i].chars().next_back().is_some_and(is_word_char)
+                && token[i + 1..].chars().next().is_some_and(is_word_char)
+        })
+}
+
 fn extract_line_spans(
     line: &str,
     base_byte: usize,
@@ -298,18 +330,23 @@ fn extract_line_spans(
                 continue;
             }
         }
-        // URL: http:// or https://
-        if line[i..].starts_with("http://") || line[i..].starts_with("https://") {
-            let end = line[i..]
-                .find(char::is_whitespace)
-                .map(|r| i + r)
-                .unwrap_or(len);
-            c_idx += line[i..end].chars().count();
-            i = end;
-            continue;
-        }
-
         let ch = line[i..].chars().next().unwrap_or('\0');
+        if !ch.is_whitespace()
+            && (i == 0
+                || line[..i].ends_with(char::is_whitespace)
+                || matches!(ch, '-' | '#' | '@') && line[..i].ends_with(['(', '[', '"', '\'', ',']))
+        {
+            // Leave Markdown link targets to the scanner so labels remain checkable.
+            let rest = &line[i..];
+            let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+            let token = &rest[..end];
+            let token = token.split_once("](").map_or(token, |(label, _)| label);
+            if technical_token(token) {
+                c_idx += token.chars().count();
+                i += token.len();
+                continue;
+            }
+        }
         if is_word_char(ch) {
             let start_b = i;
             let start_c = c_idx;
@@ -339,7 +376,10 @@ fn extract_line_spans(
             }
 
             let word = &line[start_b..end_b];
-            if !has_digit_or_underscore && is_checkable_word(word) {
+            let short_compound_word = end_c == start_c + 1
+                && ch.is_lowercase()
+                && (line[..start_b].ends_with('/') || line[end_b..].starts_with('/'));
+            if !has_digit_or_underscore && (short_compound_word || is_checkable_word(word)) {
                 out.push(SpellWordSpan {
                     byte_start: base_byte + start_b,
                     byte_end: base_byte + end_b,
@@ -375,15 +415,54 @@ fn is_checkable_word(word: &str) -> bool {
     {
         return false;
     }
-    // Skip camelCase identifiers (e.g., fooBar)
-    let mut chars = word.chars();
-    let first_lower = chars.next().is_some_and(|c| c.is_lowercase());
-    !(first_lower && chars.any(|c| c.is_uppercase()))
+    if word.is_ascii() && word.matches('-').count() >= 2 {
+        return false;
+    }
+    // Both camelCase and PascalCase have capitals after the first letter.
+    !word.chars().skip(1).any(char::is_uppercase)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn slash_compounds_preserve_prose_but_skip_paths() {
+        let spans = extract_spell_spans(
+            r"и/или (and/or), and/orr и/илли src/app/mod.rs /time ./run.sh foo/bar.rs v1/users C:\Users\a",
+        );
+        assert_eq!(
+            spans.iter().map(|s| s.word.as_str()).collect::<Vec<_>>(),
+            ["и", "или", "and", "or", "and", "orr", "и", "илли"]
+        );
+    }
+
+    #[test]
+    fn technical_tokens_preserve_prose_and_offsets() {
+        let text = r#"Привет. --bg --release -f (-rf) --max-width=80 src/app/mod.rs C:\Users\demo\note.md /time Cargo.toml api.github.com ThemePalette std::fs::read #krono_tag @alice user@example.com my-cool-pkg wrld преветт Visit
+# Заголовок по-русски well-known Wrld привет.мир [Hello](https://example.com)"#;
+        let spans = extract_spell_spans(text);
+        for span in &spans {
+            assert_eq!(&text[span.byte_start..span.byte_end], span.word);
+            assert_eq!(text[..span.byte_start].chars().count(), span.char_start);
+        }
+        assert_eq!(
+            spans.iter().map(|s| s.word.as_str()).collect::<Vec<_>>(),
+            [
+                "Привет",
+                "wrld",
+                "преветт",
+                "Visit",
+                "Заголовок",
+                "по-русски",
+                "well-known",
+                "Wrld",
+                "привет",
+                "мир",
+                "Hello"
+            ]
+        );
+    }
 
     #[test]
     fn extract_spell_spans_skips_code_urls_wikilinks_and_acronyms() {

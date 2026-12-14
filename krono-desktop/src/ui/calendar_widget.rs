@@ -42,9 +42,9 @@ pub fn render_diary_calendar(
         } else {
             s.diary_today_btn.to_string()
         };
-        let tg = ui
-            .painter()
-            .layout_no_wrap(today_lbl, font_medium(11.0), p.accent_text);
+        let tg =
+            ui.painter()
+                .layout_no_wrap(today_lbl, font_medium(11.0), egui::Color32::PLACEHOLDER);
         let today_btn_w = if compact_today {
             (tg.size().x + 12.0).max(24.0)
         } else {
@@ -117,7 +117,13 @@ pub fn render_diary_calendar(
         ui.painter().rect_filled(
             trect,
             CornerRadius::same(5),
-            lerp_color(p.accent_soft, p.bg_selected, thov),
+            lerp_color(p.bg_elevated, p.bg_hover, thov),
+        );
+        ui.painter().rect_stroke(
+            trect,
+            CornerRadius::same(5),
+            egui::Stroke::new(1.0, p.border_hairline),
+            egui::StrokeKind::Inside,
         );
         ui.painter().galley(
             pos2(
@@ -125,14 +131,10 @@ pub fn render_diary_calendar(
                 trect.center().y - tg.size().y * 0.5,
             ),
             tg,
-            p.accent_text,
+            lerp_color(p.text_secondary, p.accent_text, thov),
         );
         let tresp = tresp.on_hover_cursor(CursorIcon::PointingHand);
-        let tresp = if compact_today {
-            tresp.on_hover_text(s.diary_today_btn)
-        } else {
-            tresp
-        };
+        let tresp = tresp.on_hover_text(s.sb_nav_diary_today);
         if tresp.clicked() {
             *view_year = today.year;
             *view_month = today.month;

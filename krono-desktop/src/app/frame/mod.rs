@@ -177,6 +177,7 @@ impl KronoApp {
             embedded_notes: &embedded_notes,
             available_boards: &available_boards,
         };
+        crate::ui::set_frame_modal_open(ctx, self.is_any_modal_open());
         self.render_central_workspace(root_ui, ctx, &cctx, &mut actions);
 
         // 6. Overlay Drawers for Compact & Mobile viewports (AFTER CentralPanel)

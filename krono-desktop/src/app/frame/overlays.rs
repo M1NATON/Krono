@@ -26,6 +26,15 @@ impl KronoApp {
         available_boards: &[(String, String)],
         actions: &mut Vec<UiAction>,
     ) {
+        if self.modals.markdown_help_open {
+            crate::ui::settings::render_markdown_cheatsheet_modal(
+                ctx,
+                palette,
+                &self.config,
+                &mut self.modals.markdown_help_open,
+                actions,
+            );
+        }
         if self.modals.confirm_close_dirty {
             let s = strings(lang);
             egui::Window::new(s.confirm_close_dirty_title)

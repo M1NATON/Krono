@@ -411,36 +411,44 @@ pub fn draw_icon(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
         _ => {}
     }
 
-    // Bespoke Krono geometric "K" monogram inside clean rounded square
     let side = rect.width().min(rect.height());
-    let badge = Rect::from_center_size(rect.center(), vec2(side, side));
-    let r = (side * 0.24).clamp(3.0, 7.0);
-    let sw = (side * 0.085).clamp(1.3, 2.2);
+    let origin = rect.center() - vec2(side, side) * 0.5;
+    for polygon in LOGO {
+        let points = polygon.map(|(x, y)| origin + vec2(x, y) * side);
+        painter.add(egui::Shape::convex_polygon(
+            points.to_vec(),
+            color,
+            Stroke::NONE,
+        ));
+    }
+}
+
+const LOGO: [[(f32, f32); 4]; 3] = [
+    [(0.25, 0.22), (0.375, 0.22), (0.375, 0.78), (0.25, 0.78)],
+    [(0.43, 0.40), (0.60, 0.22), (0.75, 0.22), (0.43, 0.56)],
+    [(0.45, 0.61), (0.53, 0.53), (0.75, 0.78), (0.60, 0.78)],
+];
+const OBSIDIAN: Color32 = Color32::from_rgb(18, 20, 23);
+const IVORY: Color32 = Color32::from_rgb(239, 236, 226);
+
+pub fn draw_logo_badge(painter: &Painter, rect: Rect, is_dark: bool, border_color: Color32) {
+    let radius = CornerRadius::same((rect.width() * 0.24).round() as u8);
+    painter.rect_filled(
+        rect,
+        radius,
+        if is_dark {
+            OBSIDIAN
+        } else {
+            Color32::from_rgb(25, 27, 31)
+        },
+    );
     painter.rect_stroke(
-        badge,
-        CornerRadius::same((r).round().clamp(0.0, 255.0) as u8),
-        Stroke::new(sw, color),
+        rect,
+        radius,
+        Stroke::new(1.0, border_color),
         egui::StrokeKind::Inside,
     );
-
-    let x_left = badge.left() + side * 0.34;
-    let x_right = badge.left() + side * 0.68;
-    let y_top = badge.top() + side * 0.27;
-    let y_mid = badge.center().y;
-    let y_bot = badge.bottom() - side * 0.27;
-
-    painter.line_segment(
-        [pos2(x_left, y_top), pos2(x_left, y_bot)],
-        Stroke::new(sw * 1.05, color),
-    );
-    painter.line_segment(
-        [pos2(x_right, y_top), pos2(x_left + sw * 0.4, y_mid)],
-        Stroke::new(sw * 1.05, color),
-    );
-    painter.line_segment(
-        [pos2(x_left + sw * 0.4, y_mid), pos2(x_right, y_bot)],
-        Stroke::new(sw * 1.05, color),
-    );
+    draw_icon(painter, rect, Icon::Logo, IVORY);
 }
 
 /// Draws a crisp 5-pointed star using 10 triangles around `center` (concave polygon safe).
@@ -526,67 +534,42 @@ pub fn build_window_icon() -> egui::IconData {
     let size = 32usize;
     let mut rgba = vec![0u8; size * size * 4];
 
-    let set_px = |buf: &mut [u8], x: usize, y: usize, r: u8, g: u8, b: u8, a: u8| {
-        if x < size && y < size {
-            let idx = (y * size + x) * 4;
-            buf[idx] = r;
-            buf[idx + 1] = g;
-            buf[idx + 2] = b;
-            buf[idx + 3] = a;
-        }
-    };
-
-    // Rounded graphite square background (#1B1B19) with subtle rim (#42413C)
-    let cx = 15.5_f32;
-    let cy = 15.5_f32;
-    let half = 13.5_f32;
-    let rad = 5.5_f32;
-
-    for y in 0..size {
-        for x in 0..size {
-            let dx = (x as f32 - cx).abs() - (half - rad);
-            let dy = (y as f32 - cy).abs() - (half - rad);
-            let dist = dx.max(0.0).hypot(dy.max(0.0)) + dx.max(dy).min(0.0) - rad;
-
-            if dist <= 0.6 {
-                let edge_alpha = ((0.6 - dist).clamp(0.0, 1.0) * 255.0) as u8;
-                if dist > -1.3 {
-                    set_px(&mut rgba, x, y, 78, 76, 70, edge_alpha);
-                } else {
-                    set_px(&mut rgba, x, y, 24, 24, 22, edge_alpha);
-                }
+    let side = size as f32;
+    let radius = side * 0.24;
+    for (index, pixel) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        let mut rgb = [0u16; 3];
+        let mut covered = 0u16;
+        for (ox, oy) in [(0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)] {
+            let x = (index % size) as f32 + ox;
+            let y = (index / size) as f32 + oy;
+            let dx = (x - side * 0.5).abs() - side * 0.5 + radius;
+            let dy = (y - side * 0.5).abs() - side * 0.5 + radius;
+            let dist = dx.max(0.0).hypot(dy.max(0.0)) + dx.max(dy).min(0.0) - radius;
+            if dist > 0.0 {
+                continue;
             }
-        }
-    }
-
-    // Crisp editorial "K" inside in warm alabaster (#EDEBE6) with steel accent (#5A8BE0) upper arm
-    let dist_seg = |px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32| -> f32 {
-        let vx = bx - ax;
-        let vy = by - ay;
-        let wx = px - ax;
-        let wy = py - ay;
-        let len2 = vx * vx + vy * vy;
-        let t = if len2 > 0.0 {
-            ((wx * vx + wy * vy) / len2).clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
-        (px - (ax + t * vx)).hypot(py - (ay + t * vy))
-    };
-
-    for y in 0..size {
-        for x in 0..size {
-            let px = x as f32;
-            let py = y as f32;
-            let d_stem = dist_seg(px, py, 10.5, 8.5, 10.5, 22.5);
-            let d_up = dist_seg(px, py, 12.2, 16.0, 21.0, 8.5);
-            let d_down = dist_seg(px, py, 12.2, 15.0, 21.2, 22.5);
-
-            if d_stem <= 1.35 || d_down <= 1.35 {
-                set_px(&mut rgba, x, y, 237, 235, 230, 255);
-            } else if d_up <= 1.35 {
-                set_px(&mut rgba, x, y, 102, 150, 232, 255);
+            // The three convex polygons share clockwise winding in screen coordinates.
+            let inside = LOGO.iter().any(|poly| {
+                poly.iter().enumerate().all(|(i, &(ax, ay))| {
+                    let (bx, by) = poly[(i + 1) % 4];
+                    (bx - ax) * (y / side - ay) >= (by - ay) * (x / side - ax)
+                })
+            });
+            let color = if inside {
+                IVORY
+            } else if dist > -1.0 {
+                Color32::from_rgb(47, 50, 56)
+            } else {
+                OBSIDIAN
+            };
+            for (sum, channel) in rgb.iter_mut().zip(color.to_array()) {
+                *sum += u16::from(channel);
             }
+            covered += 1;
+        }
+        if covered > 0 {
+            pixel[..3].copy_from_slice(&rgb.map(|n| ((n + covered / 2) / covered) as u8));
+            pixel[3] = ((255 * covered + 2) / 4) as u8;
         }
     }
 
@@ -595,4 +578,18 @@ pub fn build_window_icon() -> egui::IconData {
         width: size as u32,
         height: size as u32,
     }
+}
+
+#[test]
+fn window_icon_has_separated_ivory_strokes() {
+    let icon = build_window_icon();
+    assert_eq!((icon.width, icon.height, icon.rgba.len()), (32, 32, 4096));
+    let pixel = |x: usize, y: usize| &icon.rgba[4 * (y * 32 + x)..4 * (y * 32 + x + 1)];
+    for (x, y) in [(9, 14), (18, 10), (19, 21)] {
+        assert_eq!(pixel(x, y), [239, 236, 226, 255]);
+    }
+    for (x, y) in [(4, 14), (12, 14), (16, 16)] {
+        assert_eq!(pixel(x, y), [18, 20, 23, 255]);
+    }
+    assert_eq!(pixel(0, 0)[3], 0);
 }

@@ -1,4 +1,4 @@
-use crate::config::{AccentPreset, ThemePreset};
+use crate::config::{AccentPreset, SurfaceStyle, ThemePreset};
 use crate::ui::motion::{lerp_color, lerp_f32};
 use eframe::egui::{
     self, epaint::Shadow, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId,
@@ -36,6 +36,18 @@ pub struct ThemePalette {
     pub success_soft: Color32,
     pub shadow_elevated: Shadow,
     pub shadow_floating: Shadow,
+}
+
+fn relative_luminance(c: Color32) -> f32 {
+    let lin = |u: u8| {
+        let s = u as f32 / 255.0;
+        if s <= 0.04045 {
+            s / 12.92
+        } else {
+            ((s + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * lin(c.r()) + 0.7152 * lin(c.g()) + 0.0722 * lin(c.b())
 }
 
 impl ThemePalette {
@@ -89,6 +101,14 @@ impl ThemePalette {
     }
 
     pub fn for_preset(preset: ThemePreset, accent: AccentPreset) -> Self {
+        Self::for_preset_styled(preset, accent, SurfaceStyle::LiquidGlass)
+    }
+
+    pub fn for_preset_styled(
+        preset: ThemePreset,
+        accent: AccentPreset,
+        surface: SurfaceStyle,
+    ) -> Self {
         let mut p = match preset {
             ThemePreset::Graphite => Self::graphite(),
             ThemePreset::ObsidianOled => Self::obsidian_oled(),
@@ -103,6 +123,67 @@ impl ThemePalette {
             ThemePreset::SagePaper => Self::sage_paper(),
             ThemePreset::AthenaMarble => Self::athena_marble(),
         };
+        match surface {
+            SurfaceStyle::LiquidGlass => {}
+            SurfaceStyle::MatteEditorial => {
+                p.bg_card = lerp_color(p.bg_card, Color32::WHITE, 0.035);
+                p.bg_elevated = lerp_color(p.bg_elevated, Color32::WHITE, 0.05);
+                p.border_hairline = p.border_subtle;
+                for sh in [&mut p.shadow_elevated, &mut p.shadow_floating] {
+                    sh.blur /= 2;
+                    sh.color = sh.color.gamma_multiply(0.55);
+                }
+            }
+            SurfaceStyle::Ink => {
+                let ink = if p.is_dark {
+                    Color32::BLACK
+                } else {
+                    Color32::WHITE
+                };
+                p.bg_canvas = lerp_color(p.bg_canvas, ink, 0.36);
+                p.bg_sidebar = lerp_color(p.bg_sidebar, ink, 0.22);
+                p.border_subtle = lerp_color(p.border_subtle, p.text_primary, 0.18);
+                p.border_strong = lerp_color(p.border_strong, p.text_primary, 0.32);
+                p.shadow_elevated = Shadow::NONE;
+                p.shadow_floating = Shadow::NONE;
+            }
+            SurfaceStyle::WarmPaper => {
+                let ivory = Color32::from_rgb(255, 221, 163);
+                for bg in [
+                    &mut p.bg_canvas,
+                    &mut p.bg_sidebar,
+                    &mut p.bg_card,
+                    &mut p.bg_elevated,
+                ] {
+                    *bg = lerp_color(*bg, ivory, 0.08);
+                }
+                for sh in [&mut p.shadow_elevated, &mut p.shadow_floating] {
+                    sh.color = Color32::from_rgba_unmultiplied(58, 35, 14, sh.color.a() / 2);
+                }
+            }
+        }
+        // Keep the original color wherever it already passes on both surfaces.
+        let backgrounds = [
+            relative_luminance(p.bg_canvas),
+            relative_luminance(p.bg_card),
+        ];
+        let readable = |text| {
+            for step in 0..10 {
+                let candidate = lerp_color(text, p.text_primary, step as f32 * 0.1);
+                let lum = relative_luminance(candidate);
+                if backgrounds
+                    .iter()
+                    .all(|&bg| (lum.max(bg) + 0.05) >= 4.5 * (lum.min(bg) + 0.05))
+                {
+                    return candidate;
+                }
+            }
+            p.text_primary
+        };
+        p.text_secondary = readable(p.text_secondary);
+        if surface == SurfaceStyle::Ink {
+            p.text_muted = readable(p.text_muted);
+        }
         apply_accent(&mut p, accent);
         p
     }
@@ -928,6 +1009,13 @@ fn apply_accent(p: &mut ThemePalette, accent: AccentPreset) {
                 Color32::from_rgb(229, 152, 132),
                 Color32::from_rgb(29, 16, 12),
             ),
+            AccentPreset::WarmIvory => (
+                Color32::from_rgb(239, 236, 226),
+                Color32::from_rgb(247, 245, 238),
+                Color32::from_rgba_unmultiplied(239, 236, 226, 28),
+                Color32::from_rgb(239, 236, 226),
+                Color32::from_rgb(18, 20, 23),
+            ),
             AccentPreset::GraphiteMono => (
                 Color32::from_rgb(214, 212, 206),
                 Color32::from_rgb(230, 228, 222),
@@ -987,6 +1075,13 @@ fn apply_accent(p: &mut ThemePalette, accent: AccentPreset) {
                 Color32::from_rgb(158, 66, 43),
                 Color32::WHITE,
             ),
+            AccentPreset::WarmIvory => (
+                Color32::from_rgb(44, 42, 38),
+                Color32::from_rgb(28, 26, 23),
+                Color32::from_rgba_unmultiplied(44, 42, 38, 20),
+                Color32::from_rgb(38, 36, 33),
+                Color32::from_rgb(245, 243, 238),
+            ),
             AccentPreset::GraphiteMono => (
                 Color32::from_rgb(43, 42, 39),
                 Color32::from_rgb(26, 25, 23),
@@ -1031,6 +1126,7 @@ pub fn accent_swatch_color(accent: AccentPreset, is_dark: bool) -> Color32 {
             AccentPreset::Sage => Color32::from_rgb(101, 166, 120),
             AccentPreset::Amber => Color32::from_rgb(212, 152, 66),
             AccentPreset::Terracotta => Color32::from_rgb(206, 117, 94),
+            AccentPreset::WarmIvory => Color32::from_rgb(239, 236, 226),
             AccentPreset::GraphiteMono => Color32::from_rgb(214, 212, 206),
             AccentPreset::AntiqueBronze => Color32::from_rgb(196, 155, 102),
             AccentPreset::SlateBlue => Color32::from_rgb(123, 149, 181),
@@ -1042,6 +1138,7 @@ pub fn accent_swatch_color(accent: AccentPreset, is_dark: bool) -> Color32 {
             AccentPreset::Sage => Color32::from_rgb(47, 125, 78),
             AccentPreset::Amber => Color32::from_rgb(181, 114, 20),
             AccentPreset::Terracotta => Color32::from_rgb(184, 81, 56),
+            AccentPreset::WarmIvory => Color32::from_rgb(44, 42, 38),
             AccentPreset::GraphiteMono => Color32::from_rgb(43, 42, 39),
             AccentPreset::AntiqueBronze => Color32::from_rgb(154, 111, 56),
             AccentPreset::SlateBlue => Color32::from_rgb(77, 103, 135),
@@ -1373,18 +1470,6 @@ mod tests {
         assert_eq!(p1.bg_canvas, b.bg_canvas);
     }
 
-    fn relative_luminance(c: Color32) -> f32 {
-        let lin = |u: u8| {
-            let s = u as f32 / 255.0;
-            if s <= 0.04045 {
-                s / 12.92
-            } else {
-                ((s + 0.055) / 1.055).powf(2.4)
-            }
-        };
-        0.2126 * lin(c.r()) + 0.7152 * lin(c.g()) + 0.0722 * lin(c.b())
-    }
-
     fn contrast_ratio(a: Color32, b: Color32) -> f32 {
         let la = relative_luminance(a);
         let lb = relative_luminance(b);
@@ -1395,17 +1480,33 @@ mod tests {
     #[test]
     fn all_themes_meet_wcag_aa_contrast() {
         for preset in ThemePreset::ALL {
-            let p = ThemePalette::for_preset(preset, AccentPreset::SteelBlue);
-            let cr_canvas = contrast_ratio(p.text_primary, p.bg_canvas);
-            let cr_elevated = contrast_ratio(p.text_primary, p.bg_elevated);
-            assert!(
-                cr_canvas >= 4.5,
-                "{preset:?} bg_canvas contrast {cr_canvas:.2} < 4.5"
-            );
-            assert!(
+            for surface in SurfaceStyle::ALL {
+                for accent in [AccentPreset::WarmIvory, AccentPreset::SteelBlue] {
+                    let p = ThemePalette::for_preset_styled(preset, accent, surface);
+                    for bg in [p.bg_canvas, p.bg_card] {
+                        assert!(
+                            contrast_ratio(p.text_secondary, bg) >= 4.5,
+                            "{preset:?} {surface:?} secondary on {bg:?}"
+                        );
+                        if surface == SurfaceStyle::Ink {
+                            assert!(
+                                contrast_ratio(p.text_muted, bg) >= 4.5,
+                                "{preset:?} muted on {bg:?}"
+                            );
+                        }
+                    }
+                    let cr_canvas = contrast_ratio(p.text_primary, p.bg_canvas);
+                    let cr_elevated = contrast_ratio(p.text_primary, p.bg_elevated);
+                    assert!(
+                        cr_canvas >= 4.5,
+                        "{preset:?} bg_canvas contrast {cr_canvas:.2} < 4.5"
+                    );
+                    assert!(
                 cr_elevated >= 4.5,
-                "{preset:?} bg_elevated contrast {cr_elevated:.2} < 4.5"
+                "{preset:?} {surface:?} {accent:?} bg_elevated contrast {cr_elevated:.2} < 4.5"
             );
+                }
+            }
         }
     }
 }

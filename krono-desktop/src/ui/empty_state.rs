@@ -301,7 +301,23 @@ pub fn glass_frame<R>(
 ) -> InnerResponse<R> {
     let settings = get_frame_bg_art(ui.ctx());
     let a = alpha_mul.clamp(0.0, 1.0);
-    if !settings.glass_ui {
+    use crate::config::SurfaceStyle;
+    if settings.surface_style == SurfaceStyle::Ink {
+        return egui::Frame::NONE
+            .fill(with_alpha(
+                if tier == GlassTier::Regular {
+                    p.bg_canvas
+                } else {
+                    p.bg_card
+                },
+                a,
+            ))
+            .stroke(Stroke::new(1.0, with_alpha(p.border_strong, a)))
+            .corner_radius(rounding)
+            .inner_margin(margin)
+            .show(ui, add_contents);
+    }
+    if settings.surface_style != SurfaceStyle::LiquidGlass {
         let frame = match tier {
             GlassTier::Regular => egui::Frame::NONE
                 .fill(with_alpha(p.bg_card, a))
@@ -313,7 +329,7 @@ pub fn glass_frame<R>(
                 sh.color = with_alpha(sh.color, a);
                 egui::Frame::NONE
                     .fill(with_alpha(p.bg_elevated, a))
-                    .stroke(Stroke::new(1.0_f32, with_alpha(p.border_strong, a)))
+                    .stroke(Stroke::new(1.0_f32, with_alpha(p.border_subtle, a)))
                     .corner_radius(rounding)
                     .shadow(sh)
                     .inner_margin(margin)
@@ -339,10 +355,10 @@ pub fn glass_frame<R>(
     }
 
     let base_alpha = match (tier, p.is_dark) {
-        (GlassTier::Regular, true) => 0.58 * a,
-        (GlassTier::Regular, false) => 0.68 * a,
-        (GlassTier::Thick, true) => 0.72 * a,
-        (GlassTier::Thick, false) => 0.80 * a,
+        (GlassTier::Regular, true) => 0.66 * a,
+        (GlassTier::Regular, false) => 0.74 * a,
+        (GlassTier::Thick, true) => 0.82 * a,
+        (GlassTier::Thick, false) => 0.86 * a,
     };
     let base_col = if tier == GlassTier::Thick {
         p.bg_elevated
@@ -557,36 +573,18 @@ pub fn render_empty_state(
             |ui| {
                 // Muted brand mark [K] Krono
                 ui.horizontal(|ui| {
-                    let badge_sz = 26.0;
+                    let badge_sz = 28.0;
                     let total_w = badge_sz + 8.0 + 48.0;
                     let lead = ((card_w - total_w) * 0.5).max(0.0);
                     ui.add_space(lead);
 
                     let (b_rect, _) =
                         ui.allocate_exact_size(vec2(badge_sz, badge_sz), Sense::hover());
-                    ui.painter().rect_filled(
+                    crate::ui::icons::draw_logo_badge(
+                        ui.painter(),
                         b_rect,
-                        CornerRadius::same(7),
-                        with_alpha(p.accent_soft, 0.55),
-                    );
-                    ui.painter().rect_stroke(
-                        b_rect,
-                        CornerRadius::same(7),
-                        Stroke::new(1.0_f32, with_alpha(p.border_subtle, 0.9)),
-                        egui::StrokeKind::Inside,
-                    );
-                    let kg = ui.painter().layout_no_wrap(
-                        "K".to_string(),
-                        font_semibold(14.0),
-                        with_alpha(p.accent_text, 0.85),
-                    );
-                    ui.painter().galley(
-                        pos2(
-                            b_rect.center().x - kg.size().x * 0.5,
-                            b_rect.center().y - kg.size().y * 0.5,
-                        ),
-                        kg,
-                        with_alpha(p.accent_text, 0.85),
+                        p.is_dark,
+                        p.border_subtle,
                     );
 
                     ui.add_space(2.0);

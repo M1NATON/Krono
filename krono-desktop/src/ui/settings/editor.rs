@@ -220,9 +220,24 @@ pub(super) fn render_editor_tab(ui: &mut Ui, p: &ThemePalette, sctx: &mut Settin
             p,
             s.md_show_toolbar,
             s.md_show_toolbar_desc,
-            56.0,
+            310.0,
             |ui| {
-                if toggle_switch(ui, p, "sw_md_toolbar", &mut cfg.md_show_toolbar) {
+                use crate::config::EditorToolbarMode::*;
+                let mut mode = cfg.effective_editor_toolbar_mode();
+                let (floating, quiet, hidden) =
+                    (s.toolbar_floating, s.toolbar_quiet, s.toolbar_hidden);
+                if segmented_control(
+                    ui,
+                    p,
+                    "toolbar_mode",
+                    &mut mode,
+                    &[
+                        (FloatingOnSelection, None, floating),
+                        (QuietStatic, None, quiet),
+                        (Hidden, None, hidden),
+                    ],
+                ) {
+                    cfg.set_editor_toolbar_mode(mode);
                     actions.push(ShellAction::ConfigChanged.into());
                 }
             },

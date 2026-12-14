@@ -732,6 +732,20 @@ pub fn paint_ambient_bg_if_everywhere(
 ) {
     let settings = get_frame_bg_art(ui.ctx());
     if settings.enabled && settings.scope == BgArtScope::Everywhere {
+        if intensity_scale < 0.99 {
+            if settings.surface_style == crate::config::SurfaceStyle::Ink {
+                return;
+            }
+            if settings.glass_ui && rect.is_positive() {
+                paint_frosted_screen_layer(ui, p, rect, &settings, intensity_scale * 0.45);
+                ui.painter().rect_filled(
+                    rect,
+                    CornerRadius::ZERO,
+                    with_alpha(p.bg_canvas, if p.is_dark { 0.84 } else { 0.88 }),
+                );
+                return;
+            }
+        }
         if settings.glass_ui && rect.is_positive() {
             paint_frosted_screen_layer(ui, p, rect, &settings, intensity_scale.clamp(0.72, 1.0));
             let sheen_h = (rect.height() * 0.24).clamp(18.0, 64.0);

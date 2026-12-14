@@ -1,5 +1,5 @@
 use super::compute_folded_block_mask;
-use super::parse::{highlight_code_cached, parse_blocks_cached};
+use super::parse::{highlight_code_cached, parse_blocks_cached_with_hash};
 use super::render::render_spans;
 use super::resolve::{resolve_embedded_board, resolve_embedded_note};
 use super::spans::spans_plain_text;
@@ -47,7 +47,7 @@ pub(super) fn render_markdown_preview_inner(
     depth: usize,
 ) -> Option<PreviewAction> {
     let s = strings(lang);
-    let parsed = parse_blocks_cached(body);
+    let parsed = parse_blocks_cached_with_hash(body, hash_str(body));
     let blocks = &parsed.blocks;
     let heading_levels = &parsed.heading_levels;
     let heading_keys = &parsed.heading_keys;

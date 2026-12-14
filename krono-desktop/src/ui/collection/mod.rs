@@ -1,12 +1,11 @@
-use crate::i18n::{strings, Lang};
+use crate::i18n::Lang;
 use crate::storage::cover_cache::CoverCache;
 use crate::ui::collection_board::render_custom_board;
 use crate::ui::collection_gallery::{render_custom_gallery, render_tmdb_modals, TmdbUiState};
-use crate::ui::components::secondary_button;
-use crate::ui::icons::{draw_icon, Icon};
-use crate::ui::theme::{font_medium, ThemePalette};
+use crate::ui::components::{render_external_conflict_banner, ExternalConflictChoice};
+use crate::ui::theme::ThemePalette;
 use crate::ui::{CollectionAction, LayoutClass, UiAction};
-use eframe::egui::{self, vec2, CornerRadius, Margin, Sense, Stroke, Ui};
+use eframe::egui::{self, Ui};
 use krono_core::{
     collection::{CollectionDoc, CollectionViewKind, ColorToken, ColumnType, DateFilterPreset},
     daily::SimpleDate,
@@ -241,7 +240,21 @@ pub fn render_collection_view(
     };
 
     if state.external_conflict {
-        render_external_conflict_banner(ui, p, lang, &mut actions);
+        if let Some(choice) =
+            render_external_conflict_banner(ui, p, lang, rel_path.rsplit('/').next())
+        {
+            actions.push(match choice {
+                ExternalConflictChoice::ReloadFromDisk => {
+                    CollectionAction::CollectionExternalReload.into()
+                }
+                ExternalConflictChoice::KeepMine => {
+                    CollectionAction::CollectionExternalKeepMine.into()
+                }
+                ExternalConflictChoice::SaveConflictCopy => {
+                    CollectionAction::CollectionExternalSaveConflictCopy.into()
+                }
+            });
+        }
         ui.add_space(10.0);
     }
 
@@ -296,39 +309,4 @@ pub fn render_collection_view(
     );
 
     actions
-}
-
-fn render_external_conflict_banner(
-    ui: &mut Ui,
-    p: &ThemePalette,
-    lang: Lang,
-    actions: &mut Vec<UiAction>,
-) {
-    let s = strings(lang);
-    egui::Frame::NONE
-        .fill(p.warning_soft)
-        .stroke(Stroke::new(1.0_f32, p.warning))
-        .corner_radius(CornerRadius::same(8))
-        .inner_margin(Margin::symmetric(12, 9))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal_wrapped(|ui| {
-                let (ir, _) = ui.allocate_exact_size(vec2(15.0, 16.0), Sense::hover());
-                draw_icon(ui.painter(), ir, Icon::Alert, p.warning);
-                ui.label(
-                    egui::RichText::new(s.ext_conflict_msg)
-                        .font(font_medium(12.5))
-                        .color(p.text_primary),
-                );
-                if secondary_button(ui, p, None, s.ext_conflict_reload).clicked() {
-                    actions.push(CollectionAction::CollectionExternalReload.into());
-                }
-                if secondary_button(ui, p, None, s.ext_conflict_keep).clicked() {
-                    actions.push(CollectionAction::CollectionExternalKeepMine.into());
-                }
-                if secondary_button(ui, p, None, s.ext_conflict_copy).clicked() {
-                    actions.push(CollectionAction::CollectionExternalSaveConflictCopy.into());
-                }
-            });
-        });
 }

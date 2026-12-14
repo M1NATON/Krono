@@ -32,6 +32,7 @@ pub fn handle_unicode_text_shortcuts(
     let mut word_nav_dir: i8 = 0;
     let mut word_nav_select = false;
 
+    let composing = crate::keybindings::is_ime_composing_ctx(ui.ctx());
     let mut has_edit_event = false;
     {
         ui.input_mut(|i| {
@@ -45,6 +46,9 @@ pub fn handle_unicode_text_shortcuts(
                         | egui::Event::Ime(_)
                 )
             });
+            if composing {
+                return;
+            }
             let mut has_undo = false;
             let mut has_redo = false;
             let mut has_word_back = false;
@@ -53,7 +57,7 @@ pub fn handle_unicode_text_shortcuts(
             let mut has_nav_right = false;
             let mut nav_shift = false;
 
-            for ev in &i.events {
+            for (idx, ev) in i.events.iter().enumerate() {
                 if let egui::Event::Key {
                     key,
                     physical_key,
@@ -62,7 +66,10 @@ pub fn handle_unicode_text_shortcuts(
                     ..
                 } = ev
                 {
-                    let eff = physical_key.unwrap_or(*key);
+                    if crate::keybindings::is_altgr_key_event(&i.events, idx, *modifiers) {
+                        continue;
+                    }
+                    let eff = crate::keybindings::effective_event_key(*key, *physical_key);
                     let cmd = modifiers.ctrl || modifiers.command;
                     if cmd && !modifiers.alt && !modifiers.shift {
                         match eff {
@@ -72,7 +79,7 @@ pub fn handle_unicode_text_shortcuts(
                             egui::Key::Delete => has_word_fwd = true,
                             egui::Key::ArrowLeft => has_nav_left = true,
                             egui::Key::ArrowRight => has_nav_right = true,
-                            _ => {}
+                            _ => continue,
                         }
                     } else if cmd && modifiers.shift && !modifiers.alt {
                         match eff {
@@ -85,9 +92,12 @@ pub fn handle_unicode_text_shortcuts(
                                 has_nav_right = true;
                                 nav_shift = true;
                             }
-                            _ => {}
+                            _ => continue,
                         }
+                    } else {
+                        continue;
                     }
+                    break;
                 }
             }
 
@@ -95,7 +105,7 @@ pub fn handle_unicode_text_shortcuts(
                 matches!(
                     ev,
                     egui::Event::Key { key, physical_key, pressed: true, .. }
-                        if *key == target || *physical_key == Some(target)
+                        if crate::keybindings::event_matches_key(*key, *physical_key, target)
                 )
             };
 

@@ -6,15 +6,17 @@ use crate::shot_runner::ShotRunner;
 use crate::storage::cover_cache::CoverCache;
 use crate::storage::index::{SearchHit, VaultIndex};
 use crate::storage::vault::{
-    ensure_starter_vault, list_vault_folders, migrate_diary_hierarchy, AssetAuditEntry,
+    ensure_starter_vault, list_vault_folders, migrate_diary_hierarchy, read_disk_file_state,
+    AssetAuditEntry, DiskFileState,
 };
 use crate::storage::watcher::VaultWatcher;
+use crate::sync::github::{canonical_sync_target_repo, CheckpointReconcileOutcome};
 use crate::sync::secrets::{
     has_github_token, has_tmdb_token, load_github_token, migrate_legacy_token,
 };
 use crate::sync::tmdb::TmdbEvent;
 use crate::sync::updater::{AvailableUpdate, UpdateWorker};
-use crate::sync::worker::SyncWorker;
+use crate::sync::worker::{SyncOrigin, SyncWorker};
 use crate::tray::SystemTrayHandle;
 use crate::ui::canvas_view::CanvasEditorState;
 use crate::ui::collection_view::CollectionEditorState;
@@ -42,6 +44,7 @@ use eframe::egui;
 use krono_core::daily::{parse_daily_note_path, SimpleDate};
 use krono_core::note::NoteStatus;
 use krono_core::path::VaultFileKind;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -56,6 +59,7 @@ pub(crate) mod english;
 mod export;
 mod frame;
 pub(crate) mod history;
+mod index_refresh;
 pub(crate) mod mru;
 mod notes;
 mod shortcuts;
@@ -69,16 +73,125 @@ mod vault_ops;
 
 pub(crate) use state::*;
 
-#[derive(Clone, Copy)]
-enum ImagePickTarget {
-    Editor,
-    Canvas,
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum FlushFailureReason {
+    Conflict,
+    LockedVault,
+    DiskReadError(String),
+    WriteError(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct FlushFailure {
+    pub(crate) path: String,
+    pub(crate) reason: FlushFailureReason,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[must_use]
+pub(crate) struct FlushOutcome {
+    pub(crate) saved: usize,
+    pub(crate) failures: Vec<FlushFailure>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum BaselineSha<'a> {
+    Known(&'a str),
+    Unknown,
+}
+
+impl FlushOutcome {
+    pub(crate) fn is_ok(&self) -> bool {
+        self.failures.is_empty()
+    }
+}
+
+pub(crate) fn compute_debounce_remaining(elapsed: Duration, delay: Duration) -> Option<Duration> {
+    if elapsed >= delay {
+        None
+    } else {
+        Some((delay - elapsed).max(Duration::from_millis(16)))
+    }
+}
+
+pub(crate) fn min_some_duration(a: Option<Duration>, b: Option<Duration>) -> Option<Duration> {
+    match (a, b) {
+        (Some(x), Some(y)) => Some(x.min(y)),
+        (Some(x), None) | (None, Some(x)) => Some(x),
+        (None, None) => None,
+    }
+}
+
+pub(crate) fn compute_frame_pace_sleep(
+    mode: crate::config::FrameRateMode,
+    frame_elapsed: Duration,
+) -> Option<Duration> {
+    let period = match mode {
+        crate::config::FrameRateMode::Hz144 => Duration::from_micros(6_944),
+        crate::config::FrameRateMode::Hz240 => Duration::from_micros(4_167),
+        crate::config::FrameRateMode::AutoVsync | crate::config::FrameRateMode::Uncapped => {
+            return None
+        }
+    };
+    let remaining = period.checked_sub(frame_elapsed)?;
+    (remaining >= Duration::from_micros(500)).then_some(remaining)
+}
+
+pub(crate) fn check_safe_to_overwrite(
+    disk_state: Result<DiskFileState, String>,
+    baseline: BaselineSha<'_>,
+    shown_conflict_sha: Option<&Option<String>>,
+    force_overwrite_shown: bool,
+) -> Result<(), (FlushFailureReason, Option<Option<String>>)> {
+    let state = disk_state.map_err(|e| (FlushFailureReason::DiskReadError(e), None))?;
+    match state {
+        DiskFileState::Present { blob_sha, .. } => {
+            if force_overwrite_shown {
+                if shown_conflict_sha == Some(&Some(blob_sha.clone())) {
+                    Ok(())
+                } else {
+                    Err((FlushFailureReason::Conflict, Some(Some(blob_sha))))
+                }
+            } else {
+                match baseline {
+                    BaselineSha::Known(base) if base == blob_sha => Ok(()),
+                    BaselineSha::Known(_) | BaselineSha::Unknown => {
+                        Err((FlushFailureReason::Conflict, Some(Some(blob_sha))))
+                    }
+                }
+            }
+        }
+        DiskFileState::Missing => {
+            if force_overwrite_shown {
+                if shown_conflict_sha == Some(&None) {
+                    Ok(())
+                } else {
+                    Err((FlushFailureReason::Conflict, Some(None)))
+                }
+            } else {
+                Err((FlushFailureReason::Conflict, Some(None)))
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum ImagePickTarget {
+    Editor {
+        pane: crate::ui::actions::ActionPane,
+        path: String,
+    },
+    Canvas {
+        path: String,
+    },
 }
 
 /// Editor caret/selection captured before the command palette opens.
 #[derive(Clone)]
 pub(super) struct PaletteRestore {
+    pub pane: crate::ui::actions::ActionPane,
     pub path: String,
+    pub focused_id: egui::Id,
     pub cursor: Option<usize>,
     pub range: Option<(usize, usize)>,
 }
@@ -135,12 +248,29 @@ pub(crate) struct CommandPaletteState {
     pub(super) restore: Option<PaletteRestore>,
 }
 
+#[derive(Clone, Debug)]
+pub(crate) struct PendingLocalSyncCommit {
+    pub(crate) repo: String,
+    pub(crate) branch: String,
+    pub(crate) base_hashes: HashMap<String, String>,
+    pub(crate) head_sha: String,
+    pub(crate) synced_at: i64,
+}
+
 pub(crate) struct SyncRuntimeState {
     pub(crate) last_sync_ts: Option<i64>,
     pub(crate) last_sync_commit: Option<String>,
     pub(crate) last_auto_sync_check: Instant,
+    pub(crate) next_sync_attempt_at: Option<Instant>,
+    pub(crate) consecutive_sync_failures: u32,
+    pub(crate) last_bg_sync_error: Option<String>,
+    pub(crate) last_sync_attempt_at: Option<Instant>,
+    vault_epoch: u64,
+    last_save_at_sync_start: Option<Instant>,
     pub(crate) sync_angle: f32,
     pub(crate) pending_sync_changes: usize,
+    pub(crate) pending_local_sync_reconcile: bool,
+    pub(crate) pending_local_sync_commits: HashMap<(String, String), PendingLocalSyncCommit>,
 }
 
 pub(crate) struct SettingsUiState {
@@ -197,6 +327,7 @@ pub struct KronoApp {
     index: VaultIndex,
     watcher: VaultWatcher,
     sync_worker: SyncWorker,
+    pub(crate) index_refresh_worker: index_refresh::IndexRefreshWorker,
 
     pub(crate) vault: VaultCaches,
     pub(crate) note: ActiveNoteState,
@@ -211,7 +342,7 @@ pub struct KronoApp {
     pub(crate) image_cache: ImageTextureCache,
     pub(crate) cover_cache: CoverCache,
     pub(crate) spellchecker: crate::spellcheck::SpellChecker,
-    pending_image_pick: Option<(ImagePickTarget, mpsc::Receiver<Option<PathBuf>>)>,
+    pending_image_pick: Option<(ImagePickTarget, u64, mpsc::Receiver<Option<PathBuf>>)>,
     pending_export: Option<mpsc::Receiver<Result<String, String>>>,
 
     pub(crate) graph_state: GraphState,
@@ -315,6 +446,7 @@ impl KronoApp {
             has_github_token()
         };
 
+        let mut warm_startup_reconcile = false;
         let (mut index, index_recovered) = if first_run_open {
             match VaultIndex::open_in_memory_checked() {
                 Ok(idx) => (idx, false),
@@ -326,40 +458,108 @@ impl KronoApp {
                 let _ = migrate_diary_hierarchy(&config.vault_dir, config.language);
             }
             let (mut idx, rec) = VaultIndex::open_or_recover(&config.vault_dir)?;
-            let _ = idx.sync_from_disk(&config.vault_dir);
+            let is_warm_cache =
+                !rec && !is_shot_mode && idx.list_notes().is_ok_and(|notes| !notes.is_empty());
+            if is_warm_cache {
+                warm_startup_reconcile = true;
+            } else {
+                let _ = idx.sync_from_disk(&config.vault_dir);
+            }
             (idx, rec)
         };
         let today = today_local();
 
-        let last_sync_ts = index
-            .get_meta("last_sync_time")
-            .ok()
-            .flatten()
-            .and_then(|v| v.parse::<i64>().ok());
-        let last_sync_commit = index.get_meta("last_sync_commit").ok().flatten();
+        let github_configured = config.is_github_configured(has_saved_github_token);
+        let mut recovered_metadata = (None, None);
+        let mut pending_local_sync_reconcile = false;
+        if github_configured {
+            match crate::sync::github::try_reconcile_pending_checkpoint_for_target(
+                &config.vault_dir,
+                &mut index,
+                &config.github_repo,
+                &config.github_branch,
+            ) {
+                Ok(CheckpointReconcileOutcome::Applied {
+                    synced_at,
+                    head_sha,
+                    ..
+                }) => recovered_metadata = (synced_at, head_sha),
+                Ok(
+                    CheckpointReconcileOutcome::Missing
+                    | CheckpointReconcileOutcome::TargetMismatch,
+                ) => {}
+                Err(err) => {
+                    eprintln!("startup local sync checkpoint reconciliation failed: {err}");
+                    pending_local_sync_reconcile = true;
+                }
+            }
+        }
 
         let watcher = VaultWatcher::spawn(config.vault_dir.clone(), cc.egui_ctx.clone());
+        let mut index_refresh_worker = index_refresh::IndexRefreshWorker::new(cc.egui_ctx.clone());
+        if warm_startup_reconcile {
+            match index.snapshot_index_fingerprints() {
+                Ok(existing) => {
+                    index_refresh_worker.schedule(index_refresh::IndexRefreshJob {
+                        job_id: 0,
+                        vault_epoch: watcher.vault_epoch(),
+                        base_mutation_seq: index.mutation_seq(),
+                        vault_dir: config.vault_dir.clone(),
+                        existing,
+                        hinted_paths: Vec::new(),
+                        force_full_hash_check: false,
+                        reload_active_docs: true,
+                        from_github_sync: false,
+                    });
+                }
+                Err(_) => {
+                    let _ = index.sync_from_disk(&config.vault_dir);
+                }
+            }
+        }
         let mut sync_worker = SyncWorker::new();
         let mut update_worker = UpdateWorker::new();
         let tray = SystemTrayHandle::start(cc.egui_ctx.clone(), config.language);
 
-        if config.auto_sync_on_start && config.is_github_configured(has_saved_github_token) {
-            if let Ok(Some(token)) = load_github_token() {
-                let base =
-                    crate::sync::github::reconcile_sync_checkpoint(&config.vault_dir, &mut index);
-                sync_worker.start_sync(
-                    crate::sync::worker::SyncRequest {
-                        vault_dir: config.vault_dir.clone(),
-                        base_hashes: base,
-                        repo: config.github_repo.clone(),
-                        branch: config.github_branch.clone(),
-                        token,
-                        lang: config.language,
-                    },
-                    cc.egui_ctx.clone(),
-                );
+        if config.auto_sync_on_start && github_configured && !pending_local_sync_reconcile {
+            match crate::sync::github::reconcile_sync_checkpoint_for_target(
+                &config.vault_dir,
+                &mut index,
+                &config.github_repo,
+                &config.github_branch,
+            ) {
+                Ok(reconciled) => {
+                    if let Ok(Some(token)) = load_github_token() {
+                        sync_worker.start_sync(
+                            crate::sync::worker::SyncRequest {
+                                vault_dir: config.vault_dir.clone(),
+                                base_hashes: reconciled.base_hashes,
+                                repo: config.github_repo.clone(),
+                                branch: config.github_branch.clone(),
+                                token,
+                                lang: config.language,
+                                vault_epoch: watcher.vault_epoch(),
+                                origin: SyncOrigin::Auto,
+                                save_revision: 0,
+                            },
+                            cc.egui_ctx.clone(),
+                        );
+                    }
+                }
+                Err(err) => eprintln!("startup sync aborted: {err}"),
             }
         }
+        let last_sync_ts = recovered_metadata.0.or_else(|| {
+            index
+                .get_meta("last_sync_time")
+                .ok()
+                .flatten()?
+                .parse()
+                .ok()
+        });
+        let last_sync_commit = recovered_metadata
+            .1
+            .or_else(|| index.get_meta("last_sync_commit").ok().flatten());
 
         if !is_shot_mode && config.auto_check_updates {
             update_worker.start_check(
@@ -393,6 +593,7 @@ impl KronoApp {
             index,
             watcher,
             sync_worker,
+            index_refresh_worker,
             vault: VaultCaches::default(),
             note: ActiveNoteState::default(),
             sidebar: SidebarFilterState {
@@ -455,8 +656,16 @@ impl KronoApp {
                 last_sync_ts,
                 last_sync_commit,
                 last_auto_sync_check: Instant::now(),
+                next_sync_attempt_at: None,
+                consecutive_sync_failures: 0,
+                last_bg_sync_error: None,
+                last_sync_attempt_at: None,
+                vault_epoch: 1,
+                last_save_at_sync_start: None,
                 sync_angle: 0.0,
                 pending_sync_changes: 0,
+                pending_local_sync_reconcile,
+                pending_local_sync_commits: HashMap::new(),
             },
             responsive: ResponsiveDrawerState::default(),
             nav: NavHistoryState::default(),
@@ -543,10 +752,237 @@ impl KronoApp {
     }
 
     fn push_toast(&mut self, msg: impl Into<String>, kind: ToastKind) {
-        self.modals.toasts.push(Toast::new(msg, kind));
+        Toast::enqueue(&mut self.modals.toasts, Toast::new(msg, kind));
+    }
+
+    pub(super) fn push_toast_with_key(
+        &mut self,
+        msg: impl Into<String>,
+        kind: ToastKind,
+        dedup_key: impl Into<String>,
+        details: Option<String>,
+    ) {
+        let mut toast = Toast::new(msg, kind).with_dedup_key(dedup_key);
+        if let Some(details) = details {
+            toast = toast.with_details(details);
+        }
+        Toast::enqueue(&mut self.modals.toasts, toast);
+    }
+
+    pub(super) fn schedule_background_index_refresh(
+        &mut self,
+        _ctx: &egui::Context,
+        hinted_paths: Vec<String>,
+        force_full_hash_check: bool,
+        reload_active_docs: bool,
+        from_github_sync: bool,
+    ) {
+        let Ok(existing) = self.index.snapshot_index_fingerprints() else {
+            return;
+        };
+        self.index_refresh_worker
+            .schedule(index_refresh::IndexRefreshJob {
+                job_id: 0,
+                vault_epoch: self.watcher.vault_epoch(),
+                base_mutation_seq: self.index.mutation_seq(),
+                vault_dir: self.config.vault_dir.clone(),
+                existing,
+                hinted_paths,
+                force_full_hash_check,
+                reload_active_docs,
+                from_github_sync,
+            });
+    }
+
+    fn refresh_sync_vault_epoch(&mut self) {
+        let epoch = self.watcher.vault_epoch();
+        if self.sync_ui.vault_epoch != epoch {
+            self.sync_ui.vault_epoch = epoch;
+            self.sync_ui.pending_local_sync_reconcile = false;
+            self.sync_ui.pending_local_sync_commits.clear();
+            self.sync_ui.last_auto_sync_check = Instant::now();
+            self.sync_ui.last_sync_attempt_at = None;
+            self.sync_ui.next_sync_attempt_at = None;
+            self.sync_ui.consecutive_sync_failures = 0;
+            if self
+                .settings_ui
+                .test_feedback
+                .as_ref()
+                .is_some_and(|(_, msg)| self.sync_ui.last_bg_sync_error.as_ref() == Some(msg))
+            {
+                self.settings_ui.test_feedback = None;
+            }
+            self.sync_ui.last_bg_sync_error = None;
+            self.sync_ui.last_save_at_sync_start = None;
+            self.input.clear_last_local_save();
+            self.vault.open_doc_saved_shas.clear();
+            self.vault.conflict_disk_shas.clear();
+        }
+    }
+
+    pub(super) fn ensure_flushed_or_toast(&mut self) -> bool {
+        let outcome = self.flush_unsaved_documents();
+        if !outcome.is_ok() {
+            let msg = strings(self.config.language).toast_action_blocked_unsaved;
+            self.push_toast_with_key(msg, ToastKind::Error, "action_blocked_unsaved", None);
+            return false;
+        }
+        true
+    }
+
+    pub(super) fn set_doc_baseline_sha(&mut self, rel_path: &str, blob_sha: String) {
+        self.refresh_sync_vault_epoch();
+        self.update_doc_baseline(rel_path, blob_sha);
+    }
+
+    // Multi-document operations also update any other editors they changed.
+    fn update_doc_baseline(&mut self, rel_path: &str, blob_sha: String) {
+        self.vault
+            .open_doc_saved_shas
+            .insert(rel_path.to_owned(), blob_sha);
+        self.vault.conflict_disk_shas.remove(rel_path);
+    }
+
+    pub(super) fn verify_safe_to_overwrite(
+        &mut self,
+        rel_path: &str,
+        force_overwrite_shown: bool,
+    ) -> Result<(), FlushFailureReason> {
+        let baseline = match self.vault.open_doc_saved_shas.get(rel_path) {
+            Some(sha) => BaselineSha::Known(sha.as_str()),
+            None => BaselineSha::Unknown,
+        };
+        let shown = self.vault.conflict_disk_shas.get(rel_path);
+        match check_safe_to_overwrite(
+            read_disk_file_state(&self.config.vault_dir, rel_path),
+            baseline,
+            shown,
+            force_overwrite_shown,
+        ) {
+            Ok(()) => Ok(()),
+            Err((reason, disk_sha)) => {
+                if let Some(disk_sha) = disk_sha {
+                    self.vault
+                        .conflict_disk_shas
+                        .insert(rel_path.to_owned(), disk_sha);
+                }
+                Err(reason)
+            }
+        }
+    }
+
+    pub(in crate::app) fn on_local_commit(&mut self, commit: LocalCommit<'_>) {
+        self.refresh_sync_vault_epoch();
+        if let Some((rel_path, blob_sha)) = commit.baseline {
+            self.update_doc_baseline(rel_path, blob_sha);
+        }
+        self.input.save_revision += 1;
+        self.input.record_local_save();
+        if !commit.dirty_caches.is_empty() {
+            self.reload_dirty_caches(commit.dirty_caches);
+        }
+    }
+
+    // A secondary file was created even if saving the referencing editor failed.
+    fn finish_creation_with_editor_save(&mut self, revision_before_save: u64) {
+        if self.input.save_revision == revision_before_save {
+            self.on_local_commit(LocalCommit::caches(DirtyCaches::ALL));
+        } else {
+            self.reload_index_caches();
+        }
+    }
+
+    pub(super) fn compute_sync_backoff_secs(consecutive_failures: u32, salt: u64) -> u64 {
+        let step = consecutive_failures.saturating_sub(1).min(4) as usize;
+        [30, 60, 120, 300, 600][step] + salt % 10
+    }
+
+    fn current_sync_target_key(&self) -> (String, String) {
+        (
+            canonical_sync_target_repo(&self.config.github_repo),
+            self.config.github_branch.trim().to_owned(),
+        )
+    }
+
+    pub(crate) fn has_pending_local_sync_reconcile(&self) -> bool {
+        self.sync_ui.pending_local_sync_reconcile
+            || self
+                .sync_ui
+                .pending_local_sync_commits
+                .contains_key(&self.current_sync_target_key())
+    }
+
+    fn schedule_auto_sync(&mut self, ctx: &egui::Context) {
+        if self.sync_worker.is_busy() {
+            return;
+        }
+        let now = Instant::now();
+        let max_periodic_sleep = Duration::from_secs(60);
+        if self.has_pending_local_sync_reconcile() {
+            if self.sync_ui.next_sync_attempt_at.is_none_or(|at| now >= at)
+                && self.try_reconcile_pending_local_sync()
+            {
+                ctx.request_repaint();
+            } else if let Some(at) = self.sync_ui.next_sync_attempt_at {
+                ctx.request_repaint_after(
+                    at.saturating_duration_since(now).min(max_periodic_sleep),
+                );
+            }
+            return;
+        }
+        if self.note.dirty
+            || self.active_collection.dirty
+            || self.active_canvas.dirty
+            || self.active_storyboard.dirty
+            || self.active_english.dirty
+            || self.split.right.as_ref().is_some_and(|r| r.is_dirty())
+            || !self
+                .config
+                .is_github_configured(self.settings_ui.has_saved_github_token)
+        {
+            return;
+        }
+        if let Some(at) = self.sync_ui.next_sync_attempt_at.filter(|&at| now < at) {
+            ctx.request_repaint_after(at.saturating_duration_since(now).min(max_periodic_sleep));
+            return;
+        }
+
+        if self.config.auto_sync_interval_mins > 0 {
+            let interval = Duration::from_secs(u64::from(self.config.auto_sync_interval_mins) * 60);
+            let since_success = self.sync_ui.last_sync_ts.map_or_else(
+                || now.duration_since(self.sync_ui.last_auto_sync_check),
+                |ts| {
+                    Duration::from_secs(
+                        chrono::Utc::now().timestamp().saturating_sub(ts).max(0) as u64
+                    )
+                },
+            );
+            let since_attempt = self
+                .sync_ui
+                .last_sync_attempt_at
+                .map_or(interval, |at| now.duration_since(at));
+            let remaining = interval.saturating_sub(since_success.min(since_attempt));
+            if remaining.is_zero() {
+                self.trigger_sync_with_origin(ctx, SyncOrigin::Auto);
+                return;
+            }
+            ctx.request_repaint_after(remaining.min(max_periodic_sleep));
+        }
+        if self.config.auto_sync_after_save && self.sync_ui.pending_sync_changes > 0 {
+            if let Some(saved_at) = self.input.last_local_save_at() {
+                let remaining =
+                    Duration::from_secs(15).saturating_sub(now.duration_since(saved_at));
+                if remaining.is_zero() {
+                    self.trigger_sync_with_origin(ctx, SyncOrigin::Auto);
+                } else {
+                    ctx.request_repaint_after(remaining);
+                }
+            }
+        }
     }
 
     pub(crate) fn reload_index_caches(&mut self) {
+        self.refresh_sync_vault_epoch();
         self.reload_dirty_caches(DirtyCaches::ALL);
     }
 
@@ -657,37 +1093,99 @@ impl KronoApp {
         self.note.dirty && !self.note.external_conflict
     }
 
-    pub(super) fn flush_unsaved_documents(&mut self) {
-        if self.note.dirty && !self.note.external_conflict {
-            self.save_current_note();
+    pub(super) fn flush_unsaved_documents(&mut self) -> FlushOutcome {
+        let mut outcome = FlushOutcome::default();
+        if self.note.dirty || self.note.external_conflict {
+            let path = self.note.selected_path.clone().unwrap_or_default();
+            match self.save_current_note_guarded(false, false) {
+                Ok(()) => outcome.saved += 1,
+                Err(reason) => outcome.failures.push(FlushFailure { path, reason }),
+            }
         }
-        if self.active_collection.dirty && !self.active_collection.external_conflict {
-            self.save_current_collection();
+        if self.active_collection.dirty || self.active_collection.external_conflict {
+            let path = self.active_collection.path.clone().unwrap_or_default();
+            match self.save_current_collection_guarded(false) {
+                Ok(()) => outcome.saved += 1,
+                Err(reason) => outcome.failures.push(FlushFailure { path, reason }),
+            }
         }
-        if self.active_canvas.dirty && !self.active_canvas.external_conflict {
-            self.save_current_canvas();
+        if self.active_canvas.dirty || self.active_canvas.external_conflict {
+            let path = self.active_canvas.path.clone().unwrap_or_default();
+            match self.save_current_canvas_guarded(false) {
+                Ok(()) => outcome.saved += 1,
+                Err(reason) => outcome.failures.push(FlushFailure { path, reason }),
+            }
         }
-        if self.active_storyboard.dirty && !self.active_storyboard.external_conflict {
-            self.save_current_storyboard();
+        if self.active_storyboard.dirty || self.active_storyboard.external_conflict {
+            let path = self.active_storyboard.path.clone().unwrap_or_default();
+            match self.save_current_storyboard_guarded(false) {
+                Ok(()) => outcome.saved += 1,
+                Err(reason) => outcome.failures.push(FlushFailure { path, reason }),
+            }
         }
-        if self.active_english.dirty && !self.active_english.external_conflict {
-            self.save_current_english_vocab();
+        if self.active_english.dirty || self.active_english.external_conflict {
+            let path = self.active_english.vocab_path.clone().unwrap_or_default();
+            match self.save_current_english_vocab_guarded(false) {
+                Ok(()) => outcome.saved += 1,
+                Err(reason) => outcome.failures.push(FlushFailure { path, reason }),
+            }
         }
         if self
             .split
             .right
             .as_ref()
-            .is_some_and(|r| r.is_dirty() && !r.has_external_conflict())
+            .is_some_and(|r| r.is_dirty() || r.has_external_conflict())
         {
-            self.save_split_pane();
+            let path = self
+                .split
+                .right
+                .as_ref()
+                .and_then(|r| r.path())
+                .unwrap_or_default()
+                .to_owned();
+            match self.save_split_pane_guarded(false) {
+                Ok(()) => outcome.saved += 1,
+                Err(reason) => outcome.failures.push(FlushFailure { path, reason }),
+            }
         }
+        outcome
     }
 
-    pub(super) fn handle_window_lifecycle(&mut self, focused: Option<bool>, close_requested: bool) {
+    pub(super) fn handle_window_lifecycle(
+        &mut self,
+        ctx: &egui::Context,
+        focused: Option<bool>,
+        close_requested: bool,
+    ) {
         let lost_focus = self.input.last_window_focused == Some(true) && focused == Some(false);
         self.input.last_window_focused = focused;
-        if lost_focus || close_requested {
-            self.flush_unsaved_documents();
+        if lost_focus {
+            let _ = self.flush_unsaved_documents();
+        }
+        if close_requested && !self.modals.force_close_confirmed {
+            let outcome = self.flush_unsaved_documents();
+            let active_dirty = self.note.dirty
+                || self.note.external_conflict
+                || self.active_collection.dirty
+                || self.active_collection.external_conflict
+                || self
+                    .split
+                    .right
+                    .as_ref()
+                    .is_some_and(|r| r.is_dirty() || r.has_external_conflict());
+            if !outcome.is_ok() || active_dirty {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                self.modals.confirm_close_dirty = true;
+                self.push_toast_with_key(
+                    strings(self.config.language).toast_close_blocked_unsaved,
+                    ToastKind::Error,
+                    "close_blocked",
+                    None,
+                );
+            } else {
+                self.persist_scratchpad_draft();
+                let _ = self.config.save();
+            }
         }
     }
 
@@ -723,8 +1221,8 @@ impl eframe::App for KronoApp {
         let ctx = &ui.ctx().clone();
         let (window_focused, close_requested) =
             ctx.input(|i| (i.viewport().focused, i.viewport().close_requested()));
-        self.handle_window_lifecycle(window_focused, close_requested);
         self.poll_background_events(ctx);
+        self.handle_window_lifecycle(ctx, window_focused, close_requested);
         self.history
             .reset_for_path(self.note.selected_path.as_deref());
         self.poll_history_channels(ctx);
@@ -758,7 +1256,7 @@ impl eframe::App for KronoApp {
                         &mut self.modals.first_run_seed_examples,
                     );
                 });
-            render_toasts(ctx, &palette, &mut self.modals.toasts);
+            render_toasts(ctx, &palette, self.config.language, &mut self.modals.toasts);
             if let Some(act) = first_run_action {
                 match act {
                     FirstRunAction::SetLang(next_lang) => {
@@ -812,39 +1310,36 @@ impl eframe::App for KronoApp {
 
         // Debounced auto-save (~1.4s after last keystroke)
         self.tick_task_notifications();
+        let mut debounce_remaining = None;
         if self.should_auto_save_note() {
             if let Some(t) = self.note.last_edit_at {
-                if t.elapsed() >= Duration::from_millis(1400) {
-                    self.save_current_note();
-                } else {
-                    ctx.request_repaint_after(Duration::from_millis(350));
+                match compute_debounce_remaining(t.elapsed(), Duration::from_millis(1400)) {
+                    None => self.save_current_note(),
+                    rem => debounce_remaining = min_some_duration(debounce_remaining, rem),
                 }
             }
         }
         if self.active_collection.dirty && !self.active_collection.external_conflict {
             if let Some(t) = self.active_collection.last_edit_at {
-                if t.elapsed() >= Duration::from_millis(1200) {
-                    self.save_current_collection();
-                } else {
-                    ctx.request_repaint_after(Duration::from_millis(350));
+                match compute_debounce_remaining(t.elapsed(), Duration::from_millis(1200)) {
+                    None => self.save_current_collection(),
+                    rem => debounce_remaining = min_some_duration(debounce_remaining, rem),
                 }
             }
         }
         if self.active_canvas.dirty && !self.active_canvas.external_conflict {
             if let Some(t) = self.active_canvas.last_edit_at {
-                if t.elapsed() >= Duration::from_millis(1200) {
-                    self.save_current_canvas();
-                } else {
-                    ctx.request_repaint_after(Duration::from_millis(350));
+                match compute_debounce_remaining(t.elapsed(), Duration::from_millis(1200)) {
+                    None => self.save_current_canvas(),
+                    rem => debounce_remaining = min_some_duration(debounce_remaining, rem),
                 }
             }
         }
         if self.active_storyboard.dirty && !self.active_storyboard.external_conflict {
             if let Some(t) = self.active_storyboard.last_edit_at {
-                if t.elapsed() >= Duration::from_millis(1200) {
-                    self.save_current_storyboard();
-                } else {
-                    ctx.request_repaint_after(Duration::from_millis(350));
+                match compute_debounce_remaining(t.elapsed(), Duration::from_millis(1200)) {
+                    None => self.save_current_storyboard(),
+                    rem => debounce_remaining = min_some_duration(debounce_remaining, rem),
                 }
             }
         }
@@ -855,12 +1350,14 @@ impl eframe::App for KronoApp {
             .is_some_and(|r| r.is_dirty() && !r.has_external_conflict())
         {
             if let Some(t) = self.split.right.as_ref().and_then(|r| r.last_edit_at()) {
-                if t.elapsed() >= Duration::from_millis(1200) {
-                    self.save_split_pane();
-                } else {
-                    ctx.request_repaint_after(Duration::from_millis(350));
+                match compute_debounce_remaining(t.elapsed(), Duration::from_millis(1200)) {
+                    None => self.save_split_pane(),
+                    rem => debounce_remaining = min_some_duration(debounce_remaining, rem),
                 }
             }
+        }
+        if let Some(remaining) = debounce_remaining {
+            ctx.request_repaint_after(remaining);
         }
 
         // Optional background auto-sync
@@ -869,64 +1366,28 @@ impl eframe::App for KronoApp {
         #[cfg(not(debug_assertions))]
         let running_shots = false;
 
-        if !running_shots
-            && self.config.auto_sync_interval_mins > 0
-            && !self.note.dirty
-            && !self.active_collection.dirty
-            && !self.active_canvas.dirty
-            && !self.active_storyboard.dirty
-            && !self.active_english.dirty
-            && !self.split.right.as_ref().is_some_and(|r| r.is_dirty())
-            && !self.sync_worker.is_busy()
-            && self
-                .config
-                .is_github_configured(self.settings_ui.has_saved_github_token)
-        {
-            let interval_secs = u64::from(self.config.auto_sync_interval_mins) * 60;
-            let due = match self.sync_ui.last_sync_ts {
-                Some(ts) => (chrono::Utc::now().timestamp() - ts).max(0) as u64 >= interval_secs,
-                None => self.sync_ui.last_auto_sync_check.elapsed().as_secs() >= interval_secs,
-            };
-            if due {
-                self.sync_ui.last_auto_sync_check = Instant::now();
-                self.trigger_sync(ctx);
-            }
-        }
-        if !running_shots
-            && self.config.auto_sync_after_save
-            && !self.note.dirty
-            && !self.active_collection.dirty
-            && !self.active_canvas.dirty
-            && !self.active_storyboard.dirty
-            && !self.active_english.dirty
-            && !self.split.right.as_ref().is_some_and(|r| r.is_dirty())
-            && !self.sync_worker.is_busy()
-            && self.sync_ui.pending_sync_changes > 0
-            && self
-                .config
-                .is_github_configured(self.settings_ui.has_saved_github_token)
-        {
-            if let Some(saved_at) = self.input.last_local_save_at {
-                if saved_at.elapsed() >= Duration::from_secs(15) {
-                    self.input.last_local_save_at = None;
-                    self.trigger_sync(ctx);
-                } else {
-                    ctx.request_repaint_after(Duration::from_secs(2));
-                }
-            }
+        if !running_shots {
+            self.schedule_auto_sync(ctx);
         }
 
         if let Some(at) = self.note.copied_code_at {
-            if at.elapsed() >= Duration::from_secs(2) {
+            let elapsed = at.elapsed();
+            if elapsed >= Duration::from_secs(2) {
                 self.note.copied_code_hash = None;
                 self.note.copied_code_at = None;
+            } else {
+                ctx.request_repaint_after(Duration::from_secs(2).saturating_sub(elapsed));
             }
         }
 
+        let minimized = ctx.input(|i| i.viewport().minimized.unwrap_or(false));
         if self.sync_worker.is_busy() {
-            let dt = ctx.input(|i| i.stable_dt.min(0.1));
-            self.sync_ui.sync_angle = (self.sync_ui.sync_angle + dt * 5.2) % std::f32::consts::TAU;
-            ctx.request_repaint();
+            if !minimized {
+                let dt = ctx.input(|i| i.stable_dt.min(0.1));
+                self.sync_ui.sync_angle =
+                    (self.sync_ui.sync_angle + dt * 5.2) % std::f32::consts::TAU;
+                ctx.request_repaint_after(Duration::from_millis(42));
+            }
         } else {
             self.sync_ui.sync_angle = 0.0;
         }
@@ -965,31 +1426,16 @@ impl eframe::App for KronoApp {
         }
 
         if ctx.has_requested_repaint() {
-            let target = match self.config.frame_rate_mode {
-                crate::config::FrameRateMode::Hz144 => Some(Duration::from_micros(6_944)),
-                crate::config::FrameRateMode::Hz240 => Some(Duration::from_micros(4_167)),
-                _ => None,
-            };
-            if let Some(period) = target {
-                let spin_margin = Duration::from_micros(1_500);
-                loop {
-                    let elapsed = frame_start.elapsed();
-                    if elapsed >= period {
-                        break;
-                    }
-                    let remaining = period - elapsed;
-                    if remaining > spin_margin {
-                        std::thread::sleep(remaining - spin_margin);
-                    } else {
-                        std::thread::yield_now();
-                    }
-                }
+            if let Some(remaining) =
+                compute_frame_pace_sleep(self.config.frame_rate_mode, frame_start.elapsed())
+            {
+                std::thread::sleep(remaining);
             }
         }
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
-        self.flush_unsaved_documents();
+        let _ = self.flush_unsaved_documents();
         self.persist_scratchpad_draft();
         #[cfg(debug_assertions)]
         if self.shot_runner.is_some() {
@@ -1004,7 +1450,42 @@ impl eframe::App for KronoApp {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct DirtyCaches(u8);
 
+/// Post-commit bookkeeping for any successful local write, rename, or delete on disk.
+pub(in crate::app) struct LocalCommit<'a> {
+    pub baseline: Option<(&'a str, String)>,
+    pub dirty_caches: DirtyCaches,
+}
+
+impl<'a> LocalCommit<'a> {
+    pub fn with_baseline(rel_path: &'a str, blob_sha: String, dirty_caches: DirtyCaches) -> Self {
+        Self {
+            dirty_caches,
+            ..Self::baseline_only(rel_path, blob_sha)
+        }
+    }
+
+    pub const fn caches(dirty_caches: DirtyCaches) -> Self {
+        Self {
+            baseline: None,
+            dirty_caches,
+        }
+    }
+
+    pub fn baseline_only(rel_path: &'a str, blob_sha: String) -> Self {
+        Self {
+            baseline: Some((rel_path, blob_sha)),
+            dirty_caches: DirtyCaches::NONE,
+        }
+    }
+}
+
 impl DirtyCaches {
+    pub const NONE: Self = Self(0);
+
+    pub const fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+
     pub const NOTES: Self = Self(1 << 0);
     pub const COLLECTIONS: Self = Self(1 << 1);
     pub const TASKS: Self = Self(1 << 2);
@@ -1028,6 +1509,157 @@ impl DirtyCaches {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compute_debounce_remaining_uses_exact_clamped_deadline() {
+        let delay = Duration::from_millis(1200);
+        assert_eq!(compute_debounce_remaining(delay, delay), None);
+        assert_eq!(
+            compute_debounce_remaining(delay + Duration::from_secs(1), delay),
+            None
+        );
+        assert_eq!(
+            compute_debounce_remaining(Duration::from_millis(900), delay),
+            Some(Duration::from_millis(300))
+        );
+        assert_eq!(
+            compute_debounce_remaining(Duration::from_millis(1199), delay),
+            Some(Duration::from_millis(16))
+        );
+        assert_ne!(
+            compute_debounce_remaining(Duration::from_millis(900), delay),
+            Some(Duration::from_millis(350))
+        );
+    }
+
+    #[test]
+    fn min_some_duration_ignores_none_for_non_note_autosave() {
+        let a = Duration::from_millis(300);
+        let b = Duration::from_millis(120);
+        assert_eq!(min_some_duration(None, Some(a)), Some(a));
+        assert_eq!(min_some_duration(Some(a), None), Some(a));
+        assert_eq!(min_some_duration(Some(a), Some(b)), Some(b));
+        assert_eq!(min_some_duration(None, None), None);
+    }
+
+    #[test]
+    fn compute_frame_pace_sleep_has_no_spin_wait() {
+        assert_eq!(
+            compute_frame_pace_sleep(crate::config::FrameRateMode::AutoVsync, Duration::ZERO),
+            None
+        );
+        assert_eq!(
+            compute_frame_pace_sleep(crate::config::FrameRateMode::Uncapped, Duration::ZERO),
+            None
+        );
+        assert_eq!(
+            compute_frame_pace_sleep(
+                crate::config::FrameRateMode::Hz144,
+                Duration::from_micros(6_944)
+            ),
+            None
+        );
+        assert_eq!(
+            compute_frame_pace_sleep(
+                crate::config::FrameRateMode::Hz240,
+                Duration::from_micros(5_000)
+            ),
+            None
+        );
+        assert_eq!(
+            compute_frame_pace_sleep(
+                crate::config::FrameRateMode::Hz144,
+                Duration::from_micros(5_944)
+            ),
+            Some(Duration::from_micros(1_000))
+        );
+        assert_eq!(
+            compute_frame_pace_sleep(
+                crate::config::FrameRateMode::Hz240,
+                Duration::from_micros(3_667)
+            ),
+            Some(Duration::from_micros(500))
+        );
+        assert_eq!(
+            compute_frame_pace_sleep(
+                crate::config::FrameRateMode::Hz240,
+                Duration::from_micros(3_668)
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn safe_overwrite_guard_checks_baseline_and_banner_version() {
+        let present = |sha: &str| DiskFileState::Present {
+            modified: 1,
+            size: 1,
+            blob_sha: sha.into(),
+        };
+        assert!(
+            check_safe_to_overwrite(Ok(present("a")), BaselineSha::Known("a"), None, false).is_ok()
+        );
+        assert!(
+            matches!(check_safe_to_overwrite(Ok(present("b")), BaselineSha::Known("a"), None, false), Err((FlushFailureReason::Conflict, Some(Some(sha)))) if sha == "b")
+        );
+        let shown = Some("b".into());
+        assert!(check_safe_to_overwrite(
+            Ok(present("b")),
+            BaselineSha::Known("a"),
+            Some(&shown),
+            true
+        )
+        .is_ok());
+        assert!(
+            matches!(check_safe_to_overwrite(Ok(present("c")), BaselineSha::Known("a"), Some(&shown), true), Err((FlushFailureReason::Conflict, Some(Some(sha)))) if sha == "c")
+        );
+        assert!(matches!(
+            check_safe_to_overwrite(
+                Ok(DiskFileState::Missing),
+                BaselineSha::Known("a"),
+                None,
+                false
+            ),
+            Err((FlushFailureReason::Conflict, Some(None)))
+        ));
+        assert!(
+            matches!(check_safe_to_overwrite(Err("temporary".into()), BaselineSha::Unknown, None, true), Err((FlushFailureReason::DiskReadError(e), None)) if e == "temporary")
+        );
+    }
+
+    #[test]
+    fn sync_backoff_grows_to_ten_minutes_plus_jitter() {
+        for salt in 0..20 {
+            let delays = (1..=7)
+                .map(|failures| super::KronoApp::compute_sync_backoff_secs(failures, salt))
+                .collect::<Vec<_>>();
+            assert_eq!(
+                delays,
+                [30, 60, 120, 300, 600, 600, 600].map(|base| base + salt % 10)
+            );
+        }
+        assert_eq!(super::KronoApp::compute_sync_backoff_secs(0, 0), 30);
+    }
+
+    #[test]
+    fn autolock_decision_expires_before_activity_reset() {
+        assert_eq!(
+            vault_crypto::evaluate_autolock(true, 1, Duration::from_secs(60)),
+            vault_crypto::AutolockDecision::LockNow
+        );
+        assert_eq!(
+            vault_crypto::evaluate_autolock(true, 1, Duration::from_secs(30)),
+            vault_crypto::AutolockDecision::Wait(Duration::from_secs(30))
+        );
+        assert_eq!(
+            vault_crypto::evaluate_autolock(true, 0, Duration::from_secs(60)),
+            vault_crypto::AutolockDecision::Disabled
+        );
+        assert_eq!(
+            vault_crypto::evaluate_autolock(false, 1, Duration::from_secs(60)),
+            vault_crypto::AutolockDecision::Disabled
+        );
+    }
 
     #[test]
     fn dirty_caches_masks_exclude_disk_folder_scan_on_content_save() {
@@ -1062,7 +1694,8 @@ mod tests {
             let mut index = crate::storage::index::VaultIndex::open_for_vault(&vault_dir).unwrap();
             let _ = index.sync_from_disk(&vault_dir);
             let ctx = eframe::egui::Context::default();
-            let watcher = crate::storage::watcher::VaultWatcher::spawn(vault_dir.clone(), ctx);
+            let watcher =
+                crate::storage::watcher::VaultWatcher::spawn(vault_dir.clone(), ctx.clone());
             let (tmdb_tx, tmdb_rx) = std::sync::mpsc::channel();
             let today = today_local();
             let mut app = Self {
@@ -1071,6 +1704,7 @@ mod tests {
                 index,
                 watcher,
                 sync_worker: SyncWorker::new(),
+                index_refresh_worker: index_refresh::IndexRefreshWorker::new(ctx.clone()),
                 vault: VaultCaches::default(),
                 note: ActiveNoteState::default(),
                 sidebar: SidebarFilterState {
@@ -1116,8 +1750,16 @@ mod tests {
                     last_sync_ts: None,
                     last_sync_commit: None,
                     last_auto_sync_check: Instant::now(),
+                    next_sync_attempt_at: None,
+                    consecutive_sync_failures: 0,
+                    last_bg_sync_error: None,
+                    last_sync_attempt_at: None,
+                    vault_epoch: 1,
+                    last_save_at_sync_start: None,
                     sync_angle: 0.0,
                     pending_sync_changes: 0,
+                    pending_local_sync_reconcile: false,
+                    pending_local_sync_commits: HashMap::new(),
                 },
                 responsive: ResponsiveDrawerState::default(),
                 nav: NavHistoryState::default(),
@@ -1181,8 +1823,8 @@ mod tests {
         app.note.dirty = true;
         app.note.external_conflict = false;
 
-        app.handle_window_lifecycle(Some(true), false);
-        app.handle_window_lifecycle(Some(false), false);
+        app.handle_window_lifecycle(&egui::Context::default(), Some(true), false);
+        app.handle_window_lifecycle(&egui::Context::default(), Some(false), false);
 
         let disk = std::fs::read_to_string(dir.join("n.md")).unwrap();
         assert!(disk.contains("FOCUS_FLUSHED_BODY"));
@@ -1197,8 +1839,8 @@ mod tests {
         app.note.dirty = true;
         app.note.external_conflict = true;
 
-        app.handle_window_lifecycle(Some(true), false);
-        app.handle_window_lifecycle(Some(false), false);
+        app.handle_window_lifecycle(&egui::Context::default(), Some(true), false);
+        app.handle_window_lifecycle(&egui::Context::default(), Some(false), false);
 
         let disk_after = std::fs::read_to_string(dir.join("n.md")).unwrap();
         assert!(disk_after.contains("EXTERNAL_DISK_VERSION"));
@@ -1207,6 +1849,187 @@ mod tests {
         assert!(app.note.external_conflict);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn commit_fixture(name: &str) -> KronoApp {
+        use crate::storage::vault::{save_canvas, save_collection, save_storyboard};
+        let dir = test_vault_dir(name);
+        std::fs::write(dir.join("main.md"), "initial").unwrap();
+        std::fs::write(dir.join("right.md"), "- [ ] background\n").unwrap();
+        save_collection(&dir, "test.board.json", &Default::default()).unwrap();
+        save_canvas(&dir, "test.canvas", &Default::default()).unwrap();
+        save_storyboard(&dir, "test.storyboard.json", &Default::default()).unwrap();
+        KronoApp::new_for_test(dir)
+    }
+
+    fn assert_disk_baseline(app: &KronoApp, path: &str) {
+        let text = std::fs::read_to_string(app.config.vault_dir.join(path)).unwrap();
+        assert_eq!(
+            app.vault.open_doc_saved_shas[path],
+            crate::storage::vault::compute_text_blob_sha(&text),
+            "{path}"
+        );
+    }
+
+    #[test]
+    fn opening_documents_records_baseline_without_bumping_local_commit() {
+        let mut app = commit_fixture("commit_open");
+        app.open_note("main.md");
+        app.open_collection("test.board.json");
+        app.open_canvas("test.canvas");
+        app.open_storyboard("test.storyboard.json");
+        for path in [
+            "main.md",
+            "test.board.json",
+            "test.canvas",
+            "test.storyboard.json",
+        ] {
+            assert_disk_baseline(&app, path);
+        }
+        assert_eq!(app.input.save_revision, 0);
+        assert!(app.input.last_local_save_at().is_none());
+        let _ = std::fs::remove_dir_all(&app.config.vault_dir);
+    }
+
+    #[test]
+    fn document_save_matrix_commits_once_per_save_across_all_types() {
+        use super::split::SplitContent;
+        let mut app = commit_fixture("commit_save");
+        fn check(app: &mut KronoApp, path: &str, revision: u64) {
+            assert_eq!(app.input.save_revision, revision, "{path}");
+            assert!(app.input.last_local_save_at().is_some());
+            assert_disk_baseline(app, path);
+            app.input.clear_last_local_save();
+        }
+        app.open_note("main.md");
+        app.note.current_doc.body = "edited".into();
+        app.note.dirty = true;
+        app.save_current_note_guarded(false, false).unwrap();
+        assert!(!app.note.dirty && !app.note.external_conflict);
+        check(&mut app, "main.md", 1);
+
+        app.open_in_split(NavTarget::Note("right.md".into()));
+        let Some(SplitContent::Note(n)) = &mut app.split.right else {
+            panic!("missing split note")
+        };
+        n.doc.body = "edited right".into();
+        n.dirty = true;
+        app.save_split_pane_guarded(false).unwrap();
+        assert!(
+            matches!(&app.split.right, Some(SplitContent::Note(n)) if !n.dirty && !n.external_conflict)
+        );
+        check(&mut app, "right.md", 2);
+
+        app.open_collection("test.board.json");
+        app.active_collection.doc.title = "edited board".into();
+        app.active_collection.dirty = true;
+        app.save_current_collection_guarded(false).unwrap();
+        assert!(!app.active_collection.dirty && !app.active_collection.external_conflict);
+        check(&mut app, "test.board.json", 3);
+
+        app.open_canvas("test.canvas");
+        app.active_canvas.doc.title = "edited canvas".into();
+        app.active_canvas.dirty = true;
+        app.save_current_canvas_guarded(false).unwrap();
+        assert!(!app.active_canvas.dirty && !app.active_canvas.external_conflict);
+        check(&mut app, "test.canvas", 4);
+
+        app.open_storyboard("test.storyboard.json");
+        app.active_storyboard.doc.title = "edited script".into();
+        app.active_storyboard.dirty = true;
+        app.save_current_storyboard_guarded(false).unwrap();
+        assert!(!app.active_storyboard.dirty && !app.active_storyboard.external_conflict);
+        check(&mut app, "test.storyboard.json", 5);
+
+        crate::storage::vault::save_english_vocab(
+            &app.config.vault_dir,
+            "words.english.json",
+            &Default::default(),
+        )
+        .unwrap();
+        app.load_english_vocab_or_migrate("words.english.json", "legacy.table.json");
+        app.active_english.vocab_path = Some("words.english.json".into());
+        app.active_english.doc.daily_goal = 37;
+        app.active_english.dirty = true;
+        app.save_current_english_vocab_guarded(false).unwrap();
+        assert!(!app.active_english.dirty && !app.active_english.external_conflict);
+        check(&mut app, "words.english.json", 6);
+        let _ = std::fs::remove_dir_all(&app.config.vault_dir);
+    }
+
+    #[test]
+    fn save_with_filename_change_commits_final_path_once() {
+        let mut app = commit_fixture("commit_rename");
+        app.open_note("main.md");
+        app.note.current_doc.frontmatter.title = "Renamed".into();
+        app.note.dirty = true;
+        app.save_current_note_guarded(true, false).unwrap();
+        assert_eq!(app.input.save_revision, 1);
+        assert_eq!(app.note.selected_path.as_deref(), Some("renamed.md"));
+        assert_disk_baseline(&app, "renamed.md");
+        let _ = std::fs::remove_dir_all(&app.config.vault_dir);
+    }
+
+    #[test]
+    fn failed_saves_never_commit_or_clear_dirty_or_bump_revision() {
+        let mut app = commit_fixture("commit_failure");
+        app.open_note("main.md");
+        app.open_collection("test.board.json");
+        app.open_canvas("test.canvas");
+        let baselines = app.vault.open_doc_saved_shas.clone();
+        for path in ["main.md", "test.board.json", "test.canvas"] {
+            std::fs::write(app.config.vault_dir.join(path), "external").unwrap();
+        }
+        app.note.dirty = true;
+        assert_eq!(
+            app.save_current_note_guarded(false, false),
+            Err(FlushFailureReason::Conflict)
+        );
+        assert!(app.note.dirty && app.note.external_conflict);
+        app.note.selected_path = Some("locked.md.enc".into());
+        app.note.external_conflict = false;
+        assert_eq!(
+            app.save_current_note_guarded(false, false),
+            Err(FlushFailureReason::LockedVault)
+        );
+        assert!(app.note.dirty);
+        app.active_collection.dirty = true;
+        assert_eq!(
+            app.save_current_collection_guarded(false),
+            Err(FlushFailureReason::Conflict)
+        );
+        assert!(app.active_collection.dirty && app.active_collection.external_conflict);
+        app.active_canvas.dirty = true;
+        assert_eq!(
+            app.save_current_canvas_guarded(false),
+            Err(FlushFailureReason::Conflict)
+        );
+        assert!(app.active_canvas.dirty && app.active_canvas.external_conflict);
+        assert_eq!(app.input.save_revision, 0);
+        assert!(app.input.last_local_save_at().is_none());
+        assert_eq!(app.vault.open_doc_saved_shas, baselines);
+        let _ = std::fs::remove_dir_all(&app.config.vault_dir);
+    }
+
+    #[test]
+    fn background_task_toggle_and_bulk_replace_commit_via_on_local_commit() {
+        let mut app = commit_fixture("commit_background");
+        app.open_note("main.md");
+        app.toggle_vault_task("right.md", 0);
+        assert_eq!(app.input.save_revision, 1);
+        assert!(app.input.last_local_save_at().is_some());
+        app.input.clear_last_local_save();
+        app.modals.global_replace.find = "background".into();
+        app.modals.global_replace.replace = "changed".into();
+        app.scan_global_replace();
+        app.apply_global_replace();
+        assert_eq!(app.input.save_revision, 2);
+        assert!(app.input.last_local_save_at().is_some());
+        let saved = app.input.last_local_save_at();
+        app.apply_global_replace();
+        assert_eq!(app.input.save_revision, 2);
+        assert_eq!(app.input.last_local_save_at(), saved);
+        let _ = std::fs::remove_dir_all(&app.config.vault_dir);
     }
 
     #[test]
@@ -1223,7 +2046,7 @@ mod tests {
         app.save_current_note();
 
         assert!(app.sync_ui.pending_sync_changes > 0);
-        assert!(app.input.last_local_save_at.is_some());
+        assert!(app.input.last_local_save_at().is_some());
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1430,7 +2253,7 @@ mod tests {
         let b_disk = std::fs::read_to_string(dir.join("b.md")).unwrap();
         assert!(b_disk.contains("UNSAVED_SPLIT bar"), "got: {b_disk}");
 
-        app.active_canvas.path = Some("c1.canvas".to_string());
+        app.open_canvas("c1.canvas");
         app.active_canvas.dirty = true;
         let node = krono_core::canvas::CanvasNode {
             id: "n1".to_string(),

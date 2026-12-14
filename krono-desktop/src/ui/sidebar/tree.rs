@@ -479,31 +479,18 @@ fn flatten_idx_node(
     } else if in_daily_notes || is_diary_boards_lvl {
         subfolders.reverse();
     } else {
-        subfolders.sort_by(|(a, _), (b, _)| {
+        subfolders.sort_by_cached_key(|(a, _)| {
             let pa = if prefix.is_empty() {
                 (*a).clone()
             } else {
                 format!("{prefix}/{a}")
             };
-            let pb = if prefix.is_empty() {
-                (*b).clone()
-            } else {
-                format!("{prefix}/{b}")
-            };
             let a_pin = pinned_folders.contains(&pa);
-            let b_pin = pinned_folders.contains(&pb);
             let a_ord = folder_order
                 .iter()
                 .position(|x| x == &pa)
                 .unwrap_or(usize::MAX);
-            let b_ord = folder_order
-                .iter()
-                .position(|x| x == &pb)
-                .unwrap_or(usize::MAX);
-            b_pin
-                .cmp(&a_pin)
-                .then_with(|| a_ord.cmp(&b_ord))
-                .then_with(|| a.to_lowercase().cmp(&b.to_lowercase()))
+            (std::cmp::Reverse(a_pin), a_ord, a.to_lowercase())
         });
     }
 
@@ -586,12 +573,12 @@ fn flatten_idx_node(
                     .sort_by_key(|a| a.resolve(notes, collections).title().to_lowercase());
             }
             crate::ui::PagesSortOrder::ModifiedDesc => {
-                sorted_entries.sort_by(|a, b| {
-                    let ea = a.resolve(notes, collections);
-                    let eb = b.resolve(notes, collections);
-                    eb.modified()
-                        .cmp(&ea.modified())
-                        .then_with(|| ea.title().to_lowercase().cmp(&eb.title().to_lowercase()))
+                sorted_entries.sort_by_cached_key(|entry| {
+                    let resolved = entry.resolve(notes, collections);
+                    (
+                        std::cmp::Reverse(resolved.modified()),
+                        resolved.title().to_lowercase(),
+                    )
                 });
             }
             crate::ui::PagesSortOrder::NameDesc => {

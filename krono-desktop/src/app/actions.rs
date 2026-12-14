@@ -8,22 +8,35 @@ use eframe::egui;
 use krono_core::markdown::{extract_embedded_boards, extract_headings};
 use std::time::Instant;
 
-const PALETTE_CANCELLED_ID: &str = "krono_palette_cancelled";
+use super::split::SplitContent;
+use crate::ui::{
+    actions::ActionPane, command_palette::PaletteOutcome, editor_view::editor_pane_id,
+    CollectionAction, TaskAction, VaultAction,
+};
 
 impl KronoApp {
     /// Remembers the caret/selection before the palette takes focus.
     pub(super) fn capture_palette_restore(&mut self, ctx: &egui::Context) {
-        ctx.data_mut(|d| d.insert_temp(egui::Id::unique(PALETTE_CANCELLED_ID), false));
         self.cmd_palette.restore = None;
-        if self.view_mode != ViewMode::Editor {
-            return;
-        }
-        let Some(path) = self.note.selected_path.clone() else {
+        let Some(focused_id) = ctx.memory(|m| m.focused()) else {
             return;
         };
-        let ed_id = crate::ui::editor_view::editor_pane_id("");
-        let (cursor, range) = crate::ui::editor_view::snapshot_editor_selection(ctx, ed_id);
+        let (pane, path) = match &self.split.right {
+            Some(SplitContent::Note(sn)) if focused_id == editor_pane_id("right") => {
+                (ActionPane::SplitRight, sn.path.clone())
+            }
+            _ if focused_id == editor_pane_id("") && self.view_mode == ViewMode::Editor => {
+                let Some(path) = self.note.selected_path.clone() else {
+                    return;
+                };
+                (ActionPane::Main, path)
+            }
+            _ => return,
+        };
+        let (cursor, range) = crate::ui::editor_view::snapshot_editor_selection(ctx, focused_id);
         self.cmd_palette.restore = Some(super::PaletteRestore {
+            pane,
+            focused_id,
             path,
             cursor,
             range,
@@ -32,22 +45,32 @@ impl KronoApp {
 
     /// Restores the caret only when the palette was dismissed (`Esc`/backdrop) without
     /// switching notes or jumping to a heading.
-    pub(super) fn finish_palette_close(&mut self, ctx: &egui::Context) {
-        let flag = egui::Id::unique(PALETTE_CANCELLED_ID);
-        let cancelled = ctx.data(|d| d.get_temp::<bool>(flag)).unwrap_or(false);
-        ctx.data_mut(|d| d.remove::<bool>(flag));
-        if !cancelled || crate::ui::command_palette::peek_heading_jump(ctx).is_some() {
+    pub(super) fn finish_palette_close(&mut self, ctx: &egui::Context, outcome: PaletteOutcome) {
+        if outcome == PaletteOutcome::StillOpen {
             return;
         }
-        let Some(restore) = self.cmd_palette.restore.take() else {
-            return;
-        };
-        if self.view_mode != ViewMode::Editor
-            || self.note.selected_path.as_deref() != Some(restore.path.as_str())
+        let restore = self.cmd_palette.restore.take();
+        if outcome != PaletteOutcome::Cancelled
+            || crate::ui::command_palette::peek_heading_jump(ctx).is_some()
         {
             return;
         }
-        let ed_id = crate::ui::editor_view::editor_pane_id("");
+        let Some(restore) = restore else {
+            return;
+        };
+        let current = match restore.pane {
+            ActionPane::SplitRight => {
+                matches!(&self.split.right, Some(SplitContent::Note(sn)) if sn.path == restore.path)
+            }
+            ActionPane::Main => {
+                self.view_mode == ViewMode::Editor
+                    && self.note.selected_path.as_deref() == Some(restore.path.as_str())
+            }
+        };
+        if !current {
+            return;
+        }
+        let ed_id = restore.focused_id;
         if let Some(range) = restore.range {
             ctx.data_mut(|d| d.insert_temp(ed_id.with("pending_restore_range"), range));
         } else if let Some(cursor) = restore.cursor {
@@ -57,9 +80,53 @@ impl KronoApp {
         ctx.request_repaint();
     }
 
+    pub(super) fn main_action_path(&self, action: &UiAction) -> Option<&str> {
+        match action {
+            UiAction::Note(_)
+            | UiAction::Task(TaskAction::ToggleTask(_))
+            | UiAction::Shell(ShellAction::MarkDirty)
+            | UiAction::Vault(
+                VaultAction::ExternalReloadFromDisk
+                | VaultAction::ExternalKeepMine
+                | VaultAction::ExternalSaveConflictCopy,
+            )
+            | UiAction::Collection(CollectionAction::CreateLinkedBoardForCurrentNote) => {
+                self.note.selected_path.as_deref()
+            }
+            UiAction::Collection(_) => self.active_collection.path.as_deref(),
+            UiAction::Canvas(_) => self.active_canvas.path.as_deref(),
+            UiAction::Storyboard(_) => self.active_storyboard.path.as_deref(),
+            _ => None,
+        }
+    }
+
+    pub(super) fn action_matches_main_document(
+        &self,
+        target_path: &str,
+        action: &UiAction,
+    ) -> bool {
+        match action {
+            UiAction::Note(_)
+            | UiAction::Collection(_)
+            | UiAction::Canvas(_)
+            | UiAction::Storyboard(_) => self.main_action_path(action) == Some(target_path),
+            _ if action.is_document_scoped() => self.main_action_path(action) == Some(target_path),
+            _ => true,
+        }
+    }
+
     pub(super) fn handle_actions(&mut self, ctx: &egui::Context, actions: Vec<UiAction>) {
         for act in actions {
             match act {
+                UiAction::Bound { target, action } => match target.pane {
+                    ActionPane::SplitRight => self
+                        .handle_right_pane_actions(ctx, vec![UiAction::Bound { target, action }]),
+                    ActionPane::Main => {
+                        if self.action_matches_main_document(&target.path, &action) {
+                            self.handle_actions(ctx, vec![*action]);
+                        }
+                    }
+                },
                 UiAction::Note(a) => self.handle_note_action(ctx, a),
                 UiAction::Task(a) => self.handle_task_action(ctx, a),
                 UiAction::Collection(a) => self.handle_collection_action(ctx, a),
@@ -209,6 +276,11 @@ impl KronoApp {
                 }
             }
             ShellAction::OpenPalette => {
+                if self.cmd_palette.open {
+                    self.cmd_palette.open = false;
+                    self.finish_palette_close(ctx, PaletteOutcome::Cancelled);
+                    return;
+                }
                 self.capture_palette_restore(ctx);
                 self.cmd_palette.open = true;
                 self.cmd_palette.query.clear();
@@ -306,12 +378,12 @@ impl KronoApp {
                     self.save_current_collection();
                 }
                 if !self.config.show_module_storyboard && self.view_mode == ViewMode::Storyboard {
-                    self.flush_unsaved_documents();
+                    let _ = self.flush_unsaved_documents();
                     self.view_mode = ViewMode::Editor;
                     self.previous_view_mode = ViewMode::Editor;
                 }
                 if !self.config.show_module_english && self.view_mode == ViewMode::English {
-                    self.flush_unsaved_documents();
+                    let _ = self.flush_unsaved_documents();
                     self.view_mode = ViewMode::Editor;
                     self.previous_view_mode = ViewMode::Editor;
                 }
@@ -395,5 +467,139 @@ impl KronoApp {
                 self.close_split();
             }
         }
+    }
+}
+
+#[cfg(test)]
+pub(super) fn with_action_app(test: impl FnOnce(&mut KronoApp, &egui::Context)) {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "krono_actions_{}_{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    std::fs::create_dir(&dir).unwrap();
+    for path in ["a.md", "b.md", "right.md"] {
+        std::fs::write(dir.join(path), format!("- [ ] task {path}\n")).unwrap();
+    }
+    let mut app = KronoApp::new_for_test(dir.clone());
+    app.open_note("a.md");
+    test(&mut app, &egui::Context::default());
+    drop(app);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::{CanvasAction, NoteAction};
+
+    #[test]
+    fn palette_cancel_restores_caret_and_clears_state_while_executed_does_not_restore() {
+        with_action_app(|app, ctx| {
+            let id = editor_pane_id("");
+            for outcome in [
+                PaletteOutcome::Executed,
+                PaletteOutcome::Closed,
+                PaletteOutcome::Cancelled,
+            ] {
+                ctx.memory_mut(|m| m.request_focus(id));
+                app.capture_palette_restore(ctx);
+                ctx.memory_mut(|m| m.surrender_focus(id));
+                let restore = app.cmd_palette.restore.as_mut().unwrap();
+                restore.range = None;
+                restore.cursor = Some(3);
+                app.finish_palette_close(ctx, PaletteOutcome::StillOpen);
+                assert!(app.cmd_palette.restore.is_some());
+                app.finish_palette_close(ctx, outcome);
+                assert!(app.cmd_palette.restore.is_none());
+                let cancelled = outcome == PaletteOutcome::Cancelled;
+                assert_eq!(ctx.memory(|m| m.has_focus(id)), cancelled);
+                assert_eq!(
+                    ctx.data(|d| d.get_temp::<usize>(id.with("pending_restore_cursor"))),
+                    cancelled.then_some(3)
+                );
+            }
+        });
+    }
+
+    #[test]
+    fn palette_cancel_does_not_hijack_focus_when_non_editor_widget_had_focus() {
+        with_action_app(|app, ctx| {
+            let search = egui::Id::unique("sidebar_search");
+            ctx.memory_mut(|m| m.request_focus(search));
+            app.capture_palette_restore(ctx);
+            assert!(app.cmd_palette.restore.is_none());
+            app.finish_palette_close(ctx, PaletteOutcome::Cancelled);
+            assert!(ctx.memory(|m| m.has_focus(search)));
+        });
+    }
+
+    #[test]
+    fn palette_toggle_open_action_closes_with_cancel_restore() {
+        with_action_app(|app, ctx| {
+            app.open_in_split(NavTarget::Note("right.md".into()));
+            app.split.active_pane = crate::app::split::SplitPane::Right;
+            ctx.memory_mut(|m| m.request_focus(editor_pane_id("right")));
+            app.handle_actions(ctx, vec![ShellAction::OpenPalette.into()]);
+            assert!(app.cmd_palette.open);
+            let restore = app.cmd_palette.restore.as_mut().unwrap();
+            assert_eq!(restore.path, "right.md");
+            restore.range = Some((1, 4));
+            app.handle_actions(ctx, vec![ShellAction::OpenPalette.into()]);
+            assert!(!app.cmd_palette.open && app.cmd_palette.restore.is_none());
+            let id = editor_pane_id("right");
+            assert!(ctx.memory(|m| m.has_focus(id)));
+            assert_eq!(
+                ctx.data(|d| d.get_temp::<(usize, usize)>(id.with("pending_restore_range"))),
+                Some((1, 4))
+            );
+        });
+    }
+
+    #[test]
+    fn bound_main_action_executes_when_path_matches_and_drops_when_stale() {
+        with_action_app(|app, ctx| {
+            let dirty =
+                UiAction::from(ShellAction::MarkDirty).bind_to_document(ActionPane::Main, "a.md");
+            app.handle_actions(ctx, vec![dirty.clone()]);
+            assert!(app.note.dirty);
+            app.note.dirty = false;
+            app.handle_actions(
+                ctx,
+                vec![
+                    NoteAction::OpenNote("b.md".into()).into(),
+                    dirty,
+                    UiAction::from(TaskAction::ToggleTask(0))
+                        .bind_to_document(ActionPane::Main, "a.md"),
+                ],
+            );
+            assert_eq!(app.note.selected_path.as_deref(), Some("b.md"));
+            assert!(!app.note.dirty);
+            assert!(app.note.current_doc.body.contains("- [ ] task b.md"));
+        });
+    }
+
+    #[test]
+    fn bound_collection_and_canvas_actions_drop_on_stale_path() {
+        with_action_app(|app, ctx| {
+            app.active_collection.path = Some("new.board".into());
+            app.active_canvas.path = Some("new.canvas".into());
+            app.handle_actions(
+                ctx,
+                vec![
+                    UiAction::from(CollectionAction::MarkCollectionDirty)
+                        .bind_to_document(ActionPane::Main, "old.board"),
+                    UiAction::from(CanvasAction::MarkCanvasDirty)
+                        .bind_to_document(ActionPane::Main, "old.canvas"),
+                ],
+            );
+            assert!(!app.active_collection.dirty && !app.active_canvas.dirty);
+            let canvas_paste = UiAction::from(CanvasAction::PasteClipboardImage);
+            assert!(canvas_paste.is_document_scoped());
+            assert!(app.action_matches_main_document("new.canvas", &canvas_paste));
+            assert!(!app.action_matches_main_document("a.md", &canvas_paste));
+        });
     }
 }

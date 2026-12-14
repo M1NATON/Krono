@@ -90,7 +90,8 @@ pub fn render_markdown_editor_chunk_ex(
 
     let (mut pop_up, mut pop_down, mut pop_enter, mut pop_tab, mut pop_esc) =
         (false, false, false, false, false);
-    if was_popup_open && had_focus {
+    let composing = crate::keybindings::is_ime_composing_ctx(ui.ctx());
+    if was_popup_open && had_focus && !composing {
         ui.input_mut(|i| {
             pop_up = i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp);
             pop_down = i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown);
@@ -102,7 +103,7 @@ pub fn render_markdown_editor_chunk_ex(
 
     let (mut sp_up, mut sp_down, mut sp_enter, mut sp_tab, mut sp_esc, mut sp_digit) =
         (false, false, false, false, false, None::<usize>);
-    if was_spell_open && had_focus {
+    if was_spell_open && had_focus && !composing {
         ui.input_mut(|i| {
             sp_up = i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp);
             sp_down = i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown);
@@ -127,7 +128,7 @@ pub fn render_markdown_editor_chunk_ex(
     let mut shortcut_fmt: Option<InlineFmt> = None;
     let mut run_smart_cleanup = false;
     let mut run_clean_html_paste = false;
-    if had_focus {
+    if had_focus && !composing {
         ui.input_mut(|i| {
             let mut has_undo = false;
             let mut has_redo = false;
@@ -137,7 +138,7 @@ pub fn render_markdown_editor_chunk_ex(
             let mut has_nav_right = false;
             let mut nav_shift = false;
 
-            for ev in &i.events {
+            for (idx, ev) in i.events.iter().enumerate() {
                 if let egui::Event::Key {
                     key,
                     physical_key,
@@ -146,7 +147,10 @@ pub fn render_markdown_editor_chunk_ex(
                     ..
                 } = ev
                 {
-                    let eff = physical_key.unwrap_or(*key);
+                    if crate::keybindings::is_altgr_key_event(&i.events, idx, *modifiers) {
+                        continue;
+                    }
+                    let eff = crate::keybindings::effective_event_key(*key, *physical_key);
                     let cmd = modifiers.ctrl || modifiers.command;
                     if cmd && !modifiers.alt && !modifiers.shift {
                         match eff {
@@ -160,7 +164,7 @@ pub fn render_markdown_editor_chunk_ex(
                             egui::Key::I => shortcut_fmt = Some(InlineFmt::Italic),
                             egui::Key::E => shortcut_fmt = Some(InlineFmt::Code),
                             egui::Key::L => shortcut_fmt = Some(InlineFmt::WikiLink),
-                            _ => {}
+                            _ => continue,
                         }
                     } else if cmd && modifiers.shift && !modifiers.alt {
                         match eff {
@@ -177,15 +181,18 @@ pub fn render_markdown_editor_chunk_ex(
                             egui::Key::V => run_clean_html_paste = true,
                             egui::Key::D => shortcut_fmt = Some(InlineFmt::TodayDate),
                             egui::Key::L => shortcut_fmt = Some(InlineFmt::Task),
-                            _ => {}
+                            _ => continue,
                         }
                     } else if modifiers.alt && !cmd && !modifiers.shift {
                         match eff {
                             egui::Key::ArrowUp => alt_move_dir = -1,
                             egui::Key::ArrowDown => alt_move_dir = 1,
-                            _ => {}
+                            _ => continue,
                         }
+                    } else {
+                        continue;
                     }
+                    break;
                 }
             }
 
@@ -193,7 +200,7 @@ pub fn render_markdown_editor_chunk_ex(
                 matches!(
                     ev,
                     egui::Event::Key { key, physical_key, pressed: true, .. }
-                        if *key == target || *physical_key == Some(target)
+                        if crate::keybindings::event_matches_key(*key, *physical_key, target)
                 )
             };
 

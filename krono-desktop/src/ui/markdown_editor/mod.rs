@@ -38,7 +38,7 @@ pub use undo::record_doc_typing;
 pub use undo::record_doc_undo_checkpoint;
 pub use undo::set_global_cursor_char;
 pub use undo::sync_doc_undo_after_mutation;
-pub use undo::sync_doc_undo_external;
+pub use undo::sync_doc_undo_external_for_path;
 pub use undo::try_doc_undo_redo;
 pub use unicode::finish_unicode_text_shortcuts;
 pub use unicode::handle_unicode_text_shortcuts;

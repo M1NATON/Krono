@@ -1,8 +1,8 @@
-use super::KronoApp;
+use super::{DirtyCaches, KronoApp, LocalCommit};
 use crate::i18n::strings;
 use crate::storage::vault::{
-    full_vault_path, list_collection_files, list_markdown_files, save_collection,
-    write_note_bytes_atomic,
+    compute_text_blob_sha, full_vault_path, list_collection_files, list_markdown_files,
+    save_collection, write_note_bytes_atomic,
 };
 use crate::ui::components::ToastKind;
 use krono_core::{
@@ -97,7 +97,9 @@ impl KronoApp {
             return;
         }
 
-        self.flush_unsaved_documents();
+        if !self.ensure_flushed_or_toast() {
+            return;
+        }
         let _write_guard = self.watcher.scoped_write();
         let mut updated_files = 0usize;
         let mut total_hits = 0usize;
@@ -122,6 +124,7 @@ impl KronoApp {
             if let Ok((modified, size)) =
                 write_note_bytes_atomic(&self.config.vault_dir, &rel_path, new_content.as_bytes())
             {
+                let blob_sha = compute_text_blob_sha(&new_content);
                 let stem = std::path::Path::new(&rel_path)
                     .file_stem()
                     .map(|s| s.to_string_lossy().to_string())
@@ -133,6 +136,7 @@ impl KronoApp {
                     self.note.current_modified = modified;
                     self.note.dirty = false;
                     self.note.external_conflict = false;
+                    self.set_doc_baseline_sha(&rel_path, blob_sha.clone());
                     self.refresh_document_derivations();
                 }
                 if let Some(super::split::SplitContent::Note(ref mut sn)) = self.split.right {
@@ -140,7 +144,9 @@ impl KronoApp {
                         sn.doc = doc;
                         sn.modified = modified;
                         sn.dirty = false;
+                        sn.external_conflict = false;
                         sn.last_edit_at = None;
+                        self.set_doc_baseline_sha(&rel_path, blob_sha);
                     }
                 }
                 updated_files += 1;
@@ -148,7 +154,9 @@ impl KronoApp {
             }
         }
 
-        self.reload_index_caches();
+        if updated_files > 0 {
+            self.on_local_commit(LocalCommit::caches(DirtyCaches::ALL));
+        }
         self.modals.global_replace.open = false;
         let s = strings(self.config.language);
         self.push_toast(
@@ -223,7 +231,9 @@ impl KronoApp {
             return;
         }
 
-        self.flush_unsaved_documents();
+        if !self.ensure_flushed_or_toast() {
+            return;
+        }
         let _write_guard = self.watcher.scoped_write();
         let mut updated_files = 0usize;
 
@@ -249,6 +259,7 @@ impl KronoApp {
                     &rel_path,
                     new_content.as_bytes(),
                 ) {
+                    let blob_sha = compute_text_blob_sha(&new_content);
                     let stem = std::path::Path::new(&rel_path)
                         .file_stem()
                         .map(|s| s.to_string_lossy().to_string())
@@ -260,6 +271,7 @@ impl KronoApp {
                         self.note.current_modified = modified;
                         self.note.dirty = false;
                         self.note.external_conflict = false;
+                        self.set_doc_baseline_sha(&rel_path, blob_sha.clone());
                         self.refresh_document_derivations();
                     }
                     if let Some(super::split::SplitContent::Note(ref mut sn)) = self.split.right {
@@ -267,7 +279,9 @@ impl KronoApp {
                             sn.doc = doc;
                             sn.modified = modified;
                             sn.dirty = false;
+                            sn.external_conflict = false;
                             sn.last_edit_at = None;
+                            self.set_doc_baseline_sha(&rel_path, blob_sha);
                         }
                     }
                     updated_files += 1;
@@ -291,6 +305,10 @@ impl KronoApp {
                 if let Ok((modified, size)) =
                     save_collection(&self.config.vault_dir, &rel_path, &doc)
                 {
+                    let blob_sha = doc
+                        .serialize_pretty()
+                        .ok()
+                        .map(|json| compute_text_blob_sha(&json));
                     let kind = VaultFileKind::from_path(&rel_path).unwrap_or(VaultFileKind::Table);
                     let _ = self
                         .index
@@ -298,6 +316,10 @@ impl KronoApp {
                     if is_open_col {
                         self.active_collection.doc = doc.clone();
                         self.active_collection.dirty = false;
+                        self.active_collection.external_conflict = false;
+                        if let Some(ref sha) = blob_sha {
+                            self.set_doc_baseline_sha(&rel_path, sha.clone());
+                        }
                     }
                     if let Some(super::split::SplitContent::Collection(ref mut sc)) =
                         self.split.right
@@ -305,7 +327,11 @@ impl KronoApp {
                         if sc.path.as_deref() == Some(rel_path.as_str()) {
                             sc.doc = doc;
                             sc.dirty = false;
+                            sc.external_conflict = false;
                             sc.modified = modified;
+                            if let Some(sha) = blob_sha {
+                                self.set_doc_baseline_sha(&rel_path, sha);
+                            }
                         }
                     }
                     updated_files += 1;
@@ -318,7 +344,9 @@ impl KronoApp {
                 *active = new_norm.clone();
             }
         }
-        self.reload_index_caches();
+        if updated_files > 0 {
+            self.on_local_commit(LocalCommit::caches(DirtyCaches::ALL));
+        }
         self.modals.tag_rename.open = false;
         let s = strings(self.config.language);
         self.push_toast(

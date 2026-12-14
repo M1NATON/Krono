@@ -1,6 +1,5 @@
 use crate::i18n::{strings, Lang};
 use crate::storage::index::SearchHit;
-use crate::storage::vault::read_note;
 use crate::ui::components::{
     focus_once, hairline_h, keycap_badge, reset_focus_gate, section_heading,
 };
@@ -21,7 +20,13 @@ use krono_core::{
     note::NoteMeta,
     path::{is_encrypted_note, vault_file_stem, VaultFileKind},
 };
-use std::{collections::HashMap, path::Path};
+use std::{
+    collections::{HashMap, HashSet},
+    hash::{Hash, Hasher},
+    path::{Path, PathBuf},
+    sync::{mpsc, Arc, Mutex, OnceLock},
+    thread,
+};
 
 #[derive(Clone, Debug)]
 pub struct PendingHeadingJump {
@@ -92,6 +97,7 @@ pub fn parse_palette_mode(raw: &str) -> PaletteMode<'_> {
     }
 }
 
+#[cfg(test)]
 pub fn filter_headings<'a>(headings: &'a [Heading], filter: &str) -> Vec<&'a Heading> {
     let f = filter.trim().to_lowercase();
     if f.is_empty() {
@@ -101,6 +107,170 @@ pub fn filter_headings<'a>(headings: &'a [Heading], filter: &str) -> Vec<&'a Hea
         .iter()
         .filter(|h| h.text.to_lowercase().contains(&f))
         .collect()
+}
+
+#[derive(Clone)]
+struct PaletteFilterCache {
+    key: u64,
+    command_indices: Vec<usize>,
+    heading_indices: Vec<usize>,
+}
+
+struct PreviewRequest {
+    gen: u64,
+    vault_dir: PathBuf,
+    path: String,
+    meta_mod: i64,
+}
+
+enum PreviewResult {
+    Loaded {
+        gen: u64,
+        vault_dir: PathBuf,
+        key: String,
+        expected_meta_mod: i64,
+        disk_mod: i64,
+        data: EmbeddedNoteData,
+    },
+    Failed {
+        gen: u64,
+        vault_dir: PathBuf,
+        key: String,
+        meta_mod: i64,
+    },
+}
+
+struct PalettePreviewWorker {
+    tx: mpsc::Sender<PreviewRequest>,
+    rx: Mutex<mpsc::Receiver<PreviewResult>>,
+    next_gen: u64,
+    in_flight: Option<(PathBuf, String, i64)>,
+    failed: HashSet<(String, String, i64)>,
+    latest_gen: u64,
+}
+
+fn palette_preview_worker(ctx: &egui::Context) -> Arc<Mutex<PalettePreviewWorker>> {
+    static WORKER: OnceLock<Arc<Mutex<PalettePreviewWorker>>> = OnceLock::new();
+    WORKER
+        .get_or_init(|| {
+            let worker_ctx = ctx.clone();
+            let (tx, requests) = mpsc::channel::<PreviewRequest>();
+            let (results, rx) = mpsc::channel::<PreviewResult>();
+            thread::Builder::new()
+                .name("krono-palette-preview".into())
+                .spawn(move || {
+                    while let Ok(mut request) = requests.recv() {
+                        while let Ok(latest) = requests.try_recv() {
+                            request = latest;
+                        }
+                        let key = request.path.to_lowercase();
+                        let result = match crate::storage::vault::read_note(
+                            &request.vault_dir,
+                            &request.path,
+                        ) {
+                            Ok((doc, disk_mod, _)) => PreviewResult::Loaded {
+                                gen: request.gen,
+                                vault_dir: request.vault_dir.clone(),
+                                key,
+                                expected_meta_mod: request.meta_mod,
+                                disk_mod,
+                                data: EmbeddedNoteData {
+                                    path: request.path,
+                                    title: doc.frontmatter.title,
+                                    body: doc.body,
+                                },
+                            },
+                            Err(_) => PreviewResult::Failed {
+                                gen: request.gen,
+                                vault_dir: request.vault_dir,
+                                key,
+                                meta_mod: request.meta_mod,
+                            },
+                        };
+                        let _ = results.send(result);
+                        worker_ctx.request_repaint();
+                    }
+                })
+                .expect("palette preview worker");
+            Arc::new(Mutex::new(PalettePreviewWorker {
+                tx,
+                rx: Mutex::new(rx),
+                next_gen: 0,
+                in_flight: None,
+                failed: HashSet::new(),
+                latest_gen: 0,
+            }))
+        })
+        .clone()
+}
+
+fn cache_hash<T: Hash>(value: &T) -> u64 {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    value.hash(&mut hasher);
+    hasher.finish()
+}
+
+fn drain_preview_worker(
+    worker: &Arc<Mutex<PalettePreviewWorker>>,
+    current_vault_dir: &Path,
+    cache: &mut HashMap<String, (i64, EmbeddedNoteData)>,
+) {
+    let Ok(mut state) = worker.lock() else { return };
+    let mut results = Vec::new();
+    if let Ok(rx) = state.rx.lock() {
+        while let Ok(result) = rx.try_recv() {
+            results.push(result);
+        }
+    }
+    for result in results {
+        match result {
+            PreviewResult::Loaded {
+                gen,
+                vault_dir,
+                key,
+                expected_meta_mod,
+                disk_mod,
+                data,
+            } => {
+                if state
+                    .in_flight
+                    .as_ref()
+                    .is_some_and(|_| gen == state.next_gen)
+                {
+                    state.in_flight = None;
+                }
+                if vault_dir == current_vault_dir && gen == state.latest_gen {
+                    cache.insert(key, (expected_meta_mod.max(disk_mod), data));
+                }
+            }
+            PreviewResult::Failed {
+                gen,
+                vault_dir,
+                key,
+                meta_mod,
+            } => {
+                if state
+                    .in_flight
+                    .as_ref()
+                    .is_some_and(|_| gen == state.next_gen)
+                {
+                    state.in_flight = None;
+                }
+                if vault_dir == current_vault_dir && gen == state.latest_gen {
+                    let vault_key = vault_dir.to_string_lossy().into_owned();
+                    if state.failed.len() >= 128 {
+                        state.failed.clear();
+                    }
+                    state.failed.insert((vault_key, key, meta_mod));
+                }
+            }
+        }
+    }
+    while cache.len() > 128 {
+        if let Some(key) = cache.keys().next().cloned() {
+            cache.remove(&key);
+        }
+    }
 }
 
 pub struct PaletteData<'a> {
@@ -127,6 +297,25 @@ enum PaletteEntry {
     QuickTask(String),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PaletteOutcome {
+    /// Already closed, including the fade-out animation.
+    Closed,
+    /// Remains open at the end of the frame.
+    StillOpen,
+    /// Dismissed by Escape or a backdrop click.
+    Cancelled,
+    /// Closed by executing an entry or command.
+    Executed,
+}
+
+#[derive(Debug)]
+pub struct PaletteRenderResult {
+    pub query_changed: bool,
+    pub actions: Vec<UiAction>,
+    pub outcome: PaletteOutcome,
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn render_command_palette(
     ctx: &egui::Context,
@@ -137,23 +326,36 @@ pub fn render_command_palette(
     selected_idx: &mut usize,
     data: &PaletteData<'_>,
     embedded_notes_cache: &mut HashMap<String, (i64, EmbeddedNoteData)>,
-) -> (bool /* query_changed */, Vec<UiAction>) {
+) -> PaletteRenderResult {
+    let was_open = *open;
+    let mut outcome = if was_open {
+        PaletteOutcome::StillOpen
+    } else {
+        PaletteOutcome::Closed
+    };
     let anim_t = anim_bool_eased(ctx, egui::Id::unique("palette_open_anim"), *open, 0.14);
     if !*open && anim_t < 0.01 {
         reset_focus_gate(ctx, egui::Id::unique("palette_foc_gate"));
-        return (false, Vec::new());
+        return PaletteRenderResult {
+            query_changed: false,
+            actions: Vec::new(),
+            outcome,
+        };
     }
 
+    let worker = palette_preview_worker(ctx);
+    drain_preview_worker(&worker, data.vault_dir, embedded_notes_cache);
     let s = strings(lang);
     let mut actions = Vec::new();
     let mut query_changed = false;
 
     if *open && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
         *open = false;
-        ctx.data_mut(|d| {
-            d.insert_temp(egui::Id::unique("krono_palette_cancelled"), true);
-        });
-        return (false, actions);
+        return PaletteRenderResult {
+            query_changed,
+            actions,
+            outcome: PaletteOutcome::Cancelled,
+        };
     }
 
     let screen = ctx.viewport_rect();
@@ -168,16 +370,18 @@ pub fn render_command_palette(
                 CornerRadius::ZERO,
                 Color32::from_rgba_unmultiplied(0, 0, 0, (backdrop_alpha * anim_t) as u8),
             );
-            if resp.clicked() {
+            if was_open && resp.clicked() {
                 *open = false;
-                ctx.data_mut(|d| {
-                    d.insert_temp(egui::Id::unique("krono_palette_cancelled"), true);
-                });
+                outcome = PaletteOutcome::Cancelled;
             }
         });
 
     if !*open {
-        return (false, actions);
+        return PaletteRenderResult {
+            query_changed,
+            actions,
+            outcome,
+        };
     }
 
     let all_commands = [
@@ -388,35 +592,89 @@ pub fn render_command_palette(
     }
 
     let parsed_query = krono_core::search::parse_search_query(query);
+    let hits_fingerprint = cache_hash(&data.hits.iter().map(|h| &h.path).collect::<Vec<_>>());
+    let headings_fingerprint = cache_hash(
+        &data
+            .current_headings
+            .iter()
+            .map(|h| (&h.text, h.line))
+            .collect::<Vec<_>>(),
+    );
+    let query_hash = cache_hash(&query.trim());
+    let filter_key = cache_hash(&(
+        query_hash,
+        query.len(),
+        lang as u8,
+        hits_fingerprint,
+        headings_fingerprint,
+    ));
+    let cached_filter = ctx
+        .data(|d| d.get_temp::<PaletteFilterCache>(egui::Id::unique("krono_palette_filter_cache")));
+    let filter = cached_filter
+        .filter(|c| c.key == filter_key)
+        .unwrap_or_else(|| {
+            let command_filter = match mode {
+                PaletteMode::Commands(f) => f,
+                PaletteMode::All => query.trim(),
+                _ => "",
+            }
+            .to_lowercase();
+            let command_indices = all_commands
+                .iter()
+                .enumerate()
+                .filter_map(|(i, c)| {
+                    (command_filter.is_empty() || c.label.to_lowercase().contains(&command_filter))
+                        .then_some(i)
+                })
+                .collect();
+            let heading_filter = match mode {
+                PaletteMode::Headings(f) => f,
+                _ => "",
+            }
+            .to_lowercase();
+            let heading_indices = data
+                .current_headings
+                .iter()
+                .enumerate()
+                .filter_map(|(i, h)| {
+                    (heading_filter.is_empty() || h.text.to_lowercase().contains(&heading_filter))
+                        .then_some(i)
+                })
+                .collect();
+            let built = PaletteFilterCache {
+                key: filter_key,
+                command_indices,
+                heading_indices,
+            };
+            ctx.data_mut(|d| {
+                d.insert_temp(
+                    egui::Id::unique("krono_palette_filter_cache"),
+                    built.clone(),
+                )
+            });
+            built
+        });
 
     let mut entries: Vec<PaletteEntry> = Vec::new();
     match mode {
-        PaletteMode::Commands(filter) => {
-            let f = filter.to_lowercase();
-            for cmd in all_commands
-                .into_iter()
-                .filter(|c| f.is_empty() || c.label.to_lowercase().contains(&f))
-                .take(16)
-            {
-                entries.push(PaletteEntry::Command(cmd));
+        PaletteMode::Commands(_) => {
+            for &i in filter.command_indices.iter().take(16) {
+                entries.push(PaletteEntry::Command(all_commands[i].clone()));
             }
         }
-        PaletteMode::Headings(filter) => {
-            for h in filter_headings(data.current_headings, filter)
-                .into_iter()
-                .take(24)
-            {
-                entries.push(PaletteEntry::Heading(h.clone()));
+        PaletteMode::Headings(_) => {
+            for &i in filter.heading_indices.iter().take(24) {
+                entries.push(PaletteEntry::Heading(data.current_headings[i].clone()));
             }
         }
         PaletteMode::QuickTask(task_text) => {
             entries.push(PaletteEntry::QuickTask(task_text.to_string()));
         }
         PaletteMode::All => {
-            let q_lower = query.trim().to_lowercase();
-            let matching_cmds: Vec<PaletteCommand> = all_commands
-                .into_iter()
-                .filter(|c| q_lower.is_empty() || c.label.to_lowercase().contains(&q_lower))
+            let matching_cmds: Vec<PaletteCommand> = filter
+                .command_indices
+                .iter()
+                .map(|&i| all_commands[i].clone())
                 .collect();
             for hit in data.hits.iter().take(8) {
                 entries.push(PaletteEntry::Note(hit.clone()));
@@ -466,7 +724,11 @@ pub fn render_command_palette(
         if !title.is_empty() && !title.contains(':') && !title.starts_with('#') {
             actions.push(NoteAction::OpenOrCreateWikilink(title.to_string()).into());
             *open = false;
-            return (query_changed, actions);
+            return PaletteRenderResult {
+                query_changed,
+                actions,
+                outcome: PaletteOutcome::Executed,
+            };
         }
     }
 
@@ -982,6 +1244,7 @@ pub fn render_command_palette(
                                                                 NavTarget::Collection(hit.path.clone()),
                                                             ).into());
                                                             *open = false;
+                                                            outcome = PaletteOutcome::Executed;
                                                         }
                                                         VaultFileKind::Canvas
                                                         | VaultFileKind::Storyboard => {}
@@ -990,6 +1253,7 @@ pub fn render_command_palette(
                                                                 NavTarget::Note(hit.path.clone()),
                                                             ).into());
                                                             *open = false;
+                                                            outcome = PaletteOutcome::Executed;
                                                         }
                                                     }
                                                 } else if slot
@@ -1027,6 +1291,7 @@ pub fn render_command_palette(
                                                         }
                                                     }
                                                     *open = false;
+                                                    outcome = PaletteOutcome::Executed;
                                                 }
                                             }
                                             SlotKind::Command(cmd) => {
@@ -1064,6 +1329,7 @@ pub fn render_command_palette(
                                                 {
                                                     actions.push(cmd.action.clone());
                                                     *open = false;
+                                                    outcome = PaletteOutcome::Executed;
                                                 }
                                             }
                                             SlotKind::Heading(h) => {
@@ -1115,6 +1381,7 @@ pub fn render_command_palette(
                                                         text: h.text.clone(),
                                                     }.into());
                                                     *open = false;
+                                                    outcome = PaletteOutcome::Executed;
                                                 }
                                             }
                                             SlotKind::QuickTask(text) => {
@@ -1163,6 +1430,7 @@ pub fn render_command_palette(
                                                         text.trim().to_string(),
                                                     ).into());
                                                     *open = false;
+                                                    outcome = PaletteOutcome::Executed;
                                                 }
                                             }
                                         }
@@ -1189,6 +1457,7 @@ pub fn render_command_palette(
                                     &parsed_query.terms,
                                     data,
                                     embedded_notes_cache,
+                                    &worker,
                                 );
                             });
                         }
@@ -1256,9 +1525,23 @@ pub fn render_command_palette(
                 });
         });
 
-    (query_changed, actions)
+    if *open {
+        outcome = PaletteOutcome::StillOpen;
+    } else if was_open && outcome == PaletteOutcome::StillOpen {
+        outcome = if actions.is_empty() {
+            PaletteOutcome::Cancelled
+        } else {
+            PaletteOutcome::Executed
+        };
+    }
+    PaletteRenderResult {
+        query_changed,
+        actions,
+        outcome,
+    }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_palette_preview_pane(
     ui: &mut egui::Ui,
     p: &ThemePalette,
@@ -1267,6 +1550,7 @@ fn render_palette_preview_pane(
     terms: &[String],
     data: &PaletteData<'_>,
     embedded_notes_cache: &mut HashMap<String, (i64, EmbeddedNoteData)>,
+    worker: &Arc<Mutex<PalettePreviewWorker>>,
 ) {
     egui::ScrollArea::vertical()
         .id_salt("palette_preview_scroll")
@@ -1340,27 +1624,31 @@ fn render_palette_preview_pane(
                             let meta_mod = resolve_peek_note_meta(&hit.path, data.notes)
                                 .map(|m| m.modified)
                                 .unwrap_or(0);
-                            let cached_body = if meta_mod > 0 {
-                                embedded_notes_cache
-                                    .get(&key)
-                                    .filter(|(m, _)| *m == meta_mod)
-                                    .map(|(_, d)| d.body.clone())
-                            } else {
-                                None
-                            };
+                            let cached_body = embedded_notes_cache
+                                .get(&key)
+                                .filter(|(m, _)| meta_mod == 0 || *m == meta_mod)
+                                .map(|(_, d)| d.body.clone());
                             let body = if let Some(b) = cached_body {
                                 b
-                            } else if let Ok((doc, disk_mod, _)) =
-                                read_note(data.vault_dir, &hit.path)
-                            {
-                                let d = EmbeddedNoteData {
-                                    path: hit.path.clone(),
-                                    title: doc.frontmatter.title.clone(),
-                                    body: doc.body.clone(),
-                                };
-                                embedded_notes_cache.insert(key, (disk_mod, d));
-                                doc.body
                             } else {
+                                let request_key =
+                                    (data.vault_dir.to_path_buf(), hit.path.clone(), meta_mod);
+                                if let Ok(mut state) = worker.lock() {
+                                    let vault_key = data.vault_dir.to_string_lossy().into_owned();
+                                    let failed =
+                                        state.failed.contains(&(vault_key, key.clone(), meta_mod));
+                                    if !failed && state.in_flight.as_ref() != Some(&request_key) {
+                                        state.next_gen = state.next_gen.wrapping_add(1);
+                                        state.latest_gen = state.next_gen;
+                                        state.in_flight = Some(request_key.clone());
+                                        let _ = state.tx.send(PreviewRequest {
+                                            gen: state.next_gen,
+                                            vault_dir: request_key.0,
+                                            path: request_key.1,
+                                            meta_mod,
+                                        });
+                                    }
+                                }
                                 hit.snippet.clone()
                             };
 
@@ -1488,6 +1776,85 @@ fn render_palette_preview_pane(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn palette_frame(
+        ctx: &egui::Context,
+        mut open: bool,
+        key: Option<egui::Key>,
+    ) -> PaletteRenderResult {
+        let mut raw = egui::RawInput::default();
+        if let Some(key) = key {
+            let modifiers = egui::Modifiers {
+                shift: key == egui::Key::Enter,
+                ..Default::default()
+            };
+            raw.events.push(egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers,
+            });
+        }
+        ctx.begin_pass(raw);
+        ctx.input_mut(|i| i.modifiers.shift = key == Some(egui::Key::Enter));
+        let cfg = crate::config::AppConfig::default();
+        let data = PaletteData {
+            hits: &[],
+            all_tags: &[],
+            notes: &[],
+            current_note_title: "",
+            current_note_body: "",
+            current_headings: &[],
+            vault_dir: Path::new("."),
+        };
+        let result = render_command_palette(
+            ctx,
+            &ThemePalette::for_preset(cfg.theme, cfg.accent),
+            Lang::En,
+            &mut open,
+            &mut "Fresh".to_owned(),
+            &mut 0,
+            &data,
+            &mut HashMap::new(),
+        );
+        ctx.end_pass().textures_delta.clear();
+        assert_eq!(open, result.outcome == PaletteOutcome::StillOpen);
+        result
+    }
+
+    #[test]
+    fn palette_outcome_closed_when_not_open() {
+        let ctx = egui::Context::default();
+        assert_eq!(
+            palette_frame(&ctx, false, None).outcome,
+            PaletteOutcome::Closed
+        );
+    }
+
+    #[test]
+    fn palette_outcome_cancelled_on_escape() {
+        let ctx = egui::Context::default();
+        let result = palette_frame(&ctx, true, Some(egui::Key::Escape));
+        assert_eq!(result.outcome, PaletteOutcome::Cancelled);
+        assert!(result.actions.is_empty());
+        assert!(ctx
+            .data(|d| d.get_temp::<bool>(egui::Id::unique("krono_palette_cancelled")))
+            .is_none());
+        assert_eq!(
+            palette_frame(&ctx, false, None).outcome,
+            PaletteOutcome::Closed
+        );
+    }
+
+    #[test]
+    fn palette_outcome_executed_on_shift_enter_create() {
+        let result = palette_frame(&egui::Context::default(), true, Some(egui::Key::Enter));
+        assert_eq!(result.outcome, PaletteOutcome::Executed);
+        assert!(
+            matches!(result.actions.as_slice(), [UiAction::Note(NoteAction::OpenOrCreateWikilink(title))] if title == "Fresh")
+        );
+    }
 
     #[test]
     fn parse_palette_mode_recognizes_commands_headings_quick_task_and_default() {

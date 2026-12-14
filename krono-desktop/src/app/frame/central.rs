@@ -2,6 +2,7 @@ use crate::app::KronoApp;
 use crate::i18n::{format_relative_time, Lang};
 use crate::storage::vault::list_custom_templates;
 use crate::ui::{
+    actions::ActionPane,
     board_view::render_board_view,
     canvas_view::render_canvas_view,
     collection_view::render_collection_view,
@@ -463,7 +464,7 @@ impl KronoApp {
                 let ed_id = crate::ui::editor_view::editor_pane_id(prefs.pane_salt);
                 ctx.data_mut(|d| d.insert_temp(ed_id.with("pending_restore_cursor"), 0usize));
             }
-            actions.extend(render_editor_view(
+            let edits = render_editor_view(
                 ui,
                 palette,
                 lang,
@@ -487,6 +488,11 @@ impl KronoApp {
                 cctx.embedded_notes,
                 &mut self.spellchecker,
                 today,
+            );
+            actions.extend(UiAction::bind_all_to_document(
+                edits,
+                ActionPane::Main,
+                self.note.selected_path.as_deref(),
             ));
         }
     }
@@ -577,7 +583,7 @@ impl KronoApp {
                     if view_t < 0.99 {
                         ui.add_space((1.0 - view_t) * 6.0);
                     }
-                    actions.extend(render_collection_view(
+                    let edits = render_collection_view(
                         ctx,
                         ui,
                         palette,
@@ -588,6 +594,11 @@ impl KronoApp {
                         &self.vault.notes,
                         &mut self.cover_cache,
                         self.settings_ui.has_saved_tmdb_token,
+                    );
+                    actions.extend(UiAction::bind_all_to_document(
+                        edits,
+                        ActionPane::Main,
+                        self.active_collection.path.as_deref(),
                     ));
                 }
             }
@@ -607,7 +618,7 @@ impl KronoApp {
                         available_boards,
                         embedded_notes: cctx.embedded_notes,
                     };
-                    actions.extend(render_canvas_view(
+                    let edits = render_canvas_view(
                         ctx,
                         ui,
                         palette,
@@ -619,6 +630,11 @@ impl KronoApp {
                         &self.config.vault_dir,
                         &mut self.image_cache,
                         &canvas_md_ctx,
+                    );
+                    actions.extend(UiAction::bind_all_to_document(
+                        edits,
+                        ActionPane::Main,
+                        self.active_canvas.path.as_deref(),
                     ));
                 }
             }
@@ -632,12 +648,17 @@ impl KronoApp {
                     .iter()
                     .filter(|c| c.kind == VaultFileKind::Storyboard)
                     .collect();
-                actions.extend(crate::ui::storyboard::render_storyboard_view(
+                let edits = crate::ui::storyboard::render_storyboard_view(
                     ui,
                     palette,
                     lang,
                     &mut self.active_storyboard,
                     &storyboards,
+                );
+                actions.extend(UiAction::bind_all_to_document(
+                    edits,
+                    ActionPane::Main,
+                    self.active_storyboard.path.as_deref(),
                 ));
             }
             ViewMode::English => {
@@ -892,7 +913,7 @@ impl KronoApp {
                         modified: sn.modified,
                         external_conflict: sn.external_conflict,
                     };
-                    right_pane_actions.extend(render_editor_view(
+                    let edits = render_editor_view(
                         ui,
                         palette,
                         lang,
@@ -916,10 +937,15 @@ impl KronoApp {
                         right_embedded_notes,
                         &mut self.spellchecker,
                         today,
+                    );
+                    right_pane_actions.extend(UiAction::bind_all_to_document(
+                        edits,
+                        ActionPane::SplitRight,
+                        Some(sn.path.as_str()),
                     ));
                 }
                 crate::app::split::SplitContent::Collection(ref mut sc) => {
-                    right_pane_actions.extend(render_collection_view(
+                    let edits = render_collection_view(
                         ctx,
                         ui,
                         palette,
@@ -930,6 +956,11 @@ impl KronoApp {
                         &self.vault.notes,
                         &mut self.cover_cache,
                         self.settings_ui.has_saved_tmdb_token,
+                    );
+                    right_pane_actions.extend(UiAction::bind_all_to_document(
+                        edits,
+                        ActionPane::SplitRight,
+                        sc.path.as_deref(),
                     ));
                 }
             }

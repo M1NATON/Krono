@@ -2,6 +2,8 @@ use crate::i18n::Lang;
 use eframe::egui;
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
+use std::error::Error;
+use std::io;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::thread;
@@ -372,13 +374,18 @@ fn tmdb_get_json<T: serde::de::DeserializeOwned>(
         req = req.set("Authorization", &format!("Bearer {trimmed}"));
     }
     let resp = req.call().map_err(|e| format_ureq_error(e, lang))?;
-    resp.into_json::<T>()
-        .map_err(|e| format!("TMDB parse error: {e}"))
+    resp.into_json::<T>().map_err(|e| {
+        if e.kind() == io::ErrorKind::InvalidData {
+            format!("TMDB parse error: {}", sanitize_url_secrets(&e.to_string()))
+        } else {
+            format!("TMDB — {}", network_error_message(e.kind(), lang))
+        }
+    })
 }
 
 fn sanitize_url_secrets(input: &str) -> String {
     let mut out = input.to_string();
-    for needle in ["api_key=", "Bearer "] {
+    for needle in ["api_key=", "token=", "Bearer "] {
         let mut search_from = 0usize;
         while let Some(rel_idx) = out[search_from..].find(needle) {
             let val_start = search_from + rel_idx + needle.len();
@@ -411,14 +418,44 @@ fn format_ureq_error(err: ureq::Error, lang: Lang) -> String {
                 format!("TMDB API error (HTTP {code})")
             }
         }
-        ureq::Error::Transport(t) => {
-            let clean = sanitize_url_secrets(&t.to_string());
-            if lang == Lang::Ru {
-                format!("Сеть TMDB недоступна: {clean}")
-            } else {
-                format!("TMDB network error: {clean}")
+        ureq::Error::Transport(t) => format!("TMDB — {}", transport_error_message(&t, lang)),
+    }
+}
+
+pub(super) fn transport_error_message(transport: &ureq::Transport, lang: Lang) -> &'static str {
+    use io::ErrorKind::{HostUnreachable, NetworkDown, NetworkUnreachable, TimedOut, WouldBlock};
+
+    let mut cause = transport.source();
+    while let Some(err) = cause {
+        if let Some(io_err) = err.downcast_ref::<io::Error>() {
+            let kind = io_err.kind();
+            if matches!(
+                kind,
+                TimedOut | WouldBlock | NetworkUnreachable | NetworkDown | HostUnreachable
+            ) {
+                return network_error_message(kind, lang);
             }
         }
+        cause = err.source();
+    }
+    let kind = if transport.kind() == ureq::ErrorKind::Dns {
+        NetworkUnreachable
+    } else {
+        io::ErrorKind::Other
+    };
+    network_error_message(kind, lang)
+}
+
+pub(super) fn network_error_message(kind: io::ErrorKind, lang: Lang) -> &'static str {
+    use io::ErrorKind::{HostUnreachable, NetworkDown, NetworkUnreachable, TimedOut, WouldBlock};
+
+    match (kind, lang) {
+        (TimedOut | WouldBlock, Lang::Ru) => "Время ожидания ответа истекло",
+        (TimedOut | WouldBlock, Lang::En) => "Request timed out",
+        (NetworkUnreachable | NetworkDown | HostUnreachable, Lang::Ru) => "Сеть недоступна",
+        (NetworkUnreachable | NetworkDown | HostUnreachable, Lang::En) => "Network unavailable",
+        (_, Lang::Ru) => "Ошибка подключения",
+        (_, Lang::En) => "Connection error",
     }
 }
 
@@ -909,26 +946,21 @@ fn search_books_sync(query: &str, lang: Lang) -> Result<Vec<BookSearchItem>, Str
             ),
         )
         .call()
-        .map_err(|err| match err {
-            ureq::Error::Status(code, _) => {
-                if lang == Lang::Ru {
-                    format!("Ошибка OpenLibrary (HTTP {code})")
-                } else {
-                    format!("OpenLibrary error (HTTP {code})")
-                }
-            }
-            ureq::Error::Transport(t) => {
-                if lang == Lang::Ru {
-                    format!("OpenLibrary недоступен: {t}")
-                } else {
-                    format!("OpenLibrary network error: {t}")
-                }
-            }
-        })?;
+        .map_err(|err| format_openlibrary_error(err, lang))?;
     let body = resp
         .into_string()
-        .map_err(|e| format!("OpenLibrary read error: {e}"))?;
+        .map_err(|e| format!("OpenLibrary — {}", network_error_message(e.kind(), lang)))?;
     parse_openlibrary_json(&body)
+}
+
+fn format_openlibrary_error(err: ureq::Error, lang: Lang) -> String {
+    match (err, lang) {
+        (ureq::Error::Status(code, _), Lang::Ru) => format!("Ошибка OpenLibrary (HTTP {code})"),
+        (ureq::Error::Status(code, _), Lang::En) => format!("OpenLibrary error (HTTP {code})"),
+        (ureq::Error::Transport(t), _) => {
+            format!("OpenLibrary — {}", transport_error_message(&t, lang))
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1026,6 +1058,20 @@ mod tests {
         assert_eq!(items[0].summary, "Science fiction, Desert");
         assert_eq!(items[1].cover_url, None);
         assert_eq!(items[1].author, "");
+    }
+
+    #[test]
+    fn openlibrary_transport_error_omits_query_secrets_and_error_chain() {
+        for (lang, expected) in [
+            (Lang::En, "OpenLibrary — Connection error"),
+            (Lang::Ru, "OpenLibrary — Ошибка подключения"),
+        ] {
+            let err = ureq::get("unsupported://openlibrary.org/?q=private-search&api_key=secret")
+                .call()
+                .unwrap_err();
+            assert!(matches!(err, ureq::Error::Transport(_)));
+            assert_eq!(format_openlibrary_error(err, lang), expected);
+        }
     }
 
     #[test]

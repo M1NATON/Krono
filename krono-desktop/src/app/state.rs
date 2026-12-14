@@ -29,6 +29,8 @@ pub(crate) struct VaultCaches {
     pub(crate) embedded_notes_cache: HashMap<String, (i64, EmbeddedNoteData)>,
     pub(crate) embedded_boards: HashMap<String, CollectionDoc>,
     pub(crate) cached_custom_templates: Option<Vec<CustomTemplateInfo>>,
+    pub(crate) open_doc_saved_shas: HashMap<String, String>,
+    pub(crate) conflict_disk_shas: HashMap<String, Option<String>>,
 }
 
 impl Default for VaultCaches {
@@ -47,6 +49,8 @@ impl Default for VaultCaches {
             embedded_notes_cache: HashMap::new(),
             embedded_boards: HashMap::new(),
             cached_custom_templates: None,
+            open_doc_saved_shas: HashMap::new(),
+            conflict_disk_shas: HashMap::new(),
         }
     }
 }
@@ -143,10 +147,13 @@ pub(crate) struct ModalDialogsState {
     pub(crate) global_replace: GlobalReplaceState,
     pub(crate) tag_rename: TagRenameState,
     pub(crate) toasts: Vec<Toast>,
+    pub(crate) confirm_close_dirty: bool,
+    pub(crate) force_close_confirmed: bool,
 }
 
 pub(crate) struct InputTelemetryState {
-    pub(crate) last_local_save_at: Option<Instant>,
+    last_local_save_at: Option<Instant>,
+    pub(crate) save_revision: u64,
     pub(crate) last_window_focused: Option<bool>,
     pub(crate) last_cmd_modifier_at: Option<Instant>,
     pub(crate) v_key_pressed_unmodified: bool,
@@ -165,9 +172,22 @@ pub(crate) struct InputTelemetryState {
 }
 
 impl InputTelemetryState {
+    pub(super) fn last_local_save_at(&self) -> Option<Instant> {
+        self.last_local_save_at
+    }
+
+    pub(super) fn record_local_save(&mut self) {
+        self.last_local_save_at = Some(Instant::now());
+    }
+
+    pub(super) fn clear_last_local_save(&mut self) {
+        self.last_local_save_at = None;
+    }
+
     pub(crate) fn for_palette(palette: ThemePalette) -> Self {
         Self {
             last_local_save_at: None,
+            save_revision: 0,
             last_window_focused: None,
             last_cmd_modifier_at: None,
             v_key_pressed_unmodified: false,

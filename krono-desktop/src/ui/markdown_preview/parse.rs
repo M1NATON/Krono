@@ -8,13 +8,6 @@ use krono_core::markdown::parse_standalone_embed;
 use krono_core::path::VaultFileKind;
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
-pub(super) fn fast_preview_hash(s: &str) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    s.hash(&mut h);
-    h.finish()
-}
-
 pub(super) struct ParsedDoc {
     pub(super) blocks: Vec<Block>,
     pub(super) heading_levels: Vec<Option<u8>>,
@@ -61,14 +54,13 @@ impl ParsedDoc {
     }
 }
 
-pub(super) fn parse_blocks_cached(body: &str) -> std::sync::Arc<ParsedDoc> {
+pub(super) fn parse_blocks_cached_with_hash(body: &str, key_h: u64) -> std::sync::Arc<ParsedDoc> {
     use std::cell::RefCell;
     use std::sync::Arc;
     type Entry = (u64, usize, Arc<ParsedDoc>);
     thread_local! {
         static CACHE: RefCell<Vec<Entry>> = const { RefCell::new(Vec::new()) };
     }
-    let key_h = fast_preview_hash(body);
     let key_len = body.len();
     CACHE.with(|cell| {
         let mut list = cell.borrow_mut();

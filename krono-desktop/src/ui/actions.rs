@@ -51,7 +51,6 @@ pub enum NoteAction {
     },
     OpenEnglishVocabulary,
     PickImageForEditor,
-    PasteClipboardImage,
     ExtractSelectionToNote {
         start_char: usize,
         end_char: usize,
@@ -139,6 +138,7 @@ pub enum CanvasAction {
         custom_title: String,
     },
     PickImageForCanvas,
+    PasteClipboardImage,
 }
 
 #[derive(Clone, Debug)]
@@ -271,9 +271,25 @@ pub enum ShellAction {
     CloseSplit,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ActionPane {
+    Main,
+    SplitRight,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DocumentActionTarget {
+    pub pane: ActionPane,
+    pub path: String,
+}
+
 /// Transport wrapper kept by every widget signature (`Vec<UiAction>`).
 #[derive(Clone, Debug)]
 pub enum UiAction {
+    Bound {
+        target: DocumentActionTarget,
+        action: Box<UiAction>,
+    },
     Note(NoteAction),
     Task(TaskAction),
     Collection(CollectionAction),
@@ -325,6 +341,83 @@ pub enum EnglishAction {
     OpenLesson(String),
     CreateLesson,
     TogglePinLesson(String),
+}
+
+impl UiAction {
+    pub fn is_document_scoped(&self) -> bool {
+        matches!(
+            self,
+            Self::Bound { .. }
+                | Self::Shell(ShellAction::MarkDirty)
+                | Self::Note(
+                    NoteAction::SaveCurrentNote
+                        | NoteAction::CommitCurrentNoteTitle
+                        | NoteAction::ExtractSelectionToNote { .. }
+                        | NoteAction::PickImageForEditor
+                )
+                | Self::Task(TaskAction::ToggleTask(_))
+                | Self::Vault(
+                    VaultAction::ExternalReloadFromDisk
+                        | VaultAction::ExternalKeepMine
+                        | VaultAction::ExternalSaveConflictCopy
+                )
+                | Self::Collection(
+                    CollectionAction::SaveCurrentCollection
+                        | CollectionAction::MarkCollectionDirty
+                        | CollectionAction::CollectionExternalReload
+                        | CollectionAction::CollectionExternalKeepMine
+                        | CollectionAction::CollectionExternalSaveConflictCopy
+                        | CollectionAction::SetCollectionView(_)
+                        | CollectionAction::CreateLinkedBoardForCurrentNote
+                        | CollectionAction::ConvertRecordToNote { .. }
+                        | CollectionAction::CreateMediaReviewNote(_)
+                        | CollectionAction::TmdbAddMedia { .. }
+                        | CollectionAction::AddBookMedia { .. }
+                )
+                | Self::Canvas(
+                    CanvasAction::SaveCurrentCanvas
+                        | CanvasAction::MarkCanvasDirty
+                        | CanvasAction::CanvasExternalReload
+                        | CanvasAction::CanvasExternalKeepMine
+                        | CanvasAction::CanvasExternalSaveConflictCopy
+                        | CanvasAction::ExportCanvasToMarkdown
+                        | CanvasAction::ConvertCanvasCardToNote { .. }
+                        | CanvasAction::PickImageForCanvas
+                        | CanvasAction::PasteClipboardImage
+                )
+                | Self::Storyboard(
+                    StoryboardAction::MarkStoryboardDirty
+                        | StoryboardAction::ExportStoryboardToMarkdown
+                )
+        )
+    }
+
+    pub fn bind_to_document(self, pane: ActionPane, path: impl Into<String>) -> Self {
+        if matches!(self, Self::Bound { .. }) || !self.is_document_scoped() {
+            return self;
+        }
+        Self::Bound {
+            target: DocumentActionTarget {
+                pane,
+                path: path.into(),
+            },
+            action: Box::new(self),
+        }
+    }
+
+    pub fn bind_all_to_document(
+        actions: Vec<Self>,
+        pane: ActionPane,
+        path: Option<&str>,
+    ) -> Vec<Self> {
+        let Some(path) = path else {
+            return actions;
+        };
+        actions
+            .into_iter()
+            .map(|a| a.bind_to_document(pane, path))
+            .collect()
+    }
 }
 
 impl From<EnglishAction> for UiAction {

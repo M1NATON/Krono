@@ -42,12 +42,18 @@ pub(super) fn render_collection_header(
     let is_mobile = layout.is_mobile();
 
     ui.horizontal(|ui| {
-        let mut title = state.doc.title.clone();
+        let title_id = egui::Id::unique(("krono_collection_title_input", rel_path));
+        let title = crate::ui::components::doc_title_display_text(
+            ui.ctx(),
+            title_id,
+            rel_path,
+            &state.doc.title,
+        );
         let title_font = font_semibold(if is_mobile { 18.0 } else { 22.0 });
         let measure_txt = if title.trim().is_empty() {
             s.untitled_hint
         } else {
-            title.as_str()
+            title.as_ref()
         };
         let measured_w = ui
             .painter()
@@ -60,18 +66,16 @@ pub(super) fn render_collection_header(
             let max_w = (ui.available_width() * 0.45).clamp(140.0, 360.0);
             (measured_w + 18.0).clamp(96.0, max_w)
         };
-        let resp = ui.add(
-            egui::TextEdit::singleline(&mut title)
-                .frame(egui::Frame::NONE)
-                .font(title_font)
-                .text_color(p.text_primary)
-                .hint_text(s.untitled_hint)
-                .desired_width(edit_w),
+        render_collection_title(
+            ui,
+            p,
+            rel_path,
+            &mut state.doc.title,
+            title_font,
+            s.untitled_hint,
+            edit_w,
+            actions,
         );
-        if resp.changed() {
-            state.doc.title = title;
-            actions.push(CollectionAction::MarkCollectionDirty.into());
-        }
 
         if icon_button(
             ui,
@@ -608,12 +612,18 @@ pub(super) fn render_media_collection_header(
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
 
-        let mut title = state.doc.title.clone();
+        let title_id = egui::Id::unique(("krono_collection_title_input", rel_path));
+        let title = crate::ui::components::doc_title_display_text(
+            ui.ctx(),
+            title_id,
+            rel_path,
+            &state.doc.title,
+        );
         let title_font = font_semibold(if is_mobile { 17.5 } else { 20.0 });
         let measure_txt = if title.trim().is_empty() {
             s.untitled_hint
         } else {
-            title.as_str()
+            title.as_ref()
         };
         let measured_w = ui
             .painter()
@@ -621,20 +631,16 @@ pub(super) fn render_media_collection_header(
             .size()
             .x;
         let edit_w = (measured_w + 14.0).clamp(80.0, if is_mobile { 180.0 } else { 230.0 });
-        if ui
-            .add(
-                egui::TextEdit::singleline(&mut title)
-                    .frame(egui::Frame::NONE)
-                    .font(title_font)
-                    .text_color(p.text_primary)
-                    .hint_text(s.untitled_hint)
-                    .desired_width(edit_w),
-            )
-            .changed()
-        {
-            state.doc.title = title;
-            actions.push(CollectionAction::MarkCollectionDirty.into());
-        }
+        render_collection_title(
+            ui,
+            p,
+            rel_path,
+            &mut state.doc.title,
+            title_font,
+            s.untitled_hint,
+            edit_w,
+            actions,
+        );
 
         if icon_button(
             ui,
@@ -815,6 +821,34 @@ pub(super) fn render_media_collection_header(
             render_status_pills(ui, state);
             render_right_controls(ui, state);
         });
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_collection_title(
+    ui: &mut Ui,
+    p: &ThemePalette,
+    rel_path: &str,
+    title: &mut String,
+    font: egui::FontId,
+    hint: &str,
+    width: f32,
+    actions: &mut Vec<UiAction>,
+) {
+    let (_, outcome) = crate::ui::components::render_doc_title_input(
+        ui,
+        p,
+        egui::Id::unique(("krono_collection_title_input", rel_path)),
+        rel_path,
+        title,
+        font,
+        hint,
+        width,
+        false,
+    );
+    if outcome.committed {
+        actions.push(CollectionAction::MarkCollectionDirty.into());
+        actions.push(CollectionAction::SaveCurrentCollection.into());
     }
 }
 

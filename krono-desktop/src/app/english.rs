@@ -1,8 +1,9 @@
-use super::KronoApp;
+use super::{DirtyCaches, KronoApp, LocalCommit};
 use crate::i18n::Lang;
 use crate::storage::vault::{
-    create_collection_preset, create_language_lesson_note, read_canvas, read_collection,
-    read_english_vocab, read_note, save_canvas, save_english_vocab, save_note,
+    compute_text_blob_sha, create_collection_preset, create_language_lesson_note, read_canvas,
+    read_canvas_with_sha, read_collection, read_english_vocab_strict, read_note, save_canvas,
+    save_english_vocab, save_note, ReadVocabOutcome,
 };
 use crate::ui::{
     components::ToastKind,
@@ -199,13 +200,16 @@ impl KronoApp {
     }
 
     pub(crate) fn open_or_create_english_workspace(&mut self) {
-        self.flush_unsaved_documents();
+        if !self.ensure_flushed_or_toast() {
+            return;
+        }
         let is_ru = self.config.language == Lang::Ru;
         let display_lang = self.english_display_name();
         let (base_dir, lessons_dir, default_vocab, vocab_json_rel, default_canvas) =
             self.english_paths();
         let base_prefix_lower = format!("{base_dir}/").to_lowercase();
 
+        let mut created_workspace_files = false;
         // 1. Ensure Vocabulary table exists in this study language folder
         let mut all_col_paths: Vec<String> = self
             .vault
@@ -248,7 +252,7 @@ impl KronoApp {
                     let _ = self
                         .index
                         .upsert_collection(&rel, fkind, &doc, modified, size);
-                    self.reload_index_caches();
+                    created_workspace_files = true;
                     rel
                 }
                 Err(e) => {
@@ -291,7 +295,7 @@ impl KronoApp {
             ) {
                 Ok((rel, doc, modified, size)) => {
                     let _ = self.index.upsert_note(&rel, &doc, modified, size);
-                    self.reload_index_caches();
+                    created_workspace_files = true;
                     lesson_paths.push(rel);
                 }
                 Err(e) => {
@@ -385,13 +389,17 @@ impl KronoApp {
             match save_canvas(&self.config.vault_dir, &canvas_path, &doc) {
                 Ok((modified, size)) => {
                     let _ = self.index.upsert_canvas(&canvas_path, &doc, modified, size);
-                    self.reload_index_caches();
+                    created_workspace_files = true;
                 }
                 Err(e) => self.push_toast(e, ToastKind::Error),
             }
         }
 
+        let before = self.input.save_revision;
         self.load_english_vocab_or_migrate(&vocab_json_rel, &vocab_path);
+        if created_workspace_files {
+            self.finish_creation_with_editor_save(before);
+        }
         self.active_english.base_dir = base_dir;
         self.active_english.vocab_path = Some(vocab_json_rel);
         self.active_english.canvas_path = Some(canvas_path.clone());
@@ -408,12 +416,30 @@ impl KronoApp {
         self.responsive.last_notes_tab_mode = ViewMode::English;
     }
 
-    fn load_english_vocab_or_migrate(&mut self, vocab_json_rel: &str, legacy_table_rel: &str) {
-        if let Ok(doc) = read_english_vocab(&self.config.vault_dir, vocab_json_rel) {
-            self.active_english.doc = doc;
-            self.active_english.dirty = false;
-            self.active_english.external_conflict = false;
+    pub(super) fn load_english_vocab_or_migrate(
+        &mut self,
+        vocab_json_rel: &str,
+        legacy_table_rel: &str,
+    ) {
+        if self.active_english.vocab_path.as_deref() == Some(vocab_json_rel)
+            && (self.active_english.dirty || self.active_english.external_conflict)
+        {
             return;
+        }
+        match read_english_vocab_strict(&self.config.vault_dir, vocab_json_rel) {
+            Ok(ReadVocabOutcome::Loaded { doc, blob_sha }) => {
+                self.active_english.doc = doc;
+                self.active_english.dirty = false;
+                self.active_english.external_conflict = false;
+                self.set_doc_baseline_sha(vocab_json_rel, blob_sha);
+                return;
+            }
+            Err(e) => {
+                eprintln!("read English vocabulary {vocab_json_rel}: {e}");
+                self.push_toast_with_key(e, ToastKind::Error, "english_vocab_load", None);
+                return;
+            }
+            Ok(ReadVocabOutcome::NotFound) => {}
         }
         let mut doc = EnglishVocabDoc::default();
         if self.config.vault_dir.join(legacy_table_rel).exists() {
@@ -424,10 +450,17 @@ impl KronoApp {
         let _wg = self.watcher.scoped_write();
         match save_english_vocab(&self.config.vault_dir, vocab_json_rel, &doc) {
             Ok((modified, size)) => {
+                let blob_sha = crate::storage::vault::compute_text_blob_sha(
+                    &serde_json::to_string_pretty(&doc).unwrap_or_default(),
+                );
                 let _ = self
                     .index
                     .upsert_english_vocab(vocab_json_rel, &doc, modified, size);
-                self.input.last_local_save_at = Some(Instant::now());
+                self.on_local_commit(LocalCommit::with_baseline(
+                    vocab_json_rel,
+                    blob_sha,
+                    DirtyCaches::SYNC,
+                ));
             }
             Err(e) => self.push_toast(e, ToastKind::Error),
         }
@@ -440,10 +473,14 @@ impl KronoApp {
         if self.active_canvas.path.as_deref() == Some(canvas_path) {
             return;
         }
-        if self.active_canvas.dirty {
-            self.flush_unsaved_documents();
+        if (self.active_canvas.dirty || self.active_canvas.external_conflict)
+            && !self.ensure_flushed_or_toast()
+        {
+            return;
         }
-        if let Ok((doc, modified, _)) = read_canvas(&self.config.vault_dir, canvas_path) {
+        if let Ok((doc, modified, _, blob_sha)) =
+            read_canvas_with_sha(&self.config.vault_dir, canvas_path)
+        {
             self.active_canvas.path = Some(canvas_path.to_string());
             self.active_canvas.doc = doc;
             self.active_canvas.modified = modified;
@@ -453,34 +490,70 @@ impl KronoApp {
             self.active_canvas.selected_node_id = None;
             self.active_canvas.selected_edge_id = None;
             self.active_canvas.needs_fit = true;
+            self.set_doc_baseline_sha(canvas_path, blob_sha);
         }
     }
 
     pub(crate) fn save_current_english_vocab(&mut self) {
-        let Some(ref rel) = self.active_english.vocab_path else {
-            return;
-        };
-        let _wg = self.watcher.scoped_write();
-        match save_english_vocab(&self.config.vault_dir, rel, &self.active_english.doc) {
-            Ok((modified, size)) => {
-                self.active_english.dirty = false;
-                self.active_english.external_conflict = false;
-                let _ =
-                    self.index
-                        .upsert_english_vocab(rel, &self.active_english.doc, modified, size);
-                self.reload_dirty_caches(super::DirtyCaches::SYNC);
-                self.input.last_local_save_at = Some(Instant::now());
-            }
-            Err(e) => self.push_toast(e, ToastKind::Error),
-        }
+        let _ = self.save_current_english_vocab_guarded(false);
     }
 
+    pub(crate) fn save_current_english_vocab_guarded(
+        &mut self,
+        force_overwrite_shown: bool,
+    ) -> Result<(), super::FlushFailureReason> {
+        let Some(rel) = self.active_english.vocab_path.clone() else {
+            return Ok(());
+        };
+        if self.active_english.external_conflict && !force_overwrite_shown {
+            return Err(super::FlushFailureReason::Conflict);
+        }
+        match self.verify_safe_to_overwrite(&rel, force_overwrite_shown) {
+            Ok(()) => {}
+            Err(super::FlushFailureReason::Conflict) => {
+                self.active_english.external_conflict = true;
+                return Err(super::FlushFailureReason::Conflict);
+            }
+            Err(super::FlushFailureReason::DiskReadError(e)) => {
+                self.push_toast(e.clone(), ToastKind::Error);
+                return Err(super::FlushFailureReason::DiskReadError(e));
+            }
+            Err(r) => return Err(r),
+        }
+        let _write_guard = self.watcher.scoped_write_for([rel.clone()]);
+        let json = serde_json::to_string_pretty(&self.active_english.doc)
+            .map_err(|e| super::FlushFailureReason::WriteError(e.to_string()))?;
+        let blob_sha = compute_text_blob_sha(&json);
+        let (modified, size) =
+            match save_english_vocab(&self.config.vault_dir, &rel, &self.active_english.doc) {
+                Ok(result) => result,
+                Err(e) => {
+                    self.push_toast(e.clone(), ToastKind::Error);
+                    return Err(super::FlushFailureReason::WriteError(e));
+                }
+            };
+        self.active_english.dirty = false;
+        self.active_english.external_conflict = false;
+        if let Err(e) =
+            self.index
+                .upsert_english_vocab(&rel, &self.active_english.doc, modified, size)
+        {
+            eprintln!("failed to index English vocabulary {rel}: {e}");
+            self.push_toast(e.to_string(), ToastKind::Error);
+        }
+        self.on_local_commit(LocalCommit::with_baseline(
+            &rel,
+            blob_sha,
+            DirtyCaches::SYNC,
+        ));
+        Ok(())
+    }
     pub(crate) fn handle_english_action(&mut self, action: EnglishAction) {
         let today = today_epoch_day();
         let is_ru = self.config.language == Lang::Ru;
         match action {
             EnglishAction::SelectTab(tab) => {
-                self.flush_unsaved_documents();
+                let _ = self.flush_unsaved_documents();
                 self.active_english.tab = tab;
                 if tab == EnglishTab::Map {
                     if let Some(cp) = self.active_english.canvas_path.clone() {
@@ -839,7 +912,7 @@ impl KronoApp {
                 }
             }
             EnglishAction::OpenLesson(path) => {
-                self.flush_unsaved_documents();
+                let _ = self.flush_unsaved_documents();
                 self.open_note(&path);
                 self.view_mode = ViewMode::Editor;
                 self.previous_view_mode = ViewMode::Editor;
@@ -866,8 +939,7 @@ impl KronoApp {
                                         eprintln!("index upsert_note({path}) error: {e}");
                                         self.push_toast(e, ToastKind::Error);
                                     }
-                                    self.reload_index_caches();
-                                    self.input.last_local_save_at = Some(Instant::now());
+                                    self.on_local_commit(LocalCommit::caches(DirtyCaches::ALL));
                                 }
                                 Err(e) => self.push_toast(e, ToastKind::Error),
                             }
@@ -880,7 +952,7 @@ impl KronoApp {
     }
 
     pub(crate) fn create_next_english_lesson(&mut self, open_note_after: bool) {
-        self.flush_unsaved_documents();
+        let _ = self.flush_unsaved_documents();
         let is_ru = self.config.language == Lang::Ru;
         let (base_dir, lessons_dir, _vocab, _vocab_json, default_canvas) = self.english_paths();
         let base_prefix_lower = format!("{base_dir}/").to_lowercase();
@@ -916,7 +988,6 @@ impl KronoApp {
         ) {
             Ok((rel, doc, modified, size)) => {
                 let _ = self.index.upsert_note(&rel, &doc, modified, size);
-                self.reload_index_caches();
                 rel
             }
             Err(e) => {
@@ -948,6 +1019,7 @@ impl KronoApp {
                 .map(|(d, _, _)| d)
         };
 
+        let mut commit = LocalCommit::caches(DirtyCaches::ALL);
         if let Some(ref mut doc) = canvas_doc {
             let last_lesson = doc
                 .nodes
@@ -977,18 +1049,19 @@ impl KronoApp {
             let _write_guard = self.watcher.scoped_write();
             if let Ok((modified, size)) = save_canvas(&self.config.vault_dir, &canvas_path, doc) {
                 let _ = self.index.upsert_canvas(&canvas_path, doc, modified, size);
-                self.reload_index_caches();
                 if is_active_canvas {
                     self.active_canvas.doc = doc.clone();
                     self.active_canvas.modified = modified;
                     self.active_canvas.dirty = false;
                     self.active_canvas.selected_node_id = Some(new_node_id);
                     self.active_canvas.needs_fit = true;
-                    self.input.last_local_save_at = Some(Instant::now());
+                    let sha = compute_text_blob_sha(&doc.serialize_pretty().unwrap_or_default());
+                    commit = LocalCommit::with_baseline(&canvas_path, sha, DirtyCaches::ALL);
                 }
             }
         }
 
+        self.on_local_commit(commit);
         if open_note_after {
             self.open_note(&new_lesson_path);
             self.view_mode = ViewMode::Editor;

@@ -23,6 +23,7 @@ impl Lang {
     }
 }
 
+#[cfg_attr(test, derive(Serialize))]
 pub struct Strings {
     pub app_name: &'static str,
     pub search_placeholder: &'static str,
@@ -526,6 +527,19 @@ pub struct Strings {
     pub ext_conflict_copy: &'static str,
     pub toast_moved_to_trash: &'static str,
     pub toast_index_recovered: &'static str,
+    pub toast_encrypted_locked_save: &'static str,
+    pub toast_close_blocked_unsaved: &'static str,
+    pub confirm_close_dirty_title: &'static str,
+    pub confirm_close_dirty_body: &'static str,
+    pub confirm_close_dirty_cancel: &'static str,
+    pub confirm_close_dirty_exit: &'static str,
+    pub toast_action_blocked_unsaved: &'static str,
+    pub toast_vault_switch_sync_busy: &'static str,
+    pub toast_sync_bg_failed_status: &'static str,
+    pub sync_index_updating_status: &'static str,
+    pub sync_index_updating_short: &'static str,
+    pub toast_sync_db_read_failed: &'static str,
+    pub toast_details_hint: &'static str,
 
     pub create_kind_note: &'static str,
     pub create_kind_board: &'static str,
@@ -1230,8 +1244,8 @@ pub static RU: Strings = Strings {
     settings_font_size_desc: "Кегль основного текста при редактировании и чтении.",
     settings_heading_style: "Шрифт заголовков",
     settings_heading_style_desc: "Книжная антиква IBM Plex Serif или строгий Sans.",
-    heading_serif: "Serif",
-    heading_sans: "Sans",
+    heading_serif: "С засечками",
+    heading_sans: "Без засечек",
     settings_column_width: "Ширина листа",
     settings_column_width_desc: "Максимальная длина строки в режиме редактора и чтения.",
     width_compact: "Узкая",
@@ -1434,12 +1448,25 @@ pub static RU: Strings = Strings {
     action_daily_note: "Открыть заметку дня (Сегодня)",
     action_md_help: "Открыть шпаргалку Markdown",
 
-    ext_conflict_msg: "Файл изменён на диске. Как поступить с несохранёнными правками?",
+    ext_conflict_msg: "Файл изменён на диске. У вас есть несохранённые правки.",
     ext_conflict_reload: "Загрузить с диска",
-    ext_conflict_keep: "Оставить мой",
+    ext_conflict_keep: "Оставить мои правки",
     ext_conflict_copy: "Сохранить копию",
     toast_moved_to_trash: "Заметка перемещена в корзину (.trash)",
     toast_index_recovered: "Индекс SQLite восстановлен с диска",
+    toast_encrypted_locked_save: "Сейф заблокирован — разблокируйте, чтобы сохранить заметку",
+    toast_close_blocked_unsaved: "Есть несохранённые правки или конфликт — сохраните или разрешите их перед закрытием",
+    confirm_close_dirty_title: "Есть несохранённые изменения",
+    confirm_close_dirty_body: "Выйти без сохранения?",
+    confirm_close_dirty_cancel: "Отмена",
+    confirm_close_dirty_exit: "Выйти без сохранения",
+    toast_action_blocked_unsaved: "Сначала сохраните или разрешите конфликт в текущем документе",
+    toast_vault_switch_sync_busy: "Дождитесь завершения синхронизации перед сменой хранилища",
+    toast_sync_bg_failed_status: "Синхронизация не удалась (повторим позже)",
+    sync_index_updating_status: "Изменения переданы на GitHub, локальный индекс обновляется",
+    sync_index_updating_short: "Индекс обновляется…",
+    toast_sync_db_read_failed: "Синхронизация остановлена: не удалось прочитать локальный индекс.",
+    toast_details_hint: "Подробнее",
 
     create_kind_note: "Заметка",
     create_kind_board: "Доска",
@@ -2341,12 +2368,25 @@ pub static EN: Strings = Strings {
     action_daily_note: "Open Today's Daily Note",
     action_md_help: "Open Markdown Cheat Sheet",
 
-    ext_conflict_msg: "This file changed on disk while you have unsaved edits.",
+    ext_conflict_msg: "The file changed on disk. You have unsaved edits.",
     ext_conflict_reload: "Reload from disk",
     ext_conflict_keep: "Keep mine",
-    ext_conflict_copy: "Save conflict copy",
+    ext_conflict_copy: "Save a copy",
     toast_moved_to_trash: "Note moved to .trash",
     toast_index_recovered: "Rebuilt damaged SQLite index from disk",
+    toast_encrypted_locked_save: "Vault is locked — unlock to save this encrypted note",
+    toast_close_blocked_unsaved: "Unsaved changes or a file conflict remain — resolve them before closing",
+    confirm_close_dirty_title: "Unsaved changes remain",
+    confirm_close_dirty_body: "Close without saving?",
+    confirm_close_dirty_cancel: "Cancel",
+    confirm_close_dirty_exit: "Close Without Saving",
+    toast_action_blocked_unsaved: "Save or resolve the conflict in the current document first",
+    toast_vault_switch_sync_busy: "Wait for sync to finish before switching vaults",
+    toast_sync_bg_failed_status: "Sync failed (will retry later)",
+    sync_index_updating_status: "Changes pushed to GitHub, local index updating",
+    sync_index_updating_short: "Updating local index…",
+    toast_sync_db_read_failed: "Sync aborted: could not read local sync index.",
+    toast_details_hint: "Details",
 
     create_kind_note: "Note",
     create_kind_board: "Board",
@@ -2899,6 +2939,93 @@ pub fn format_relative_time(lang: Lang, unix_ts: i64) -> String {
                     .map(|dt| dt.format("%Y-%m-%d").to_string())
                     .unwrap_or_else(|| "—".to_string())
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn all_strings_are_populated_and_localized() {
+        let ru = serde_json::to_value(strings(Lang::Ru)).unwrap();
+        let en = serde_json::to_value(strings(Lang::En)).unwrap();
+        for (key, value) in ru.as_object().unwrap() {
+            let r = value.as_str().unwrap().trim();
+            let e = en[key].as_str().unwrap().trim();
+            assert!(!r.is_empty() && !e.is_empty(), "empty translation: {key}");
+            // Preset names, GitHub examples and film/English notation are shared.
+            if matches!(
+                key.as_str(),
+                "app_name"
+                    | "theme_graphite"
+                    | "theme_obsidian"
+                    | "theme_everforest"
+                    | "theme_espresso"
+                    | "theme_chronos"
+                    | "theme_paper"
+                    | "theme_sand"
+                    | "theme_nordic_mist"
+                    | "theme_sage_paper"
+                    | "theme_athena_marble"
+                    | "theme_nordic_night"
+                    | "theme_monochrome_ink"
+                    | "gh_repo_hint"
+                    | "gh_token_label"
+                    | "gh_token_hint"
+                    | "sb_shot_aroll"
+                    | "sb_shot_broll"
+                    | "sb_shot_sfx"
+                    | "eng_sort_alpha"
+            ) {
+                continue;
+            }
+            assert_ne!(r, e, "untranslated: {key}");
+            assert!(
+                r.chars().any(|c| matches!(c, 'А'..='я' | 'ё' | 'Ё')),
+                "missing Russian: {key}"
+            );
+            assert!(
+                e.chars().any(|c| c.is_ascii_alphabetic()),
+                "missing English: {key}"
+            );
+        }
+    }
+
+    #[test]
+    fn toast_messages_are_populated_and_localized() {
+        let ru = strings(Lang::Ru);
+        let en = strings(Lang::En);
+        for (ru, en) in [
+            (
+                ru.toast_encrypted_locked_save,
+                en.toast_encrypted_locked_save,
+            ),
+            (
+                ru.toast_close_blocked_unsaved,
+                en.toast_close_blocked_unsaved,
+            ),
+            (
+                ru.toast_action_blocked_unsaved,
+                en.toast_action_blocked_unsaved,
+            ),
+            (
+                ru.toast_vault_switch_sync_busy,
+                en.toast_vault_switch_sync_busy,
+            ),
+            (
+                ru.toast_sync_bg_failed_status,
+                en.toast_sync_bg_failed_status,
+            ),
+            (ru.sync_index_updating_status, en.sync_index_updating_status),
+            (ru.sync_index_updating_short, en.sync_index_updating_short),
+            (ru.toast_sync_db_read_failed, en.toast_sync_db_read_failed),
+            (ru.toast_details_hint, en.toast_details_hint),
+        ] {
+            assert!(!ru.trim().is_empty());
+            assert!(!en.trim().is_empty());
+            assert_ne!(ru, en);
         }
     }
 }

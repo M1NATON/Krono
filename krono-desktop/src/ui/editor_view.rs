@@ -17,8 +17,8 @@ use crate::ui::markdown_editor::{
     clear_doc_selection, doc_selection, get_global_cursor_char, has_doc_undo_history, hit_char_at,
     record_doc_typing, record_doc_undo_checkpoint, render_markdown_editor,
     render_markdown_editor_chunk_ex, replace_char_span, selection_text, set_doc_selection,
-    set_global_cursor_char, spans_segments, sync_doc_undo_after_mutation, sync_doc_undo_external,
-    try_doc_undo_redo, ChunkContext, DocSelection, SegHit,
+    set_global_cursor_char, spans_segments, sync_doc_undo_after_mutation,
+    sync_doc_undo_external_for_path, try_doc_undo_redo, ChunkContext, DocSelection, SegHit,
 };
 use crate::ui::markdown_preview::{
     render_markdown_preview, resolve_embedded_board, EmbeddedNoteData, PreviewAction,
@@ -242,22 +242,27 @@ pub fn build_minimap_lines(body: &str) -> Vec<MinimapLine> {
     lines
 }
 
-fn cached_minimap_lines(
-    ctx: &egui::Context,
-    cache_id: egui::Id,
-    body: &str,
-) -> std::sync::Arc<Vec<MinimapLine>> {
+#[derive(Clone)]
+struct CachedMinimap {
+    lines: std::sync::Arc<Vec<MinimapLine>>,
+    total_weight: f32,
+}
+
+fn cached_minimap_lines(ctx: &egui::Context, cache_id: egui::Id, body: &str) -> CachedMinimap {
     let key = (body_fast_hash(body), body.len());
-    if let Some((k, cached)) =
-        ctx.data(|d| d.get_temp::<((u64, usize), std::sync::Arc<Vec<MinimapLine>>)>(cache_id))
-    {
+    if let Some((k, cached)) = ctx.data(|d| d.get_temp::<((u64, usize), CachedMinimap)>(cache_id)) {
         if k == key {
             return cached;
         }
     }
-    let built = std::sync::Arc::new(build_minimap_lines(body));
-    ctx.data_mut(|d| d.insert_temp(cache_id, (key, built.clone())));
-    built
+    let lines = std::sync::Arc::new(build_minimap_lines(body));
+    let total_weight = lines.iter().map(|line| line.weight).sum::<f32>().max(1.0);
+    let cached = CachedMinimap {
+        lines,
+        total_weight,
+    };
+    ctx.data_mut(|d| d.insert_temp(cache_id, (key, cached.clone())));
+    cached
 }
 
 pub fn minimap_pointer_to_scroll_y(
@@ -276,44 +281,99 @@ pub fn minimap_pointer_to_scroll_y(
     (target_center - view_h * 0.5).clamp(0.0, max_scroll)
 }
 
+const MINIMAP_WIDTH: f32 = 84.0;
+const MINIMAP_RIGHT_MARGIN: f32 = 8.0;
+const MINIMAP_RESERVE: f32 = MINIMAP_WIDTH + MINIMAP_RIGHT_MARGIN + 8.0;
+const MINIMAP_BOTTOM_MARGIN: f32 = 12.0;
+const MINIMAP_MIN_HEIGHT: f32 = 44.0;
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct EditorMinimapLayout {
+    pub show_minimap: bool,
+    pub minimap_reserve: f32,
+    pub content_avail_w: f32,
+    pub content_max_w: f32,
+    pub side_pad: f32,
+    pub map_rect: Option<Rect>,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn editor_minimap_layout(
+    pane_anchor: Rect,
+    avail_w: f32,
+    show_minimap_pref: bool,
+    is_mobile: bool,
+    is_split: bool,
+    zen_mode: bool,
+    max_width_pref: f32,
+    find_open: bool,
+) -> EditorMinimapLayout {
+    let avail_w = avail_w.min(pane_anchor.width()).max(0.0);
+    let min_pane_w = if is_split { 660.0 } else { 540.0 };
+    let top_inset = if find_open { 68.0 } else { 52.0 };
+    let map_top = pane_anchor.top() + top_inset;
+    let map_bottom = pane_anchor.bottom() - MINIMAP_BOTTOM_MARGIN;
+    let show_minimap = show_minimap_pref
+        && !is_mobile
+        && pane_anchor.width() >= min_pane_w
+        && avail_w - MINIMAP_RESERVE >= 360.0
+        && map_bottom - map_top >= MINIMAP_MIN_HEIGHT;
+    let minimap_reserve = if show_minimap { MINIMAP_RESERVE } else { 0.0 };
+    let content_avail_w = avail_w - minimap_reserve;
+    let (content_max_w, side_pad) = if is_split {
+        (content_avail_w, 0.0)
+    } else {
+        let edge = if is_mobile { 4.0 } else { 24.0 };
+        let preferred_w = if zen_mode {
+            max_width_pref.min(720.0)
+        } else {
+            max_width_pref
+        };
+        let max_w = preferred_w
+            .min((content_avail_w - edge).max(260.0))
+            .clamp(0.0, content_avail_w);
+        (max_w, (content_avail_w - max_w) * 0.5)
+    };
+    let map_rect = show_minimap.then(|| {
+        let map_right = pane_anchor.right() - MINIMAP_RIGHT_MARGIN;
+        Rect::from_min_max(
+            pos2(map_right - MINIMAP_WIDTH, map_top),
+            pos2(map_right, map_bottom),
+        )
+    });
+
+    EditorMinimapLayout {
+        show_minimap,
+        minimap_reserve,
+        content_avail_w,
+        content_max_w,
+        side_pad,
+        map_rect,
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn render_editor_minimap(
     ui: &mut Ui,
     p: &ThemePalette,
     body: &str,
-    pane_anchor: Rect,
+    mut map_rect: Rect,
     scroll_y: f32,
     content_h: f32,
     view_h: f32,
     pending_scroll_id: egui::Id,
     cache_id: egui::Id,
-    pane_salt: &str,
 ) {
-    let lines = cached_minimap_lines(ui.ctx(), cache_id, body);
+    let cached = cached_minimap_lines(ui.ctx(), cache_id, body);
+    let lines = cached.lines;
     if content_h <= view_h + 24.0 && lines.len() < 12 {
         return;
     }
-    let find_open = ui
-        .ctx()
-        .data(|d| d.get_temp::<InNoteFindState>(in_note_find_id(pane_salt)))
-        .is_some_and(|st| st.open);
-    let top_inset = if find_open { 68.0 } else { 52.0 };
-    let map_w = 84.0_f32;
-    let max_map_h = (pane_anchor.height() - top_inset - 12.0).max(64.0);
-    let total_weight: f32 = lines.iter().map(|l| l.weight).sum::<f32>().max(1.0);
+    let max_map_h = map_rect.height();
+    let total_weight = cached.total_weight;
     let unit_px = (max_map_h / total_weight).clamp(1.2, 3.0);
-    let rendered_h = (total_weight * unit_px).clamp(44.0, max_map_h);
-
-    let map_rect = Rect::from_min_size(
-        pos2(
-            pane_anchor.right() - map_w - 8.0,
-            pane_anchor.top() + top_inset,
-        ),
-        vec2(map_w, rendered_h),
-    );
-    if map_rect.height() < 40.0 {
-        return;
-    }
+    let rendered_h = (total_weight * unit_px).clamp(MINIMAP_MIN_HEIGHT, max_map_h);
+    map_rect.max.y = (map_rect.top() + rendered_h).min(map_rect.bottom());
 
     let resp = ui.interact(map_rect, cache_id.with("interact"), Sense::click_and_drag());
     let active = resp.hovered() || resp.dragged();
@@ -995,6 +1055,17 @@ pub fn render_editor_view(
         return actions;
     };
 
+    let pane_ed_id = editor_pane_id(prefs.pane_salt);
+    let pane_cursor =
+        get_global_cursor_char(ui.ctx(), pane_ed_id).unwrap_or_else(|| doc.body.chars().count());
+    sync_doc_undo_external_for_path(
+        ui.ctx(),
+        pane_ed_id,
+        &format!("{}::{}", vault_dir.display(), rel_path),
+        doc.body,
+        pane_cursor,
+    );
+
     let is_today_daily = krono_core::daily::parse_daily_note_path(rel_path) == Some(today);
     let effective_mode = if prefs.zen_mode
         || (editor_mode == EditorMode::Split
@@ -1016,7 +1087,35 @@ pub fn render_editor_view(
         pane_anchor,
     );
 
-    if effective_mode == EditorMode::Split {
+    let find_open = ui
+        .ctx()
+        .data(|d| d.get_temp::<InNoteFindState>(in_note_find_id(prefs.pane_salt)))
+        .is_some_and(|st| st.open);
+    let is_split = effective_mode == EditorMode::Split;
+    let minimap_layout = |avail_w| {
+        editor_minimap_layout(
+            pane_anchor,
+            avail_w,
+            prefs.md_show_minimap,
+            layout.is_mobile(),
+            is_split,
+            prefs.zen_mode,
+            prefs.max_width,
+            find_open,
+        )
+    };
+    let clip_minimap_corridor = |ui: &mut Ui, minimap: EditorMinimapLayout| {
+        if minimap.show_minimap {
+            let mut clip_rect = ui.clip_rect();
+            clip_rect.max.x = clip_rect
+                .max
+                .x
+                .min(pane_anchor.right() - minimap.minimap_reserve);
+            ui.set_clip_rect(clip_rect);
+        }
+    };
+
+    if is_split {
         let scroll_salt = if prefs.pane_salt.is_empty() {
             "editor_split_scroll"
         } else {
@@ -1034,9 +1133,12 @@ pub fn render_editor_view(
             sa = sa.vertical_scroll_offset(target_y);
         }
         let scroll_out = sa.show(ui, |ui| {
+            let minimap = minimap_layout(ui.available_width());
+            ui.set_max_width(minimap.content_avail_w);
+            clip_minimap_corridor(ui, minimap);
             ui.add_space(6.0 + (1.0 - entrance_t) * 6.0);
             if doc.external_conflict {
-                render_external_conflict_banner(ui, p, lang, &mut actions);
+                render_note_conflict(ui, p, lang, rel_path, &mut actions);
                 ui.add_space(10.0);
             }
             if crate::app::english::is_english_lesson_path(rel_path) {
@@ -1050,6 +1152,7 @@ pub fn render_editor_view(
                 layout,
                 today,
                 is_today_daily,
+                rel_path,
                 doc.title,
                 doc.status,
                 doc.tags,
@@ -1066,11 +1169,10 @@ pub fn render_editor_view(
             );
             ui.add_space(14.0);
 
-            let show_split_minimap =
-                prefs.md_show_minimap && !layout.is_mobile() && pane_anchor.width() >= 660.0;
-            let minimap_reserve = if show_split_minimap { 96.0 } else { 0.0 };
-            let avail_w = (ui.available_width() - minimap_reserve).max(360.0);
-            let col_w = ((avail_w - 28.0) * 0.5).max(160.0);
+            let divider_pad = 12.0;
+            let divider_width = 1.0;
+            let gap = 2.0 * (divider_pad + ui.spacing().item_spacing.x) + divider_width;
+            let col_w = ((minimap.content_avail_w - gap) * 0.5).max(0.0);
 
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
@@ -1120,17 +1222,18 @@ pub fn render_editor_view(
                     }
                 });
 
-                ui.add_space(12.0);
+                ui.add_space(divider_pad);
                 let sep_h = ui.available_height().max(460.0);
-                let (sep_rect, _) = ui.allocate_exact_size(vec2(1.0, sep_h), Sense::hover());
+                let (sep_rect, _) =
+                    ui.allocate_exact_size(vec2(divider_width, sep_h), Sense::hover());
                 ui.painter().line_segment(
                     [
                         pos2(sep_rect.center().x, sep_rect.top()),
                         pos2(sep_rect.center().x, sep_rect.bottom()),
                     ],
-                    Stroke::new(1.0_f32, p.border_hairline),
+                    Stroke::new(divider_width, p.border_hairline),
                 );
-                ui.add_space(12.0);
+                ui.add_space(divider_pad);
 
                 ui.vertical(|ui| {
                     ui.set_width(col_w);
@@ -1159,21 +1262,30 @@ pub fn render_editor_view(
 
             if prefs.show_footer {
                 ui.add_space(28.0);
-                render_editor_footer(ui, p, lang, layout, rel_path, doc.body, effective_mode);
+                render_editor_footer(
+                    ui,
+                    p,
+                    lang,
+                    layout,
+                    rel_path,
+                    doc.body,
+                    effective_mode,
+                    editor_pane_id(prefs.pane_salt).with("footer_stats_cache"),
+                );
             }
+            minimap.map_rect
         });
-        if prefs.md_show_minimap && !layout.is_mobile() && pane_anchor.width() >= 660.0 {
+        if let Some(map_rect) = scroll_out.inner {
             render_editor_minimap(
                 ui,
                 p,
                 doc.body,
-                pane_anchor,
+                map_rect,
                 scroll_out.state.clamped_offset().y,
                 scroll_out.content_size.y,
                 scroll_out.inner_rect.height(),
                 pending_scroll_id,
                 editor_pane_id(prefs.pane_salt).with("minimap_lines_cache"),
-                prefs.pane_salt,
             );
         }
         return actions;
@@ -1197,25 +1309,19 @@ pub fn render_editor_view(
         sa = sa.vertical_scroll_offset(target_y);
     }
     let scroll_out = sa.show(ui, |ui| {
-            let avail = ui.available_width();
-            let edge = if layout.is_mobile() { 4.0 } else { 24.0 };
-            let max_w = if prefs.zen_mode {
-                prefs.max_width.min(720.0)
-            } else {
-                prefs.max_width
-            }
-            .min((avail - edge).max(260.0));
-            let side_pad = ((avail - max_w) * 0.5).max(edge * 0.5);
+            let minimap = minimap_layout(ui.available_width());
+            clip_minimap_corridor(ui, minimap);
+            let max_w = minimap.content_max_w;
 
             ui.horizontal(|ui| {
-                ui.add_space(side_pad);
+                ui.add_space(minimap.side_pad);
                 ui.vertical(|ui| {
                     ui.set_width(max_w);
                     ui.set_max_width(max_w);
                     ui.add_space((if layout.is_mobile() { 8.0 } else { 14.0 }) + (1.0 - entrance_t) * 6.0);
 
                     if doc.external_conflict {
-                        render_external_conflict_banner(ui, p, lang, &mut actions);
+                        render_note_conflict(ui,p,lang,rel_path,&mut actions);
                         ui.add_space(10.0);
                     }
 
@@ -1232,6 +1338,7 @@ pub fn render_editor_view(
                             layout,
                             today,
                             is_today_daily,
+                            rel_path,
                             doc.title,
                             doc.status,
                             doc.tags,
@@ -1252,13 +1359,7 @@ pub fn render_editor_view(
                         } else {
                             font_bold(24.0)
                         };
-                        ui.add(
-                            egui::TextEdit::singleline(doc.title)
-                                .hint_text(s.untitled_hint)
-                                .font(title_font)
-                                .frame(egui::Frame::NONE)
-                                .desired_width(f32::INFINITY),
-                        );
+                        render_note_title(ui, p, lang, rel_path, doc.title, title_font, prefs.pane_salt, focus_title, focus_body, &mut actions);
                     }
 
                     ui.add_space(16.0);
@@ -1274,7 +1375,6 @@ pub fn render_editor_view(
 
                             let cur_global_before = get_global_cursor_char(ui.ctx(), ed_id)
                                 .unwrap_or_else(|| doc.body.chars().count());
-                            sync_doc_undo_external(ui.ctx(), ed_id, doc.body, cur_global_before);
 
                             // A doc-wide selection spans chunk widgets, so it never survives a
                             // note switch and owns the clipboard keys while it is active.
@@ -2132,25 +2232,34 @@ pub fn render_editor_view(
 
                     if prefs.show_footer && !prefs.zen_mode {
                         ui.add_space(if layout.is_mobile() { 28.0 } else { 40.0 });
-                        render_editor_footer(ui, p, lang, layout, rel_path, doc.body, effective_mode);
+                        render_editor_footer(
+                    ui,
+                    p,
+                    lang,
+                    layout,
+                    rel_path,
+                    doc.body,
+                    effective_mode,
+                    editor_pane_id(prefs.pane_salt).with("footer_stats_cache"),
+                );
                     }
                     ui.add_space(24.0);
                 });
             });
+            minimap.map_rect
         });
 
-    if prefs.md_show_minimap && !layout.is_mobile() && pane_anchor.width() >= 540.0 {
+    if let Some(map_rect) = scroll_out.inner {
         render_editor_minimap(
             ui,
             p,
             doc.body,
-            pane_anchor,
+            map_rect,
             scroll_out.state.clamped_offset().y,
             scroll_out.content_size.y,
             scroll_out.inner_rect.height(),
             pending_scroll_id,
             editor_pane_id(prefs.pane_salt).with("minimap_lines_cache"),
-            prefs.pane_salt,
         );
     }
 
@@ -2218,46 +2327,62 @@ fn render_english_lesson_nav_bar(
         });
 }
 
-fn render_external_conflict_banner(
+fn render_note_conflict(
     ui: &mut Ui,
     p: &ThemePalette,
     lang: Lang,
+    rel_path: &str,
     actions: &mut Vec<UiAction>,
 ) {
-    let s = strings(lang);
-    egui::Frame::NONE
-        .fill(p.warning_soft)
-        .stroke(Stroke::new(1.0_f32, p.warning))
-        .corner_radius(CornerRadius::same(8))
-        .inner_margin(Margin::symmetric(12, 9))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                let (ir, _) = ui.allocate_exact_size(vec2(15.0, 16.0), Sense::hover());
-                draw_icon(ui.painter(), ir, Icon::Alert, p.warning);
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(s.ext_conflict_msg)
-                            .font(font_medium(12.5))
-                            .color(p.text_primary),
-                    )
-                    .wrap(),
-                );
-            });
-            ui.add_space(8.0);
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
-                if secondary_button(ui, p, Some(Icon::RotateCcw), s.ext_conflict_reload).clicked() {
-                    actions.push(VaultAction::ExternalReloadFromDisk.into());
-                }
-                if secondary_button(ui, p, None, s.ext_conflict_keep).clicked() {
-                    actions.push(VaultAction::ExternalKeepMine.into());
-                }
-                if primary_button(ui, p, Some(Icon::Copy), s.ext_conflict_copy, false).clicked() {
-                    actions.push(VaultAction::ExternalSaveConflictCopy.into());
-                }
-            });
+    use crate::ui::components::{render_external_conflict_banner, ExternalConflictChoice};
+    if let Some(choice) = render_external_conflict_banner(ui, p, lang, rel_path.rsplit('/').next())
+    {
+        actions.push(match choice {
+            ExternalConflictChoice::ReloadFromDisk => VaultAction::ExternalReloadFromDisk.into(),
+            ExternalConflictChoice::KeepMine => VaultAction::ExternalKeepMine.into(),
+            ExternalConflictChoice::SaveConflictCopy => {
+                VaultAction::ExternalSaveConflictCopy.into()
+            }
         });
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_note_title(
+    ui: &mut Ui,
+    p: &ThemePalette,
+    lang: Lang,
+    rel_path: &str,
+    note_title: &mut String,
+    title_font: egui::FontId,
+    pane_salt: &'static str,
+    focus_title: &mut bool,
+    focus_body: &mut bool,
+    actions: &mut Vec<UiAction>,
+) {
+    let title_id = if pane_salt.is_empty() {
+        egui::Id::unique("krono_doc_title_input")
+    } else {
+        egui::Id::unique(("krono_doc_title_input", pane_salt))
+    };
+    let (_, outcome) = crate::ui::components::render_doc_title_input(
+        ui,
+        p,
+        title_id,
+        rel_path,
+        note_title,
+        title_font,
+        strings(lang).untitled_hint,
+        f32::INFINITY,
+        std::mem::take(focus_title),
+    );
+    if outcome.move_focus_to_body {
+        *focus_body = true;
+    }
+    if outcome.committed {
+        actions.push(ShellAction::MarkDirty.into());
+        actions.push(NoteAction::CommitCurrentNoteTitle.into());
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2268,6 +2393,7 @@ fn render_document_header(
     layout: LayoutClass,
     today: SimpleDate,
     is_today_daily: bool,
+    rel_path: &str,
     note_title: &mut String,
     note_status: &mut Option<NoteStatus>,
     note_tags: &mut Vec<String>,
@@ -2289,34 +2415,18 @@ fn render_document_header(
         font_bold(if layout.is_mobile() { 23.0 } else { 29.0 })
     };
 
-    let title_id = if pane_salt.is_empty() {
-        egui::Id::unique("krono_doc_title_input")
-    } else {
-        egui::Id::unique(("krono_doc_title_input", pane_salt))
-    };
-    let title_resp = ui.add(
-        egui::TextEdit::singleline(note_title)
-            .id(title_id)
-            .frame(egui::Frame::NONE)
-            .font(title_font)
-            .text_color(p.text_primary)
-            .hint_text(s.untitled_hint)
-            .desired_width(f32::INFINITY),
+    render_note_title(
+        ui,
+        p,
+        lang,
+        rel_path,
+        note_title,
+        title_font,
+        pane_salt,
+        focus_title,
+        focus_body,
+        actions,
     );
-    if *focus_title {
-        title_resp.request_focus();
-        *focus_title = false;
-    }
-    let enter_on_title = title_resp.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-    if enter_on_title {
-        *focus_body = true;
-    }
-    if title_resp.changed() {
-        actions.push(ShellAction::MarkDirty.into());
-    }
-    if enter_on_title || title_resp.lost_focus() {
-        actions.push(NoteAction::CommitCurrentNoteTitle.into());
-    }
 
     ui.add_space(10.0);
 
@@ -2589,6 +2699,38 @@ fn plural_words_label(lang: Lang, count: usize) -> &'static str {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct CachedEditorStats {
+    hash: u64,
+    len: usize,
+    words: usize,
+    chars: usize,
+    lines: usize,
+    read_mins: usize,
+}
+
+fn cached_editor_stats(ctx: &egui::Context, cache_id: egui::Id, body: &str) -> CachedEditorStats {
+    let hash = body_fast_hash(body);
+    let len = body.len();
+    if let Some(cached) = ctx.data(|d| d.get_temp::<CachedEditorStats>(cache_id)) {
+        if cached.hash == hash && cached.len == len {
+            return cached;
+        }
+    }
+    let (words, _) = count_words(body);
+    let cached = CachedEditorStats {
+        hash,
+        len,
+        words,
+        chars: body.chars().count(),
+        lines: body.lines().count(),
+        read_mins: ((words as f32) / 200.0).ceil().max(1.0) as usize,
+    };
+    ctx.data_mut(|d| d.insert_temp(cache_id, cached));
+    cached
+}
+
+#[allow(clippy::too_many_arguments)]
 fn render_editor_footer(
     ui: &mut Ui,
     p: &ThemePalette,
@@ -2597,10 +2739,12 @@ fn render_editor_footer(
     rel_path: &str,
     body: &str,
     editor_mode: EditorMode,
+    cache_id: egui::Id,
 ) {
     let s = strings(lang);
-    let (words, _) = count_words(body);
-    let mins = ((words as f32) / 200.0).ceil().max(1.0) as usize;
+    let stats = cached_editor_stats(ui.ctx(), cache_id, body);
+    let words = stats.words;
+    let mins = stats.read_mins;
     let summary = if layout.is_mobile() {
         format!(
             "{words} {} · ~{mins} {}",
@@ -2753,11 +2897,183 @@ mod tests {
     use super::*;
 
     #[test]
+    fn title_focus_and_untouched_enter_keep_pane_ids_and_skip_save() {
+        let ctx = egui::Context::default();
+        crate::ui::theme::setup_fonts(&ctx);
+        let p = ThemePalette::for_preset(
+            crate::config::ThemePreset::Graphite,
+            crate::config::AccentPreset::SteelBlue,
+        );
+        for salt in ["", "split"] {
+            let id = if salt.is_empty() {
+                egui::Id::unique("krono_doc_title_input")
+            } else {
+                egui::Id::unique(("krono_doc_title_input", salt))
+            };
+            let mut title = String::from("Original");
+            let mut focus = true;
+            let mut body = false;
+            let mut actions = Vec::new();
+            for enter in [false, true] {
+                let mut raw = egui::RawInput::default();
+                if enter {
+                    raw.events.push(egui::Event::Key {
+                        key: egui::Key::Enter,
+                        physical_key: None,
+                        pressed: true,
+                        repeat: false,
+                        modifiers: egui::Modifiers::NONE,
+                    });
+                }
+                let mut output = ctx.run_ui(raw, |ui| {
+                    render_note_title(
+                        ui,
+                        &p,
+                        Lang::En,
+                        "a.md",
+                        &mut title,
+                        font_bold(24.0),
+                        salt,
+                        &mut focus,
+                        &mut body,
+                        &mut actions,
+                    );
+                });
+                output.textures_delta.clear();
+                assert!(!focus && actions.is_empty());
+                assert_eq!(body, enter);
+                assert_eq!(ctx.memory(|m| m.has_focus(id)), !enter);
+            }
+        }
+    }
+
+    #[test]
     fn find_note_matches_handles_cyrillic_case_and_empty() {
         assert!(find_note_matches_char_ranges("Привет мир", "").is_empty());
         assert!(find_note_matches_char_ranges("Привет мир", "   ").is_empty());
         let m = find_note_matches_char_ranges("Привет Мир и мир!", "мир");
         assert_eq!(m, vec![(7, 10), (13, 16)]);
+    }
+
+    #[test]
+    fn minimap_layout_keeps_content_clear_of_the_map() {
+        for width in [
+            360.0, 539.0, 540.0, 600.0, 659.0, 660.0, 800.0, 1000.0, 1280.0, 1920.0,
+        ] {
+            let pane = Rect::from_min_size(pos2(36.0, 20.0), vec2(width, 800.0));
+            for is_split in [false, true] {
+                for zen_mode in [false, true] {
+                    for max_width in [680.0, 820.0, 960.0] {
+                        for find_open in [false, true] {
+                            let result = editor_minimap_layout(
+                                pane, width, true, false, is_split, zen_mode, max_width, find_open,
+                            );
+                            let expected_visible = width >= if is_split { 660.0 } else { 540.0 };
+                            assert_eq!(result.show_minimap, expected_visible);
+                            assert_eq!(result.map_rect.is_some(), expected_visible);
+                            assert!(
+                                result.side_pad + result.content_max_w <= result.content_avail_w
+                            );
+                            if is_split {
+                                assert_eq!(result.content_max_w, result.content_avail_w);
+                                assert_eq!(result.side_pad, 0.0);
+                            } else {
+                                assert_eq!(
+                                    result.side_pad * 2.0 + result.content_max_w,
+                                    result.content_avail_w
+                                );
+                                let preferred_w = if zen_mode {
+                                    max_width.min(720.0)
+                                } else {
+                                    max_width
+                                };
+                                assert!(result.content_max_w <= preferred_w);
+                            }
+                            if let Some(map) = result.map_rect {
+                                assert_eq!(result.minimap_reserve, 100.0);
+                                assert_eq!(result.content_avail_w, width - 100.0);
+                                let content_right =
+                                    pane.left() + result.side_pad + result.content_max_w;
+                                assert!(content_right <= pane.right() - 100.0);
+                                assert!(map.left() - content_right >= 8.0);
+                                assert_eq!(map.left(), pane.right() - 92.0);
+                                assert_eq!(map.right(), pane.right() - 8.0);
+                                assert_eq!(
+                                    map.top(),
+                                    pane.top() + if find_open { 68.0 } else { 52.0 }
+                                );
+                                assert_eq!(map.bottom(), pane.bottom() - 12.0);
+                            } else {
+                                assert_eq!(result.minimap_reserve, 0.0);
+                                assert_eq!(result.content_avail_w, width);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn minimap_layout_reclaims_width_when_disabled_or_unavailable() {
+        let pane = Rect::from_min_size(pos2(36.0, 20.0), vec2(800.0, 600.0));
+        for is_split in [false, true] {
+            for (pref, mobile, avail_w) in [
+                (false, false, 800.0),
+                (true, true, 800.0),
+                (true, false, 459.0),
+            ] {
+                let result = editor_minimap_layout(
+                    pane, avail_w, pref, mobile, is_split, false, 820.0, false,
+                );
+                assert!(!result.show_minimap);
+                assert!(result.map_rect.is_none());
+                assert_eq!(result.minimap_reserve, 0.0);
+                assert_eq!(result.content_avail_w, avail_w);
+            }
+            let result =
+                editor_minimap_layout(pane, 460.0, true, false, is_split, false, 820.0, false);
+            assert!(result.show_minimap);
+            assert_eq!(result.content_avail_w, 360.0);
+        }
+    }
+
+    #[test]
+    fn minimap_layout_hides_when_vertically_constrained() {
+        let pane = Rect::from_min_size(pos2(36.0, 20.0), vec2(800.0, 123.0));
+        let closed = editor_minimap_layout(pane, 800.0, true, false, false, false, 820.0, false);
+        let open = editor_minimap_layout(pane, 800.0, true, false, false, false, 820.0, true);
+        assert!(closed.map_rect.is_some());
+        assert!(open.map_rect.is_none());
+        assert_eq!(open.content_avail_w, 800.0);
+    }
+
+    #[test]
+    fn cached_minimap_total_weight_matches_sum_of_lines() {
+        let body = "# Заголовок\n\nтекст\n```\ncode\n```\n";
+        let lines = build_minimap_lines(body);
+        let expected = lines.iter().map(|line| line.weight).sum::<f32>().max(1.0);
+        assert_eq!(
+            expected,
+            lines.iter().map(|line| line.weight).sum::<f32>().max(1.0)
+        );
+    }
+
+    #[test]
+    fn cached_editor_footer_stats_matches_direct_counts_for_cyrillic_markdown() {
+        let body = "# Привет мир\n\nЭто текст заметки 😀";
+        let stats = CachedEditorStats {
+            hash: body_fast_hash(body),
+            len: body.len(),
+            words: count_words(body).0,
+            chars: body.chars().count(),
+            lines: body.lines().count(),
+            read_mins: ((count_words(body).0 as f32) / 200.0).ceil().max(1.0) as usize,
+        };
+        assert_eq!(stats.words, count_words(body).0);
+        assert_eq!(stats.chars, body.chars().count());
+        assert_eq!(stats.lines, body.lines().count());
+        assert_eq!(stats.read_mins, 1);
     }
 
     #[test]

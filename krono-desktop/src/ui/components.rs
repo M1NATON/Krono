@@ -18,9 +18,22 @@ pub enum ToastKind {
     Error,
 }
 
+pub const MAX_VISIBLE_TOASTS: usize = 3;
+const MAX_TOAST_MESSAGE_CHARS: usize = 240;
+const TOAST_FRAME_WIDTH: f32 = 26.0; // Two 12-point margins plus the frame stroke.
+
+#[cfg(test)]
+pub fn enqueue_toast(toasts: &mut Vec<Toast>, toast: Toast) {
+    Toast::enqueue(toasts, toast);
+}
+
 #[derive(Clone, Debug)]
 pub struct Toast {
     pub message: String,
+    pub details: Option<String>,
+    pub dedup_key: Option<String>,
+    pub count: usize,
+    pub expanded: bool,
     pub kind: ToastKind,
     pub created_at: Instant,
     pub ttl_secs: f32,
@@ -30,24 +43,108 @@ impl Toast {
     pub fn new(message: impl Into<String>, kind: ToastKind) -> Self {
         Self {
             message: message.into(),
+            details: None,
+            dedup_key: None,
+            count: 1,
+            expanded: false,
             kind,
             created_at: Instant::now(),
             ttl_secs: if kind == ToastKind::Error { 6.0 } else { 3.5 },
         }
     }
+
+    pub fn with_details(mut self, details: impl Into<String>) -> Self {
+        self.details = Some(details.into());
+        self
+    }
+
+    pub fn with_dedup_key(mut self, key: impl Into<String>) -> Self {
+        self.dedup_key = Some(key.into());
+        self
+    }
+
+    pub fn enqueue(toasts: &mut Vec<Toast>, mut toast: Toast) {
+        toast.normalize_message();
+        toasts.retain(|t| t.remaining_secs() > 0.0);
+        let key = toast.dedup_key.as_deref().unwrap_or(&toast.message);
+        if let Some(index) = toasts.iter().rposition(|existing| {
+            existing.kind == toast.kind
+                && existing.dedup_key.as_deref().unwrap_or(&existing.message) == key
+        }) {
+            let mut existing = toasts.remove(index);
+            existing.created_at = toast.created_at;
+            existing.count = existing.count.saturating_add(1);
+            existing.message = toast.message;
+            if toast.details.is_some() {
+                existing.details = toast.details;
+            }
+            toast = existing;
+        }
+        trim_toast_stack(toasts, MAX_VISIBLE_TOASTS - 1);
+        toasts.push(toast);
+    }
+
+    fn normalize_message(&mut self) {
+        let mut message = self
+            .message
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        let mut indices = message.char_indices().skip(MAX_TOAST_MESSAGE_CHARS - 1);
+        if let (Some((end, _)), Some(_)) = (indices.next(), indices.next()) {
+            message.truncate(end);
+            message.push('…');
+            if self.details.is_none() {
+                self.details = Some(std::mem::take(&mut self.message));
+            }
+        }
+        self.message = message;
+    }
+
+    fn remaining_secs(&self) -> f32 {
+        let ttl = if self.expanded {
+            self.ttl_secs.max(12.0)
+        } else {
+            self.ttl_secs
+        };
+        ttl - self.created_at.elapsed().as_secs_f32()
+    }
 }
 
-pub fn render_toasts(ctx: &egui::Context, p: &ThemePalette, toasts: &mut Vec<Toast>) {
-    toasts.retain(|t| t.created_at.elapsed().as_secs_f32() < t.ttl_secs);
+fn trim_toast_stack(toasts: &mut Vec<Toast>, limit: usize) {
+    while toasts.len() > limit {
+        let oldest_removable = toasts.iter().position(|t| t.kind != ToastKind::Error);
+        toasts.remove(oldest_removable.unwrap_or(0));
+    }
+}
+
+pub(crate) fn compute_toast_widths(viewport_w: f32) -> (f32, f32) {
+    let outer_w = (viewport_w - 32.0).clamp(0.0, 380.0);
+    let text_w = (outer_w - TOAST_FRAME_WIDTH - 15.0 - 6.0 - 20.0 - 6.0).max(0.0);
+    (outer_w, text_w)
+}
+
+pub fn render_toasts(ctx: &egui::Context, p: &ThemePalette, lang: Lang, toasts: &mut Vec<Toast>) {
+    toasts.retain(|t| t.remaining_secs() > 0.0);
+    trim_toast_stack(toasts, MAX_VISIBLE_TOASTS);
     if toasts.is_empty() {
+        return;
+    }
+
+    let screen_rect = ctx.input(|i| i.content_rect());
+    let (max_toast_w, text_w) = compute_toast_widths(screen_rect.width());
+    let bottom_offset = (screen_rect.height() * 0.25).min(36.0);
+    let max_stack_h = (screen_rect.height() - 80.0)
+        .max(120.0)
+        .min(screen_rect.height() - bottom_offset);
+    if text_w < 24.0 || max_stack_h < 40.0 {
         return;
     }
 
     let min_remaining = toasts
         .iter()
         .map(|t| {
-            let e = t.created_at.elapsed().as_secs_f32();
-            if e < 0.25 || t.ttl_secs - e < 0.4 {
+            if t.created_at.elapsed().as_secs_f32() < 0.25 || t.remaining_secs() < 0.4 {
                 16
             } else {
                 120
@@ -59,49 +156,126 @@ pub fn render_toasts(ctx: &egui::Context, p: &ThemePalette, toasts: &mut Vec<Toa
 
     egui::Area::new(egui::Id::unique("krono_toasts_overlay"))
         .order(egui::Order::Foreground)
-        .anchor(Align2::RIGHT_BOTTOM, vec2(-20.0, -20.0))
+        .constrain_to(screen_rect)
+        .constrain(true)
+        .anchor(Align2::RIGHT_BOTTOM, vec2(-16.0, -bottom_offset))
         .show(ctx, |ui| {
-            ui.with_layout(Layout::bottom_up(Align::Max), |ui| {
-                ui.spacing_mut().item_spacing.y = 8.0;
-                for toast in toasts.iter().rev() {
-                    let elapsed = toast.created_at.elapsed().as_secs_f32();
-                    let enter_t = ease_out_cubic((elapsed / 0.18).clamp(0.0, 1.0));
-                    let exit_t = ((toast.ttl_secs - elapsed) / 0.35).clamp(0.0, 1.0);
-                    let alpha = (enter_t * exit_t).clamp(0.0, 1.0);
-                    let slide_y = (1.0 - enter_t) * 10.0;
-
-                    let (accent, icon) = match toast.kind {
-                        ToastKind::Success => (p.success, Icon::Check),
-                        ToastKind::Error => (p.danger, Icon::Alert),
-                        ToastKind::Info => (p.accent_text, Icon::Sync),
-                    };
-
-                    ui.add_space(slide_y);
-                    crate::ui::empty_state::glass_frame(
-                        ui,
-                        p,
-                        crate::ui::empty_state::GlassTier::Thick,
-                        CornerRadius::same(10),
-                        Margin::symmetric(12, 9),
-                        alpha,
-                        |ui| {
-                            ui.set_max_width(360.0);
-                            ui.horizontal(|ui| {
-                                let (icon_rect, _) =
-                                    ui.allocate_exact_size(vec2(15.0, 15.0), Sense::hover());
-                                draw_icon(ui.painter(), icon_rect, icon, with_alpha(accent, alpha));
-                                ui.add_space(2.0);
-                                ui.label(
-                                    egui::RichText::new(&toast.message)
-                                        .font(font_medium(12.5))
-                                        .color(with_alpha(p.text_primary, alpha)),
-                                );
-                            });
-                        },
-                    );
-                }
-            });
+            ui.set_max_width(max_toast_w);
+            egui::ScrollArea::vertical()
+                .max_height(max_stack_h)
+                .auto_shrink([true, true])
+                .stick_to_bottom(true)
+                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 8.0;
+                    toasts.retain_mut(|toast| {
+                        if toast.message.chars().count() > MAX_TOAST_MESSAGE_CHARS {
+                            toast.normalize_message();
+                        }
+                        let dismissed = render_toast(
+                            ui,
+                            p,
+                            lang,
+                            toast,
+                            max_toast_w - TOAST_FRAME_WIDTH,
+                            text_w,
+                        );
+                        if dismissed {
+                            ctx.request_repaint();
+                        }
+                        !dismissed
+                    });
+                });
         });
+}
+
+fn render_toast(
+    ui: &mut Ui,
+    p: &ThemePalette,
+    lang: Lang,
+    toast: &mut Toast,
+    inner_w: f32,
+    text_w: f32,
+) -> bool {
+    let elapsed = toast.created_at.elapsed().as_secs_f32();
+    let enter_t = ease_out_cubic((elapsed / 0.18).clamp(0.0, 1.0));
+    let exit_t = (toast.remaining_secs() / 0.35).clamp(0.0, 1.0);
+    let alpha = enter_t * exit_t;
+    let (accent, icon) = match toast.kind {
+        ToastKind::Success => (p.success, Icon::Check),
+        ToastKind::Error => (p.danger, Icon::Alert),
+        ToastKind::Info => (p.accent_text, Icon::Sync),
+    };
+    let muted = with_alpha(p.text_muted, alpha);
+    let frame = crate::ui::empty_state::glass_frame(
+        ui,
+        p,
+        crate::ui::empty_state::GlassTier::Thick,
+        CornerRadius::same(10),
+        Margin::symmetric(12, 9),
+        alpha,
+        |ui| {
+            ui.set_max_width(inner_w);
+            ui.spacing_mut().item_spacing.x = 6.0;
+            ui.spacing_mut().button_padding.x = 0.0;
+            ui.horizontal_top(|ui| {
+                let (icon_rect, _) = ui.allocate_exact_size(vec2(15.0, 15.0), Sense::hover());
+                draw_icon(ui.painter(), icon_rect, icon, with_alpha(accent, alpha));
+                let dismiss_body = ui
+                    .vertical(|ui| {
+                        ui.set_width(text_w);
+                        let message = egui::RichText::new(&toast.message)
+                            .font(font_medium(12.5))
+                            .color(with_alpha(p.text_primary, alpha));
+                        let body_clicked = ui
+                            .add(egui::Label::new(message).wrap().sense(Sense::click()))
+                            .clicked();
+                        if toast.count > 1 {
+                            let badge = egui::RichText::new(format!("×{}", toast.count))
+                                .font(font_medium(10.0))
+                                .color(muted);
+                            ui.add(egui::Label::new(badge).wrap());
+                        }
+                        if toast.details.is_some() {
+                            let _ = ui.small(crate::i18n::strings(lang).toast_details_hint);
+                        }
+                        if let Some(details) = &toast.details {
+                            let arrow =
+                                egui::RichText::new(if toast.expanded { "▴" } else { "▾" })
+                                    .color(muted);
+                            if ui.add(egui::Button::new(arrow).frame(false)).clicked()
+                                || body_clicked
+                            {
+                                toast.expanded = !toast.expanded;
+                            }
+                            if toast.expanded {
+                                let mut job = egui::text::LayoutJob::single_section(
+                                    details.clone(),
+                                    egui::TextFormat {
+                                        font_id: font_mono(11.0),
+                                        color: muted,
+                                        ..Default::default()
+                                    },
+                                );
+                                job.wrap.max_width = text_w;
+                                job.wrap.max_rows = 4;
+                                ui.label(job);
+                            }
+                        }
+                        toast.details.is_none() && body_clicked
+                    })
+                    .inner;
+                let close = egui::RichText::new("×")
+                    .font(font_medium(14.0))
+                    .color(muted);
+                ui.add_sized(vec2(20.0, 20.0), egui::Button::new(close).frame(false))
+                    .clicked()
+                    || dismiss_body
+            })
+            .inner
+        },
+    );
+    frame.inner
 }
 
 pub fn draw_outer_right_border(ctx: &egui::Context, rect: Rect, p: &ThemePalette) {
@@ -209,6 +383,213 @@ pub fn icon_button(
     } else {
         resp.on_hover_text(tooltip)
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExternalConflictChoice {
+    ReloadFromDisk,
+    KeepMine,
+    SaveConflictCopy,
+}
+
+pub fn render_external_conflict_banner(
+    ui: &mut Ui,
+    p: &ThemePalette,
+    lang: Lang,
+    file_label: Option<&str>,
+) -> Option<ExternalConflictChoice> {
+    let s = strings(lang);
+    let mut choice = None;
+    let width = ui.available_width().max(180.0);
+    egui::Frame::NONE
+        .fill(p.warning_soft)
+        .stroke(Stroke::new(1.0_f32, p.warning))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::symmetric(12, 9))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width().min(width));
+            ui.horizontal_top(|ui| {
+                let (ir, _) = ui.allocate_exact_size(vec2(15.0, 16.0), Sense::hover());
+                draw_icon(ui.painter(), ir, Icon::Alert, p.warning);
+                ui.vertical(|ui| {
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(s.ext_conflict_msg)
+                                .font(font_medium(12.5))
+                                .color(p.text_primary),
+                        )
+                        .wrap(),
+                    );
+                    if let Some(name) = file_label.filter(|name| !name.trim().is_empty()) {
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(name)
+                                    .font(font_mono(11.0))
+                                    .color(p.text_secondary),
+                            )
+                            .truncate(),
+                        )
+                        .on_hover_text(name);
+                    }
+                });
+            });
+            ui.add_space(8.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
+                if secondary_button(ui, p, Some(Icon::RotateCcw), s.ext_conflict_reload).clicked() {
+                    choice = Some(ExternalConflictChoice::ReloadFromDisk);
+                }
+                if secondary_button(ui, p, None, s.ext_conflict_keep).clicked() {
+                    choice = Some(ExternalConflictChoice::KeepMine);
+                }
+                if primary_button(ui, p, Some(Icon::Copy), s.ext_conflict_copy, false).clicked() {
+                    choice = Some(ExternalConflictChoice::SaveConflictCopy);
+                }
+            });
+        });
+    choice
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TitleInputOutcome {
+    pub changed: bool,
+    pub committed: bool,
+    pub reverted: bool,
+    pub move_focus_to_body: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct TitleDraftSession {
+    doc_key: String,
+    initial_title: String,
+    draft_title: String,
+    edited: bool,
+}
+
+#[derive(Default)]
+struct TitleEvents {
+    gained: bool,
+    focused: bool,
+    lost: bool,
+    changed: bool,
+    enter: bool,
+    escape: bool,
+    composing: bool,
+}
+
+fn resolve_title_input_transition(
+    session: &mut Option<TitleDraftSession>,
+    doc_key: &str,
+    title: &mut String,
+    draft_buf: &str,
+    events: TitleEvents,
+) -> TitleInputOutcome {
+    if events.gained || session.as_ref().is_some_and(|s| s.doc_key != doc_key) {
+        *session = None;
+    }
+    if events.gained || events.focused || events.changed {
+        let draft = session.get_or_insert_with(|| TitleDraftSession {
+            doc_key: doc_key.to_owned(),
+            initial_title: title.clone(),
+            draft_title: title.clone(),
+            edited: false,
+        });
+        draft.draft_title = draft_buf.to_owned();
+        draft.edited |= events.changed;
+    }
+    let mut outcome = TitleInputOutcome::default();
+    // egui can release focus on Escape before TextEdit returns its response.
+    let handle_keys = (events.focused || events.lost) && !events.composing;
+    if handle_keys && events.escape {
+        outcome.reverted = session.take().is_some();
+    } else if events.composing {
+        if events.lost {
+            session.take();
+        }
+    } else {
+        outcome.move_focus_to_body = handle_keys && events.enter;
+        if events.lost || outcome.move_focus_to_body {
+            if let Some(draft) = session
+                .take()
+                .filter(|s| s.edited && s.draft_title != s.initial_title)
+            {
+                *title = draft.draft_title;
+                outcome.committed = true;
+                outcome.changed = true;
+            }
+        }
+    }
+    outcome
+}
+
+pub fn doc_title_display_text<'a>(
+    ctx: &egui::Context,
+    id: egui::Id,
+    doc_key: &str,
+    committed: &'a str,
+) -> std::borrow::Cow<'a, str> {
+    use std::borrow::Cow;
+    ctx.data(|d| d.get_temp::<TitleDraftSession>(id.with("title_draft_session")))
+        .filter(|s| s.doc_key == doc_key)
+        .map_or(Cow::Borrowed(committed), |s| Cow::Owned(s.draft_title))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn render_doc_title_input(
+    ui: &mut Ui,
+    p: &ThemePalette,
+    id: egui::Id,
+    doc_key: &str,
+    title: &mut String,
+    font: egui::FontId,
+    hint_text: &str,
+    desired_width: f32,
+    request_focus: bool,
+) -> (egui::Response, TitleInputOutcome) {
+    let session_id = id.with("title_draft_session");
+    let mut session = ui
+        .ctx()
+        .data(|d| d.get_temp::<TitleDraftSession>(session_id))
+        .filter(|s| s.doc_key == doc_key);
+    let mut display_buf = session
+        .as_ref()
+        .map_or_else(|| title.clone(), |s| s.draft_title.clone());
+    let composing = crate::keybindings::is_ime_composing_ctx(ui.ctx());
+    let mut events = ui.input(|i| TitleEvents {
+        enter: i.key_pressed(egui::Key::Enter),
+        escape: i.key_pressed(egui::Key::Escape),
+        composing,
+        ..Default::default()
+    });
+    let resp = ui.add(
+        egui::TextEdit::singleline(&mut display_buf)
+            .id(id)
+            .frame(egui::Frame::NONE)
+            .font(font)
+            .text_color(p.text_primary)
+            .hint_text(hint_text)
+            .desired_width(desired_width)
+            .return_key(None),
+    );
+    if request_focus {
+        resp.request_focus();
+    }
+    events.gained = resp.gained_focus();
+    events.focused = resp.has_focus();
+    events.lost = resp.lost_focus();
+    events.changed = resp.changed();
+    let outcome =
+        resolve_title_input_transition(&mut session, doc_key, title, &display_buf, events);
+    if outcome.reverted || outcome.move_focus_to_body {
+        resp.surrender_focus();
+    }
+    ui.ctx().data_mut(|d| match session {
+        Some(draft) => {
+            d.insert_temp(session_id, draft);
+        }
+        None => d.remove::<TitleDraftSession>(session_id),
+    });
+    (resp, outcome)
 }
 
 pub fn primary_button(
@@ -1487,6 +1868,339 @@ pub fn tag_autocomplete_input(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn external_conflict_banner_fits_narrow_and_wide_viewports() {
+        let ctx = egui::Context::default();
+        crate::ui::theme::setup_fonts(&ctx);
+        let p = ThemePalette::for_preset(
+            crate::config::ThemePreset::Graphite,
+            crate::config::AccentPreset::SteelBlue,
+        );
+        for width in [240.0, 360.0, 720.0] {
+            for lang in [Lang::Ru, Lang::En] {
+                let raw = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(width, 600.0))),
+                    ..Default::default()
+                };
+                let mut output = ctx.run_ui(raw, |ui| {
+                    let available = ui.available_width();
+                    let banner = ui.scope(|ui| {
+                        render_external_conflict_banner(ui, &p, lang, Some(&"W".repeat(300)))
+                    });
+                    assert!(banner.response.rect.width() <= available + 0.1);
+                });
+                output.textures_delta.clear();
+                let s = strings(lang);
+                for label in [
+                    s.ext_conflict_reload,
+                    s.ext_conflict_keep,
+                    s.ext_conflict_copy,
+                ] {
+                    assert!(
+                        output.shapes.iter().any(|shape| match &shape.shape {
+                            egui::Shape::Text(text) if text.galley.text() == label =>
+                                text.pos.x >= 0.0 && text.pos.x + text.galley.size().x <= width,
+                            _ => false,
+                        }),
+                        "{label} at {width}"
+                    );
+                }
+            }
+        }
+    }
+
+    struct Draft {
+        session: Option<TitleDraftSession>,
+        title: String,
+    }
+    impl Draft {
+        fn focus() -> Self {
+            let mut draft = Self {
+                title: "Original".into(),
+                session: None,
+            };
+            draft.step(TitleEvents {
+                gained: true,
+                ..Default::default()
+            });
+            draft
+        }
+        fn step(&mut self, mut events: TitleEvents) -> TitleInputOutcome {
+            events.focused = !events.lost;
+            let mut buf = self
+                .session
+                .as_ref()
+                .map_or_else(|| self.title.clone(), |s| s.draft_title.clone());
+            if events.changed {
+                buf.push('!');
+            }
+            resolve_title_input_transition(&mut self.session, "a", &mut self.title, &buf, events)
+        }
+        fn edited() -> Self {
+            let mut draft = Self::focus();
+            let out = draft.step(TitleEvents {
+                changed: true,
+                ..Default::default()
+            });
+            assert!(!out.changed && !out.committed);
+            draft
+        }
+    }
+
+    #[test]
+    fn title_draft_does_not_mutate_committed_title_before_commit_and_escape_preserves_original() {
+        let mut draft = Draft {
+            session: None,
+            title: "Initial".into(),
+        };
+        let out = draft.step(TitleEvents {
+            gained: true,
+            changed: true,
+            ..Default::default()
+        });
+        assert_eq!(draft.title, "Initial");
+        assert!(!out.committed && !out.changed);
+        let out = draft.step(TitleEvents {
+            lost: true,
+            escape: true,
+            ..Default::default()
+        });
+        assert!(out.reverted && !out.committed && !out.changed);
+        assert_eq!(draft.title, "Initial");
+        assert!(draft.session.is_none());
+    }
+
+    #[test]
+    fn title_input_lost_focus_during_ime_composition_does_not_commit() {
+        let mut draft = Draft::edited();
+        let out = draft.step(TitleEvents {
+            lost: true,
+            composing: true,
+            enter: true,
+            ..Default::default()
+        });
+        assert_eq!(out, TitleInputOutcome::default());
+        assert_eq!(draft.title, "Original");
+        assert!(draft.session.is_none());
+    }
+
+    #[test]
+    fn title_input_untouched_blur_does_not_commit() {
+        let mut draft = Draft::focus();
+        let out = draft.step(TitleEvents {
+            lost: true,
+            ..Default::default()
+        });
+        assert!(!out.committed && draft.session.is_none());
+    }
+
+    #[test]
+    fn title_input_edit_then_enter_commits_and_focuses_body() {
+        let out = Draft::edited().step(TitleEvents {
+            enter: true,
+            ..Default::default()
+        });
+        assert!(out.committed && out.move_focus_to_body);
+    }
+
+    #[test]
+    fn title_input_untouched_enter_moves_focus_to_body_without_commit() {
+        let out = Draft::focus().step(TitleEvents {
+            enter: true,
+            ..Default::default()
+        });
+        assert!(!out.committed && out.move_focus_to_body);
+    }
+
+    #[test]
+    fn title_input_edit_then_tab_or_blur_commits() {
+        let mut draft = Draft::edited();
+        let out = draft.step(TitleEvents {
+            lost: true,
+            ..Default::default()
+        });
+        assert!(out.changed && out.committed && draft.session.is_none());
+        assert_eq!(draft.title, "Original!");
+        let mut draft = Draft::edited();
+        draft.session.as_mut().unwrap().draft_title.pop();
+        let out = draft.step(TitleEvents {
+            lost: true,
+            ..Default::default()
+        });
+        assert!(!out.committed);
+    }
+
+    #[test]
+    fn title_input_edit_then_escape_reverts_and_does_not_commit() {
+        let mut draft = Draft::edited();
+        let out = draft.step(TitleEvents {
+            escape: true,
+            ..Default::default()
+        });
+        assert!(out.reverted && !out.changed && !out.committed);
+        assert_eq!(draft.title, "Original");
+    }
+
+    #[test]
+    fn title_input_ignores_enter_and_escape_during_ime_preedit() {
+        let mut draft = Draft::edited();
+        for enter in [true, false] {
+            let out = draft.step(TitleEvents {
+                enter,
+                escape: !enter,
+                composing: true,
+                ..Default::default()
+            });
+            assert_eq!(out, TitleInputOutcome::default());
+            assert!(draft.session.is_some());
+        }
+    }
+
+    #[test]
+    fn title_input_doc_switch_resets_stale_draft_session() {
+        let mut draft = Draft::edited();
+        let mut other = String::from("Other");
+        resolve_title_input_transition(
+            &mut draft.session,
+            "b",
+            &mut other,
+            "Other",
+            TitleEvents {
+                focused: true,
+                escape: true,
+                ..Default::default()
+            },
+        );
+        assert_eq!(other, "Other");
+        assert!(draft.session.is_none());
+    }
+
+    #[test]
+    fn enqueue_deduplicates_and_moves_toast_to_the_end() {
+        let mut toasts = Vec::new();
+        enqueue_toast(&mut toasts, Toast::new("Sync failed", ToastKind::Error));
+        enqueue_toast(&mut toasts, Toast::new("Other", ToastKind::Info));
+        let repeat = Toast::new("  Sync\nfailed  ", ToastKind::Error).with_details("Retry later");
+        let refreshed_at = repeat.created_at;
+        enqueue_toast(&mut toasts, repeat);
+        assert_eq!(toasts.len(), 2);
+        assert_eq!(toasts[0].message, "Other");
+        assert_eq!(toasts[1].message, "Sync failed");
+        assert_eq!(toasts[1].count, 2);
+        assert_eq!(toasts[1].created_at, refreshed_at);
+        assert_eq!(toasts[1].details.as_deref(), Some("Retry later"));
+    }
+
+    #[test]
+    fn enqueue_updates_keyed_toast_and_keeps_previous_details() {
+        let mut toasts = Vec::new();
+        for toast in [
+            Toast::new("First", ToastKind::Error).with_details("Details"),
+            Toast::new("Second", ToastKind::Error),
+            Toast::new("Other kind", ToastKind::Info),
+        ] {
+            enqueue_toast(&mut toasts, toast.with_dedup_key("sync"));
+        }
+        assert_eq!(toasts.len(), 2);
+        assert_eq!(toasts[0].message, "Second");
+        assert_eq!(toasts[0].details.as_deref(), Some("Details"));
+        assert_eq!(toasts[0].count, 2);
+    }
+
+    #[test]
+    fn enqueue_caps_stack_and_evicts_non_errors_first() {
+        let mut toasts = Vec::new();
+        for (message, kind) in [
+            ("error", ToastKind::Error),
+            ("old info", ToastKind::Info),
+            ("success", ToastKind::Success),
+            ("new info", ToastKind::Info),
+        ] {
+            enqueue_toast(&mut toasts, Toast::new(message, kind));
+        }
+        assert_eq!(toasts.len(), MAX_VISIBLE_TOASTS);
+        assert_eq!(toasts[0].message, "error");
+        assert_eq!(toasts[1].message, "success");
+        assert_eq!(toasts[2].message, "new info");
+    }
+
+    #[test]
+    fn enqueue_truncates_at_a_unicode_boundary_and_preserves_details() {
+        let message = format!("  {}\noriginal  ", "я".repeat(250));
+        let mut toasts = Vec::new();
+        enqueue_toast(&mut toasts, Toast::new(&message, ToastKind::Error));
+        let toast = &toasts[0];
+        assert_eq!(toast.message.chars().count(), 240);
+        assert_eq!(toast.message, format!("{}…", "я".repeat(239)));
+        assert_eq!(toast.details.as_deref(), Some(message.as_str()));
+    }
+
+    #[test]
+    fn toast_widths_bound_long_unbroken_messages() {
+        let ctx = egui::Context::default();
+        ctx.begin_pass(egui::RawInput::default());
+        for viewport_w in [360.0, 1920.0] {
+            let (outer_w, text_w) = compute_toast_widths(viewport_w);
+            assert!(text_w < outer_w && outer_w <= viewport_w - 32.0);
+            let galley = ctx.fonts_mut(|fonts| {
+                fonts.layout(
+                    "W".repeat(240),
+                    egui::FontId::proportional(12.5),
+                    Color32::WHITE,
+                    text_w,
+                )
+            });
+            assert!(galley.rows.len() > 1);
+            assert!(galley.size().x <= text_w);
+        }
+        ctx.end_pass().textures_delta.clear();
+    }
+
+    #[test]
+    fn rendered_toast_fits_width_with_details_and_close_button() {
+        let ctx = egui::Context::default();
+        crate::ui::theme::setup_fonts(&ctx);
+        let palette = ThemePalette::for_preset(
+            crate::config::ThemePreset::Graphite,
+            crate::config::AccentPreset::SteelBlue,
+        );
+        crate::ui::theme::apply_palette(&ctx, &palette);
+        for viewport_w in [360.0, 1920.0] {
+            let (outer_w, text_w) = compute_toast_widths(viewport_w);
+            let raw = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(viewport_w, 600.0))),
+                ..Default::default()
+            };
+            let mut toast =
+                Toast::new("W".repeat(240), ToastKind::Error).with_details("W".repeat(1000));
+            toast.expanded = true;
+            toast.count = 2;
+            let mut rendered_width = 0.0;
+            let mut output = ctx.run_ui(raw, |ui| {
+                rendered_width = ui
+                    .scope(|ui| {
+                        ui.set_max_width(outer_w);
+                        render_toast(
+                            ui,
+                            &palette,
+                            Lang::En,
+                            &mut toast,
+                            outer_w - TOAST_FRAME_WIDTH,
+                            text_w,
+                        );
+                    })
+                    .response
+                    .rect
+                    .width();
+            });
+            output.textures_delta.clear();
+            assert!(
+                rendered_width > 0.0 && rendered_width <= outer_w,
+                "{rendered_width} exceeds {outer_w}"
+            );
+        }
+    }
 
     #[test]
     fn tag_autocomplete_filters_orders_and_offers_create() {

@@ -88,6 +88,8 @@ impl KronoApp {
             .is_github_configured(self.settings_ui.has_saved_github_token);
         let sync_status_text = if sync_busy {
             s.syncing_label.to_string()
+        } else if self.has_pending_local_sync_reconcile() {
+            s.sync_index_updating_short.to_string()
         } else if !sync_configured {
             s.sync_not_configured.to_string()
         } else if let Some(ts) = self.sync_ui.last_sync_ts {
@@ -205,6 +207,19 @@ impl KronoApp {
             self.settings_ui.recording_shortcut = None;
         }
         if !actions.is_empty() {
+            // Bind chrome and overlay edits before any queued navigation runs.
+            let actions = actions
+                .into_iter()
+                .map(|action| {
+                    if action.is_document_scoped() {
+                        if let Some(path) = self.main_action_path(&action) {
+                            return action
+                                .bind_to_document(crate::ui::actions::ActionPane::Main, path);
+                        }
+                    }
+                    action
+                })
+                .collect();
             self.handle_actions(ctx, actions);
         }
         self.sync_and_save_vault_ui_state();

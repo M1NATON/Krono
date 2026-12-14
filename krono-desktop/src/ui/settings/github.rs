@@ -122,16 +122,23 @@ pub(super) fn render_github_tab(ui: &mut Ui, p: &ThemePalette, sctx: &mut Settin
                 .color(p.text_secondary),
         );
         ui.add_space(5.0);
-        if styled_text_input(
-            ui,
-            p,
-            &mut cfg.github_repo,
-            s.gh_repo_hint,
-            false,
-            f32::INFINITY,
-        )
-        .changed()
-        {
+        let mut repo_changed = false;
+        ui.add_enabled_ui(!sync_busy, |ui| {
+            repo_changed = styled_text_input(
+                ui,
+                p,
+                &mut cfg.github_repo,
+                s.gh_repo_hint,
+                false,
+                f32::INFINITY,
+            )
+            .changed();
+        });
+        if sync_busy {
+            ui.label(s.syncing_label)
+                .on_hover_text("Editing is disabled while sync is running.");
+        }
+        if repo_changed {
             actions.push(ShellAction::ConfigChanged.into());
         }
 
@@ -142,7 +149,16 @@ pub(super) fn render_github_tab(ui: &mut Ui, p: &ThemePalette, sctx: &mut Settin
                 .color(p.text_secondary),
         );
         ui.add_space(5.0);
-        if styled_text_input(ui, p, &mut cfg.github_branch, "main", false, 190.0).changed() {
+        let mut branch_changed = false;
+        ui.add_enabled_ui(!sync_busy, |ui| {
+            branch_changed =
+                styled_text_input(ui, p, &mut cfg.github_branch, "main", false, 190.0).changed();
+        });
+        if sync_busy {
+            ui.label(s.syncing_label)
+                .on_hover_text("Editing is disabled while sync is running.");
+        }
+        if branch_changed {
             actions.push(ShellAction::ConfigChanged.into());
         }
 

@@ -1,9 +1,13 @@
-use super::{ImagePickTarget, KronoApp};
+use super::{
+    split::{SplitContent, SplitPane},
+    DirtyCaches, ImagePickTarget, KronoApp, LocalCommit,
+};
 use crate::i18n::{strings, Lang};
 use crate::storage::vault::{
-    create_note_with_tags, import_image_file_to_assets, read_canvas, read_collection, read_note,
-    save_canvas, save_image_bytes_to_assets,
+    compute_text_blob_sha, create_note_with_tags, import_image_file_to_assets,
+    read_canvas_with_sha, read_collection, read_note, save_canvas, save_image_bytes_to_assets,
 };
+use crate::ui::actions::ActionPane;
 use crate::ui::{
     components::ToastKind,
     image_cache::{encode_rgba_to_png, image_dimensions_from_bytes},
@@ -15,14 +19,18 @@ use std::{sync::mpsc, time::Instant};
 
 impl KronoApp {
     pub(crate) fn open_canvas(&mut self, rel_path: &str) {
-        self.flush_unsaved_documents();
-        match read_canvas(&self.config.vault_dir, rel_path) {
-            Ok((doc, modified, _)) => {
+        if self.active_canvas.path.as_deref() != Some(rel_path) && !self.ensure_flushed_or_toast() {
+            return;
+        }
+        match read_canvas_with_sha(&self.config.vault_dir, rel_path) {
+            Ok((doc, modified, _, blob_sha)) => {
                 self.active_canvas.path = Some(rel_path.to_string());
                 self.active_canvas.doc = doc;
                 self.active_canvas.modified = modified;
                 self.active_canvas.dirty = false;
                 self.active_canvas.last_edit_at = None;
+                self.active_canvas.external_conflict = false;
+                self.set_doc_baseline_sha(rel_path, blob_sha);
                 self.active_canvas.reset_transient();
                 self.active_canvas.queue_scroll_restore();
                 self.expand_parents(rel_path);
@@ -40,36 +48,75 @@ impl KronoApp {
     }
 
     pub(super) fn save_current_canvas(&mut self) {
+        let _ = self.save_current_canvas_guarded(false);
+    }
+
+    pub(super) fn save_current_canvas_guarded(
+        &mut self,
+        force_overwrite_shown: bool,
+    ) -> Result<(), super::FlushFailureReason> {
         let Some(rel_path) = self.active_canvas.path.clone() else {
-            return;
+            return Ok(());
         };
+        if self.active_canvas.external_conflict && !force_overwrite_shown {
+            return Err(super::FlushFailureReason::Conflict);
+        }
+        match self.verify_safe_to_overwrite(&rel_path, force_overwrite_shown) {
+            Ok(()) => {}
+            Err(super::FlushFailureReason::Conflict) => {
+                self.active_canvas.external_conflict = true;
+                return Err(super::FlushFailureReason::Conflict);
+            }
+            Err(super::FlushFailureReason::DiskReadError(e)) => {
+                self.push_toast(e.clone(), ToastKind::Error);
+                return Err(super::FlushFailureReason::DiskReadError(e));
+            }
+            Err(r) => return Err(r),
+        }
         if self.active_canvas.doc.title.trim().is_empty() {
-            let stem = krono_core::path::vault_file_stem(&rel_path).to_string();
+            let stem = vault_file_stem(&rel_path).to_string();
             self.active_canvas.doc.title = if stem.is_empty() {
                 "Untitled".to_string()
             } else {
                 stem
             };
         }
-        let _write_guard = self.watcher.scoped_write();
-        match save_canvas(&self.config.vault_dir, &rel_path, &self.active_canvas.doc) {
-            Ok((modified, size)) => {
-                self.active_canvas.modified = modified;
-                self.active_canvas.dirty = false;
-                self.active_canvas.external_conflict = false;
-                self.active_canvas.last_edit_at = None;
-                let _ =
-                    self.index
-                        .upsert_canvas(&rel_path, &self.active_canvas.doc, modified, size);
-                self.reload_dirty_caches(super::DirtyCaches::CANVAS_SAVE);
-                self.refresh_document_derivations();
-                self.refresh_embedded_boards();
-                self.input.last_local_save_at = Some(Instant::now());
-            }
-            Err(e) => self.push_toast(e, ToastKind::Error),
+        let _write_guard = self.watcher.scoped_write_for([rel_path.clone()]);
+        let (modified, size) =
+            match save_canvas(&self.config.vault_dir, &rel_path, &self.active_canvas.doc) {
+                Ok(result) => result,
+                Err(e) => {
+                    self.push_toast(e.clone(), ToastKind::Error);
+                    return Err(super::FlushFailureReason::WriteError(e));
+                }
+            };
+        self.active_canvas.modified = modified;
+        self.active_canvas.dirty = false;
+        self.active_canvas.external_conflict = false;
+        self.active_canvas.last_edit_at = None;
+        let blob_sha = compute_text_blob_sha(
+            &self
+                .active_canvas
+                .doc
+                .serialize_pretty()
+                .unwrap_or_default(),
+        );
+        if let Err(e) = self
+            .index
+            .upsert_canvas(&rel_path, &self.active_canvas.doc, modified, size)
+        {
+            eprintln!("failed to index canvas {rel_path}: {e}");
+            self.push_toast(e.to_string(), ToastKind::Error);
         }
+        self.on_local_commit(LocalCommit::with_baseline(
+            &rel_path,
+            blob_sha,
+            DirtyCaches::CANVAS_SAVE,
+        ));
+        self.refresh_document_derivations();
+        self.refresh_embedded_boards();
+        Ok(())
     }
-
     pub(super) fn save_canvas_external_conflict_copy(&mut self) {
         let Some(sel) = self.active_canvas.path.clone() else {
             return;
@@ -82,10 +129,8 @@ impl KronoApp {
                 let _ =
                     self.index
                         .upsert_canvas(&copy_rel, &self.active_canvas.doc, modified, size);
-                self.active_canvas.dirty = false;
-                self.active_canvas.external_conflict = false;
                 self.open_canvas(&sel);
-                self.reload_index_caches();
+                self.on_local_commit(LocalCommit::caches(DirtyCaches::ALL));
             }
             Err(e) => self.push_toast(e, ToastKind::Error),
         }
@@ -180,8 +225,9 @@ impl KronoApp {
                     node_id,
                     &rel_path,
                 );
+                let before = self.input.save_revision;
                 self.save_current_canvas();
-                self.reload_index_caches();
+                self.finish_creation_with_editor_save(before);
                 self.expand_parents(&rel_path);
                 let s = strings(self.config.language);
                 self.push_toast(
@@ -330,20 +376,26 @@ impl KronoApp {
         aspect_dims: Option<(u32, u32)>,
         stagger_idx: usize,
     ) {
+        if !self.is_image_pick_target_current(&target, None) {
+            return;
+        }
         let _ = self.index.upsert_asset(&rel_path, bytes, modified, size);
-        self.reload_index_caches();
-        self.input.last_local_save_at = Some(Instant::now());
+        let before = self.input.save_revision;
 
         match target {
-            ImagePickTarget::Editor => {
+            ImagePickTarget::Editor { pane, .. } => {
                 let alt = vault_file_stem(&rel_path).to_string();
                 let md = format!("![{alt}]({rel_path})");
-                self.insert_markdown_into_current_note(ctx, &md);
+                match pane {
+                    ActionPane::Main => self.insert_markdown_into_current_note(ctx, &md),
+                    ActionPane::SplitRight => self.insert_markdown_into_split_note(ctx, &md),
+                }
             }
-            ImagePickTarget::Canvas => {
+            ImagePickTarget::Canvas { .. } => {
                 self.add_image_card_to_active_canvas(&rel_path, aspect_dims, stagger_idx);
             }
         }
+        self.finish_creation_with_editor_save(before);
         let s = strings(self.config.language);
         self.push_toast(
             format!("{} ({rel_path})", s.toast_image_inserted),
@@ -357,7 +409,7 @@ impl KronoApp {
         }
         let (tx, rx) = mpsc::channel();
         let ctx_wake = ctx.clone();
-        self.pending_image_pick = Some((target, rx));
+        self.pending_image_pick = Some((target, self.watcher.vault_epoch(), rx));
         std::thread::spawn(move || {
             let picked = rfd::FileDialog::new()
                 .add_filter("Images", &["png", "jpg", "jpeg", "webp", "gif"])
@@ -367,18 +419,76 @@ impl KronoApp {
         });
     }
 
+    pub(super) fn is_image_pick_target_current(
+        &self,
+        target: &ImagePickTarget,
+        epoch: Option<u64>,
+    ) -> bool {
+        if epoch.is_some_and(|e| e != self.watcher.vault_epoch()) {
+            return false;
+        }
+        match target {
+            ImagePickTarget::Editor {
+                pane: ActionPane::Main,
+                path,
+            } => {
+                self.view_mode == ViewMode::Editor && self.note.selected_path.as_ref() == Some(path)
+            }
+            ImagePickTarget::Editor {
+                pane: ActionPane::SplitRight,
+                path,
+            } => matches!(&self.split.right, Some(SplitContent::Note(n)) if n.path == *path),
+            ImagePickTarget::Canvas { path } => {
+                self.view_mode == ViewMode::Canvas && self.active_canvas.path.as_ref() == Some(path)
+            }
+        }
+    }
+
+    pub(super) fn active_image_target(&self) -> Option<ImagePickTarget> {
+        if let (SplitPane::Right, Some(SplitContent::Note(n))) =
+            (self.split.active_pane, &self.split.right)
+        {
+            return (!n.adding_tag).then(|| ImagePickTarget::Editor {
+                pane: ActionPane::SplitRight,
+                path: n.path.clone(),
+            });
+        }
+        match self.view_mode {
+            ViewMode::Canvas => Some(ImagePickTarget::Canvas {
+                path: self.active_canvas.path.clone()?,
+            }),
+            ViewMode::Editor if !self.note.adding_tag => Some(ImagePickTarget::Editor {
+                pane: ActionPane::Main,
+                path: self.note.selected_path.clone()?,
+            }),
+            _ => None,
+        }
+    }
+
     pub(super) fn try_paste_image_from_clipboard(
         &mut self,
         ctx: &egui::Context,
         warn_if_empty: bool,
     ) {
-        let target = if self.view_mode == ViewMode::Canvas && self.active_canvas.path.is_some() {
-            ImagePickTarget::Canvas
-        } else if self.view_mode == ViewMode::Editor && self.note.selected_path.is_some() {
-            ImagePickTarget::Editor
-        } else {
+        if let Some(target) = self.active_image_target() {
+            self.paste_image_for_target(ctx, target, warn_if_empty);
+        }
+    }
+
+    pub(super) fn paste_image_for_target(
+        &mut self,
+        ctx: &egui::Context,
+        target: ImagePickTarget,
+        warn_if_empty: bool,
+    ) {
+        if !self.is_image_pick_target_current(&target, None)
+            || ctx.memory(|m| {
+                m.has_focus(egui::Id::unique("krono_doc_title_input"))
+                    || m.has_focus(egui::Id::unique(("krono_doc_title_input", "right")))
+            })
+        {
             return;
-        };
+        }
 
         let Ok(mut cb) = arboard::Clipboard::new() else {
             return;
@@ -423,7 +533,14 @@ impl KronoApp {
                     Ok((rel_path, bytes, modified, size)) => {
                         let dims = image_dimensions_from_bytes(&bytes);
                         self.handle_imported_image(
-                            ctx, target, rel_path, &bytes, modified, size, dims, imported,
+                            ctx,
+                            target.clone(),
+                            rel_path,
+                            &bytes,
+                            modified,
+                            size,
+                            dims,
+                            imported,
                         );
                         imported += 1;
                         ctx.request_repaint();
@@ -451,11 +568,7 @@ impl KronoApp {
         if dropped.is_empty() {
             return;
         }
-        let target = if self.view_mode == ViewMode::Canvas && self.active_canvas.path.is_some() {
-            ImagePickTarget::Canvas
-        } else if self.note.selected_path.is_some() {
-            ImagePickTarget::Editor
-        } else {
+        let Some(target) = self.active_image_target() else {
             return;
         };
 
@@ -471,7 +584,14 @@ impl KronoApp {
                     Ok((rel_path, bytes, modified, size)) => {
                         let dims = image_dimensions_from_bytes(&bytes);
                         self.handle_imported_image(
-                            ctx, target, rel_path, &bytes, modified, size, dims, idx,
+                            ctx,
+                            target.clone(),
+                            rel_path,
+                            &bytes,
+                            modified,
+                            size,
+                            dims,
+                            idx,
                         );
                     }
                     Err(e) => self.push_toast(e, ToastKind::Error),
@@ -509,7 +629,14 @@ impl KronoApp {
                     Ok((rel_path, modified, size)) => {
                         let dims = image_dimensions_from_bytes(&bytes);
                         self.handle_imported_image(
-                            ctx, target, rel_path, &bytes, modified, size, dims, idx,
+                            ctx,
+                            target.clone(),
+                            rel_path,
+                            &bytes,
+                            modified,
+                            size,
+                            dims,
+                            idx,
                         );
                     }
                     Err(e) => self.push_toast(e, ToastKind::Error),
@@ -536,14 +663,11 @@ impl KronoApp {
             }
             CanvasAction::CanvasExternalReload => {
                 if let Some(p) = self.active_canvas.path.clone() {
-                    self.active_canvas.dirty = false;
-                    self.active_canvas.external_conflict = false;
                     self.open_canvas(&p);
                 }
             }
             CanvasAction::CanvasExternalKeepMine => {
-                self.active_canvas.external_conflict = false;
-                self.save_current_canvas();
+                let _ = self.save_current_canvas_guarded(true);
             }
             CanvasAction::CanvasExternalSaveConflictCopy => {
                 self.save_canvas_external_conflict_copy();
@@ -558,7 +682,14 @@ impl KronoApp {
                 self.convert_canvas_card_to_note(&node_id, &custom_title);
             }
             CanvasAction::PickImageForCanvas => {
-                self.spawn_image_picker(ctx, ImagePickTarget::Canvas);
+                if let Some(path) = self.active_canvas.path.clone() {
+                    self.spawn_image_picker(ctx, ImagePickTarget::Canvas { path });
+                }
+            }
+            CanvasAction::PasteClipboardImage => {
+                if let Some(path) = self.active_canvas.path.clone() {
+                    self.paste_image_for_target(ctx, ImagePickTarget::Canvas { path }, true);
+                }
             }
         }
     }

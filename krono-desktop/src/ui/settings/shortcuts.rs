@@ -22,7 +22,8 @@ pub(super) fn render_shortcuts_tab(
     let lang = cfg.language;
     let s = strings(lang);
     use crate::keybindings::{
-        capture_pressed_combo, find_conflicts, ShortcutAction, ShortcutCategory,
+        capture_pressed_combo, find_conflicts, find_fixed_conflicts, ShortcutAction,
+        ShortcutCategory,
     };
 
     if let Some(rec_action) = *recording_shortcut {
@@ -36,6 +37,11 @@ pub(super) fn render_shortcuts_tab(
     }
 
     let conflicts = find_conflicts(&cfg.keybindings);
+    let fixed = find_fixed_conflicts(&cfg.keybindings);
+    let conflict_count = ShortcutAction::ALL
+        .iter()
+        .filter(|a| conflicts.contains_key(*a) || fixed.contains_key(*a))
+        .count();
 
     ui.horizontal(|ui| {
         ui.vertical(|ui| {
@@ -53,7 +59,7 @@ pub(super) fn render_shortcuts_tab(
     });
     ui.add_space(12.0);
 
-    if !conflicts.is_empty() {
+    if conflict_count > 0 {
         egui::Frame::NONE
             .fill(with_alpha(p.danger, 0.12))
             .stroke(Stroke::new(1.2_f32, p.danger))
@@ -66,13 +72,9 @@ pub(super) fn render_shortcuts_tab(
                     draw_icon(ui.painter(), ir, Icon::Alert, p.danger);
                     ui.add_space(6.0);
                     ui.label(
-                        egui::RichText::new(format!(
-                            "{} {}",
-                            s.sc_conflict_banner,
-                            conflicts.len()
-                        ))
-                        .font(font_semibold(13.0))
-                        .color(p.danger),
+                        egui::RichText::new(format!("{} {}", s.sc_conflict_banner, conflict_count))
+                            .font(font_semibold(13.0))
+                            .color(p.danger),
                     );
                 });
             });
@@ -106,8 +108,20 @@ pub(super) fn render_shortcuts_tab(
                     hairline_h(ui, p);
                     ui.add_space(6.0);
                 }
-                let conflict_others = conflicts.get(&action);
-                let is_conflict = conflict_others.is_some();
+                let names: Vec<_> = conflicts
+                    .get(&action)
+                    .into_iter()
+                    .flatten()
+                    .map(|o| o.label(lang))
+                    .chain(
+                        fixed
+                            .get(&action)
+                            .into_iter()
+                            .flatten()
+                            .map(|o| o.label(lang)),
+                    )
+                    .collect();
+                let is_conflict = !names.is_empty();
                 let is_rec = *recording_shortcut == Some(action);
                 let customized = cfg.keybindings.is_customized(action);
                 let combo = cfg.keybindings.combo_for(action);
@@ -140,9 +154,7 @@ pub(super) fn render_shortcuts_tab(
                                 )
                                 .wrap(),
                             );
-                            if let Some(others) = conflict_others {
-                                let names: Vec<&str> =
-                                    others.iter().map(|o| o.label(lang)).collect();
+                            if is_conflict {
                                 ui.horizontal(|ui| {
                                     let (ir, _) =
                                         ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());

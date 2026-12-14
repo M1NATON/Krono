@@ -319,6 +319,156 @@ pub struct KeyCombo {
     pub key: KeyCode,
 }
 
+pub fn is_ime_composing(i: &egui::InputState) -> bool {
+    i.events
+        .iter()
+        .any(|ev| matches!(ev, egui::Event::Ime(egui::ImeEvent::Preedit { text, .. }) if !text.is_empty()))
+}
+
+/// Tracks cross-frame IME composition from egui `ImeEvent` transitions.
+/// Returns `(active_this_frame, active_next_frame)`:
+/// - `active_this_frame` stays `true` when entering a frame mid-composition (even if this frame
+///   ends with `Commit`, empty `Preedit`, or `Disabled`) so the Enter/Escape confirming or
+///   cancelling IME composition cannot simultaneously trigger shortcuts or commit a title.
+/// - `active_next_frame` is the state carried into the following frame.
+pub fn update_ime_composing_state(prev_composing: bool, events: &[egui::Event]) -> (bool, bool) {
+    let mut composing = prev_composing;
+    let mut active_this_frame = prev_composing;
+    for ev in events {
+        if let egui::Event::Ime(ime) = ev {
+            #[allow(deprecated)]
+            match ime {
+                egui::ImeEvent::Preedit { text, .. } => {
+                    composing = !text.is_empty();
+                    if composing {
+                        active_this_frame = true;
+                    }
+                }
+                egui::ImeEvent::Commit(_) | egui::ImeEvent::Disabled => {
+                    composing = false;
+                }
+                egui::ImeEvent::Enabled | egui::ImeEvent::DeleteSurrounding { .. } => {}
+            }
+        }
+    }
+    (active_this_frame, composing)
+}
+
+const IME_COMPOSING_ID: &str = "krono_ime_composing_active";
+const IME_COMPOSING_PASS_ID: &str = "krono_ime_composing_pass";
+
+/// Updates (once per egui pass) and returns whether IME composition is active for this frame.
+/// Call outside `input`/`input_mut` so accessing the cache never re-locks the context.
+pub fn is_ime_composing_ctx(ctx: &egui::Context) -> bool {
+    let pass_nr = ctx.cumulative_pass_nr();
+    let state_id = egui::Id::unique(IME_COMPOSING_ID);
+    let pass_id = egui::Id::unique(IME_COMPOSING_PASS_ID);
+    if let Some((saved_pass, active_this_frame)) = ctx.data(|d| d.get_temp::<(u64, bool)>(pass_id))
+    {
+        if saved_pass == pass_nr {
+            return active_this_frame;
+        }
+    }
+    let prev = ctx.data(|d| d.get_temp::<bool>(state_id)).unwrap_or(false);
+    let (active_this_frame, next_composing) =
+        ctx.input(|i| update_ime_composing_state(prev, &i.events));
+    ctx.data_mut(|d| {
+        d.insert_temp(state_id, next_composing);
+        d.insert_temp(pass_id, (pass_nr, active_this_frame));
+    });
+    active_this_frame
+}
+
+pub fn is_altgr_key_event(
+    events: &[egui::Event],
+    key_idx: usize,
+    modifiers: egui::Modifiers,
+) -> bool {
+    use egui::Event::{Key, Text};
+    if !(modifiers.ctrl || modifiers.command) || !modifiers.alt || modifiers.mac_cmd {
+        return false;
+    }
+    let Some((Key { pressed: true, .. }, after)) =
+        events.get(key_idx..).and_then(|s| s.split_first())
+    else {
+        return false;
+    };
+    let printable = |ev: &egui::Event| matches!(ev, Text(t) if t.chars().any(|c| !c.is_control()));
+    if after
+        .iter()
+        .take_while(|ev| !matches!(ev, Key { pressed: true, .. }))
+        .any(printable)
+    {
+        return true;
+    }
+    // Some backends emit text first. Text following a press belongs to that earlier press.
+    let mut leading_text = false;
+    for ev in events[..key_idx].iter().rev() {
+        if let Key { pressed, .. } = ev {
+            return !pressed && leading_text;
+        }
+        leading_text |= printable(ev);
+    }
+    leading_text
+}
+
+pub fn effective_event_key(key: egui::Key, physical_key: Option<egui::Key>) -> egui::Key {
+    physical_key.unwrap_or(key)
+}
+
+pub fn event_matches_key(
+    key: egui::Key,
+    physical_key: Option<egui::Key>,
+    target: egui::Key,
+) -> bool {
+    let effective = effective_event_key(key, physical_key);
+    effective == target || (target == egui::Key::Equals && effective == egui::Key::Plus)
+}
+
+fn combo_index(
+    i: &egui::InputState,
+    ctrl: bool,
+    shift: bool,
+    alt: bool,
+    target: egui::Key,
+) -> Option<usize> {
+    if is_ime_composing(i) {
+        return None;
+    }
+    i.events.iter().enumerate().position(|(idx, ev)| {
+        matches!(ev,
+            egui::Event::Key { key, physical_key, pressed: true, modifiers, .. }
+                if (modifiers.ctrl || modifiers.command) == ctrl && modifiers.shift == shift
+                    && modifiers.alt == alt && event_matches_key(*key, *physical_key, target)
+                    && !is_altgr_key_event(&i.events, idx, *modifiers)
+        )
+    })
+}
+
+pub fn pressed_physical_combo(
+    i: &egui::InputState,
+    ctrl: bool,
+    shift: bool,
+    alt: bool,
+    target: egui::Key,
+) -> bool {
+    combo_index(i, ctrl, shift, alt, target).is_some()
+}
+
+pub fn consume_physical_combo(
+    i: &mut egui::InputState,
+    ctrl: bool,
+    shift: bool,
+    alt: bool,
+    target: egui::Key,
+) -> bool {
+    let Some(index) = combo_index(i, ctrl, shift, alt, target) else {
+        return false;
+    };
+    i.events.remove(index);
+    true
+}
+
 impl KeyCombo {
     pub const fn new(ctrl: bool, shift: bool, alt: bool, key: KeyCode) -> Self {
         Self {
@@ -353,25 +503,11 @@ impl KeyCombo {
     }
 
     pub fn matches_input(self, i: &egui::InputState) -> bool {
-        let cmd = i.modifiers.ctrl || i.modifiers.command;
-        if cmd != self.ctrl || i.modifiers.shift != self.shift || i.modifiers.alt != self.alt {
-            return false;
-        }
-        let target = self.key.to_egui();
-        i.events.iter().any(|ev| {
-            matches!(
-                ev,
-                egui::Event::Key {
-                    key,
-                    physical_key,
-                    pressed: true,
-                    ..
-                } if *key == target
-                    || *physical_key == Some(target)
-                    || (self.key == KeyCode::Equals
-                        && (*key == egui::Key::Plus || *physical_key == Some(egui::Key::Plus)))
-            )
-        })
+        pressed_physical_combo(i, self.ctrl, self.shift, self.alt, self.key.to_egui())
+    }
+
+    pub fn consume_input(self, i: &mut egui::InputState) -> bool {
+        consume_physical_combo(i, self.ctrl, self.shift, self.alt, self.key.to_egui())
     }
 
     pub fn is_safe_when_typing(self) -> bool {
@@ -652,26 +788,170 @@ pub fn find_conflicts(cfg: &KeybindingsConfig) -> HashMap<ShortcutAction, Vec<Sh
     conflicts
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FixedShortcut {
+    Bold,
+    Italic,
+    Code,
+    WikiLink,
+    Undo,
+    Redo,
+    RedoShift,
+    SmartCleanup,
+    CleanPaste,
+    Today,
+    Task,
+    MoveUp,
+    MoveDown,
+    Copy,
+    Paste,
+    Cut,
+    SelectAll,
+    Tab(KeyCode),
+}
+
+impl FixedShortcut {
+    pub const ALL: &'static [Self] = &[
+        Self::Bold,
+        Self::Italic,
+        Self::Code,
+        Self::WikiLink,
+        Self::Undo,
+        Self::Redo,
+        Self::RedoShift,
+        Self::SmartCleanup,
+        Self::CleanPaste,
+        Self::Today,
+        Self::Task,
+        Self::MoveUp,
+        Self::MoveDown,
+        Self::Copy,
+        Self::Paste,
+        Self::Cut,
+        Self::SelectAll,
+        Self::Tab(KeyCode::Num1),
+        Self::Tab(KeyCode::Num2),
+        Self::Tab(KeyCode::Num3),
+        Self::Tab(KeyCode::Num4),
+        Self::Tab(KeyCode::Num5),
+        Self::Tab(KeyCode::Num6),
+        Self::Tab(KeyCode::Num7),
+        Self::Tab(KeyCode::Num8),
+        Self::Tab(KeyCode::Num9),
+    ];
+
+    pub fn combo(self) -> KeyCombo {
+        use KeyCode::*;
+        let ctrl = |key| KeyCombo::new(true, false, false, key);
+        let shifted = |key| KeyCombo::new(true, true, false, key);
+        match self {
+            Self::Bold => ctrl(B),
+            Self::Italic => ctrl(I),
+            Self::Code => ctrl(E),
+            Self::WikiLink => ctrl(L),
+            Self::Undo => ctrl(Z),
+            Self::Redo => ctrl(Y),
+            Self::RedoShift => shifted(Z),
+            Self::SmartCleanup => shifted(M),
+            Self::CleanPaste => shifted(V),
+            Self::Today => shifted(D),
+            Self::Task => shifted(L),
+            Self::MoveUp => KeyCombo::new(false, false, true, ArrowUp),
+            Self::MoveDown => KeyCombo::new(false, false, true, ArrowDown),
+            Self::Copy => ctrl(C),
+            Self::Paste => ctrl(V),
+            Self::Cut => ctrl(X),
+            Self::SelectAll => ctrl(A),
+            Self::Tab(key) => ctrl(key),
+        }
+    }
+
+    pub fn label(self, lang: Lang) -> &'static str {
+        let (ru, en) = match self {
+            Self::Bold => ("Полужирный", "Bold"),
+            Self::Italic => ("Курсив", "Italic"),
+            Self::Code => ("Код", "Code"),
+            Self::WikiLink => ("Вики-ссылка", "Wiki link"),
+            Self::Undo => ("Отменить", "Undo"),
+            Self::Redo | Self::RedoShift => ("Повторить", "Redo"),
+            Self::SmartCleanup => ("Умная очистка", "Smart cleanup"),
+            Self::CleanPaste => ("Вставка с очисткой HTML", "Clean HTML paste"),
+            Self::Today => ("Вставить сегодняшнюю дату", "Insert today's date"),
+            Self::Task => ("Список задач", "Task list"),
+            Self::MoveUp => ("Переместить строку вверх", "Move line up"),
+            Self::MoveDown => ("Переместить строку вниз", "Move line down"),
+            Self::Copy => ("Копировать", "Copy"),
+            Self::Paste => ("Вставить", "Paste"),
+            Self::Cut => ("Вырезать", "Cut"),
+            Self::SelectAll => ("Выделить всё", "Select all"),
+            Self::Tab(_) => ("Перейти к вкладке", "Jump to tab"),
+        };
+        match lang {
+            Lang::Ru => ru,
+            Lang::En => en,
+        }
+    }
+}
+
+pub fn find_fixed_conflicts(
+    cfg: &KeybindingsConfig,
+) -> HashMap<ShortcutAction, Vec<FixedShortcut>> {
+    let mut conflicts = HashMap::new();
+    for &action in ShortcutAction::ALL {
+        let combo = cfg.combo_for(action);
+        for &fixed in FixedShortcut::ALL {
+            if fixed.combo() == combo {
+                conflicts.entry(action).or_insert_with(Vec::new).push(fixed);
+            }
+        }
+    }
+    conflicts
+}
+
+pub fn is_editor_reserved_combo(combo: KeyCombo) -> bool {
+    use FixedShortcut::*;
+    FixedShortcut::ALL.iter().any(|fixed| {
+        !matches!(fixed, Copy | Paste | Cut | SelectAll | Tab(_)) && fixed.combo() == combo
+    })
+}
+
+pub fn is_canvas_reserved_combo(combo: KeyCombo, has_selection: bool) -> bool {
+    combo.ctrl
+        && !combo.alt
+        && (combo.key == KeyCode::Z
+            || (!combo.shift
+                && (matches!(combo.key, KeyCode::F | KeyCode::Y)
+                    || (has_selection && combo.key == KeyCode::D))))
+}
+
 /// Captures a new key combination during Settings recording mode.
 pub fn capture_pressed_combo(i: &egui::InputState) -> Option<KeyCombo> {
-    for ev in &i.events {
+    if is_ime_composing(i) {
+        return None;
+    }
+    for (idx, ev) in i.events.iter().enumerate() {
         if let egui::Event::Key {
             key,
+            physical_key,
             pressed: true,
             modifiers,
             ..
         } = ev
         {
-            if *key == egui::Key::Escape {
+            if effective_event_key(*key, *physical_key) == egui::Key::Escape
+                || is_altgr_key_event(&i.events, idx, *modifiers)
+            {
                 continue;
             }
-            let Some(code) = KeyCode::from_egui(*key) else {
+            let Some(code) = physical_key
+                .and_then(KeyCode::from_egui)
+                .or_else(|| KeyCode::from_egui(*key))
+            else {
                 continue;
             };
-            let ctrl =
-                modifiers.ctrl || modifiers.command || i.modifiers.ctrl || i.modifiers.command;
-            let shift = modifiers.shift || i.modifiers.shift;
-            let alt = modifiers.alt || i.modifiers.alt;
+            let ctrl = modifiers.ctrl || modifiers.command;
+            let shift = modifiers.shift;
+            let alt = modifiers.alt;
             if ctrl || alt || code.is_function_key() {
                 return Some(KeyCombo::new(ctrl, shift, alt, code));
             }
@@ -683,6 +963,159 @@ pub fn capture_pressed_combo(i: &egui::InputState) -> Option<KeyCombo> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn press(physical_key: Option<egui::Key>, modifiers: egui::Modifiers) -> egui::InputState {
+        let mut input = egui::InputState::default();
+        input.events.push(egui::Event::Key {
+            key: egui::Key::Q,
+            physical_key,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        });
+        input
+    }
+
+    #[test]
+    fn russian_positions_override_logical_keys() {
+        use KeyCode::*;
+        for key in [D, S, K, Comma, Period, Semicolon, OpenBracket, CloseBracket] {
+            let mut input = press(Some(key.to_egui()), egui::Modifiers::CTRL);
+            let combo = KeyCombo::new(true, false, false, key);
+            assert!(combo.matches_input(&input));
+            assert!(!KeyCombo::new(true, false, false, Q).matches_input(&input));
+            assert_eq!(capture_pressed_combo(&input), Some(combo));
+            assert!(combo.consume_input(&mut input));
+            assert!(!combo.matches_input(&input));
+        }
+        let mut input = press(Some(egui::Key::Plus), egui::Modifiers::CTRL);
+        input.events.push(input.events[0].clone());
+        assert!(KeyCombo::new(true, false, false, Equals).consume_input(&mut input));
+        assert_eq!(input.events.len(), 1);
+    }
+
+    #[test]
+    fn altgr_and_active_preedit_preserve_input() {
+        let combo = KeyCombo::new(true, false, true, KeyCode::Q);
+        for text in ["@", "€", "ł"] {
+            let mut input = press(None, egui::Modifiers::CTRL | egui::Modifiers::ALT);
+            assert!(combo.matches_input(&input));
+            input.events.push(egui::Event::Text(text.into()));
+            assert!(!combo.matches_input(&input));
+            assert!(!combo.consume_input(&mut input));
+            assert_eq!(capture_pressed_combo(&input), None);
+        }
+        let combo = KeyCombo::new(true, false, false, KeyCode::Q);
+        use egui::ImeEvent::*;
+        for (ime, allowed) in [
+            (
+                Preedit {
+                    text: "に".into(),
+                    active_range_chars: None,
+                },
+                false,
+            ),
+            (
+                Preedit {
+                    text: String::new(),
+                    active_range_chars: None,
+                },
+                true,
+            ),
+            (Commit("日".into()), true),
+        ] {
+            let mut input = press(None, egui::Modifiers::CTRL);
+            input.events.push(egui::Event::Ime(ime));
+            assert_eq!(combo.matches_input(&input), allowed);
+            assert_eq!(capture_pressed_combo(&input), allowed.then_some(combo));
+            assert_eq!(combo.consume_input(&mut input), allowed);
+        }
+    }
+
+    #[test]
+    #[allow(deprecated)]
+    fn ime_composing_persists_across_frames_and_clears_after_commit_or_empty_preedit() {
+        use egui::ImeEvent::*;
+        let preedit = |text: &str| Preedit {
+            text: text.into(),
+            active_range_chars: None,
+        };
+        let enter = egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        for end in [Commit("日".into()), preedit(""), Disabled] {
+            let (active, prev) =
+                update_ime_composing_state(false, &[egui::Event::Ime(preedit("に"))]);
+            assert!(active && prev);
+            let (active, prev) =
+                update_ime_composing_state(prev, &[enter.clone(), egui::Event::Ime(end)]);
+            assert!(active && !prev);
+            assert_eq!(
+                update_ime_composing_state(prev, std::slice::from_ref(&enter)),
+                (false, false)
+            );
+        }
+    }
+
+    #[test]
+    fn ime_context_tracks_composition_once_per_pass() {
+        let ctx = egui::Context::default();
+        let preedit = egui::ImeEvent::Preedit {
+            text: "に".into(),
+            active_range_chars: None,
+        };
+        for (events, expected) in [
+            (vec![egui::Event::Ime(preedit)], true),
+            (vec![], true),
+            (
+                vec![egui::Event::Ime(egui::ImeEvent::Commit("日".into()))],
+                true,
+            ),
+            (vec![], false),
+        ] {
+            ctx.begin_pass(egui::RawInput {
+                events,
+                ..Default::default()
+            });
+            for _ in 0..2 {
+                assert_eq!(is_ime_composing_ctx(&ctx), expected);
+            }
+            ctx.end_pass().textures_delta.clear();
+        }
+    }
+
+    #[test]
+    fn altgr_is_correlated_to_its_own_key_event_not_unrelated_text_in_same_frame() {
+        let mods = egui::Modifiers::CTRL | egui::Modifiers::ALT;
+        let mut input = press(Some(egui::Key::A), egui::Modifiers::NONE);
+        input.events.push(egui::Event::Text("a".into()));
+        input.events.extend(press(Some(egui::Key::S), mods).events);
+        let save = KeyCombo::new(true, false, true, KeyCode::S);
+        assert!(save.matches_input(&input));
+        assert_eq!(capture_pressed_combo(&input), Some(save));
+        for idx in [0, 1] {
+            let mut input = press(None, mods);
+            input.events.insert(idx, egui::Event::Text("@".into()));
+            assert!(!KeyCombo::new(true, false, true, KeyCode::Q).matches_input(&input));
+            assert_eq!(capture_pressed_combo(&input), None);
+        }
+    }
+
+    #[test]
+    fn fixed_conflicts_cover_editor_clipboard_and_tabs() {
+        let mut cfg = KeybindingsConfig::default();
+        for &fixed in FixedShortcut::ALL {
+            cfg.set(ShortcutAction::NewItem, fixed.combo());
+            assert_eq!(
+                find_fixed_conflicts(&cfg)[&ShortcutAction::NewItem],
+                vec![fixed]
+            );
+        }
+    }
 
     #[test]
     fn default_keybindings_have_zero_conflicts() {

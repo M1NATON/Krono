@@ -170,14 +170,14 @@ pub fn render_canvas_view(
 
     let mut dirty = false;
 
+    use crate::keybindings::{consume_physical_combo, is_ime_composing_ctx};
+    let composing = is_ime_composing_ctx(ctx);
+    let shortcuts_allowed =
+        !composing && !state.file_picker_open && state.convert_card_modal.is_none();
     // Ctrl+F toggles Canvas search even while editing a card or focused in the search box
-    if !state.file_picker_open && state.convert_card_modal.is_none() {
-        let toggle_search = ctx.input_mut(|i| {
-            i.modifiers.command
-                && !i.modifiers.shift
-                && !i.modifiers.alt
-                && i.consume_key(egui::Modifiers::COMMAND, egui::Key::F)
-        });
+    if shortcuts_allowed {
+        let toggle_search =
+            ctx.input_mut(|i| consume_physical_combo(i, true, false, false, egui::Key::F));
         if toggle_search {
             state.search_open = !state.search_open;
             if state.search_open {
@@ -187,11 +187,7 @@ pub fn render_canvas_view(
     }
 
     // Keyboard shortcuts: Delete/Backspace, Ctrl+Z/Y, Ctrl+D Duplicate, Arrow Nudging
-    if state.editing_node_id.is_none()
-        && !state.file_picker_open
-        && state.convert_card_modal.is_none()
-        && !ctx.egui_wants_keyboard_input()
-    {
+    if shortcuts_allowed && state.editing_node_id.is_none() && !ctx.egui_wants_keyboard_input() {
         let mut undo_hit = false;
         let mut redo_hit = false;
         let mut dup_hit = false;
@@ -199,18 +195,17 @@ pub fn render_canvas_view(
         let mut marquee_hit = false;
         let mut nudge = Vec2::ZERO;
 
-        ctx.input(|i| {
-            let cmd = i.modifiers.command;
+        ctx.input_mut(|i| {
             let shift = i.modifiers.shift;
-            if cmd && !shift && i.key_pressed(egui::Key::Z) {
+            if consume_physical_combo(i, true, false, false, egui::Key::Z) {
                 undo_hit = true;
-            } else if (cmd && shift && i.key_pressed(egui::Key::Z))
-                || (cmd && i.key_pressed(egui::Key::Y))
+            } else if consume_physical_combo(i, true, true, false, egui::Key::Z)
+                || consume_physical_combo(i, true, false, false, egui::Key::Y)
             {
                 redo_hit = true;
-            } else if cmd && i.key_pressed(egui::Key::D) {
+            } else if consume_physical_combo(i, true, false, false, egui::Key::D) {
                 dup_hit = true;
-            } else if !cmd && !shift && !i.modifiers.alt && i.key_pressed(egui::Key::V) {
+            } else if consume_physical_combo(i, false, false, false, egui::Key::V) {
                 marquee_hit = true;
             } else if i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace) {
                 del_hit = true;
@@ -273,7 +268,7 @@ pub fn render_canvas_view(
             }
         }
     }
-    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+    if shortcuts_allowed && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
         state.editing_node_id = None;
         state.connecting_from = None;
         state.context_menu_pos = None;
@@ -552,7 +547,7 @@ pub fn render_canvas_view(
             if resp.changed() {
                 dirty = true;
             }
-            if ctx.input(|i| i.key_pressed(egui::Key::Enter)) {
+            if shortcuts_allowed && ctx.input(|i| i.key_pressed(egui::Key::Enter)) {
                 state.editing_node_id = None;
             }
         } else {

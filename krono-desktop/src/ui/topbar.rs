@@ -14,6 +14,7 @@ use eframe::egui::{
     self, pos2, vec2, Align, CornerRadius, CursorIcon, Layout, Margin, Rect, Sense,
 };
 use krono_core::{collection::CollectionViewKind, path::VaultFileKind};
+use std::sync::Arc;
 
 #[allow(clippy::too_many_arguments)]
 pub fn render_topbar(
@@ -480,6 +481,30 @@ pub struct BreadcrumbSibling {
     pub kind: VaultFileKind,
 }
 
+#[derive(Clone)]
+struct CachedBreadcrumbSiblings {
+    key: (String, usize, usize, u64),
+    items: Arc<Vec<BreadcrumbSibling>>,
+}
+
+fn breadcrumb_fingerprint(
+    notes: &[krono_core::note::NoteMeta],
+    collections: &[crate::storage::index::CollectionMeta],
+) -> u64 {
+    let mut value = 0xcbf29ce484222325u64;
+    for (path, title) in notes
+        .iter()
+        .map(|n| (&n.path, &n.title))
+        .chain(collections.iter().map(|c| (&c.path, &c.title)))
+    {
+        for byte in path.bytes().chain(title.bytes()) {
+            value = (value ^ u64::from(byte)).wrapping_mul(0x100000001b3);
+        }
+        value = (value ^ 0xff).wrapping_mul(0x100000001b3);
+    }
+    value
+}
+
 /// Lists direct children (notes and collections) inside `folder_prefix`, sorted by title.
 pub fn list_folder_siblings(
     folder_prefix: &str,
@@ -487,13 +512,13 @@ pub fn list_folder_siblings(
     collections: &[crate::storage::index::CollectionMeta],
 ) -> Vec<BreadcrumbSibling> {
     let norm = folder_prefix.trim().trim_matches('/');
+    let prefix_slash = (!norm.is_empty()).then(|| format!("{norm}/"));
     let is_direct_child = |p: &str| -> bool {
-        if norm.is_empty() {
-            !p.contains('/')
-        } else {
-            let prefix_slash = format!("{norm}/");
-            p.strip_prefix(&prefix_slash)
+        if let Some(prefix_slash) = prefix_slash.as_deref() {
+            p.strip_prefix(prefix_slash)
                 .is_some_and(|rest| !rest.is_empty() && !rest.contains('/'))
+        } else {
+            !p.contains('/')
         }
     };
 
@@ -526,7 +551,7 @@ pub fn list_folder_siblings(
             });
         }
     }
-    out.sort_by_key(|item| item.title.to_lowercase());
+    out.sort_by_cached_key(|item| item.title.to_lowercase());
     out
 }
 
@@ -589,7 +614,30 @@ fn render_folder_breadcrumbs(
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             open_state = None;
         } else {
-            let siblings = list_folder_siblings(open_prefix, notes, collections);
+            let cache_id = egui::Id::unique("krono_breadcrumb_siblings_cache");
+            let cache_key = (
+                open_prefix.clone(),
+                notes.len(),
+                collections.len(),
+                breadcrumb_fingerprint(notes, collections),
+            );
+            let siblings = ctx
+                .data(|d| d.get_temp::<CachedBreadcrumbSiblings>(cache_id))
+                .filter(|cached| cached.key == cache_key)
+                .map(|cached| cached.items)
+                .unwrap_or_else(|| {
+                    let items = Arc::new(list_folder_siblings(open_prefix, notes, collections));
+                    ctx.data_mut(|d| {
+                        d.insert_temp(
+                            cache_id,
+                            CachedBreadcrumbSiblings {
+                                key: cache_key,
+                                items: Arc::clone(&items),
+                            },
+                        )
+                    });
+                    items
+                });
             let screen = ctx.viewport_rect();
             let pop_w = 238.0_f32.min((screen.width() - 20.0).max(160.0));
             let pop_x = anchor_rect.left().clamp(
@@ -626,7 +674,7 @@ fn render_folder_breadcrumbs(
                                     .id_salt("breadcrumb_siblings_scroll")
                                     .max_height(260.0)
                                     .show(ui, |ui| {
-                                        for item in &siblings {
+                                        for item in siblings.iter() {
                                             let is_cur = item.path == path;
                                             let icon = match item.kind {
                                                 VaultFileKind::EncryptedMarkdown => Icon::Lock,

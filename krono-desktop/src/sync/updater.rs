@@ -1,3 +1,4 @@
+use super::tmdb::{network_error_message, transport_error_message};
 use crate::config::open_in_file_manager;
 use crate::i18n::Lang;
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
@@ -263,6 +264,13 @@ pub fn pick_platform_asset<'a>(assets: &'a [GhAsset], os: &str, arch: &str) -> O
     }
 }
 
+fn format_update_request_error(err: ureq::Error, lang: Lang) -> String {
+    match err {
+        ureq::Error::Status(code, _) => format!("HTTP {code}"),
+        ureq::Error::Transport(t) => transport_error_message(&t, lang).into(),
+    }
+}
+
 fn check_latest_release(
     repo: &str,
     include_prerelease: bool,
@@ -281,14 +289,21 @@ fn check_latest_release(
         .set("Accept", "application/vnd.github+json")
         .set("User-Agent", "Krono-Desktop-Updater")
         .call()
-        .map_err(|e| match lang {
-            Lang::Ru => format!("Не удалось проверить обновления: {e}"),
-            Lang::En => format!("Failed to check for updates: {e}"),
+        .map_err(|err| {
+            let reason = format_update_request_error(err, lang);
+            match lang {
+                Lang::Ru => format!("Не удалось проверить обновления: {reason}"),
+                Lang::En => format!("Failed to check for updates: {reason}"),
+            }
         })?;
 
-    let releases: Vec<GhRelease> = resp
-        .into_json()
-        .map_err(|e| format!("parse releases JSON: {e}"))?;
+    let releases: Vec<GhRelease> = resp.into_json().map_err(|err| match err.kind() {
+        std::io::ErrorKind::InvalidData => match lang {
+            Lang::Ru => "Некорректный список релизов".to_string(),
+            Lang::En => "Invalid release list".to_string(),
+        },
+        kind => network_error_message(kind, lang).to_string(),
+    })?;
     let os = std::env::consts::OS;
     let arch = std::env::consts::ARCH;
 
@@ -549,17 +564,18 @@ fn fetch_small_asset(
     url: &str,
     max_bytes: u64,
     label: &str,
+    lang: Lang,
 ) -> Result<Vec<u8>, String> {
     let resp = agent
         .get(url)
         .set("User-Agent", "Krono-Desktop-Updater")
         .call()
-        .map_err(|e| format!("download {label}: {e}"))?;
+        .map_err(|err| format!("{label} — {}", format_update_request_error(err, lang)))?;
     let mut buf = Vec::new();
     resp.into_reader()
         .take(max_bytes + 1)
         .read_to_end(&mut buf)
-        .map_err(|e| format!("read {label}: {e}"))?;
+        .map_err(|e| format!("{label} — {}", network_error_message(e.kind(), lang)))?;
     if buf.len() as u64 > max_bytes {
         return Err(format!("{label} exceeds maximum allowed size"));
     }
@@ -619,16 +635,19 @@ fn download_and_apply_update(
         .get(&update.asset_url)
         .set("User-Agent", "Krono-Desktop-Updater")
         .call()
-        .map_err(|e| match lang {
-            Lang::Ru => format!("Ошибка скачивания обновления: {e}"),
-            Lang::En => format!("Failed to download update: {e}"),
+        .map_err(|err| {
+            let reason = format_update_request_error(err, lang);
+            match lang {
+                Lang::Ru => format!("Ошибка скачивания обновления: {reason}"),
+                Lang::En => format!("Failed to download update: {reason}"),
+            }
         })?;
 
     let mut bytes = Vec::with_capacity(update.asset_size.min(64 * 1024 * 1024) as usize);
     resp.into_reader()
         .take(MAX_UPDATE_DOWNLOAD_BYTES + 1)
         .read_to_end(&mut bytes)
-        .map_err(|e| format!("read update stream: {e}"))?;
+        .map_err(|e| network_error_message(e.kind(), lang).to_string())?;
 
     let sums_bytes = match update.sums_url.as_deref() {
         Some(url) => Some(fetch_small_asset(
@@ -636,6 +655,7 @@ fn download_and_apply_update(
             url,
             MAX_SUMS_BYTES,
             "SHA256SUMS",
+            lang,
         )?),
         None => None,
     };
@@ -645,6 +665,7 @@ fn download_and_apply_update(
             url,
             MAX_SIG_BYTES,
             "SHA256SUMS.sig",
+            lang,
         )?),
         None => None,
     };
@@ -861,6 +882,30 @@ pub fn sha256_hex(data: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn update_transport_errors_use_localized_messages() {
+        for (lang, expected) in [
+            (Lang::En, "Connection error"),
+            (Lang::Ru, "Ошибка подключения"),
+        ] {
+            let err = ureq::get("unsupported://example.invalid/?token=secret")
+                .call()
+                .unwrap_err();
+            assert!(matches!(err, ureq::Error::Transport(_)));
+            assert_eq!(format_update_request_error(err, lang), expected);
+        }
+
+        let err = std::io::Error::new(std::io::ErrorKind::TimedOut, "os error 10060");
+        assert_eq!(
+            network_error_message(err.kind(), Lang::En),
+            "Request timed out"
+        );
+        assert_eq!(
+            network_error_message(err.kind(), Lang::Ru),
+            "Время ожидания ответа истекло"
+        );
+    }
 
     #[test]
     fn compares_semver_and_prereleases_correctly() {

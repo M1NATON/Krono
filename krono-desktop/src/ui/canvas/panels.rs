@@ -5,7 +5,7 @@ use crate::ui::components::{
 };
 use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::motion::{anim_bool_eased, with_alpha};
-use crate::ui::theme::{font_medium, font_mono, font_semibold, ThemePalette};
+use crate::ui::theme::{font_mono, font_semibold, ThemePalette};
 use crate::ui::{CanvasAction, LayoutClass, NoteAction, UiAction};
 use eframe::egui::{
     self, pos2, vec2, Align, Align2, CornerRadius, CursorIcon, Layout, Margin, Pos2, Rect, Sense,
@@ -36,33 +36,27 @@ pub(super) fn render_canvas_hud_panels(
     if state.external_conflict {
         let banner_r = Rect::from_min_size(
             pos2(canvas_rect.left() + 14.0, canvas_rect.top() + 10.0),
-            vec2((canvas_rect.width() - 28.0).max(200.0), 38.0),
+            vec2(
+                (canvas_rect.width() - 28.0).clamp(200.0, 680.0),
+                (canvas_rect.height() - 80.0).max(96.0),
+            ),
         );
         let mut b_ui = ui.new_child(egui::UiBuilder::new().max_rect(banner_r));
         b_ui.set_clip_rect(ui.clip_rect().intersect(canvas_rect));
-        egui::Frame::NONE
-            .fill(p.warning_soft)
-            .stroke(Stroke::new(1.0_f32, p.warning))
-            .corner_radius(CornerRadius::same(8))
-            .inner_margin(Margin::symmetric(12, 6))
-            .show(&mut b_ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(
-                        egui::RichText::new(s.ext_conflict_msg)
-                            .font(font_medium(12.0))
-                            .color(p.text_primary),
-                    );
-                    if secondary_button(ui, p, None, s.ext_conflict_reload).clicked() {
-                        actions.push(CanvasAction::CanvasExternalReload.into());
-                    }
-                    if secondary_button(ui, p, None, s.ext_conflict_keep).clicked() {
-                        actions.push(CanvasAction::CanvasExternalKeepMine.into());
-                    }
-                    if secondary_button(ui, p, None, s.ext_conflict_copy).clicked() {
-                        actions.push(CanvasAction::CanvasExternalSaveConflictCopy.into());
-                    }
-                });
+        use crate::ui::components::{render_external_conflict_banner, ExternalConflictChoice};
+        let file_label = state
+            .path
+            .as_deref()
+            .and_then(|path| path.rsplit('/').next());
+        if let Some(choice) = render_external_conflict_banner(&mut b_ui, p, lang, file_label) {
+            actions.push(match choice {
+                ExternalConflictChoice::ReloadFromDisk => CanvasAction::CanvasExternalReload.into(),
+                ExternalConflictChoice::KeepMine => CanvasAction::CanvasExternalKeepMine.into(),
+                ExternalConflictChoice::SaveConflictCopy => {
+                    CanvasAction::CanvasExternalSaveConflictCopy.into()
+                }
             });
+        }
     }
 
     // 6. FigCraft Bottom HUD: compact center dock + bottom-left zoom pill + upward "..." popup

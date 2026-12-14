@@ -1,5 +1,5 @@
 use crate::i18n::{strings, Lang};
-use crate::storage::vault::{file_mtime_and_size, full_vault_path};
+use crate::storage::vault::full_vault_path;
 use crate::ui::components::icon_button;
 use crate::ui::icons::Icon;
 use crate::ui::theme::{font_medium, font_mono, ThemePalette};
@@ -10,7 +10,7 @@ use eframe::egui::{
 use image::{codecs::png::PngEncoder, ImageEncoder};
 use krono_core::path::VaultFileKind;
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{HashMap, HashSet, VecDeque},
     fs,
     io::Cursor,
     path::{Path, PathBuf},
@@ -24,6 +24,8 @@ use std::{
 pub const MAX_IMAGE_VRAM_BYTES: usize = 192 * 1024 * 1024;
 pub const MAX_IMAGE_ENTRIES: usize = 512;
 const STAT_REVALIDATE_INTERVAL: Duration = Duration::from_secs(2);
+pub const MAX_UPLOADS_PER_FRAME: usize = 4;
+const MAX_PENDING_DECODED_BYTES: usize = 64 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ImageProfile {
@@ -43,16 +45,43 @@ impl ImageProfile {
 struct DecodeJob {
     key: (String, ImageProfile),
     full_path: PathBuf,
-    modified: i64,
-    size: u64,
+    known_modified: i64,
+    known_size: u64,
     ctx: egui::Context,
 }
 
-struct DecodeResult {
-    key: (String, ImageProfile),
-    modified: i64,
-    size: u64,
-    image: Option<egui::ColorImage>,
+enum DecodeResult {
+    Decoded {
+        key: (String, ImageProfile),
+        modified: i64,
+        size: u64,
+        image: Option<egui::ColorImage>,
+    },
+    Unchanged {
+        key: (String, ImageProfile),
+        modified: i64,
+        size: u64,
+    },
+    Missing {
+        key: (String, ImageProfile),
+    },
+}
+
+fn decoded_key(result: &DecodeResult) -> Option<(String, ImageProfile)> {
+    match result {
+        DecodeResult::Decoded { key, .. }
+        | DecodeResult::Unchanged { key, .. }
+        | DecodeResult::Missing { key } => Some(key.clone()),
+    }
+}
+
+fn decoded_bytes(result: &DecodeResult) -> usize {
+    match result {
+        DecodeResult::Decoded {
+            image: Some(img), ..
+        } => img.size[0].saturating_mul(img.size[1]).saturating_mul(4),
+        _ => 0,
+    }
 }
 
 struct DecodePool {
@@ -77,6 +106,25 @@ impl DecodePool {
                         guard.recv()
                     };
                     let Ok(job) = job else { break };
+                    let (modified, size) =
+                        crate::storage::vault::file_mtime_and_size(&job.full_path);
+                    if size == 0 {
+                        let _ = tx.send(DecodeResult::Missing { key: job.key });
+                        job.ctx.request_repaint();
+                        continue;
+                    }
+                    if job.known_size != 0
+                        && job.known_size == size
+                        && job.known_modified == modified
+                    {
+                        let _ = tx.send(DecodeResult::Unchanged {
+                            key: job.key,
+                            modified,
+                            size,
+                        });
+                        job.ctx.request_repaint();
+                        continue;
+                    }
                     let max_dim = job.key.1.max_dim();
                     let image = fs::read(&job.full_path)
                         .ok()
@@ -92,10 +140,10 @@ impl DecodePool {
                             let h = (rgba.height() as usize).max(1);
                             egui::ColorImage::from_rgba_unmultiplied([w, h], rgba.as_raw())
                         });
-                    let _ = tx.send(DecodeResult {
+                    let _ = tx.send(DecodeResult::Decoded {
                         key: job.key,
-                        modified: job.modified,
-                        size: job.size,
+                        modified,
+                        size,
                         image,
                     });
                     job.ctx.request_repaint();
@@ -126,6 +174,9 @@ pub struct ImageTextureCache {
     tick: u64,
     total_vram_bytes: usize,
     stat_epoch: u64,
+    pending_decoded: VecDeque<DecodeResult>,
+    last_drain_pass: u64,
+    uploads_this_pass: usize,
 }
 
 impl ImageTextureCache {
@@ -167,45 +218,105 @@ impl ImageTextureCache {
     }
 
     fn drain_decoded(&mut self, ctx: &egui::Context) {
-        let mut ready = Vec::new();
         if let Some(pool) = &self.pool {
             while let Ok(res) = pool.res_rx.try_recv() {
-                ready.push(res);
+                self.pending_decoded.push_back(res);
+                while self
+                    .pending_decoded
+                    .iter()
+                    .map(decoded_bytes)
+                    .sum::<usize>()
+                    > MAX_PENDING_DECODED_BYTES
+                {
+                    if let Some(dropped) = self.pending_decoded.pop_front() {
+                        if let Some(key) = decoded_key(&dropped) {
+                            self.in_flight.remove(&key);
+                        }
+                    }
+                }
             }
         }
-        if ready.is_empty() {
-            return;
+        let pass = ctx.cumulative_pass_nr();
+        if pass != self.last_drain_pass {
+            self.last_drain_pass = pass;
+            self.uploads_this_pass = 0;
         }
-        for res in ready {
-            self.in_flight.remove(&res.key);
-            let tick = self.next_tick();
-            let (texture, size_px, vram_bytes) = match res.image {
-                Some(color_img) => {
-                    let size_px = [color_img.size[0].max(1), color_img.size[1].max(1)];
-                    let vram_bytes = size_px[0] * size_px[1] * 4;
-                    let tex_name = format!("krono_img:{}:{:?}", res.key.0, res.key.1);
-                    let handle = ctx.load_texture(tex_name, color_img, TextureOptions::LINEAR);
-                    (Some(handle), size_px, vram_bytes)
-                }
-                None => (None, [0, 0], 0),
+        while self.uploads_this_pass < MAX_UPLOADS_PER_FRAME {
+            let Some(res) = self.pending_decoded.pop_front() else {
+                break;
             };
-            let stat_epoch = self.stat_epoch;
-            self.insert_entry(
-                res.key,
-                CachedImage {
-                    modified: res.modified,
-                    size: res.size,
-                    demo_pinned: false,
-                    texture,
-                    size_px,
-                    vram_bytes,
-                    last_used_tick: tick,
-                    last_checked: Instant::now(),
-                    checked_epoch: stat_epoch,
-                },
-            );
+            match res {
+                DecodeResult::Unchanged {
+                    key,
+                    modified,
+                    size,
+                } => {
+                    self.in_flight.remove(&key);
+                    if let Some(entry) = self.entries.get_mut(&key) {
+                        entry.modified = modified;
+                        entry.size = size;
+                        entry.last_checked = Instant::now();
+                        entry.checked_epoch = self.stat_epoch;
+                    }
+                }
+                DecodeResult::Missing { key } => {
+                    self.in_flight.remove(&key);
+                    self.insert_entry(
+                        key,
+                        CachedImage {
+                            modified: 0,
+                            size: 0,
+                            demo_pinned: false,
+                            texture: None,
+                            size_px: [0, 0],
+                            vram_bytes: 0,
+                            last_used_tick: self.tick,
+                            last_checked: Instant::now(),
+                            checked_epoch: self.stat_epoch,
+                        },
+                    );
+                }
+                DecodeResult::Decoded {
+                    key,
+                    modified,
+                    size,
+                    image,
+                } => {
+                    self.in_flight.remove(&key);
+                    let tick = self.next_tick();
+                    let (texture, size_px, vram_bytes) = match image {
+                        Some(color_img) => {
+                            let size_px = [color_img.size[0].max(1), color_img.size[1].max(1)];
+                            let vram_bytes = size_px[0] * size_px[1] * 4;
+                            let tex_name = format!("krono_img:{}:{:?}", key.0, key.1);
+                            let handle =
+                                ctx.load_texture(tex_name, color_img, TextureOptions::LINEAR);
+                            (Some(handle), size_px, vram_bytes)
+                        }
+                        None => (None, [0, 0], 0),
+                    };
+                    self.insert_entry(
+                        key,
+                        CachedImage {
+                            modified,
+                            size,
+                            demo_pinned: false,
+                            texture,
+                            size_px,
+                            vram_bytes,
+                            last_used_tick: tick,
+                            last_checked: Instant::now(),
+                            checked_epoch: self.stat_epoch,
+                        },
+                    );
+                    self.uploads_this_pass += 1;
+                }
+            }
         }
         self.evict_lru_to_budget(MAX_IMAGE_VRAM_BYTES);
+        if !self.pending_decoded.is_empty() {
+            ctx.request_repaint();
+        }
     }
 
     #[cfg(debug_assertions)]
@@ -303,44 +414,76 @@ impl ImageTextureCache {
         }
 
         let full = full_vault_path(vault_dir, &norm_rel).ok()?;
-        let (modified, size) = file_mtime_and_size(&full);
-        if size == 0 {
-            self.remove_entry(&key);
-            return None;
-        }
-
-        if let Some(hit) = self.entries.get(&key) {
-            if !hit.demo_pinned && hit.modified == modified && hit.size == size {
+        let source_key = if profile == ImageProfile::Thumb
+            && (self
+                .entries
+                .get(&(norm_rel.clone(), ImageProfile::Full))
+                .is_some_and(|e| e.texture.is_some())
+                || self
+                    .in_flight
+                    .contains(&(norm_rel.clone(), ImageProfile::Full)))
+        {
+            (norm_rel.clone(), ImageProfile::Full)
+        } else {
+            key.clone()
+        };
+        if let Some(hit) = self.entries.get(&source_key) {
+            if !hit.demo_pinned {
+                let stale = hit.checked_epoch != self.stat_epoch
+                    || hit.last_checked.elapsed() >= STAT_REVALIDATE_INTERVAL;
                 let res = hit
                     .texture
                     .as_ref()
                     .map(|t| (t.id(), vec2(hit.size_px[0] as f32, hit.size_px[1] as f32)));
+                let known_modified = hit.modified;
+                let known_size = hit.size;
                 let tick = self.next_tick();
-                let stat_epoch = self.stat_epoch;
-                if let Some(entry) = self.entries.get_mut(&key) {
+                if let Some(entry) = self.entries.get_mut(&source_key) {
                     entry.last_used_tick = tick;
-                    entry.last_checked = Instant::now();
-                    entry.checked_epoch = stat_epoch;
+                }
+                if stale && !self.in_flight.contains(&source_key) {
+                    let pool = self.pool.get_or_insert_with(DecodePool::spawn);
+                    if pool
+                        .job_tx
+                        .send(DecodeJob {
+                            key: source_key.clone(),
+                            full_path: full,
+                            known_modified,
+                            known_size,
+                            ctx: ctx.clone(),
+                        })
+                        .is_ok()
+                    {
+                        self.in_flight.insert(source_key);
+                    }
                 }
                 return res;
             }
         }
-
-        if !self.in_flight.contains(&key) {
-            let pool = self.pool.get_or_insert_with(DecodePool::spawn);
-            if pool
-                .job_tx
-                .send(DecodeJob {
-                    key: key.clone(),
-                    full_path: full,
-                    modified,
-                    size,
-                    ctx: ctx.clone(),
-                })
-                .is_ok()
+        if let Some(hit) = self.entries.get(&key) {
+            if hit.texture.is_none()
+                && hit.checked_epoch == self.stat_epoch
+                && hit.last_checked.elapsed() < STAT_REVALIDATE_INTERVAL
             {
-                self.in_flight.insert(key);
+                return None;
             }
+        }
+        if self.in_flight.contains(&source_key) {
+            return None;
+        }
+        let pool = self.pool.get_or_insert_with(DecodePool::spawn);
+        if pool
+            .job_tx
+            .send(DecodeJob {
+                key: source_key.clone(),
+                full_path: full,
+                known_modified: 0,
+                known_size: 0,
+                ctx: ctx.clone(),
+            })
+            .is_ok()
+        {
+            self.in_flight.insert(source_key);
         }
         None
     }
@@ -632,5 +775,33 @@ mod tests {
         assert!(!cache
             .entries
             .contains_key(&("broken_0.png".into(), ImageProfile::Full)));
+    }
+
+    #[test]
+    fn missing_result_caches_negative_entry_until_epoch_changes() {
+        let ctx = egui::Context::default();
+        let mut cache = ImageTextureCache::default();
+        let key = ("assets/missing.png".to_string(), ImageProfile::Thumb);
+        cache.in_flight.insert(key.clone());
+        cache
+            .pending_decoded
+            .push_back(DecodeResult::Missing { key: key.clone() });
+        cache.drain_decoded(&ctx);
+
+        let entry = cache
+            .entries
+            .get(&key)
+            .expect("missing asset should be negatively cached");
+        assert!(entry.texture.is_none());
+        assert_eq!(entry.checked_epoch, cache.stat_epoch);
+
+        let dir = std::env::temp_dir();
+        assert!(cache
+            .get_or_load_with_profile(&ctx, &dir, "assets/missing.png", ImageProfile::Thumb)
+            .is_none());
+        assert!(
+            !cache.in_flight.contains(&key),
+            "cached Missing entry must not re-enqueue stat/decode before epoch change"
+        );
     }
 }

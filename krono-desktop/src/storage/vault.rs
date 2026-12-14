@@ -8,6 +8,7 @@ use krono_core::{
         daily_month_hub_rel_path, daily_note_rel_path, daily_year_hub_rel_path,
         parse_daily_note_path, SimpleDate,
     },
+    hash::{git_blob_sha1, normalize_lf_bytes},
     markdown::rewrite_wikilinks,
     note::{normalize_tags, Frontmatter, NoteDocument, NoteStatus},
     path::{
@@ -21,6 +22,7 @@ use std::collections::HashMap;
 use std::{
     collections::HashSet,
     fs,
+    io::{self, Read},
     path::{Path, PathBuf},
     time::UNIX_EPOCH,
 };
@@ -48,27 +50,49 @@ fn is_hidden(entry: &DirEntry) -> bool {
 
 /// Returns `(mtime_ms, byte_len)` using millisecond precision so rapid edits within 1s are caught.
 pub fn file_mtime_and_size(path: &Path) -> (i64, u64) {
-    match fs::metadata(path) {
-        Ok(meta) => {
-            let mtime_ms = meta
-                .modified()
-                .ok()
-                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-                .map(|d| d.as_millis() as i64)
-                .unwrap_or(0);
-            (mtime_ms, meta.len())
-        }
-        Err(_) => (0, 0),
-    }
+    fs::metadata(path).map_or((0, 0), |meta| {
+        (meta.modified().map_or(0, mtime_ms), meta.len())
+    })
+}
+
+fn mtime_ms(time: std::time::SystemTime) -> i64 {
+    time.duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
+}
+
+pub fn file_mtime_and_size_strict(path: &Path) -> io::Result<(i64, u64)> {
+    let meta = fs::metadata(path)?;
+    Ok((mtime_ms(meta.modified()?), meta.len()))
 }
 
 pub fn list_vault_files(vault_dir: &Path) -> Vec<DiskFileInfo> {
+    walk_vault_files(vault_dir, false).unwrap_or_default()
+}
+
+pub fn list_vault_files_strict(vault_dir: &Path) -> Result<Vec<DiskFileInfo>, String> {
+    let meta = fs::metadata(vault_dir)
+        .map_err(|e| format!("read vault '{}': {e}", vault_dir.display()))?;
+    if !meta.is_dir() {
+        return Err(format!(
+            "vault '{}' is not a directory",
+            vault_dir.display()
+        ));
+    }
+    walk_vault_files(vault_dir, true)
+}
+
+fn walk_vault_files(vault_dir: &Path, strict: bool) -> Result<Vec<DiskFileInfo>, String> {
     let mut out = Vec::new();
     let walker = WalkDir::new(vault_dir)
         .into_iter()
         .filter_entry(|e| !is_hidden(e));
 
-    for entry in walker.filter_map(|e| e.ok()) {
+    for entry in walker {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(e) if strict => return Err(format!("walk vault '{}': {e}", vault_dir.display())),
+            Err(_) => continue,
+        };
         if !entry.file_type().is_file() {
             continue;
         }
@@ -77,7 +101,15 @@ pub fn list_vault_files(vault_dir: &Path) -> Vec<DiskFileInfo> {
         };
         let raw_rel = stripped.to_string_lossy().replace('\\', "/");
         if let Ok((rel_path, kind)) = validate_vault_path(&raw_rel) {
-            let (modified, size) = file_mtime_and_size(entry.path());
+            let (modified, size) = if strict {
+                match file_mtime_and_size_strict(entry.path()) {
+                    Ok(info) => info,
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+                    Err(e) => return Err(format!("stat '{}': {e}", entry.path().display())),
+                }
+            } else {
+                file_mtime_and_size(entry.path())
+            };
             out.push(DiskFileInfo {
                 rel_path,
                 full_path: entry.path().to_path_buf(),
@@ -87,7 +119,7 @@ pub fn list_vault_files(vault_dir: &Path) -> Vec<DiskFileInfo> {
             });
         }
     }
-    out
+    Ok(out)
 }
 
 pub fn list_markdown_files(vault_dir: &Path) -> Vec<DiskFileInfo> {
@@ -120,6 +152,64 @@ pub fn full_vault_path(vault_dir: &Path, rel_path: &str) -> Result<PathBuf, Stri
     Ok(full)
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DiskFileState {
+    Missing,
+    Present {
+        modified: i64,
+        size: u64,
+        blob_sha: String,
+    },
+}
+
+pub fn compute_vault_bytes_sha(kind: VaultFileKind, raw_bytes: &[u8]) -> String {
+    if vault_blob_is_binary(kind) {
+        git_blob_sha1(raw_bytes)
+    } else {
+        git_blob_sha1(&normalize_lf_bytes(raw_bytes))
+    }
+}
+
+pub fn compute_text_blob_sha(serialized: &str) -> String {
+    git_blob_sha1(&normalize_lf_bytes(serialized.as_bytes()))
+}
+
+pub fn read_disk_file_state(vault_dir: &Path, rel_path: &str) -> Result<DiskFileState, String> {
+    let full = full_vault_path(vault_dir, rel_path)?;
+    let (_, kind) = validate_vault_path(rel_path)?;
+    match read_disk_file(&full, kind) {
+        Ok((bytes, modified, size)) => Ok(DiskFileState::Present {
+            modified,
+            size,
+            blob_sha: compute_vault_bytes_sha(kind, &bytes),
+        }),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(DiskFileState::Missing),
+        Err(e) => Err(format!("read '{rel_path}': {e}")),
+    }
+}
+
+pub(crate) fn vault_blob_is_binary(kind: VaultFileKind) -> bool {
+    matches!(
+        kind,
+        VaultFileKind::EncryptedMarkdown | VaultFileKind::Asset
+    )
+}
+
+pub(super) fn read_disk_file(path: &Path, kind: VaultFileKind) -> io::Result<(Vec<u8>, i64, u64)> {
+    let mut file = fs::File::open(path)?;
+    let meta = file.metadata()?;
+    let modified = mtime_ms(meta.modified()?);
+    let mut raw = Vec::new();
+    file.read_to_end(&mut raw)?;
+    let size = raw.len() as u64;
+    let bytes = if vault_blob_is_binary(kind) {
+        raw
+    } else {
+        normalize_lf_bytes(&raw)
+    };
+    Ok((bytes, modified, size))
+}
+
 pub fn full_note_path(vault_dir: &Path, rel_path: &str) -> Result<PathBuf, String> {
     let clean = validate_rel_path(rel_path)?;
     let mut full = vault_dir.to_path_buf();
@@ -137,6 +227,31 @@ pub fn write_note_bytes_atomic(
     let full = full_vault_path(vault_dir, rel_path)?;
     write_file_atomic(&full, bytes)?;
     Ok(file_mtime_and_size(&full))
+}
+
+pub fn read_note_with_sha(
+    vault_dir: &Path,
+    rel_path: &str,
+) -> Result<(NoteDocument, i64, u64, String), String> {
+    let full = full_note_path(vault_dir, rel_path)?;
+    let mut file = fs::File::open(&full).map_err(|e| format!("read '{rel_path}': {e}"))?;
+    let modified = mtime_ms(
+        file.metadata()
+            .map_err(|e| format!("stat '{rel_path}': {e}"))?
+            .modified()
+            .map_err(|e| format!("stat '{rel_path}': {e}"))?,
+    );
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)
+        .map_err(|e| format!("read '{rel_path}': {e}"))?;
+    let raw = String::from_utf8(bytes).map_err(|e| format!("parse '{rel_path}': {e}"))?;
+    let size = raw.len() as u64;
+    let stem = full
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| "Untitled".to_string());
+    let doc = NoteDocument::parse(&raw, &stem);
+    Ok((doc, modified, size, compute_text_blob_sha(&raw)))
 }
 
 pub fn read_note(vault_dir: &Path, rel_path: &str) -> Result<(NoteDocument, i64, u64), String> {
@@ -850,6 +965,16 @@ pub fn create_daily_note_with_template(
     })
 }
 
+pub fn read_collection_with_sha(
+    vault_dir: &Path,
+    rel_path: &str,
+) -> Result<(CollectionDoc, i64, u64, VaultFileKind, String), String> {
+    let (doc, modified, size, kind) = read_collection(vault_dir, rel_path)?;
+    let raw = fs::read_to_string(full_vault_path(vault_dir, rel_path).map_err(|e| e.to_string())?)
+        .map_err(|e| e.to_string())?;
+    Ok((doc, modified, size, kind, compute_text_blob_sha(&raw)))
+}
+
 pub fn read_collection(
     vault_dir: &Path,
     rel_path: &str,
@@ -1013,6 +1138,16 @@ pub fn rewrite_vault_collection_links(
     Ok((updated, total_rewrites))
 }
 
+pub fn read_canvas_with_sha(
+    vault_dir: &Path,
+    rel_path: &str,
+) -> Result<(CanvasDoc, i64, u64, String), String> {
+    let (doc, modified, size) = read_canvas(vault_dir, rel_path)?;
+    let raw = fs::read_to_string(full_vault_path(vault_dir, rel_path).map_err(|e| e.to_string())?)
+        .map_err(|e| e.to_string())?;
+    Ok((doc, modified, size, compute_text_blob_sha(&raw)))
+}
+
 pub fn read_canvas(vault_dir: &Path, rel_path: &str) -> Result<(CanvasDoc, i64, u64), String> {
     let (clean, kind) = validate_vault_path(rel_path)?;
     if kind != VaultFileKind::Canvas {
@@ -1121,6 +1256,16 @@ pub fn duplicate_canvas(
     Ok((new_rel, doc, modified, size))
 }
 
+pub fn read_storyboard_with_sha(
+    vault_dir: &Path,
+    rel_path: &str,
+) -> Result<(StoryboardDoc, i64, u64, String), String> {
+    let (doc, modified, size) = read_storyboard(vault_dir, rel_path)?;
+    let raw = fs::read_to_string(full_vault_path(vault_dir, rel_path).map_err(|e| e.to_string())?)
+        .map_err(|e| e.to_string())?;
+    Ok((doc, modified, size, compute_text_blob_sha(&raw)))
+}
+
 pub fn read_storyboard(
     vault_dir: &Path,
     rel_path: &str,
@@ -1171,17 +1316,34 @@ pub fn save_vault_map_layout(
     write_file_atomic(&dir.join("vault_map_layout.json"), json.as_bytes())
 }
 
-pub fn read_english_vocab(
+pub enum ReadVocabOutcome {
+    NotFound,
+    Loaded {
+        doc: krono_core::english::EnglishVocabDoc,
+        blob_sha: String,
+    },
+}
+
+pub fn read_english_vocab_strict(
     vault_dir: &Path,
     rel_path: &str,
-) -> Result<krono_core::english::EnglishVocabDoc, String> {
+) -> Result<ReadVocabOutcome, String> {
     let (clean, kind) = validate_vault_path(rel_path)?;
     if kind != VaultFileKind::EnglishVocab {
         return Err(format!("not an english vocab file: {rel_path}"));
     }
     let full = full_vault_path(vault_dir, &clean)?;
-    let raw = fs::read_to_string(&full).map_err(|e| format!("read '{clean}': {e}"))?;
-    serde_json::from_str(&raw).map_err(|e| format!("parse '{clean}': {e}"))
+    let raw = match fs::read(&full) {
+        Ok(raw) => raw,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(ReadVocabOutcome::NotFound),
+        Err(e) => return Err(format!("read '{clean}': {e}")),
+    };
+    let text = String::from_utf8(raw).map_err(|e| format!("parse '{clean}': {e}"))?;
+    let doc = serde_json::from_str(&text).map_err(|e| format!("parse '{clean}': {e}"))?;
+    Ok(ReadVocabOutcome::Loaded {
+        doc,
+        blob_sha: compute_text_blob_sha(&text),
+    })
 }
 
 pub fn save_english_vocab(
@@ -1627,6 +1789,43 @@ pub fn audit_vault_assets(vault_dir: &Path) -> Vec<AssetAuditEntry> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn strict_walk_rejects_invalid_roots_and_lists_remaining_files() {
+        let dir = std::env::temp_dir().join(format!("krono_strict_walk_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        assert!(list_vault_files_strict(&dir).is_err());
+        fs::create_dir_all(&dir).unwrap();
+        let leaf = dir.join("file.md");
+        fs::write(&leaf, "text").unwrap();
+        fs::write(dir.join("remaining.md"), "text").unwrap();
+        assert!(list_vault_files_strict(&leaf).is_err());
+        assert_eq!(list_vault_files_strict(&dir).unwrap().len(), 2);
+
+        fs::remove_file(&leaf).unwrap();
+        assert_eq!(
+            file_mtime_and_size_strict(&leaf).unwrap_err().kind(),
+            io::ErrorKind::NotFound
+        );
+        let files = list_vault_files_strict(&dir).unwrap();
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].rel_path, "remaining.md");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn disk_file_state_distinguishes_missing_from_read_errors() {
+        let dir = std::env::temp_dir().join(format!("krono_disk_state_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("directory.md")).unwrap();
+        assert_eq!(
+            read_disk_file_state(&dir, "missing.md").unwrap(),
+            DiskFileState::Missing
+        );
+        assert!(read_disk_file_state(&dir, "directory.md").is_err());
+        assert!(read_disk_file_state(&dir, "../escape.md").is_err());
+        fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn rewrites_vault_wikilinks_on_rename() {

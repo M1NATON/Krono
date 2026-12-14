@@ -210,6 +210,6 @@ impl KronoApp {
 
     pub(super) fn render_toasts_chrome(&mut self, ctx: &egui::Context, palette: &ThemePalette) {
         crate::ui::clear_workspace_drag_frame(ctx);
-        render_toasts(ctx, palette, &mut self.modals.toasts);
+        render_toasts(ctx, palette, self.config.language, &mut self.modals.toasts);
     }
 }

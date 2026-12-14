@@ -1,4 +1,4 @@
-use super::{today_local, KronoApp};
+use super::{today_local, DirtyCaches, KronoApp, LocalCommit};
 use crate::i18n::strings;
 use crate::notifications::send_task_notification;
 use crate::storage::vault::{create_note_with_tags, read_note, save_note};
@@ -51,9 +51,8 @@ impl KronoApp {
             doc.body.push('\n');
             let _write_guard = self.watcher.scoped_write();
             if let Ok((modified, size)) = save_note(&self.config.vault_dir, &rel_path, &doc) {
-                self.input.last_local_save_at = Some(Instant::now());
                 let _ = self.index.upsert_note(&rel_path, &doc, modified, size);
-                self.reload_dirty_caches(super::DirtyCaches::TASK_TOGGLE);
+                self.on_local_commit(LocalCommit::caches(DirtyCaches::TASK_TOGGLE));
             }
         } else {
             let tmpl = self.config.daily_template.clone();
@@ -75,10 +74,9 @@ impl KronoApp {
                 doc.body.push_str(&task_line);
                 doc.body.push('\n');
                 if let Ok((modified, size)) = save_note(&self.config.vault_dir, &rel_path, &doc) {
-                    self.input.last_local_save_at = Some(Instant::now());
                     let _ = self.index.upsert_note(&rel_path, &doc, modified, size);
-                    self.reload_dirty_caches(super::DirtyCaches::TASK_TOGGLE);
                 }
+                self.on_local_commit(LocalCommit::caches(DirtyCaches::ALL));
             }
         }
     }
@@ -107,6 +105,16 @@ impl KronoApp {
             return;
         }
 
+        if let Some(super::split::SplitContent::Note(sn)) = &mut self.split.right {
+            if sn.path == path {
+                if let Some(updated) = toggle_task_in_markdown(&sn.doc.body, task_idx, ref_date) {
+                    sn.doc.body = updated;
+                    sn.dirty = true;
+                    self.save_split_pane();
+                }
+                return;
+            }
+        }
         match read_note(&self.config.vault_dir, path) {
             Ok((mut doc, _, _)) => {
                 if let Some(updated) = toggle_task_in_markdown(&doc.body, task_idx, ref_date) {
@@ -114,11 +122,11 @@ impl KronoApp {
                     let _write_guard = self.watcher.scoped_write();
                     match save_note(&self.config.vault_dir, path, &doc) {
                         Ok((modified, size)) => {
-                            self.input.last_local_save_at = Some(Instant::now());
                             if let Err(e) = self.index.upsert_note(path, &doc, modified, size) {
+                                self.on_local_commit(LocalCommit::caches(DirtyCaches::SYNC));
                                 self.push_toast(e, ToastKind::Error);
                             } else {
-                                self.reload_dirty_caches(super::DirtyCaches::TASK_TOGGLE);
+                                self.on_local_commit(LocalCommit::caches(DirtyCaches::TASK_TOGGLE));
                             }
                         }
                         Err(e) => self.push_toast(e, ToastKind::Error),
@@ -260,11 +268,11 @@ impl KronoApp {
             &existing,
         ) {
             Ok((new_rel_path, new_doc, modified, size)) => {
-                self.input.last_local_save_at = Some(Instant::now());
                 let _ = self
                     .index
                     .upsert_note(&new_rel_path, &new_doc, modified, size);
 
+                let before = self.input.save_revision;
                 let link_target = vault_file_stem(&new_rel_path);
                 if let Some(updated_src) =
                     append_wikilink_to_task(&src_doc.body, task_idx, link_target)
@@ -277,12 +285,11 @@ impl KronoApp {
                     } else if let Ok((sm, ss)) =
                         save_note(&self.config.vault_dir, source_path, &src_doc)
                     {
-                        self.input.last_local_save_at = Some(Instant::now());
                         let _ = self.index.upsert_note(source_path, &src_doc, sm, ss);
                     }
                 }
 
-                self.reload_index_caches();
+                self.finish_creation_with_editor_save(before);
                 self.open_note(&new_rel_path);
                 self.view_mode = ViewMode::Editor;
                 self.previous_view_mode = ViewMode::Editor;

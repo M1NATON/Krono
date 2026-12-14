@@ -2,7 +2,7 @@ use crate::app::KronoApp;
 use crate::i18n::{strings, Lang};
 use crate::storage::vault::{create_vault_folder, list_custom_templates};
 use crate::ui::{
-    command_palette::render_command_palette,
+    command_palette::{render_command_palette, PaletteOutcome},
     components::ToastKind,
     dialogs::{
         render_create_item_modal, render_create_subfolder_modal, render_delete_modal,
@@ -26,8 +26,28 @@ impl KronoApp {
         available_boards: &[(String, String)],
         actions: &mut Vec<UiAction>,
     ) {
+        if self.modals.confirm_close_dirty {
+            let s = strings(lang);
+            egui::Window::new(s.confirm_close_dirty_title)
+                .collapsible(false)
+                .resizable(false)
+                .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+                .show(ctx, |ui| {
+                    ui.label(s.confirm_close_dirty_body);
+                    ui.horizontal(|ui| {
+                        if ui.button(s.confirm_close_dirty_cancel).clicked() {
+                            self.modals.confirm_close_dirty = false;
+                        }
+                        if ui.button(s.confirm_close_dirty_exit).clicked() {
+                            self.modals.confirm_close_dirty = false;
+                            self.modals.force_close_confirmed = true;
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        }
+                    });
+                });
+        }
+
         // 5. Command Palette Modal & Tab Switcher
-        let palette_was_open = self.cmd_palette.open;
         let palette_data = crate::ui::command_palette::PaletteData {
             hits: &self.cmd_palette.hits,
             all_tags: &self.vault.tag_counts,
@@ -37,7 +57,7 @@ impl KronoApp {
             current_headings: &self.note.cached_headings,
             vault_dir: &self.config.vault_dir,
         };
-        let (q_changed, pal_actions) = render_command_palette(
+        let pal = render_command_palette(
             ctx,
             palette,
             lang,
@@ -47,12 +67,15 @@ impl KronoApp {
             &palette_data,
             &mut self.vault.embedded_notes_cache,
         );
-        if q_changed {
+        if pal.query_changed {
             self.refresh_palette_hits();
         }
-        actions.extend(pal_actions);
-        if palette_was_open && !self.cmd_palette.open {
-            self.finish_palette_close(ctx);
+        actions.extend(pal.actions);
+        if matches!(
+            pal.outcome,
+            PaletteOutcome::Cancelled | PaletteOutcome::Executed
+        ) {
+            self.finish_palette_close(ctx, pal.outcome);
         }
         let ctrl_tab_action = self.nav.ctrl_tab.as_ref().and_then(|ctrl_tab| {
             crate::ui::tab_switcher::render_tab_switcher(
@@ -101,7 +124,9 @@ impl KronoApp {
             match create_vault_folder(&self.config.vault_dir, &parent, &name) {
                 Ok(rel) => {
                     self.expand_parents(&format!("{rel}/_"));
-                    self.reload_index_caches();
+                    self.on_local_commit(crate::app::LocalCommit::caches(
+                        crate::app::DirtyCaches::ALL,
+                    ));
                 }
                 Err(e) => self.push_toast(e, ToastKind::Error),
             }

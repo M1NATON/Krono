@@ -1,4 +1,4 @@
-use crate::storage::vault::list_vault_files;
+use crate::storage::vault::{list_vault_files_strict, read_disk_file};
 use chrono::Datelike;
 use krono_core::{
     canvas::CanvasDoc,
@@ -24,15 +24,107 @@ use std::{
     time::Duration,
 };
 
+#[derive(Clone, Debug, Default)]
+pub struct IndexFingerprints {
+    pub notes: HashMap<String, (i64, u64, String)>,
+    pub collections: HashMap<String, (i64, u64, String)>,
+    pub assets: HashMap<String, (i64, u64, String)>,
+    pub needs_schema_refresh: bool,
+}
+
+#[derive(Clone, Debug)]
+pub enum PreparedNoteUpsert {
+    Plain {
+        path: String,
+        doc: NoteDocument,
+        modified: i64,
+        size: u64,
+        blob_sha: String,
+    },
+    Encrypted {
+        path: String,
+        title: String,
+        modified: i64,
+        size: u64,
+        blob_sha: String,
+    },
+}
+
+#[derive(Clone, Debug)]
+pub enum PreparedCollectionUpsert {
+    Collection {
+        path: String,
+        kind: VaultFileKind,
+        doc: CollectionDoc,
+        modified: i64,
+        size: u64,
+        blob_sha: String,
+    },
+    Canvas {
+        path: String,
+        doc: CanvasDoc,
+        modified: i64,
+        size: u64,
+        blob_sha: String,
+    },
+    Storyboard {
+        path: String,
+        doc: StoryboardDoc,
+        modified: i64,
+        size: u64,
+        blob_sha: String,
+    },
+    English {
+        path: String,
+        stem: String,
+        item_count: usize,
+        modified: i64,
+        size: u64,
+        blob_sha: String,
+    },
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct PreparedDiskSync {
+    pub notes_to_delete: Vec<String>,
+    pub cols_to_delete: Vec<String>,
+    pub assets_to_delete: Vec<String>,
+    pub metadata_only_notes: Vec<(String, i64, u64)>,
+    pub metadata_only_cols: Vec<(String, i64, u64)>,
+    pub metadata_only_assets: Vec<(String, i64, u64)>,
+    pub notes_to_upsert: Vec<PreparedNoteUpsert>,
+    pub cols_to_upsert: Vec<PreparedCollectionUpsert>,
+    pub assets_to_upsert: Vec<(String, i64, u64, String)>,
+    schema_refresh: bool,
+}
+
+impl PreparedDiskSync {
+    pub fn is_empty(&self) -> bool {
+        self.notes_to_delete.is_empty()
+            && self.cols_to_delete.is_empty()
+            && self.assets_to_delete.is_empty()
+            && self.metadata_only_notes.is_empty()
+            && self.metadata_only_cols.is_empty()
+            && self.metadata_only_assets.is_empty()
+            && self.notes_to_upsert.is_empty()
+            && self.cols_to_upsert.is_empty()
+            && self.assets_to_upsert.is_empty()
+            && !self.schema_refresh
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DiskSyncReport {
     pub changed_paths: Vec<String>,
     pub deleted_paths: Vec<String>,
+    pub metadata_only_paths: Vec<String>,
 }
 
 impl DiskSyncReport {
     pub fn is_empty(&self) -> bool {
-        self.changed_paths.is_empty() && self.deleted_paths.is_empty()
+        self.changed_paths.is_empty()
+            && self.deleted_paths.is_empty()
+            && self.metadata_only_paths.is_empty()
     }
 
     pub fn touches(&self, rel_path: &str) -> bool {
@@ -114,6 +206,7 @@ fn date_from_unix_ts(ts: i64) -> Option<SimpleDate> {
 
 pub struct VaultIndex {
     conn: Connection,
+    mutation_seq: u64,
 }
 
 impl VaultIndex {
@@ -138,7 +231,10 @@ impl VaultIndex {
         let db_path = krono_dir.join("index.db");
         let conn = Connection::open(&db_path).map_err(|e| format!("open sqlite: {e}"))?;
         let _ = conn.busy_timeout(Duration::from_millis(SQLITE_BUSY_TIMEOUT_MS));
-        let idx = Self { conn };
+        let idx = Self {
+            conn,
+            mutation_seq: 1,
+        };
         idx.init_schema()?;
         Ok(idx)
     }
@@ -147,7 +243,10 @@ impl VaultIndex {
         let conn =
             Connection::open_in_memory().map_err(|e| format!("open in-memory sqlite: {e}"))?;
         let _ = conn.busy_timeout(Duration::from_millis(SQLITE_BUSY_TIMEOUT_MS));
-        let idx = Self { conn };
+        let idx = Self {
+            conn,
+            mutation_seq: 1,
+        };
         idx.init_schema()?;
         Ok(idx)
     }
@@ -155,9 +254,20 @@ impl VaultIndex {
     #[cfg(test)]
     pub fn open_in_memory() -> Self {
         let conn = Connection::open_in_memory().unwrap();
-        let idx = Self { conn };
+        let idx = Self {
+            conn,
+            mutation_seq: 1,
+        };
         idx.init_schema().unwrap();
         idx
+    }
+
+    pub fn mutation_seq(&self) -> u64 {
+        self.mutation_seq
+    }
+
+    fn bump_mutation_seq(&mut self) {
+        self.mutation_seq = self.mutation_seq.wrapping_add(1).max(1);
     }
 
     fn init_schema(&self) -> Result<(), String> {
@@ -308,323 +418,190 @@ impl VaultIndex {
 
     /// Incrementally synchronizes SQLite index with disk using `(modified_ms, size, blob_sha)` fingerprints.
     pub fn sync_from_disk(&mut self, vault_dir: &Path) -> Result<DiskSyncReport, String> {
-        let disk_files = list_vault_files(vault_dir);
+        self.sync_from_disk_with_options(vault_dir, &[], false)
+    }
 
-        let mut existing_notes: HashMap<String, (i64, u64, String)> = HashMap::new();
-        {
-            let mut stmt = self
-                .conn
-                .prepare("SELECT path, modified, size, blob_sha FROM notes")
+    #[allow(dead_code)]
+    pub fn sync_from_disk_with_hints(
+        &mut self,
+        vault_dir: &Path,
+        hinted_paths: &[String],
+    ) -> Result<DiskSyncReport, String> {
+        self.sync_from_disk_with_options(vault_dir, hinted_paths, false)
+    }
+
+    pub fn snapshot_index_fingerprints(&self) -> Result<IndexFingerprints, String> {
+        fn read_map(
+            conn: &Connection,
+            table: &str,
+        ) -> Result<HashMap<String, (i64, u64, String)>, String> {
+            let mut stmt = conn
+                .prepare(&format!(
+                    "SELECT path, modified, size, blob_sha FROM {table}"
+                ))
                 .map_err(|e| e.to_string())?;
             let rows = stmt
                 .query_map([], |row| {
                     Ok((
-                        row.get::<_, String>(0)?,
+                        row.get(0)?,
                         row.get::<_, i64>(1)?,
                         row.get::<_, i64>(2)?.max(0) as u64,
                         row.get::<_, String>(3).unwrap_or_default(),
                     ))
                 })
                 .map_err(|e| e.to_string())?;
-            for row in rows.flatten() {
-                existing_notes.insert(row.0, (row.1, row.2, row.3));
+            let mut out = HashMap::new();
+            for row in rows {
+                let (path, modified, size, sha) = row.map_err(|e| e.to_string())?;
+                out.insert(path, (modified, size, sha));
             }
+            Ok(out)
         }
-
-        let mut existing_cols: HashMap<String, (i64, u64, String)> = HashMap::new();
-        {
-            let mut stmt = self
-                .conn
-                .prepare("SELECT path, modified, size, blob_sha FROM collections")
-                .map_err(|e| e.to_string())?;
-            let rows = stmt
-                .query_map([], |row| {
-                    Ok((
-                        row.get::<_, String>(0)?,
-                        row.get::<_, i64>(1)?,
-                        row.get::<_, i64>(2)?.max(0) as u64,
-                        row.get::<_, String>(3).unwrap_or_default(),
-                    ))
-                })
-                .map_err(|e| e.to_string())?;
-            for row in rows.flatten() {
-                existing_cols.insert(row.0, (row.1, row.2, row.3));
-            }
-        }
-
-        let mut existing_assets: HashMap<String, (i64, u64, String)> = HashMap::new();
-        {
-            let mut stmt = self
-                .conn
-                .prepare("SELECT path, modified, size, blob_sha FROM assets")
-                .map_err(|e| e.to_string())?;
-            let rows = stmt
-                .query_map([], |row| {
-                    Ok((
-                        row.get::<_, String>(0)?,
-                        row.get::<_, i64>(1)?,
-                        row.get::<_, i64>(2)?.max(0) as u64,
-                        row.get::<_, String>(3).unwrap_or_default(),
-                    ))
-                })
-                .map_err(|e| e.to_string())?;
-            for row in rows.flatten() {
-                existing_assets.insert(row.0, (row.1, row.2, row.3));
-            }
-        }
-
-        let mut note_disk_set = HashSet::new();
-        let mut col_disk_set = HashSet::new();
-        let mut asset_disk_set = HashSet::new();
-        let mut notes_to_upsert = Vec::new();
-        let mut cols_to_upsert = Vec::new();
-        let mut canvases_to_upsert = Vec::new();
-        let mut storyboards_to_upsert = Vec::new();
-        let mut english_to_upsert = Vec::new();
-        let mut assets_to_upsert = Vec::new();
-
         let needs_schema_refresh =
             self.get_meta("schema_rev").ok().flatten().as_deref() != Some(SCHEMA_REV);
+        Ok(IndexFingerprints {
+            notes: read_map(&self.conn, "notes")?,
+            collections: read_map(&self.conn, "collections")?,
+            assets: read_map(&self.conn, "assets")?,
+            needs_schema_refresh,
+        })
+    }
 
-        for f in disk_files {
-            match f.kind {
-                VaultFileKind::Markdown | VaultFileKind::EncryptedMarkdown => {
-                    note_disk_set.insert(f.rel_path.clone());
-                    let unchanged = !needs_schema_refresh
-                        && existing_notes.get(&f.rel_path).is_some_and(|(m, s, sha)| {
-                            *m == f.modified && *s == f.size && !sha.is_empty()
-                        });
-                    if !unchanged {
-                        notes_to_upsert.push(f);
-                    }
-                }
-                VaultFileKind::Board | VaultFileKind::Table => {
-                    col_disk_set.insert(f.rel_path.clone());
-                    let unchanged = existing_cols.get(&f.rel_path).is_some_and(|(m, s, sha)| {
-                        *m == f.modified && *s == f.size && !sha.is_empty()
-                    });
-                    if !unchanged {
-                        cols_to_upsert.push(f);
-                    }
-                }
-                VaultFileKind::Canvas => {
-                    col_disk_set.insert(f.rel_path.clone());
-                    let unchanged = existing_cols.get(&f.rel_path).is_some_and(|(m, s, sha)| {
-                        *m == f.modified && *s == f.size && !sha.is_empty()
-                    });
-                    if !unchanged {
-                        canvases_to_upsert.push(f);
-                    }
-                }
-                VaultFileKind::Storyboard => {
-                    col_disk_set.insert(f.rel_path.clone());
-                    let unchanged = existing_cols.get(&f.rel_path).is_some_and(|(m, s, sha)| {
-                        *m == f.modified && *s == f.size && !sha.is_empty()
-                    });
-                    if !unchanged {
-                        storyboards_to_upsert.push(f);
-                    }
-                }
-                VaultFileKind::EnglishVocab => {
-                    col_disk_set.insert(f.rel_path.clone());
-                    let unchanged = existing_cols.get(&f.rel_path).is_some_and(|(m, s, sha)| {
-                        *m == f.modified && *s == f.size && !sha.is_empty()
-                    });
-                    if !unchanged {
-                        english_to_upsert.push(f);
-                    }
-                }
-                VaultFileKind::Asset => {
-                    asset_disk_set.insert(f.rel_path.clone());
-                    let unchanged = existing_assets.get(&f.rel_path).is_some_and(|(m, s, sha)| {
-                        *m == f.modified && *s == f.size && !sha.is_empty()
-                    });
-                    if !unchanged {
-                        assets_to_upsert.push(f);
-                    }
-                }
-            }
-        }
+    pub fn sync_from_disk_with_options(
+        &mut self,
+        vault_dir: &Path,
+        hinted_paths: &[String],
+        force_full_hash_check: bool,
+    ) -> Result<DiskSyncReport, String> {
+        let existing = self.snapshot_index_fingerprints()?;
+        let batch =
+            prepare_disk_sync_batch(vault_dir, &existing, hinted_paths, force_full_hash_check)?;
+        self.apply_prepared_disk_sync(batch)
+    }
 
-        let notes_to_delete: Vec<String> = existing_notes
-            .keys()
-            .filter(|p| !note_disk_set.contains(*p))
-            .cloned()
-            .collect();
-        let cols_to_delete: Vec<String> = existing_cols
-            .keys()
-            .filter(|p| !col_disk_set.contains(*p))
-            .cloned()
-            .collect();
-        let assets_to_delete: Vec<String> = existing_assets
-            .keys()
-            .filter(|p| !asset_disk_set.contains(*p))
-            .cloned()
-            .collect();
-
-        if notes_to_upsert.is_empty()
-            && notes_to_delete.is_empty()
-            && cols_to_upsert.is_empty()
-            && canvases_to_upsert.is_empty()
-            && storyboards_to_upsert.is_empty()
-            && english_to_upsert.is_empty()
-            && cols_to_delete.is_empty()
-            && assets_to_upsert.is_empty()
-            && assets_to_delete.is_empty()
-        {
+    pub fn apply_prepared_disk_sync(
+        &mut self,
+        batch: PreparedDiskSync,
+    ) -> Result<DiskSyncReport, String> {
+        if batch.is_empty() && !batch.schema_refresh {
             return Ok(DiskSyncReport::default());
         }
-
         let mut report = DiskSyncReport::default();
         let tx = self.conn.transaction().map_err(|e| e.to_string())?;
-        for path in notes_to_delete {
+        for path in batch.notes_to_delete {
             Self::delete_rows_tx(&tx, &path)?;
             report.deleted_paths.push(path);
         }
-        for path in cols_to_delete {
+        for path in batch.cols_to_delete {
             Self::delete_collection_rows_tx(&tx, &path)?;
             report.deleted_paths.push(path);
         }
-        for path in assets_to_delete {
+        for path in batch.assets_to_delete {
             tx.execute("DELETE FROM assets WHERE path = ?1", params![&path])
                 .map_err(|e| e.to_string())?;
             report.deleted_paths.push(path);
         }
-        for info in notes_to_upsert {
-            if let Ok(raw_bytes) = fs::read(&info.full_path) {
-                let norm = normalize_lf_bytes(&raw_bytes);
-                let sha = git_blob_sha1(&norm);
-                if info.kind == VaultFileKind::EncryptedMarkdown {
-                    let stem = vault_file_stem(&info.rel_path);
-                    Self::upsert_encrypted_rows_tx(
-                        &tx,
-                        &info.rel_path,
-                        stem,
-                        info.modified,
-                        info.size,
-                        &sha,
-                    )?;
-                } else {
-                    let raw = String::from_utf8_lossy(&norm);
-                    let stem = info
-                        .full_path
-                        .file_stem()
-                        .map(|s| s.to_string_lossy().to_string())
-                        .unwrap_or_else(|| "Untitled".to_string());
-                    let doc = NoteDocument::parse(&raw, &stem);
-                    Self::upsert_rows_tx(
-                        &tx,
-                        &info.rel_path,
-                        &doc,
-                        info.modified,
-                        info.size,
-                        &sha,
-                    )?;
-                }
-                report.changed_paths.push(info.rel_path);
-            }
-        }
-        for info in cols_to_upsert {
-            if let Ok(raw_bytes) = fs::read(&info.full_path) {
-                let norm = normalize_lf_bytes(&raw_bytes);
-                let sha = git_blob_sha1(&norm);
-                let raw = String::from_utf8_lossy(&norm);
-                let stem = vault_file_stem(&info.rel_path);
-                let fallback_view = match info.kind {
-                    VaultFileKind::Table => CollectionViewKind::Table,
-                    _ => CollectionViewKind::Board,
-                };
-                if let Ok(doc) = CollectionDoc::parse(&raw, stem, fallback_view) {
-                    Self::upsert_collection_rows_tx(
-                        &tx,
-                        &info.rel_path,
-                        info.kind,
-                        &doc,
-                        info.modified,
-                        info.size,
-                        &sha,
-                    )?;
-                    report.changed_paths.push(info.rel_path);
-                }
-            }
-        }
-        for info in canvases_to_upsert {
-            if let Ok(raw_bytes) = fs::read(&info.full_path) {
-                let norm = normalize_lf_bytes(&raw_bytes);
-                let sha = git_blob_sha1(&norm);
-                let raw = String::from_utf8_lossy(&norm);
-                let stem = vault_file_stem(&info.rel_path);
-                if let Ok(doc) = CanvasDoc::parse(&raw, stem) {
-                    Self::upsert_canvas_rows_tx(
-                        &tx,
-                        &info.rel_path,
-                        &doc,
-                        info.modified,
-                        info.size,
-                        &sha,
-                    )?;
-                    report.changed_paths.push(info.rel_path);
-                }
-            }
-        }
-        for info in storyboards_to_upsert {
-            if let Ok(raw_bytes) = fs::read(&info.full_path) {
-                let norm = normalize_lf_bytes(&raw_bytes);
-                let sha = git_blob_sha1(&norm);
-                let raw = String::from_utf8_lossy(&norm);
-                let stem = vault_file_stem(&info.rel_path);
-                if let Ok(doc) = StoryboardDoc::parse(&raw, stem) {
-                    Self::upsert_storyboard_rows_tx(
-                        &tx,
-                        &info.rel_path,
-                        &doc,
-                        info.modified,
-                        info.size,
-                        &sha,
-                    )?;
-                    report.changed_paths.push(info.rel_path);
-                }
-            }
-        }
-        for info in english_to_upsert {
-            if let Ok(raw_bytes) = fs::read(&info.full_path) {
-                let norm = normalize_lf_bytes(&raw_bytes);
-                let sha = git_blob_sha1(&norm);
-                let stem = vault_file_stem(&info.rel_path);
-                let item_count =
-                    serde_json::from_slice::<krono_core::english::EnglishVocabDoc>(&norm)
-                        .map(|d| d.entries.len())
-                        .unwrap_or(0);
-                Self::upsert_english_vocab_rows_tx(
-                    &tx,
-                    &info.rel_path,
-                    stem,
-                    item_count,
-                    info.modified,
-                    info.size,
-                    &sha,
-                )?;
-                report.changed_paths.push(info.rel_path);
-            }
-        }
-        for info in assets_to_upsert {
-            if let Ok(raw_bytes) = fs::read(&info.full_path) {
-                let sha = git_blob_sha1(&raw_bytes);
-                Self::upsert_asset_tx(&tx, &info.rel_path, info.modified, info.size, &sha)?;
-                report.changed_paths.push(info.rel_path);
-            }
-        }
-        if needs_schema_refresh {
+        for (path, modified, size) in batch.metadata_only_notes {
             tx.execute(
-                &format!(
-                    "INSERT INTO meta (key, value) VALUES ('schema_rev', '{SCHEMA_REV}')
-                 ON CONFLICT(key) DO UPDATE SET value = excluded.value"
-                ),
-                [],
+                "UPDATE notes SET modified=?1,size=?2 WHERE path=?3",
+                params![modified, size as i64, path],
             )
             .map_err(|e| e.to_string())?;
+            report.metadata_only_paths.push(path);
+        }
+        for (path, modified, size) in batch.metadata_only_cols {
+            tx.execute(
+                "UPDATE collections SET modified=?1,size=?2 WHERE path=?3",
+                params![modified, size as i64, path],
+            )
+            .map_err(|e| e.to_string())?;
+            report.metadata_only_paths.push(path);
+        }
+        for (path, modified, size) in batch.metadata_only_assets {
+            tx.execute(
+                "UPDATE assets SET modified=?1,size=?2 WHERE path=?3",
+                params![modified, size as i64, path],
+            )
+            .map_err(|e| e.to_string())?;
+            report.metadata_only_paths.push(path);
+        }
+        for item in batch.notes_to_upsert {
+            let path = match &item {
+                PreparedNoteUpsert::Plain { path, .. }
+                | PreparedNoteUpsert::Encrypted { path, .. } => path.clone(),
+            };
+            match item {
+                PreparedNoteUpsert::Plain {
+                    doc,
+                    modified,
+                    size,
+                    blob_sha,
+                    ..
+                } => Self::upsert_rows_tx(&tx, &path, &doc, modified, size, &blob_sha)?,
+                PreparedNoteUpsert::Encrypted {
+                    title,
+                    modified,
+                    size,
+                    blob_sha,
+                    ..
+                } => Self::upsert_encrypted_rows_tx(&tx, &path, &title, modified, size, &blob_sha)?,
+            }
+            report.changed_paths.push(path);
+        }
+        for item in batch.cols_to_upsert {
+            let path = match &item {
+                PreparedCollectionUpsert::Collection { path, .. }
+                | PreparedCollectionUpsert::Canvas { path, .. }
+                | PreparedCollectionUpsert::Storyboard { path, .. }
+                | PreparedCollectionUpsert::English { path, .. } => path.clone(),
+            };
+            match item {
+                PreparedCollectionUpsert::Collection {
+                    kind,
+                    doc,
+                    modified,
+                    size,
+                    blob_sha,
+                    ..
+                } => Self::upsert_collection_rows_tx(
+                    &tx, &path, kind, &doc, modified, size, &blob_sha,
+                )?,
+                PreparedCollectionUpsert::Canvas {
+                    doc,
+                    modified,
+                    size,
+                    blob_sha,
+                    ..
+                } => Self::upsert_canvas_rows_tx(&tx, &path, &doc, modified, size, &blob_sha)?,
+                PreparedCollectionUpsert::Storyboard {
+                    doc,
+                    modified,
+                    size,
+                    blob_sha,
+                    ..
+                } => Self::upsert_storyboard_rows_tx(&tx, &path, &doc, modified, size, &blob_sha)?,
+                PreparedCollectionUpsert::English {
+                    stem,
+                    item_count,
+                    modified,
+                    size,
+                    blob_sha,
+                    ..
+                } => Self::upsert_english_vocab_rows_tx(
+                    &tx, &path, &stem, item_count, modified, size, &blob_sha,
+                )?,
+            }
+            report.changed_paths.push(path);
+        }
+        for (path, modified, size, sha) in batch.assets_to_upsert {
+            Self::upsert_asset_tx(&tx, &path, modified, size, &sha)?;
+            report.changed_paths.push(path);
+        }
+        if batch.schema_refresh {
+            tx.execute(&format!("INSERT INTO meta (key,value) VALUES ('schema_rev','{SCHEMA_REV}') ON CONFLICT(key) DO UPDATE SET value=excluded.value"), []).map_err(|e| e.to_string())?;
         }
         tx.commit().map_err(|e| e.to_string())?;
+        self.bump_mutation_seq();
         Ok(report)
     }
 
@@ -641,7 +618,9 @@ impl VaultIndex {
         }
         let tx = self.conn.transaction().map_err(|e| e.to_string())?;
         Self::upsert_encrypted_rows_tx(&tx, rel_path, title, modified, size, blob_sha)?;
-        tx.commit().map_err(|e| e.to_string())
+        tx.commit().map_err(|e| e.to_string())?;
+        self.bump_mutation_seq();
+        Ok(())
     }
 
     /// Indexes ONLY metadata of an encrypted `.md.enc` note — NEVER plaintext in FTS5/links/tasks.
@@ -693,13 +672,17 @@ impl VaultIndex {
         let blob_sha = git_blob_sha1(&serialized);
         let tx = self.conn.transaction().map_err(|e| e.to_string())?;
         Self::upsert_rows_tx(&tx, rel_path, doc, modified, size, &blob_sha)?;
-        tx.commit().map_err(|e| e.to_string())
+        tx.commit().map_err(|e| e.to_string())?;
+        self.bump_mutation_seq();
+        Ok(())
     }
 
     pub fn remove_note(&mut self, rel_path: &str) -> Result<(), String> {
         let tx = self.conn.transaction().map_err(|e| e.to_string())?;
         Self::delete_rows_tx(&tx, rel_path)?;
-        tx.commit().map_err(|e| e.to_string())
+        tx.commit().map_err(|e| e.to_string())?;
+        self.bump_mutation_seq();
+        Ok(())
     }
 
     pub fn upsert_collection(
@@ -715,13 +698,17 @@ impl VaultIndex {
         let blob_sha = git_blob_sha1(&serialized);
         let tx = self.conn.transaction().map_err(|e| e.to_string())?;
         Self::upsert_collection_rows_tx(&tx, rel_path, kind, doc, modified, size, &blob_sha)?;
-        tx.commit().map_err(|e| e.to_string())
+        tx.commit().map_err(|e| e.to_string())?;
+        self.bump_mutation_seq();
+        Ok(())
     }
 
     pub fn remove_collection(&mut self, rel_path: &str) -> Result<(), String> {
         let tx = self.conn.transaction().map_err(|e| e.to_string())?;
         Self::delete_collection_rows_tx(&tx, rel_path)?;
-        tx.commit().map_err(|e| e.to_string())
+        tx.commit().map_err(|e| e.to_string())?;
+        self.bump_mutation_seq();
+        Ok(())
     }
 
     pub fn upsert_canvas(
@@ -736,7 +723,9 @@ impl VaultIndex {
         let blob_sha = git_blob_sha1(&serialized);
         let tx = self.conn.transaction().map_err(|e| e.to_string())?;
         Self::upsert_canvas_rows_tx(&tx, rel_path, doc, modified, size, &blob_sha)?;
-        tx.commit().map_err(|e| e.to_string())
+        tx.commit().map_err(|e| e.to_string())?;
+        self.bump_mutation_seq();
+        Ok(())
     }
 
     pub fn upsert_storyboard(
@@ -751,7 +740,9 @@ impl VaultIndex {
         let blob_sha = git_blob_sha1(&serialized);
         let tx = self.conn.transaction().map_err(|e| e.to_string())?;
         Self::upsert_storyboard_rows_tx(&tx, rel_path, doc, modified, size, &blob_sha)?;
-        tx.commit().map_err(|e| e.to_string())
+        tx.commit().map_err(|e| e.to_string())?;
+        self.bump_mutation_seq();
+        Ok(())
     }
 
     pub fn upsert_english_vocab(
@@ -776,7 +767,9 @@ impl VaultIndex {
             size,
             &blob_sha,
         )?;
-        tx.commit().map_err(|e| e.to_string())
+        tx.commit().map_err(|e| e.to_string())?;
+        self.bump_mutation_seq();
+        Ok(())
     }
 
     pub fn upsert_asset(
@@ -789,7 +782,9 @@ impl VaultIndex {
         let blob_sha = git_blob_sha1(raw_bytes);
         let tx = self.conn.transaction().map_err(|e| e.to_string())?;
         Self::upsert_asset_tx(&tx, rel_path, modified, size, &blob_sha)?;
-        tx.commit().map_err(|e| e.to_string())
+        tx.commit().map_err(|e| e.to_string())?;
+        self.bump_mutation_seq();
+        Ok(())
     }
 
     pub fn list_asset_paths(&self) -> Result<Vec<String>, String> {
@@ -807,6 +802,7 @@ impl VaultIndex {
         self.conn
             .execute("DELETE FROM assets WHERE path = ?1", params![rel_path])
             .map_err(|e| e.to_string())?;
+        self.bump_mutation_seq();
         Ok(())
     }
 
@@ -1661,9 +1657,90 @@ impl VaultIndex {
                 Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
             })
             .map_err(|e| e.to_string())?;
-        Ok(rows.flatten().collect())
+        rows.collect::<Result<HashMap<_, _>, _>>()
+            .map_err(|e| e.to_string())
     }
 
+    pub fn load_sync_state_for_target(
+        &self,
+        repo: &str,
+        branch: &str,
+    ) -> Result<HashMap<String, String>, String> {
+        use crate::sync::github::canonical_sync_target_repo;
+
+        let stored_repo = self.get_meta("sync_target_repo")?;
+        let stored_branch = self.get_meta("sync_target_branch")?;
+        if stored_repo
+            .is_some_and(|r| canonical_sync_target_repo(&r) != canonical_sync_target_repo(repo))
+            || stored_branch.is_some_and(|b| b.trim() != branch.trim())
+        {
+            return Ok(HashMap::new());
+        }
+        self.load_sync_state()
+    }
+
+    #[allow(dead_code)] // Callers that only have a baseline can update it without changing commit metadata.
+    pub fn save_sync_state_for_target(
+        &mut self,
+        repo: &str,
+        branch: &str,
+        state: &HashMap<String, String>,
+    ) -> Result<(), String> {
+        self.save_sync_commit_metadata_for_target(repo, branch, state, None, None)
+    }
+
+    pub fn save_sync_commit_metadata_for_target(
+        &mut self,
+        repo: &str,
+        branch: &str,
+        state: &HashMap<String, String>,
+        synced_at: Option<i64>,
+        head_sha: Option<&str>,
+    ) -> Result<(), String> {
+        let tx = self.conn.transaction().map_err(|e| e.to_string())?;
+        tx.execute("DELETE FROM sync_state", [])
+            .map_err(|e| e.to_string())?;
+        {
+            let mut stmt = tx
+                .prepare("INSERT INTO sync_state (path, base_sha) VALUES (?1, ?2)")
+                .map_err(|e| e.to_string())?;
+            for (path, sha) in state {
+                stmt.execute(params![path, sha])
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+        {
+            let repo = crate::sync::github::canonical_sync_target_repo(repo);
+            let synced_at = synced_at.map(|ts| ts.to_string());
+            let mut stmt = tx
+                .prepare(
+                    "INSERT INTO meta (key, value) VALUES (?1, ?2)
+                     ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                )
+                .map_err(|e| e.to_string())?;
+            for (key, value) in [
+                ("sync_target_repo", Some(repo.as_str())),
+                ("sync_target_branch", Some(branch.trim())),
+                ("last_sync_time", synced_at.as_deref()),
+                ("last_sync_commit", head_sha),
+            ] {
+                if let Some(value) = value {
+                    stmt.execute(params![key, value])
+                        .map_err(|e| e.to_string())?;
+                }
+            }
+        }
+        tx.commit().map_err(|e| e.to_string())?;
+        self.bump_mutation_seq();
+        Ok(())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn exec_test_sql(&self, sql: &str) -> Result<(), String> {
+        self.conn.execute_batch(sql).map_err(|e| e.to_string())
+    }
+
+    #[cfg(test)]
     pub fn save_sync_state(&mut self, state: &HashMap<String, String>) -> Result<(), String> {
         let tx = self.conn.transaction().map_err(|e| e.to_string())?;
         tx.execute("DELETE FROM sync_state", [])
@@ -1691,6 +1768,7 @@ impl VaultIndex {
             .map_err(|e| e.to_string())
     }
 
+    #[cfg(test)]
     pub fn set_meta(&self, key: &str, value: &str) -> Result<(), String> {
         self.conn
             .execute(
@@ -1769,6 +1847,147 @@ impl VaultIndex {
     }
 }
 
+pub fn prepare_disk_sync_batch(
+    vault_dir: &Path,
+    existing: &IndexFingerprints,
+    hinted_paths: &[String],
+    force_full_hash_check: bool,
+) -> Result<PreparedDiskSync, String> {
+    let disk_files = list_vault_files_strict(vault_dir)?;
+    let hinted: HashSet<&str> = hinted_paths.iter().map(String::as_str).collect();
+    let mut notes = existing.notes.clone();
+    let mut cols = existing.collections.clone();
+    let mut assets = existing.assets.clone();
+    let mut batch = PreparedDiskSync {
+        schema_refresh: existing.needs_schema_refresh,
+        ..Default::default()
+    };
+    for info in disk_files {
+        let (map, table) = match info.kind {
+            VaultFileKind::Markdown | VaultFileKind::EncryptedMarkdown => (&mut notes, 0),
+            VaultFileKind::Asset => (&mut assets, 2),
+            _ => (&mut cols, 1),
+        };
+        let previous = map.remove(&info.rel_path);
+        let refresh_note = existing.needs_schema_refresh && table == 0;
+        if !refresh_note
+            && !force_full_hash_check
+            && !hinted.contains(info.rel_path.as_str())
+            && previous.as_ref().is_some_and(|(m, s, sha)| {
+                *m == info.modified && *s == info.size && !sha.is_empty()
+            })
+        {
+            continue;
+        }
+        let (bytes, modified, size) = match read_disk_file(&info.full_path, info.kind) {
+            Ok(snapshot) => snapshot,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(format!("read '{}': {e}", info.rel_path)),
+        };
+        let sha = git_blob_sha1(&bytes);
+        if !refresh_note && previous.as_ref().is_some_and(|(_, _, old)| *old == sha) {
+            match table {
+                0 => batch
+                    .metadata_only_notes
+                    .push((info.rel_path, modified, size)),
+                1 => batch
+                    .metadata_only_cols
+                    .push((info.rel_path, modified, size)),
+                _ => batch
+                    .metadata_only_assets
+                    .push((info.rel_path, modified, size)),
+            }
+            continue;
+        }
+        let path = info.rel_path.clone();
+        let stem = vault_file_stem(&path);
+        match info.kind {
+            VaultFileKind::Markdown => batch.notes_to_upsert.push(PreparedNoteUpsert::Plain {
+                path: path.clone(),
+                doc: NoteDocument::parse(&String::from_utf8_lossy(&bytes), stem),
+                modified,
+                size,
+                blob_sha: sha,
+            }),
+            VaultFileKind::EncryptedMarkdown => {
+                batch.notes_to_upsert.push(PreparedNoteUpsert::Encrypted {
+                    path: path.clone(),
+                    title: stem.to_string(),
+                    modified,
+                    size,
+                    blob_sha: sha,
+                })
+            }
+            VaultFileKind::Board | VaultFileKind::Table => {
+                if let Ok(doc) = CollectionDoc::parse(
+                    &String::from_utf8_lossy(&bytes),
+                    stem,
+                    if info.kind == VaultFileKind::Table {
+                        CollectionViewKind::Table
+                    } else {
+                        CollectionViewKind::Board
+                    },
+                ) {
+                    batch
+                        .cols_to_upsert
+                        .push(PreparedCollectionUpsert::Collection {
+                            path: path.clone(),
+                            kind: info.kind,
+                            doc,
+                            modified,
+                            size,
+                            blob_sha: sha,
+                        });
+                }
+            }
+            VaultFileKind::Canvas => {
+                if let Ok(doc) = CanvasDoc::parse(&String::from_utf8_lossy(&bytes), stem) {
+                    batch.cols_to_upsert.push(PreparedCollectionUpsert::Canvas {
+                        path: path.clone(),
+                        doc,
+                        modified,
+                        size,
+                        blob_sha: sha,
+                    });
+                }
+            }
+            VaultFileKind::Storyboard => {
+                if let Ok(doc) = StoryboardDoc::parse(&String::from_utf8_lossy(&bytes), stem) {
+                    batch
+                        .cols_to_upsert
+                        .push(PreparedCollectionUpsert::Storyboard {
+                            path: path.clone(),
+                            doc,
+                            modified,
+                            size,
+                            blob_sha: sha,
+                        });
+                }
+            }
+            VaultFileKind::EnglishVocab => {
+                let count = serde_json::from_slice::<krono_core::english::EnglishVocabDoc>(&bytes)
+                    .map(|d| d.entries.len())
+                    .unwrap_or(0);
+                batch
+                    .cols_to_upsert
+                    .push(PreparedCollectionUpsert::English {
+                        path: path.clone(),
+                        stem: stem.to_string(),
+                        item_count: count,
+                        modified,
+                        size,
+                        blob_sha: sha,
+                    });
+            }
+            VaultFileKind::Asset => batch.assets_to_upsert.push((path, modified, size, sha)),
+        }
+    }
+    batch.notes_to_delete.extend(notes.into_keys());
+    batch.cols_to_delete.extend(cols.into_keys());
+    batch.assets_to_delete.extend(assets.into_keys());
+    Ok(batch)
+}
+
 fn kind_to_db_str(kind: VaultFileKind) -> &'static str {
     match kind {
         VaultFileKind::Board => "board",
@@ -1827,7 +2046,195 @@ fn row_to_note_meta(row: &rusqlite::Row<'_>) -> rusqlite::Result<NoteMeta> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sync_commit_metadata_is_atomic() {
+        let mut index = VaultIndex::open_in_memory();
+        let old = HashMap::from([("old.md".into(), "old-base".into())]);
+        let new = HashMap::from([("new.md".into(), "new-base".into())]);
+        let seq = index.mutation_seq();
+        index
+            .save_sync_commit_metadata_for_target(
+                " https://github.com/owner/old.git ",
+                " main ",
+                &old,
+                Some(42),
+                Some("old-head"),
+            )
+            .unwrap();
+        assert_eq!(index.mutation_seq(), seq + 1);
+        index
+            .exec_test_sql(
+                "CREATE TRIGGER reject_sync_commit BEFORE INSERT ON meta
+                 WHEN NEW.key = 'last_sync_commit'
+                 BEGIN SELECT RAISE(ABORT, 'rejected sync commit'); END;",
+            )
+            .unwrap();
+        let err = index
+            .save_sync_commit_metadata_for_target(
+                "owner/new",
+                "other",
+                &new,
+                Some(99),
+                Some("new-head"),
+            )
+            .unwrap_err();
+        assert!(err.contains("rejected sync commit"));
+        assert_eq!(index.mutation_seq(), seq + 1);
+        assert_eq!(index.load_sync_state().unwrap(), old);
+        for (key, expected) in [
+            ("sync_target_repo", "owner/old"),
+            ("sync_target_branch", "main"),
+            ("last_sync_time", "42"),
+            ("last_sync_commit", "old-head"),
+        ] {
+            assert_eq!(index.get_meta(key).unwrap().as_deref(), Some(expected));
+        }
+    }
+
+    #[test]
+    fn target_scoped_sync_state_distinguishes_empty_state_from_read_errors() {
+        let mut index = VaultIndex::open_in_memory();
+        assert!(index
+            .load_sync_state_for_target("owner/repo", "main")
+            .unwrap()
+            .is_empty());
+        let base = HashMap::from([("note.md".into(), "base".into())]);
+        index
+            .save_sync_state_for_target("owner/repo", "main", &base)
+            .unwrap();
+        assert!(index
+            .load_sync_state_for_target("other/repo", "main")
+            .unwrap()
+            .is_empty());
+        assert!(index
+            .load_sync_state_for_target("owner/repo", "other")
+            .unwrap()
+            .is_empty());
+        index
+            .exec_test_sql("UPDATE sync_state SET base_sha = X'FF'")
+            .unwrap();
+        assert!(index
+            .load_sync_state_for_target("owner/repo", "main")
+            .is_err());
+        index.exec_test_sql("DROP TABLE sync_state").unwrap();
+        assert!(index
+            .load_sync_state_for_target("owner/repo", "main")
+            .is_err());
+        index.exec_test_sql("DROP TABLE meta").unwrap();
+        assert!(index
+            .load_sync_state_for_target("other/repo", "main")
+            .unwrap_err()
+            .contains("meta"));
+    }
     use krono_core::note::Frontmatter;
+
+    #[test]
+    fn hinted_scan_detects_edits_with_identical_disk_metadata() {
+        let dir = std::env::temp_dir().join(format!("krono_hint_edit_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("note.md");
+        fs::write(&path, b"before\n").unwrap();
+        let mtime = fs::metadata(&path).unwrap().modified().unwrap();
+        let mut index = VaultIndex::open_in_memory();
+        index.sync_from_disk(&dir).unwrap();
+
+        fs::write(&path, b"edited\n").unwrap();
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(mtime)
+            .unwrap();
+        assert!(index.sync_from_disk(&dir).unwrap().is_empty());
+        let report = index
+            .sync_from_disk_with_hints(&dir, &["note.md".into()])
+            .unwrap();
+        assert_eq!(report.changed_paths, ["note.md"]);
+        assert!(report.touches("note.md"));
+        assert_eq!(index.search("edited").unwrap().len(), 1);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn touch_only_updates_metadata_and_keeps_index_rows_if_vault_disappears() {
+        use crate::storage::vault::file_mtime_and_size_strict;
+
+        let dir = std::env::temp_dir().join(format!("krono_hint_touch_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("note.md");
+        fs::write(&path, b"retained\n").unwrap();
+        let mut index = VaultIndex::open_in_memory();
+        index.sync_from_disk(&dir).unwrap();
+        let mtime = fs::metadata(&path).unwrap().modified().unwrap();
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(mtime + Duration::from_secs(10))
+            .unwrap();
+        let report = index
+            .sync_from_disk_with_hints(&dir, &["note.md".into()])
+            .unwrap();
+        assert_eq!(report.metadata_only_paths, ["note.md"]);
+        assert!(report.changed_paths.is_empty());
+        assert!(!report.is_empty());
+        assert!(!report.touches("note.md"));
+        assert_eq!(
+            index.list_notes().unwrap()[0].modified,
+            file_mtime_and_size_strict(&path).unwrap().0
+        );
+        assert!(index.sync_from_disk(&dir).unwrap().is_empty());
+
+        fs::remove_dir_all(&dir).unwrap();
+        assert!(index.sync_from_disk(&dir).is_err());
+        assert_eq!(index.list_notes().unwrap().len(), 1);
+        assert_eq!(index.search("retained").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn vault_file_snapshots_match_index_blob_hashes() {
+        use crate::storage::vault::{read_disk_file_state, DiskFileState};
+
+        let dir = std::env::temp_dir().join(format!("krono_disk_hash_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let lf = b"line\nsecond\n";
+        let crlf = b"line\r\nsecond\r\n";
+        let files: [(&str, &[u8], &[u8]); 3] = [
+            ("lf.md", lf, lf),
+            ("crlf.md", crlf, lf),
+            ("encrypted.md.enc", crlf, crlf),
+        ];
+        for (path, bytes, _) in files {
+            fs::write(dir.join(path), bytes).unwrap();
+        }
+        let mut index = VaultIndex::open_in_memory();
+        index.sync_from_disk(&dir).unwrap();
+        for (path, bytes, expected_blob) in files {
+            let (modified, size, blob_sha): (i64, i64, String) = index
+                .conn
+                .query_row(
+                    "SELECT modified, size, blob_sha FROM notes WHERE path = ?1",
+                    [path],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                )
+                .unwrap();
+            assert_eq!(size, bytes.len() as i64);
+            assert_eq!(blob_sha, git_blob_sha1(expected_blob));
+            assert_eq!(
+                read_disk_file_state(&dir, path).unwrap(),
+                DiskFileState::Present {
+                    modified,
+                    size: size as u64,
+                    blob_sha
+                }
+            );
+        }
+        fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn fts5_search_handles_special_chars_and_cyrillic() {
@@ -1935,7 +2342,10 @@ mod tests {
             );",
         )
         .unwrap();
-        let idx = VaultIndex { conn };
+        let idx = VaultIndex {
+            conn,
+            mutation_seq: 1,
+        };
         idx.init_schema().unwrap();
 
         let mut idx = idx;
@@ -2698,6 +3108,40 @@ mod tests {
         assert_eq!(idx.count_unsynced_changes(), 1);
 
         drop(idx);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn mutation_seq_catches_local_save_between_prepare_and_apply() {
+        let dir = std::env::temp_dir().join(format!(
+            "krono_idx_mut_seq_test_{}",
+            chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("a.md"), "---\ntitle: Old\n---\n\nold body\n").unwrap();
+
+        let mut idx = VaultIndex::open_in_memory();
+        idx.sync_from_disk(&dir).unwrap();
+        let base_seq = idx.mutation_seq();
+        let fps = idx.snapshot_index_fingerprints().unwrap();
+        let stale_batch = prepare_disk_sync_batch(&dir, &fps, &["a.md".into()], false).unwrap();
+
+        // Concurrent local save happens while background prepare was running
+        let fresh_doc = NoteDocument::parse("---\ntitle: Fresh\n---\n\nfresh body\n", "a");
+        let (m2, s2) = crate::storage::vault::save_note(&dir, "a.md", &fresh_doc).unwrap();
+        idx.upsert_note("a.md", &fresh_doc, m2, s2).unwrap();
+
+        assert_ne!(
+            idx.mutation_seq(),
+            base_seq,
+            "local upsert must advance mutation_seq so stale prepared batch is rejected"
+        );
+        drop(stale_batch);
+        let notes = idx.list_notes().unwrap();
+        assert_eq!(notes.len(), 1);
+        assert_eq!(notes[0].title, "Fresh");
+
         let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -1,18 +1,19 @@
 use super::{
     mru::{CtrlTabState, TabSwitchEntry},
     split::{SplitContent, SplitPane},
-    KronoApp,
+    DirtyCaches, KronoApp, LocalCommit,
 };
 use crate::i18n::{strings, Lang};
 use crate::storage::{
     index::VaultIndex,
     vault::{
-        audit_vault_assets, delete_note, delete_vault_folder, duplicate_canvas,
-        duplicate_collection, duplicate_note, ensure_starter_vault, full_vault_path,
-        list_vault_files, migrate_diary_hierarchy, move_vault_file_to_folder, read_canvas,
-        read_collection, read_note, read_storyboard, rename_canvas, rename_collection, rename_note,
-        rewrite_vault_canvas_links, rewrite_vault_collection_links, rewrite_vault_wikilinks,
-        save_canvas, save_collection, save_note, save_storyboard, write_note_bytes_atomic,
+        audit_vault_assets, compute_text_blob_sha, delete_note, delete_vault_folder,
+        duplicate_canvas, duplicate_collection, duplicate_note, ensure_starter_vault,
+        full_vault_path, list_vault_files, migrate_diary_hierarchy, move_vault_file_to_folder,
+        read_canvas, read_collection, read_note, read_storyboard, rename_canvas, rename_collection,
+        rename_note, rewrite_vault_canvas_links, rewrite_vault_collection_links,
+        rewrite_vault_wikilinks, save_canvas, save_collection, save_note, save_storyboard,
+        write_note_bytes_atomic,
     },
 };
 use crate::ui::{
@@ -72,6 +73,16 @@ impl KronoApp {
     pub(super) fn remap_nav_path(&mut self, old_path: &str, new_path: &str) {
         if old_path == new_path {
             return;
+        }
+        if let Some(sha) = self.vault.open_doc_saved_shas.remove(old_path) {
+            self.vault
+                .open_doc_saved_shas
+                .insert(new_path.to_string(), sha);
+        }
+        if let Some(conflict_sha) = self.vault.conflict_disk_shas.remove(old_path) {
+            self.vault
+                .conflict_disk_shas
+                .insert(new_path.to_string(), conflict_sha);
         }
         let remap_target = |t: &mut NavTarget| {
             if let NavTarget::Note(p)
@@ -267,7 +278,9 @@ impl KronoApp {
         if !old_abs.is_dir() || new_abs.exists() {
             return;
         }
-        self.flush_unsaved_documents();
+        if !self.ensure_flushed_or_toast() {
+            return;
+        }
         let src_prefix = format!("{src}/");
         let moved_files: Vec<(String, String, VaultFileKind)> =
             list_vault_files(&self.config.vault_dir)
@@ -400,7 +413,7 @@ impl KronoApp {
         self.config.folder_order = self.config.folder_order.iter().map(|p| remap(p)).collect();
         let _ = self.config.save();
         let _ = self.index.sync_from_disk(&self.config.vault_dir);
-        self.reload_index_caches();
+        self.on_local_commit(LocalCommit::caches(DirtyCaches::ALL));
         self.refresh_document_derivations();
         self.refresh_embedded_boards();
     }
@@ -448,21 +461,21 @@ impl KronoApp {
     }
 
     pub(super) fn close_tab_and_update_view(&mut self, target: &NavTarget) {
-        self.nav.recent_tabs.retain(|t| t != target);
-        self.nav.tab_mru.retain(|t| t != target);
-
-        if let Some(split_right) = &self.split.right {
-            let matches_split = match (target, split_right) {
-                (NavTarget::Note(p), SplitContent::Note(st)) => st.path == *p,
-                (NavTarget::Collection(p), SplitContent::Collection(st)) => {
-                    st.path.as_deref() == Some(p.as_str())
-                }
-                _ => false,
-            };
-            if matches_split {
-                self.save_split_pane();
-                self.split.right = None;
-                self.split.active_pane = SplitPane::Left;
+        let matches_split =
+            self.split
+                .right
+                .as_ref()
+                .is_some_and(|split_right| match (target, split_right) {
+                    (NavTarget::Note(p), SplitContent::Note(st)) => st.path == *p,
+                    (NavTarget::Collection(p), SplitContent::Collection(st)) => {
+                        st.path.as_deref() == Some(p.as_str())
+                    }
+                    _ => false,
+                });
+        if matches_split {
+            self.close_split();
+            if self.split.right.is_some() {
+                return;
             }
         }
 
@@ -485,12 +498,17 @@ impl KronoApp {
             }
             NavTarget::View(_) => false,
         };
+        let would_be_empty = self.nav.recent_tabs.iter().all(|t| t == target);
+        if (is_active || would_be_empty) && !self.ensure_flushed_or_toast() {
+            return;
+        }
+
+        self.nav.recent_tabs.retain(|t| t != target);
+        self.nav.tab_mru.retain(|t| t != target);
 
         if self.nav.recent_tabs.is_empty() {
-            self.flush_unsaved_documents();
             self.enter_empty_state();
         } else if is_active {
-            self.flush_unsaved_documents();
             if let Some(next) = self.nav.recent_tabs.last().cloned() {
                 self.navigate_to_target(next, false);
             }
@@ -1051,7 +1069,7 @@ impl KronoApp {
             Ok(()) => {
                 let _ = self.index.remove_asset(rel_path);
                 self.refresh_asset_audit();
-                self.input.last_local_save_at = Some(Instant::now());
+                self.on_local_commit(LocalCommit::caches(DirtyCaches::SYNC));
                 let s = strings(self.config.language);
                 self.push_toast(s.toast_moved_to_trash, ToastKind::Info);
             }
@@ -1070,13 +1088,18 @@ impl KronoApp {
             return;
         }
         let _write_guard = self.watcher.scoped_write();
+        let mut deleted = false;
         for rel in unused {
             if delete_note(&self.config.vault_dir, &rel).is_ok() {
+                deleted = true;
                 let _ = self.index.remove_asset(&rel);
             }
         }
+        if !deleted {
+            return;
+        }
         self.refresh_asset_audit();
-        self.input.last_local_save_at = Some(Instant::now());
+        self.on_local_commit(LocalCommit::caches(DirtyCaches::SYNC));
         let s = strings(self.config.language);
         self.push_toast(s.toast_moved_to_trash, ToastKind::Success);
     }
@@ -1091,6 +1114,9 @@ impl KronoApp {
         new_title: &str,
         extra_prev_title: Option<&str>,
     ) {
+        if !self.ensure_flushed_or_toast() {
+            return;
+        }
         if VaultFileKind::from_path(old_path) == Some(VaultFileKind::Canvas) {
             if self.active_canvas.dirty && self.active_canvas.path.as_deref() == Some(old_path) {
                 self.save_current_canvas();
@@ -1099,6 +1125,8 @@ impl KronoApp {
             let _write_guard = self.watcher.scoped_write();
             match rename_canvas(&self.config.vault_dir, old_path, new_title, &existing) {
                 Ok((new_path, doc, modified, size)) => {
+                    let new_sha =
+                        compute_text_blob_sha(&doc.serialize_pretty().unwrap_or_default());
                     if new_path != old_path {
                         let _ = self.index.remove_collection(old_path);
                     }
@@ -1109,12 +1137,15 @@ impl KronoApp {
                         self.active_canvas.modified = modified;
                         self.active_canvas.dirty = false;
                     }
-                    self.reload_index_caches();
                     self.remap_nav_path(old_path, &new_path);
+                    self.on_local_commit(LocalCommit::with_baseline(
+                        &new_path,
+                        new_sha,
+                        DirtyCaches::ALL,
+                    ));
                     self.expand_parents(&new_path);
                     self.refresh_document_derivations();
                     self.refresh_embedded_boards();
-                    self.input.last_local_save_at = Some(Instant::now());
                 }
                 Err(e) => self.push_toast(e, ToastKind::Error),
             }
@@ -1133,6 +1164,8 @@ impl KronoApp {
             let _write_guard = self.watcher.scoped_write();
             match rename_collection(&self.config.vault_dir, old_path, new_title, &existing) {
                 Ok((new_path, doc, modified, size, kind)) => {
+                    let new_sha =
+                        compute_text_blob_sha(&doc.serialize_pretty().unwrap_or_default());
                     if new_path != old_path {
                         let _ = self.index.remove_collection(old_path);
                     }
@@ -1145,12 +1178,15 @@ impl KronoApp {
                         self.active_collection.modified = modified;
                         self.active_collection.dirty = false;
                     }
-                    self.reload_index_caches();
                     self.remap_nav_path(old_path, &new_path);
+                    self.on_local_commit(LocalCommit::with_baseline(
+                        &new_path,
+                        new_sha,
+                        DirtyCaches::ALL,
+                    ));
                     self.expand_parents(&new_path);
                     self.refresh_document_derivations();
                     self.refresh_embedded_boards();
-                    self.input.last_local_save_at = Some(Instant::now());
                 }
                 Err(e) => self.push_toast(e, ToastKind::Error),
             }
@@ -1204,16 +1240,21 @@ impl KronoApp {
                                 eprintln!("index upsert_storyboard({new_path}) error: {e}");
                                 self.push_toast(e, ToastKind::Error);
                             }
+                            let new_sha =
+                                compute_text_blob_sha(&doc.serialize_pretty().unwrap_or_default());
                             if self.active_storyboard.path.as_deref() == Some(old_path) {
                                 self.active_storyboard.path = Some(new_path.clone());
                                 self.active_storyboard.doc = doc;
                                 self.active_storyboard.modified = modified;
                                 self.active_storyboard.dirty = false;
                             }
-                            self.reload_index_caches();
                             self.remap_nav_path(old_path, &new_path);
+                            self.on_local_commit(LocalCommit::with_baseline(
+                                &new_path,
+                                new_sha,
+                                DirtyCaches::ALL,
+                            ));
                             self.expand_parents(&new_path);
-                            self.input.last_local_save_at = Some(Instant::now());
                         }
                         Err(e) => self.push_toast(e, ToastKind::Error),
                     }
@@ -1281,10 +1322,10 @@ impl KronoApp {
             if self.note.selected_path.as_deref() == Some(old_path) {
                 self.note.selected_path = Some(new_path.clone());
             }
-            self.reload_index_caches();
             self.remap_nav_path(old_path, &new_path);
+            self.on_local_commit(LocalCommit::caches(DirtyCaches::ALL));
             self.expand_parents(&new_path);
-            self.input.last_local_save_at = Some(Instant::now());
+
             return;
         }
 
@@ -1343,6 +1384,10 @@ impl KronoApp {
                             if self.note.selected_path.as_deref() == Some(rel.as_str()) {
                                 self.note.current_doc = udoc.clone();
                                 self.note.current_modified = *umod;
+                                self.update_doc_baseline(
+                                    rel,
+                                    compute_text_blob_sha(&udoc.serialize()),
+                                );
                             }
                         }
                     }
@@ -1359,6 +1404,12 @@ impl KronoApp {
                             if self.active_collection.path.as_deref() == Some(rel.as_str()) {
                                 self.active_collection.doc = cdoc.clone();
                                 self.active_collection.modified = *cmod;
+                                self.update_doc_baseline(
+                                    rel,
+                                    compute_text_blob_sha(
+                                        &cdoc.serialize_pretty().unwrap_or_default(),
+                                    ),
+                                );
                             }
                         }
                     }
@@ -1375,12 +1426,18 @@ impl KronoApp {
                             if self.active_canvas.path.as_deref() == Some(rel.as_str()) {
                                 self.active_canvas.doc = cdoc.clone();
                                 self.active_canvas.modified = *cmod;
+                                self.update_doc_baseline(
+                                    rel,
+                                    compute_text_blob_sha(
+                                        &cdoc.serialize_pretty().unwrap_or_default(),
+                                    ),
+                                );
                             }
                         }
                     }
                 }
 
-                self.reload_index_caches();
+                let new_sha = compute_text_blob_sha(&doc.serialize());
                 if self.note.selected_path.as_deref() == Some(old_path) {
                     self.note.selected_path = Some(new_path.clone());
                     self.note.current_doc = doc;
@@ -1388,10 +1445,15 @@ impl KronoApp {
                     self.note.dirty = false;
                 }
                 self.remap_nav_path(old_path, &new_path);
+                self.on_local_commit(LocalCommit::with_baseline(
+                    &new_path,
+                    new_sha,
+                    DirtyCaches::ALL,
+                ));
                 self.expand_parents(&new_path);
                 self.refresh_document_derivations();
                 self.refresh_embedded_boards();
-                self.input.last_local_save_at = Some(Instant::now());
+
                 if rewritten_links > 0 {
                     let s = strings(self.config.language);
                     self.push_toast(
@@ -1429,8 +1491,7 @@ impl KronoApp {
                         save_canvas(&self.config.vault_dir, rel_path, &doc)
                     {
                         let _ = self.index.upsert_canvas(rel_path, &doc, modified, size);
-                        self.reload_index_caches();
-                        self.input.last_local_save_at = Some(Instant::now());
+                        self.on_local_commit(LocalCommit::caches(DirtyCaches::ALL));
                     }
                 }
                 Err(e) => self.push_toast(e, ToastKind::Error),
@@ -1456,7 +1517,7 @@ impl KronoApp {
                         let _ = self
                             .index
                             .upsert_collection(rel_path, kind, &doc, modified, size);
-                        self.reload_index_caches();
+                        self.on_local_commit(LocalCommit::caches(DirtyCaches::ALL));
                     }
                 }
                 Err(e) => self.push_toast(e, ToastKind::Error),
@@ -1475,10 +1536,9 @@ impl KronoApp {
                 doc.frontmatter.pinned = !doc.frontmatter.pinned;
                 if let Ok((modified, size)) = save_note(&self.config.vault_dir, rel_path, &doc) {
                     let _ = self.index.upsert_note(rel_path, &doc, modified, size);
-                    self.reload_index_caches();
+                    self.on_local_commit(LocalCommit::caches(DirtyCaches::ALL));
                     self.refresh_document_derivations();
                     self.refresh_embedded_boards();
-                    self.input.last_local_save_at = Some(Instant::now());
                 }
             }
             Err(e) => self.push_toast(e, ToastKind::Error),
@@ -1514,7 +1574,7 @@ impl KronoApp {
                                 eprintln!("index upsert_encrypted_note({new_path}) error: {e}");
                                 self.push_toast(e, ToastKind::Error);
                             }
-                            self.reload_index_caches();
+                            self.on_local_commit(LocalCommit::caches(DirtyCaches::ALL));
                         }
                         Err(e) => self.push_toast(e, ToastKind::Error),
                     }
@@ -1532,7 +1592,7 @@ impl KronoApp {
             match duplicate_canvas(&self.config.vault_dir, rel_path, &existing) {
                 Ok((new_path, doc, modified, size)) => {
                     let _ = self.index.upsert_canvas(&new_path, &doc, modified, size);
-                    self.reload_index_caches();
+                    self.on_local_commit(LocalCommit::caches(DirtyCaches::ALL));
                     self.open_canvas(&new_path);
                 }
                 Err(e) => self.push_toast(e, ToastKind::Error),
@@ -1554,7 +1614,7 @@ impl KronoApp {
                     let _ = self
                         .index
                         .upsert_collection(&new_path, kind, &doc, modified, size);
-                    self.reload_index_caches();
+                    self.on_local_commit(LocalCommit::caches(DirtyCaches::ALL));
                     self.open_collection(&new_path);
                 }
                 Err(e) => self.push_toast(e, ToastKind::Error),
@@ -1569,7 +1629,7 @@ impl KronoApp {
         match duplicate_note(&self.config.vault_dir, rel_path, &existing) {
             Ok((new_path, doc, modified, size)) => {
                 let _ = self.index.upsert_note(&new_path, &doc, modified, size);
-                self.reload_index_caches();
+                self.on_local_commit(LocalCommit::caches(DirtyCaches::ALL));
                 self.open_note(&new_path);
             }
             Err(e) => self.push_toast(e, ToastKind::Error),
@@ -1601,7 +1661,7 @@ impl KronoApp {
                     let _ = self.index.remove_note(rel_path);
                     NavTarget::Note(rel_path.to_string())
                 };
-                self.reload_index_caches();
+                self.on_local_commit(LocalCommit::caches(DirtyCaches::ALL));
                 self.close_tab_and_update_view(&target);
                 if let Some(key) = nav_target_key(&target) {
                     let before_pins = self.config.pinned_tabs.len();
@@ -1624,7 +1684,7 @@ impl KronoApp {
                 if self.nav.cursor >= self.nav.history.len() {
                     self.nav.cursor = self.nav.history.len().saturating_sub(1);
                 }
-                self.input.last_local_save_at = Some(Instant::now());
+
                 let s = strings(self.config.language);
                 self.push_toast(s.toast_moved_to_trash, ToastKind::Info);
             }
@@ -1633,7 +1693,7 @@ impl KronoApp {
     }
 
     pub(super) fn delete_folder(&mut self, folder: &str) {
-        self.flush_unsaved_documents();
+        let _ = self.flush_unsaved_documents();
         let _write_guard = self.watcher.scoped_write();
         match delete_vault_folder(&self.config.vault_dir, folder) {
             Ok(removed) => {
@@ -1710,7 +1770,7 @@ impl KronoApp {
                     .folder_order
                     .retain(|f| f != folder && !f.starts_with(&prefix));
 
-                self.reload_index_caches();
+                self.on_local_commit(LocalCommit::caches(DirtyCaches::ALL));
                 if self.nav.recent_tabs.is_empty() || active_removed {
                     if let Some(next) = self.nav.recent_tabs.last().cloned() {
                         self.navigate_to_target(next, false);
@@ -1719,7 +1779,7 @@ impl KronoApp {
                     }
                 }
                 self.persist_open_tabs_state();
-                self.input.last_local_save_at = Some(Instant::now());
+
                 let s = strings(self.config.language);
                 self.push_toast(s.toast_folder_deleted, ToastKind::Info);
             }
@@ -1731,7 +1791,24 @@ impl KronoApp {
         if new_dir_str.is_empty() {
             return;
         }
-        self.flush_unsaved_documents();
+        if self.sync_worker.is_busy() {
+            self.push_toast_with_key(
+                strings(self.config.language).toast_vault_switch_sync_busy,
+                ToastKind::Error,
+                "vault_switch_sync_busy",
+                None,
+            );
+            return;
+        }
+        if !self.flush_unsaved_documents().is_ok() {
+            self.push_toast_with_key(
+                strings(self.config.language).toast_action_blocked_unsaved,
+                ToastKind::Error,
+                "action_blocked_unsaved",
+                None,
+            );
+            return;
+        }
         let new_dir = PathBuf::from(new_dir_str);
         if let Err(e) = ensure_starter_vault(&new_dir, self.config.language) {
             self.push_toast(e, ToastKind::Error);
@@ -1759,6 +1836,7 @@ impl KronoApp {
         self.vault.cached_custom_templates = None;
         self.watcher.set_vault_dir(new_dir);
         self.vault_crypto.master_password = None;
+        self.vault_crypto.clear_cached_keys();
         self.vault_crypto.locked_note_path = None;
         self.vault_crypto.clear_modal();
         self.close_split();
@@ -1781,13 +1859,15 @@ impl KronoApp {
         self.active_storyboard.path = None;
         self.active_storyboard.dirty = false;
         self.active_storyboard.reset_transient();
-        self.sync_ui.last_sync_ts = self
-            .index
-            .get_meta("last_sync_time")
-            .ok()
-            .flatten()
-            .and_then(|v| v.parse::<i64>().ok());
-        self.sync_ui.last_sync_commit = self.index.get_meta("last_sync_commit").ok().flatten();
+        self.refresh_sync_vault_epoch();
+        self.sync_ui.pending_local_sync_reconcile = false;
+        self.refresh_last_sync_metadata(None, None);
+        if self
+            .config
+            .is_github_configured(self.settings_ui.has_saved_github_token)
+        {
+            self.try_reconcile_pending_local_sync();
+        }
         self.reload_index_caches();
         if let Some(first) = self.vault.notes.first().map(|n| n.path.clone()) {
             self.open_note(&first);
@@ -1810,7 +1890,9 @@ impl KronoApp {
     }
 
     pub(super) fn move_item_to_folder(&mut self, old_path: &str, target_folder: &str) {
-        self.flush_unsaved_documents();
+        if !self.ensure_flushed_or_toast() {
+            return;
+        }
         let existing = self.existing_paths_set();
         let _write_guard = self.watcher.scoped_write();
 
@@ -1949,11 +2031,11 @@ impl KronoApp {
             }
         }
 
-        self.reload_index_caches();
+        self.on_local_commit(LocalCommit::caches(DirtyCaches::ALL));
         self.expand_parents(&new_path);
         self.refresh_document_derivations();
         self.refresh_embedded_boards();
-        self.input.last_local_save_at = Some(Instant::now());
+
         self.push_toast(format!("→ {new_path}"), ToastKind::Success);
     }
 }
@@ -2051,14 +2133,11 @@ impl KronoApp {
             }
             VaultAction::ExternalReloadFromDisk => {
                 if let Some(path) = self.note.selected_path.clone() {
-                    self.note.dirty = false;
-                    self.note.external_conflict = false;
-                    self.open_note(&path);
+                    self.force_reload_current_note(&path);
                 }
             }
             VaultAction::ExternalKeepMine => {
-                self.note.external_conflict = false;
-                self.save_current_note();
+                let _ = self.save_current_note_guarded(false, true);
             }
             VaultAction::ExternalSaveConflictCopy => {
                 self.save_external_conflict_copy();
@@ -2119,6 +2198,8 @@ impl KronoApp {
                     &self.vault_map.folder_offsets,
                 ) {
                     self.push_toast(e, ToastKind::Error);
+                } else {
+                    self.on_local_commit(LocalCommit::caches(DirtyCaches::SYNC));
                 }
             }
         }

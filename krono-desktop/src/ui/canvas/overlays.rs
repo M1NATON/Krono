@@ -575,7 +575,7 @@ pub(super) fn render_canvas_context_menu(
                         if context_menu_row(ui, p, Icon::Copy, s.canvas_paste_image, false)
                             .clicked()
                         {
-                            actions.push(NoteAction::PasteClipboardImage.into());
+                            actions.push(CanvasAction::PasteClipboardImage.into());
                             close = true;
                         }
                         if context_menu_row(ui, p, Icon::Group, s.canvas_add_group, false).clicked()

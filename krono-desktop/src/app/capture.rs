@@ -1,4 +1,4 @@
-use super::{today_local, KronoApp};
+use super::{today_local, DirtyCaches, KronoApp, LocalCommit};
 use crate::config::write_file_atomic;
 use crate::i18n::{strings, Lang};
 use crate::storage::vault::{
@@ -118,7 +118,7 @@ impl KronoApp {
                     self.wake_and_focus_window(ctx);
                 }
                 TrayCommand::Quit => {
-                    self.flush_unsaved_documents();
+                    let _ = self.flush_unsaved_documents();
                     self.persist_scratchpad_draft();
                     ctx.send_viewport_cmd(ViewportCommand::Close);
                 }
@@ -175,11 +175,6 @@ impl KronoApp {
                     None
                 };
 
-                if let Some(ref rel) = existing_rel {
-                    if self.split.right.as_ref().and_then(|r| r.path()) == Some(rel.as_str()) {
-                        self.save_split_pane();
-                    }
-                }
                 let hh_mm = Local::now().format("%H:%M").to_string();
                 let res: Result<String, String> =
                     match (existing_rel, self.note.selected_path.as_deref()) {
@@ -193,12 +188,29 @@ impl KronoApp {
                             self.note.current_doc.body =
                                 append_timestamped_entry(&self.note.current_doc.body, &hh_mm, &raw);
                             self.note.dirty = true;
-                            self.save_current_note();
+                            if self.save_current_note_guarded(false, false).is_err() {
+                                return;
+                            }
+                            Ok(rel)
+                        }
+                        (Some(rel), _)
+                            if self.split.right.as_ref().and_then(|r| r.path()) == Some(&rel) =>
+                        {
+                            let Some(super::split::SplitContent::Note(sn)) = &mut self.split.right
+                            else {
+                                return;
+                            };
+                            sn.doc.body = append_timestamped_entry(&sn.doc.body, &hh_mm, &raw);
+                            sn.dirty = true;
+                            if self.save_split_pane_guarded(false).is_err() {
+                                return;
+                            }
                             Ok(rel)
                         }
                         (existing_rel, _) => {
                             let _write_guard = self.watcher.scoped_write();
                             (|| {
+                                let created_day = existing_rel.is_none();
                                 let (rel_path, mut doc) = if let Some(rel) = existing_rel {
                                     let (doc, _, _) = read_note(&self.config.vault_dir, &rel)?;
                                     let _ = ensure_daily_hubs_for_date(
@@ -223,18 +235,19 @@ impl KronoApp {
 
                                 doc.body = append_timestamped_entry(&doc.body, &hh_mm, &raw);
                                 let (modified, size) =
-                                    save_note(&self.config.vault_dir, &rel_path, &doc)?;
+                                    match save_note(&self.config.vault_dir, &rel_path, &doc) {
+                                        Ok(saved) => saved,
+                                        Err(e) => {
+                                            if created_day {
+                                                self.on_local_commit(LocalCommit::caches(
+                                                    DirtyCaches::ALL,
+                                                ));
+                                            }
+                                            return Err(e);
+                                        }
+                                    };
                                 let _ = self.index.upsert_note(&rel_path, &doc, modified, size);
-                                if let Some(super::split::SplitContent::Note(ref mut sn)) =
-                                    self.split.right
-                                {
-                                    if sn.path == rel_path {
-                                        sn.doc = doc;
-                                        sn.modified = modified;
-                                        sn.dirty = false;
-                                        sn.last_edit_at = None;
-                                    }
-                                }
+                                self.on_local_commit(LocalCommit::caches(DirtyCaches::ALL));
                                 Ok(rel_path)
                             })()
                         }
@@ -242,7 +255,6 @@ impl KronoApp {
 
                 match res {
                     Ok(_) => {
-                        self.reload_index_caches();
                         self.clear_scratchpad_draft();
                         self.scratchpad.open = false;
                         ctx.request_repaint();
@@ -279,7 +291,7 @@ impl KronoApp {
                 ) {
                     Ok((rel, doc, modified, size)) => {
                         let _ = self.index.upsert_note(&rel, &doc, modified, size);
-                        self.reload_index_caches();
+                        self.on_local_commit(LocalCommit::caches(DirtyCaches::ALL));
                         self.open_note(&rel);
                         self.view_mode = ViewMode::Editor;
                         self.clear_scratchpad_draft();
@@ -341,7 +353,7 @@ impl KronoApp {
                 let _ = self
                     .index
                     .upsert_note(&result.rel_path, &doc, modified, size);
-                self.reload_index_caches();
+                self.on_local_commit(LocalCommit::caches(DirtyCaches::ALL));
                 self.open_note(&result.rel_path);
                 self.view_mode = ViewMode::Editor;
                 self.push_toast(

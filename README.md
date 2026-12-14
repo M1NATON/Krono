@@ -5,7 +5,7 @@
 # Krono
 
 **Fast, local-first Markdown knowledge workspace written in Rust.**  
-Notes, Kanban boards, custom databases, an infinite Canvas, a Knowledge Graph, a Vault Overview map, Diary Calendar, Encrypted Notes, Local AI MCP Server, and private GitHub Sync — all stored as plain files you own.
+Notes, Kanban boards, custom databases, an infinite Canvas, a Knowledge Graph, a Vault Overview map, Diary Calendar, an English Learning Hub, Storyboard scripts, Encrypted Notes, Local AI MCP Server, and private GitHub Sync — all stored as plain files you own.
 
 <p>
   <img src="https://img.shields.io/badge/status-early%20alpha-E06C75?style=flat-square" alt="Early Alpha" />
@@ -16,7 +16,7 @@ Notes, Kanban boards, custom databases, an infinite Canvas, a Knowledge Graph, a
 </p>
 
 <p>
-  <strong>English</strong> &nbsp;·&nbsp; <a href="README.ru.md">Русский</a> &nbsp;·&nbsp; <a href="docs/mcp.md">Local AI MCP Server</a> &nbsp;·&nbsp; <a href="../../releases">Downloads</a>
+  <strong>English</strong> &nbsp;·&nbsp; <a href="README.ru.md">Русский</a> &nbsp;·&nbsp; <a href="docs/mcp.md">Local AI MCP Server</a> &nbsp;·&nbsp; <a href="ARCHITECTURE.md">Architecture</a> &nbsp;·&nbsp; <a href="CHANGELOG.md">Changelog</a> &nbsp;·&nbsp; <a href="../../releases">Downloads</a>
 </p>
 
 <br />
@@ -28,17 +28,17 @@ Notes, Kanban boards, custom databases, an infinite Canvas, a Knowledge Graph, a
 </div>
 
 > [!WARNING]
-> **Early Alpha:** Krono is currently in an early alpha stage of active development. Features, UI layouts, and configuration formats are still evolving and may contain bugs or breaking changes. Back up your vault regularly or enable GitHub Sync.
+> **Early Alpha:** Krono is currently in an early alpha stage of active development. Features, UI layouts, and configuration formats are still evolving and may contain bugs or breaking changes. Back up your vault regularly, even if you use GitHub Sync.
 
 ---
 
 ## Why Krono?
 
-Most knowledge tools force a choice between heavyweight Electron apps or proprietary cloud silos. **Krono** is a native OpenGL desktop app built in Rust (`eframe`/`egui 0.37` with `skrifa` text rendering + SQLite FTS5) that launches instantaneously, keeps every note, board, and canvas as plain readable files on disk, and syncs privately through your own GitHub repository.
+**Krono** is a native OpenGL desktop app built in Rust (`eframe`/`egui 0.37` with `skrifa` text rendering and SQLite FTS5). It stores your notes, boards, and canvases locally. You can optionally sync them through your own private GitHub repository.
 
-- **Zero lock-in:** Plain `.md` files with YAML frontmatter, JSON `.board.json` / `.table.json` collections, and `.canvas` boards.
-- **Native performance:** Crisp typography, smooth 60–144 Hz animations, gliding caret, and instant full-text search via SQLite FTS5.
-- **Private by default:** Offline-first storage, optional AES-GCM encrypted notes (`.md.enc`), OS keychain credential storage, and direct GitHub Git Data API sync.
+- **Zero lock-in:** Plain `.md` files with YAML frontmatter, JSON `.board.json` / `.table.json` collections, `.canvas` boards, `.storyboard.json` A-V scripts, and `.english.json` vocab decks.
+- **Native performance:** Crisp typography, a reactive **144/240 Hz+** frame pacer (`AutoVsync` / `144 Hz` / `240 Hz` / `Uncapped`) that reduces CPU use when idle, virtualized sidebar/gallery/table rendering, off-UI-thread PDF & Markdown export, gliding caret, and instant full-text search via SQLite FTS5.
+- **Private by default:** Offline-first storage, optional per-note encryption built on **Argon2id + ChaCha20-Poly1305** (`.md.enc`), OS keychain credential storage, and direct GitHub Git Data API sync.
 
 ---
 
@@ -52,7 +52,7 @@ Most knowledge tools force a choice between heavyweight Electron apps or proprie
     </td>
     <td width="50%" valign="top">
       <img src="docs/screenshots/kanban.png" alt="Krono Kanban Board in Warm Espresso theme" width="100%" />
-      <p align="center"><strong>Kanban Boards &amp; Collections · <em>Warm Espresso</em></strong><br /><sub>Drag-and-drop columns with FLIP animations, custom fields (<code>Select</code>, <code>Date</code>, <code>Checkbox</code>, <code>Number</code>, <code>NoteLink</code>), filters, and Saved Views.</sub></p>
+      <p align="center"><strong>Kanban Boards &amp; Collections · <em>Warm Espresso</em></strong><br /><sub>Drag-and-drop cards with FLIP animations, custom fields (<code>Select</code>, <code>Date</code>, <code>Checkbox</code>, <code>Number</code>, <code>NoteLink</code>), filters, and Saved Views.</sub></p>
     </td>
   </tr>
   <tr>
@@ -71,7 +71,12 @@ Most knowledge tools force a choice between heavyweight Electron apps or proprie
 
 ## Themes & Liquid Glass
 
-Krono ships with **7 curated dark and light themes** — `Chronos`, `Graphite`, `Obsidian OLED`, `Everforest`, `Warm Espresso`, `Paper`, and `Editorial Sand` — plus an optional **Liquid Glass** mode with real-time adjustable frosted blur and ambient copperplate artwork.
+Krono ships with **12 curated dark and light themes**:
+
+- **Dark (7):** `Graphite`, `Obsidian OLED`, `Everforest`, `Warm Espresso`, `Chronos`, `Nordic Night`, `Monochrome Ink`.
+- **Light (5):** `Paper`, `Editorial Sand`, `Nordic Mist`, `Sage Paper`, `Athena Marble`.
+
+Alongside them you get **8 accent presets**, a **WebP background artwork gallery** (`Chronos`, `Astrolabe`, `Alexandria`, `Atlas`, `Herbarium`, `Mountains`, `Nightsky`) that also accepts your own images, and an optional **Liquid Glass** mode with real-time adjustable frosted blur.
 
 <div align="center">
   <img src="docs/screenshots/editor-paper.png" alt="Krono Light Paper Theme" width="92%" />
@@ -86,14 +91,16 @@ Krono ships with **7 curated dark and light themes** — `Chronos`, `Graphite`, 
 | Module | What you get |
 | --- | --- |
 | **Markdown Vault & FTS5 Search** | Plain `.md` files with lossless YAML frontmatter (`title`, `status`, `tags`, `pinned`, `order`), instant SQLite FTS5 search (`Ctrl+K`), backlinks, automatic `[[wikilink]]` rewriting on rename, and soft-delete to `.trash/`. |
-| **Interactive Editor** | **Edit / Split / Read** modes, side-by-side Split Panes, distraction-free **Zen Mode**, smooth gliding caret, cursor-anchored Slash (`/`) menu, custom snippets, `[[wikilink]]` autocomplete, interactive live tables, spellcheck, and inline task badges (`@YYYY-MM-DD`, `@today`, `!high`/`!med`/`!low`). |
+| **Interactive Editor** | **Edit / Split / Read** modes, side-by-side Split Panes, distraction-free **Zen Mode**, seamless Obsidian-style auto-save (unconditional local saving with focus-loss/close flush and `external_conflict` protection, plus a silent `Ctrl+S` force-save), inline live images in Edit mode, smooth gliding caret, cursor-anchored Slash (`/`) menu, custom snippets, `[[wikilink]]` autocomplete, interactive live tables, spellcheck, and inline task badges (`@YYYY-MM-DD`, `@today`, `!high`/`!med`/`!low`). |
 | **Kanban, Tables & Media Gallery** | Built-in Task Board plus custom `.board.json` / `.table.json` collections with table, board, and visual gallery views (including poster cards & TMDB lookup for media libraries), smart filters, and persistent **Saved Views**. |
-| **Infinite Canvas** | Spatial `.canvas` boards with text cards, linked files, groups, clipboard image paste (`Ctrl/Cmd+V`), styled labeled arrows, `Ctrl+F` search, Marquee select (`Shift+Drag` or `V`), Smart Alignment Guides, mini-map, undo/redo, and linear `.md` export. |
+| **Infinite Canvas** | Spatial `.canvas` boards with text cards, linked files, groups, clipboard image paste (`Ctrl/Cmd+V`), styled labeled arrows, `Ctrl+F` search, Marquee select (`Shift+Drag` or `V`), Smart Alignment Guides, mini-map, undo/redo, **Canvas Split View**, the **FigCraft HUD** (two-level LOD and group edges), and linear `.md` export. |
+| **Storyboard & A-V Script** | `.storyboard.json` scripts with scenes, **A-Roll / B-Roll / SFX / On-Screen** shots, automatic durations from WPM, per-shot images, and strip & prompter views for shooting on set. |
+| **English Learning Hub** | `.english.json` vocab decks with built-in packs (100 / 300 / 500 / 800 core words + 200 phrases), SM-2 spaced-repetition practice and typing modes, daily goal & streak tracking, and a dedicated sidebar **Spaces** integration. |
 | **Graph & Vault Overview** | Force-directed global & local **Knowledge Graph**, plus a spatial **Vault Overview** grouping folders and cross-folder links into draggable clusters. |
 | **Diary & Tasks** | Automatic `daily/YYYY/MM/` diary hierarchy, monthly calendar widget, writing streak counter, unified Tasks hub, and desktop reminders. |
-| **Privacy, Sync & Export** | Optional per-note encryption (`.md.enc`), OS keychain token storage, direct GitHub Git Data API 3-way merge with LF normalization & conflict protection, **PDF export**, and an **Attachments Archive** (`assets/`) auditor. |
+| **Privacy, Sync & Export** | Optional per-note encryption (**Argon2id + ChaCha20-Poly1305**, `.md.enc`), OS keychain token storage, direct GitHub Git Data API 3-way merge with LF normalization & conflict protection, **PDF** and **Markdown** export from the sidebar right-click menu (run off the UI thread), and an **Attachments Archive** (`assets/`) auditor. |
 | **Local AI MCP Server** | Built-in `krono-mcp` stdio server for connecting local AI assistants (Claude Desktop, Cursor, etc.) safely to your vault with zero open network ports — see [docs/mcp.md](docs/mcp.md). |
-| **Navigation & Localization** | Browser-style `Back` / `Forward` (`Alt+←` / `Alt+→`), pinned & recent tabs bar, quick floating Scratchpad, system tray & global hotkey, and full **EN / RU** localization. |
+| **Navigation & Localization** | Browser-style `Back` / `Forward` (`Alt+←` / `Alt+→`), pinned & recent tabs bar with an MRU `Ctrl+Tab` switcher, **Floating Note** window, quick floating Scratchpad, safe folder hierarchy with Diary protection (sibling-only reordering and a right-click **Move to…** submenu), system tray & global hotkey, and full **EN / RU** localization. |
 
 ---
 
@@ -108,7 +115,7 @@ Pre-built packages are available on the **[GitHub Releases](../../releases)** pa
 | **macOS (Intel, 10.13+)** | `krono-<tag>-macos-x86_64.dmg` | Open the `.dmg` and drag **Krono.app** to **Applications**. |
 | **Linux (x86_64)** | `krono-<tag>-linux-x86_64.AppImage` *(or `.tar.gz`)* | `chmod +x` and run the AppImage directly, or extract `.tar.gz` and run `./install.sh`. |
 
-> **macOS Beta Note:** Beta builds use ad-hoc signing (`codesign -s -`). If macOS Gatekeeper blocks the first launch, run once in Terminal:
+> **macOS Alpha Note:** Alpha builds use ad-hoc signing (`codesign -s -`). If macOS Gatekeeper blocks the first launch, run once in Terminal:
 > ```sh
 > xattr -cr /Applications/Krono.app
 > ```
@@ -125,8 +132,12 @@ Pre-built packages are available on the **[GitHub Releases](../../releases)** pa
 | Create New Item | `Ctrl+N` | `Cmd+N` |
 | Today's Daily Note | `Ctrl+D` | `Cmd+D` |
 | Back / Forward | `Alt+←` / `Alt+→` | `Option+←` / `Option+→` |
-| Save Active Document | `Ctrl+S` | `Cmd+S` |
+| Find in Note / Canvas | `Ctrl+F` | `Cmd+F` |
+| Recent Tabs (MRU Switcher) | `Ctrl+Tab` | `Cmd+Tab` |
+| Save Active Document *(silent force-save)* | `Ctrl+S` | `Cmd+S` |
 | Sync with GitHub | `Ctrl+Shift+S` | `Cmd+Shift+S` |
+| Toggle Split View | `Ctrl+Shift+\` | `Cmd+Shift+\` |
+| Zen Mode | `F11` | `F11` |
 | Knowledge Graph | `Ctrl+G` | `Cmd+G` |
 | Canvas Marquee Select | `V` or `Shift+Drag` | `V` or `Shift+Drag` |
 | Toggle Sidebar | `Ctrl+\` | `Cmd+\` |
@@ -164,8 +175,8 @@ MACOSX_DEPLOYMENT_TARGET=10.13 cargo build --release --locked --target x86_64-ap
 ## Automated Releases (CI/CD)
 
 Workflows in [.github/workflows](.github/workflows):
-- **`ci.yml`** — runs workspace tests and build checks on every push/PR across Windows, Linux, macOS Apple Silicon, and macOS Intel.
-- **`release.yml`** — builds and publishes Windows installer/ZIP, Linux AppImage/tar.gz, and macOS `.dmg` (`arm64` & `x86_64`) automatically on version tags:
+- **`ci.yml`** — on every push/PR to `main`/`master`, runs `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo deny check`, `cargo machete`, and `cargo test --workspace --locked` across Windows (x86_64), Linux (x86_64), macOS Apple Silicon, and macOS Intel.
+- **`release.yml`** — builds and publishes the Windows installer/ZIP, Linux AppImage/tar.gz, and macOS `.dmg` (`arm64` & `x86_64`) automatically on `v*` tags, generates `SHA256SUMS`, signs it with **Ed25519** (`SHA256SUMS.sig`), and attaches **build provenance attestations**:
 
 ```sh
 git tag v0.5.1

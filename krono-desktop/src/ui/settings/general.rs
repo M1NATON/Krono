@@ -147,6 +147,24 @@ pub(super) fn render_general_tab(
                 actions.push(ShellAction::ConfigChanged.into());
             }
         });
+        ui.add_space(10.0);
+        setting_row(
+            ui,
+            p,
+            s.settings_space_folders,
+            s.settings_space_folders_desc,
+            56.0,
+            |ui| {
+                if toggle_switch(
+                    ui,
+                    p,
+                    "sw_space_folders",
+                    &mut cfg.sidebar_show_system_folders,
+                ) {
+                    actions.push(ShellAction::ConfigChanged.into());
+                }
+            },
+        );
         if cfg.show_sidebar_modules {
             ui.add_space(8.0);
             hairline_h(ui, p);

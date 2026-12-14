@@ -12,7 +12,7 @@ use super::toolbar::{
 };
 use super::undo::{doc_undo_id, set_global_cursor_char, UndoHistRef};
 use super::{build_editor_layout_job, swap_selected_lines, ChunkContext};
-use crate::config::CustomSlashSnippet;
+use crate::config::{CustomSlashSnippet, EditorToolbarMode};
 use crate::i18n::{strings, Lang};
 use crate::spellcheck::{extract_spell_spans, SpellChecker, SpellWordSpan};
 use crate::ui::components::icon_button;
@@ -23,10 +23,10 @@ use crate::ui::markdown_assist::{
     render_assist_popup, AssistPopupAction, AssistTrigger,
 };
 use crate::ui::motion::with_alpha;
-use crate::ui::theme::{font_body, font_bold, font_medium, ThemePalette};
-use crate::ui::{CollectionAction, EditorPrefs, NoteAction, SettingsTab, ShellAction, UiAction};
+use crate::ui::theme::{font_body, font_medium, ThemePalette};
+use crate::ui::{CollectionAction, EditorPrefs, NoteAction, ShellAction, UiAction};
 use eframe::egui;
-use eframe::egui::{pos2, vec2, CornerRadius, CursorIcon, FontId, Pos2, Rect, Sense, Stroke, Ui};
+use eframe::egui::{pos2, vec2, CornerRadius, CursorIcon, Pos2, Rect, Sense, Stroke, Ui};
 use krono_core::daily::SimpleDate;
 use krono_core::note::NoteMeta;
 use krono_core::smart_text::{
@@ -55,7 +55,9 @@ pub fn render_markdown_editor_chunk_ex(
     chunk_ctx: Option<ChunkContext>,
 ) -> (bool, Option<UiAction>) {
     let s = strings(lang);
+    let modal = crate::ui::is_frame_modal_open(ui.ctx());
     let mut changed = false;
+    let mut typed = false;
     let mut extra_action: Option<UiAction> = None;
 
     let doc_editor_id = chunk_ctx.map(|c| c.doc_editor_id).unwrap_or(editor_id);
@@ -86,7 +88,17 @@ pub fn render_markdown_editor_chunk_ex(
     let was_spell_open = ui
         .data(|d| d.get_temp::<SpellAltPopupState>(spell_alt_id))
         .is_some();
-    let had_focus = ui.ctx().memory(|m| m.has_focus(editor_id));
+    // egui clears focus at the end of a click outside TextEdit. Reclaim it once
+    // before processing shortcuts on the frame following a bubble command.
+    let refocus_id = editor_id.with("bubble_refocus");
+    if ui
+        .data_mut(|d| d.remove_temp::<bool>(refocus_id))
+        .unwrap_or(false)
+        && !modal
+    {
+        ui.memory_mut(|m| m.request_focus(editor_id));
+    }
+    let had_focus = !modal && ui.ctx().memory(|m| m.has_focus(editor_id));
 
     let (mut pop_up, mut pop_down, mut pop_enter, mut pop_tab, mut pop_esc) =
         (false, false, false, false, false);
@@ -419,7 +431,10 @@ pub fn render_markdown_editor_chunk_ex(
     let mut pending_fmt: Option<InlineFmt> = shortcut_fmt;
     let mut toolbar_clicked = false;
     let mut request_extract_selection = false;
-    if prefs.md_show_toolbar {
+    if prefs.md_show_toolbar
+        && !prefs.zen_mode
+        && prefs.editor_toolbar_mode == EditorToolbarMode::QuietStatic
+    {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(2.0, 4.0);
             let items: &[(Icon, &str, InlineFmt)] = &[
@@ -448,7 +463,7 @@ pub fn render_markdown_editor_chunk_ex(
                 Icon::Link,
                 Some(s.md_toolbar_link),
                 "[[Wikilink]]",
-                true,
+                false,
             )
             .clicked()
             {
@@ -486,8 +501,7 @@ pub fn render_markdown_editor_chunk_ex(
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if icon_button(ui, p, Icon::CircleHelp, s.md_toolbar_help, false).clicked() {
-                    extra_action =
-                        Some(ShellAction::OpenSettings(SettingsTab::MarkdownHelp).into());
+                    extra_action = Some(ShellAction::OpenMarkdownHelp.into());
                 }
             });
         });
@@ -641,7 +655,7 @@ pub fn render_markdown_editor_chunk_ex(
         }
     }
 
-    if focus_body {
+    if focus_body && !modal {
         let mut state = egui::TextEdit::load_state(ui.ctx(), editor_id).unwrap_or_default();
         if state.cursor.char_range().is_none() {
             let end_c = body.chars().count();
@@ -778,6 +792,7 @@ pub fn render_markdown_editor_chunk_ex(
     }
 
     let mut output = egui::TextEdit::multiline(body)
+        .interactive(!modal)
         .id(editor_id)
         .frame(egui::Frame::NONE)
         .desired_width(f32::INFINITY)
@@ -904,7 +919,7 @@ pub fn render_markdown_editor_chunk_ex(
     }
 
     if output.response.changed() && !did_undo_redo {
-        changed = true;
+        typed = true;
         ui.data_mut(|d| d.remove::<(usize, usize, String)>(paste_hint_id));
         let mut cur_idx = output
             .state
@@ -998,152 +1013,12 @@ pub fn render_markdown_editor_chunk_ex(
         }
     }
 
-    // Floating Selection Mini-Toolbar (mouse selection only, so keyboard Shift+Arrows stays unobstructed)
-    let sel_mouse_id = editor_id.with("sel_from_mouse");
-    let mut sel_from_mouse = ui
-        .data(|d| d.get_temp::<bool>(sel_mouse_id))
-        .unwrap_or(false);
-    if is_drag_selecting || output.response.double_clicked() || output.response.triple_clicked() {
-        sel_from_mouse = true;
-    } else if sel_a_ctx == sel_b_ctx
-        || output.response.changed()
-        || (output.response.has_focus()
-            && ui.ctx().input(|i| {
-                i.key_pressed(egui::Key::ArrowLeft)
-                    || i.key_pressed(egui::Key::ArrowRight)
-                    || i.key_pressed(egui::Key::ArrowUp)
-                    || i.key_pressed(egui::Key::ArrowDown)
-                    || ((i.modifiers.ctrl || i.modifiers.command) && i.key_pressed(egui::Key::A))
-            }))
-    {
-        sel_from_mouse = false;
-    }
-    ui.data_mut(|d| d.insert_temp(sel_mouse_id, sel_from_mouse));
-
-    let mini_bar_rect_id = editor_id.with("sel_mini_toolbar_rect");
-    let hovering_mini_bar = ui.ctx().pointer_hover_pos().is_some_and(|mp| {
-        ui.data(|d| d.get_temp::<Rect>(mini_bar_rect_id))
-            .is_some_and(|r| r.expand(8.0).contains(mp))
-    });
-    let active_sel = if (output.response.has_focus() || hovering_mini_bar)
-        && (sel_from_mouse || hovering_mini_bar)
-        && !is_drag_selecting
-        && !was_popup_open
-    {
-        if sel_a_ctx < sel_b_ctx {
-            Some((sel_a_ctx, sel_b_ctx))
-        } else if hovering_mini_bar {
-            ui.data(|d| d.get_temp::<(usize, usize)>(last_sel_id))
-                .filter(|(a, b)| a < b)
-        } else {
-            None
-        }
-    } else {
-        None
-    };
-
-    if let Some((sel_min, sel_max)) = active_sel {
-        let r_start = output
-            .galley
-            .pos_from_cursor(egui::text::CCursor::new(sel_min))
-            .translate(output.galley_pos.to_vec2());
-        let r_end = output
-            .galley
-            .pos_from_cursor(egui::text::CCursor::new(sel_max))
-            .translate(output.galley_pos.to_vec2());
-        let screen = ui.ctx().viewport_rect();
-        let bar_w = 204.0_f32;
-        let cx = (r_start.left() + r_end.right()) * 0.5;
-        let x = (cx - bar_w * 0.5).clamp(
-            screen.left() + 8.0,
-            (screen.right() - bar_w - 8.0).max(screen.left() + 8.0),
-        );
-        let mut y = r_start.top() - 36.0;
-        if y < screen.top() + 8.0 {
-            y = r_end.bottom() + 6.0;
-        }
-        let mut clicked_fmt: Option<InlineFmt> = None;
-        let area_resp = egui::Area::new(editor_id.with("sel_mini_toolbar"))
-            .order(egui::Order::Foreground)
-            .fixed_pos(pos2(x, y))
-            .show(ui.ctx(), |ui| {
-                egui::Frame::NONE
-                    .fill(p.bg_elevated)
-                    .stroke(Stroke::new(1.0_f32, p.border_subtle))
-                    .corner_radius(CornerRadius::same(8))
-                    .shadow(p.shadow_floating)
-                    .inner_margin(egui::Margin::symmetric(6, 4))
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 3.0;
-                            let items: [(InlineFmt, &str, &str); 5] = match lang {
-                                Lang::Ru => [
-                                    (InlineFmt::Bold, "B", "Жирный (Ctrl+B)"),
-                                    (InlineFmt::Italic, "I", "Курсив (Ctrl+I)"),
-                                    (InlineFmt::Code, "</>", "Код (Ctrl+E)"),
-                                    (InlineFmt::WikiLink, "[[]]", "Ссылка [[…]]"),
-                                    (InlineFmt::Task, "[ ]", "Задача"),
-                                ],
-                                Lang::En => [
-                                    (InlineFmt::Bold, "B", "Bold (Ctrl+B)"),
-                                    (InlineFmt::Italic, "I", "Italic (Ctrl+I)"),
-                                    (InlineFmt::Code, "</>", "Code (Ctrl+E)"),
-                                    (InlineFmt::WikiLink, "[[]]", "Wikilink [[…]]"),
-                                    (InlineFmt::Task, "[ ]", "Task"),
-                                ],
-                            };
-                            for (fmt, label, tip) in items {
-                                let is_mono = matches!(
-                                    fmt,
-                                    InlineFmt::Code | InlineFmt::WikiLink | InlineFmt::Task
-                                );
-                                let font = if is_mono {
-                                    FontId::monospace(11.5)
-                                } else if matches!(fmt, InlineFmt::Bold) {
-                                    font_bold(12.5)
-                                } else {
-                                    font_medium(12.5)
-                                };
-                                let btn = ui
-                                    .add(
-                                        egui::Button::new(
-                                            egui::RichText::new(label)
-                                                .font(font)
-                                                .color(p.text_primary),
-                                        )
-                                        .fill(p.bg_hover)
-                                        .corner_radius(CornerRadius::same(5))
-                                        .min_size(vec2(32.0, 22.0)),
-                                    )
-                                    .on_hover_cursor(CursorIcon::PointingHand)
-                                    .on_hover_text(tip);
-                                if btn.clicked() {
-                                    clicked_fmt = Some(fmt);
-                                }
-                            }
-                        });
-                    });
-            });
-        ui.data_mut(|d| d.insert_temp(mini_bar_rect_id, area_resp.response.rect));
-        if let Some(fmt) = clicked_fmt {
-            let snap = body.clone();
-            ui.data_mut(|d| d.insert_temp(last_sel_id, (sel_min, sel_max)));
-            apply_toolbar_format(ui, editor_id, body, fmt, lang, today);
-            undo_hist.checkpoint(&snap, sel_min);
-            let nc = raw_state_selection_range(ui, editor_id, body).0;
-            undo_hist.sync_after_mutation(body, nc);
-            changed = true;
-        }
-    } else {
-        ui.data_mut(|d| d.remove::<Rect>(mini_bar_rect_id));
-    }
-
     let caret_char = output.state.cursor.char_range().map(|r| r.primary.index.0);
     let spell_ctx_id = editor_id.with("spell_ctx_word");
     let mut misspelled_rects: Vec<(SpellWordSpan, Vec<Rect>)> = Vec::new();
     let mut all_misspelled: Option<std::sync::Arc<Vec<SpellWordSpan>>> = None;
     let editor_focused_now =
-        output.response.has_focus() || ui.ctx().memory(|m| m.has_focus(editor_id));
+        !modal && (output.response.has_focus() || ui.ctx().memory(|m| m.has_focus(editor_id)));
 
     if !is_drag_selecting && prefs.spellcheck && spellchecker.is_ready() {
         let spell_clip = ui.clip_rect().intersect(output.response.rect);
@@ -1452,7 +1327,11 @@ pub fn render_markdown_editor_chunk_ex(
         }
     }
 
-    if let Some(mut st) = ui.data(|d| d.get_temp::<SpellAltPopupState>(spell_alt_id)) {
+    if modal {
+        ui.data_mut(|d| {
+            d.remove::<SpellAltPopupState>(spell_alt_id);
+        });
+    } else if let Some(mut st) = ui.data(|d| d.get_temp::<SpellAltPopupState>(spell_alt_id)) {
         let total_rows = st.sugs.len() + 1;
         if sp_up {
             st.selected = step_popup_selection(st.selected, total_rows, -1);
@@ -1682,13 +1561,10 @@ pub fn render_markdown_editor_chunk_ex(
         let _ = tail_rect;
     }
 
-    if changed || !prev_body_existed {
-        ui.data_mut(|d| d.insert_temp(prev_body_id, std::sync::Arc::new(body.clone())));
-    }
-
     // Floating Slash / Wikilink Assist Popup near Caret
     let mut next_popup_open = false;
-    let is_focused = output.response.has_focus() || ui.ctx().memory(|m| m.has_focus(editor_id));
+    let is_focused =
+        !modal && (output.response.has_focus() || ui.ctx().memory(|m| m.has_focus(editor_id)));
     if is_focused && (prefs.md_slash_menu || prefs.md_wikilink_autocomplete) {
         let cursor_char = output
             .state
@@ -1836,6 +1712,96 @@ pub fn render_markdown_editor_chunk_ex(
 
     ui.data_mut(|d| d.insert_temp(popup_open_id, next_popup_open));
     let _ = resolved_titles;
-    let _ = is_chunked;
+    let bubble_id = editor_id.with("floating_fmt_bubble");
+    let rect_id = bubble_id.with("rect");
+    let previous = ui.data(|d| d.get_temp::<Rect>(rect_id));
+    // Keep a press that began inside the bubble alive until its click is delivered.
+    let (down, on_bubble) = ui.input(|i| {
+        let down = i.pointer.primary_down();
+        let pos = if down {
+            i.pointer.press_origin()
+        } else {
+            i.pointer.hover_pos()
+        };
+        (
+            down,
+            previous.zip(pos).is_some_and(|(r, pos)| r.contains(pos)),
+        )
+    });
+    // TextEdit can collapse its selection when a foreground button takes focus.
+    let (sel_a_ctx, sel_b_ctx) = if on_bubble && sel_a_ctx == sel_b_ctx {
+        current_selection_char_range(ui, editor_id, body)
+    } else {
+        (sel_a_ctx, sel_b_ctx)
+    };
+    if !modal
+        && !doc_selection(ui.ctx(), doc_editor_id).is_some_and(|sel| !sel.is_empty())
+        && prefs.editor_toolbar_mode == EditorToolbarMode::FloatingOnSelection
+        && !prefs.zen_mode
+        && sel_a_ctx < sel_b_ctx
+        && !is_drag_selecting
+        && (!down || on_bubble)
+        && (is_focused || on_bubble)
+        && !next_popup_open
+        && !output.response.context_menu_opened()
+        && !ui.data(|d| d.get_temp::<SpellAltPopupState>(spell_alt_id).is_some())
+    {
+        let cursor_rect = |idx| {
+            output
+                .galley
+                .pos_from_cursor(egui::text::CCursor::new(idx))
+                .translate(output.galley_pos.to_vec2())
+        };
+        let start = cursor_rect(sel_a_ctx);
+        let end = cursor_rect(sel_b_ctx);
+        use super::toolbar::{render_floating_fmt_bubble, FloatingBubbleAction};
+        let (rect, action) = render_floating_fmt_bubble(ui, p, lang, bubble_id, start, end);
+        ui.data_mut(|d| d.insert_temp(rect_id, rect));
+        match action {
+            Some(FloatingBubbleAction::ExtractSelection) => {
+                extra_action = Some(
+                    NoteAction::ExtractSelectionToNote {
+                        start_char: chunk_char_offset + sel_a_ctx,
+                        end_char: chunk_char_offset + sel_b_ctx,
+                    }
+                    .into(),
+                )
+            }
+            Some(FloatingBubbleAction::OpenHelp) => {
+                extra_action = Some(ShellAction::OpenMarkdownHelp.into())
+            }
+            Some(cmd) => {
+                let snapshot = (!is_chunked).then(|| body.clone());
+                let applied = if let FloatingBubbleAction::Format(fmt) = cmd {
+                    apply_toolbar_format(ui, editor_id, body, fmt, lang, today);
+                    true
+                } else {
+                    apply_smart_cleanup(ui, editor_id, body, cleanup_lang)
+                };
+                ui.data_mut(|d| d.insert_temp(refocus_id, true));
+                ui.ctx().request_repaint();
+                if applied {
+                    if let Some(snapshot) = snapshot {
+                        undo_hist.checkpoint(&snapshot, sel_a_ctx);
+                        undo_hist.sync_after_mutation(
+                            body,
+                            raw_state_selection_range(ui, editor_id, body).0,
+                        );
+                    }
+                    changed = true;
+                }
+            }
+            None => {}
+        }
+    } else if previous.is_some() {
+        ui.data_mut(|d| d.remove::<Rect>(rect_id));
+    }
+    if changed && is_chunked {
+        ui.data_mut(|d| d.insert_temp(doc_editor_id.with("chunk_discrete_edit"), true));
+    }
+    let changed = changed || typed;
+    if changed || !prev_body_existed {
+        ui.data_mut(|d| d.insert_temp(prev_body_id, std::sync::Arc::new(body.clone())));
+    }
     (changed, extra_action)
 }

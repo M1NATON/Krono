@@ -113,10 +113,48 @@ pub struct BgArtSettings {
     pub blur_enabled: bool,
     pub blur_radius: f32,
     pub glass_ui: bool,
+    pub surface_style: SurfaceStyle,
     pub custom_path: Option<String>,
     pub custom_blur: f32,
     pub custom_fit: BgArtFit,
     pub custom_tint: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SurfaceStyle {
+    #[default]
+    LiquidGlass,
+    MatteEditorial,
+    Ink,
+    WarmPaper,
+}
+
+impl SurfaceStyle {
+    pub const ALL: [Self; 4] = [
+        Self::LiquidGlass,
+        Self::MatteEditorial,
+        Self::Ink,
+        Self::WarmPaper,
+    ];
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EditorModeSwitcherStyle {
+    #[default]
+    CompactDropdown,
+    IconOnly,
+    FullLabels,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EditorToolbarMode {
+    #[default]
+    FloatingOnSelection,
+    QuietStatic,
+    Hidden,
 }
 
 impl Default for BgArtSettings {
@@ -129,6 +167,7 @@ impl Default for BgArtSettings {
             blur_enabled: false,
             blur_radius: default_bg_art_blur_radius(),
             glass_ui: true,
+            surface_style: SurfaceStyle::LiquidGlass,
             custom_path: None,
             custom_blur: 0.0,
             custom_fit: BgArtFit::Cover,
@@ -145,18 +184,20 @@ pub enum AccentPreset {
     Amber,
     Terracotta,
     GraphiteMono,
+    WarmIvory,
     AntiqueBronze,
     SlateBlue,
     WarmClay,
 }
 
 impl AccentPreset {
-    pub const ALL: [AccentPreset; 8] = [
+    pub const ALL: [AccentPreset; 9] = [
         Self::SteelBlue,
         Self::Sage,
         Self::Amber,
         Self::Terracotta,
         Self::GraphiteMono,
+        Self::WarmIvory,
         Self::AntiqueBronze,
         Self::SlateBlue,
         Self::WarmClay,
@@ -257,6 +298,12 @@ pub struct AppConfig {
     #[serde(default = "default_true")]
     pub editor_spellcheck: bool,
     pub md_show_toolbar: bool,
+    #[serde(default)]
+    pub editor_toolbar_mode: Option<EditorToolbarMode>,
+    #[serde(default)]
+    pub editor_mode_switcher_style: EditorModeSwitcherStyle,
+    #[serde(default)]
+    pub surface_style: Option<SurfaceStyle>,
     #[serde(default = "default_true")]
     pub md_show_minimap: bool,
     pub md_slash_trigger: SlashTrigger,
@@ -317,7 +364,7 @@ pub struct AppConfig {
     pub nav_show_overview: bool,
     #[serde(default = "default_autolock_minutes")]
     pub vault_autolock_minutes: u32,
-    #[serde(default = "default_true")]
+    #[serde(default)]
     pub sidebar_show_system_folders: bool,
     #[serde(default)]
     pub startup_mode: StartupMode,
@@ -395,6 +442,32 @@ impl AppConfig {
         self.bg_art_enabled = preset.is_active();
     }
 
+    pub fn effective_surface_style(&self) -> SurfaceStyle {
+        self.surface_style.unwrap_or(if self.glass_ui_enabled {
+            SurfaceStyle::LiquidGlass
+        } else {
+            SurfaceStyle::MatteEditorial
+        })
+    }
+
+    pub fn set_surface_style(&mut self, style: SurfaceStyle) {
+        self.surface_style = Some(style);
+        self.glass_ui_enabled = style == SurfaceStyle::LiquidGlass;
+    }
+
+    pub fn effective_editor_toolbar_mode(&self) -> EditorToolbarMode {
+        self.editor_toolbar_mode.unwrap_or(if self.md_show_toolbar {
+            EditorToolbarMode::FloatingOnSelection
+        } else {
+            EditorToolbarMode::Hidden
+        })
+    }
+
+    pub fn set_editor_toolbar_mode(&mut self, mode: EditorToolbarMode) {
+        self.editor_toolbar_mode = Some(mode);
+        self.md_show_toolbar = mode != EditorToolbarMode::Hidden;
+    }
+
     pub fn bg_art_settings(&self) -> BgArtSettings {
         let preset = self.effective_bg_art_preset();
         BgArtSettings {
@@ -404,7 +477,8 @@ impl AppConfig {
             opacity: self.bg_art_opacity.clamp(0.05, 1.00),
             blur_enabled: self.bg_art_blur_enabled,
             blur_radius: self.bg_art_blur_radius.clamp(0.0, 14.0),
-            glass_ui: self.glass_ui_enabled,
+            glass_ui: self.effective_surface_style() == SurfaceStyle::LiquidGlass,
+            surface_style: self.effective_surface_style(),
             custom_path: self.bg_art_custom_path.clone(),
             custom_blur: self.bg_art_custom_blur.clamp(0.0, 20.0),
             custom_fit: self.bg_art_custom_fit,
@@ -472,6 +546,9 @@ impl Default for AppConfig {
             md_auto_pairs: true,
             editor_spellcheck: true,
             md_show_toolbar: true,
+            editor_toolbar_mode: Some(EditorToolbarMode::FloatingOnSelection),
+            editor_mode_switcher_style: EditorModeSwitcherStyle::CompactDropdown,
+            surface_style: Some(SurfaceStyle::LiquidGlass),
             md_show_minimap: true,
             md_slash_trigger: SlashTrigger::Slash,
             custom_slash_snippets: Vec::new(),
@@ -507,7 +584,7 @@ impl Default for AppConfig {
             nav_show_graph: true,
             nav_show_overview: true,
             vault_autolock_minutes: default_autolock_minutes(),
-            sidebar_show_system_folders: true,
+            sidebar_show_system_folders: false,
             startup_mode: StartupMode::EmptyScreen,
             recent_history: Vec::new(),
             open_tab_keys: Vec::new(),
@@ -584,6 +661,10 @@ impl AppConfig {
         if let Ok(raw) = fs::read_to_string(path) {
             match serde_json::from_str::<AppConfig>(&raw) {
                 Ok(mut cfg) => {
+                    let style = cfg.effective_surface_style();
+                    cfg.set_surface_style(style);
+                    let tb = cfg.effective_editor_toolbar_mode();
+                    cfg.set_editor_toolbar_mode(tb);
                     if cfg.github_branch.trim().is_empty() {
                         cfg.github_branch = "main".to_string();
                     }
@@ -833,6 +914,71 @@ pub fn normalize_github_repo(input: &str) -> Option<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn material_and_editor_preferences_roundtrip() {
+        use EditorModeSwitcherStyle::*;
+        use EditorToolbarMode::*;
+        let mut cfg = AppConfig::default();
+        assert!(!cfg.sidebar_show_system_folders);
+        assert_eq!(cfg.editor_mode_switcher_style, CompactDropdown);
+        cfg.accent = AccentPreset::WarmIvory;
+        for surface in SurfaceStyle::ALL {
+            cfg.set_surface_style(surface);
+            for mode in [FloatingOnSelection, QuietStatic, Hidden] {
+                cfg.set_editor_toolbar_mode(mode);
+                for switcher in [CompactDropdown, IconOnly, FullLabels] {
+                    cfg.editor_mode_switcher_style = switcher;
+                    let copy: AppConfig =
+                        serde_json::from_slice(&serde_json::to_vec(&cfg).unwrap()).unwrap();
+                    assert_eq!(copy.surface_style, Some(surface));
+                    assert_eq!(copy.bg_art_settings().surface_style, surface);
+                    assert_eq!(copy.glass_ui_enabled, surface == SurfaceStyle::LiquidGlass);
+                    assert_eq!(copy.editor_toolbar_mode, Some(mode));
+                    assert_eq!(copy.md_show_toolbar, mode != Hidden);
+                    assert_eq!(copy.editor_mode_switcher_style, switcher);
+                    assert_eq!(copy.accent, AccentPreset::WarmIvory);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn migrate_legacy_surface_and_toolbar() {
+        let path =
+            std::env::temp_dir().join(format!("krono_legacy_ui_{}.json", std::process::id()));
+        for enabled in [false, true] {
+            std::fs::write(
+                &path,
+                serde_json::json!({"glass_ui_enabled": enabled, "md_show_toolbar": enabled})
+                    .to_string(),
+            )
+            .unwrap();
+            let (cfg, existed) = AppConfig::load_from_path(&path);
+            assert!(existed && !cfg.sidebar_show_system_folders);
+            assert_eq!(
+                cfg.surface_style,
+                Some(if enabled {
+                    SurfaceStyle::LiquidGlass
+                } else {
+                    SurfaceStyle::MatteEditorial
+                })
+            );
+            assert_eq!(
+                cfg.editor_toolbar_mode,
+                Some(if enabled {
+                    EditorToolbarMode::FloatingOnSelection
+                } else {
+                    EditorToolbarMode::Hidden
+                })
+            );
+            assert_eq!(
+                cfg.editor_mode_switcher_style,
+                EditorModeSwitcherStyle::CompactDropdown
+            );
+        }
+        std::fs::remove_file(path).unwrap();
+    }
 
     #[test]
     fn normalizes_github_repo_formats() {

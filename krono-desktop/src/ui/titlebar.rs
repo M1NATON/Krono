@@ -1,5 +1,5 @@
 use crate::i18n::{strings, Lang};
-use crate::ui::icons::{draw_icon, Icon};
+use crate::ui::icons::draw_logo_badge;
 use crate::ui::theme::{font_body, font_medium, ThemePalette};
 use eframe::egui::{
     self, pos2, vec2, Align, Color32, CornerRadius, CursorIcon, Layout, Margin, Rect,
@@ -92,10 +92,10 @@ pub fn render_custom_titlebar(
                     ui.allocate_exact_size(vec2(drag_w, 32.0), Sense::click_and_drag());
 
                 let icon_r = Rect::from_center_size(
-                    pos2(drag_rect.left() + 8.0, drag_rect.center().y),
-                    vec2(14.0, 14.0),
+                    pos2(drag_rect.left() + 9.0, drag_rect.center().y),
+                    vec2(16.0, 16.0),
                 );
-                draw_icon(ui.painter(), icon_r, Icon::Logo, p.accent_text);
+                draw_logo_badge(ui.painter(), icon_r, p.is_dark, p.border_subtle);
 
                 let title_g = ui.painter().layout_no_wrap(
                     "Krono".to_string(),

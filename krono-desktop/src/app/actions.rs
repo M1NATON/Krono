@@ -290,6 +290,10 @@ impl KronoApp {
             ShellAction::OpenScratchpad => {
                 self.toggle_scratchpad(ctx);
             }
+            ShellAction::OpenMarkdownHelp
+            | ShellAction::OpenSettings(SettingsTab::MarkdownHelp) => {
+                self.modals.markdown_help_open = true;
+            }
             ShellAction::OpenSettings(tab) => {
                 if self.view_mode != ViewMode::Settings {
                     self.previous_view_mode = self.view_mode;

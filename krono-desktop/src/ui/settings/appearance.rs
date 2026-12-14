@@ -13,7 +13,218 @@ use eframe::egui::{
     self, pos2, vec2, Align, CornerRadius, CursorIcon, Layout, Rect, Sense, Stroke, Ui,
 };
 
+use crate::config::{EditorModeSwitcherStyle, SurfaceStyle};
 use crate::ui::ShellAction;
+
+fn surface_picker(ui: &mut Ui, p: &ThemePalette, cfg: &mut AppConfig, actions: &mut Vec<UiAction>) {
+    let s = strings(cfg.language);
+    settings_group_heading(ui, p, s.settings_surface);
+    let columns = if ui.available_width() < 500.0 { 2 } else { 4 };
+    for row in SurfaceStyle::ALL.chunks(columns) {
+        ui.columns(columns, |cols| {
+            for (ui, &style) in cols.iter_mut().zip(row) {
+                let (name, subtitle) = match style {
+                    SurfaceStyle::LiquidGlass => (s.surface_glass, s.surface_glass_desc),
+                    SurfaceStyle::MatteEditorial => (s.surface_matte, s.surface_matte_desc),
+                    SurfaceStyle::Ink => (s.surface_ink, s.surface_ink_desc),
+                    SurfaceStyle::WarmPaper => (s.surface_paper, s.surface_paper_desc),
+                };
+                let selected = cfg.effective_surface_style() == style;
+                let sample = ThemePalette::for_preset_styled(cfg.theme, cfg.accent, style);
+                let (r, response) =
+                    ui.allocate_exact_size(vec2(ui.available_width(), 68.0), Sense::click());
+                let painter = ui.painter_at(r);
+                painter.rect(
+                    r,
+                    8,
+                    sample.bg_sidebar,
+                    Stroke::new(
+                        if selected { 1.5 } else { 1.0 },
+                        if selected {
+                            p.accent
+                        } else if response.hovered() {
+                            p.border_strong
+                        } else {
+                            p.border_subtle
+                        },
+                    ),
+                    egui::StrokeKind::Inside,
+                );
+                let strip =
+                    Rect::from_min_size(r.min + vec2(8.0, 7.0), vec2(r.width() - 16.0, 18.0));
+                painter.circle_filled(strip.left_center() + vec2(10.0, 0.0), 7.0, sample.accent);
+                let glass = style == SurfaceStyle::LiquidGlass;
+                let tile = Rect::from_min_max(strip.min + vec2(12.0, 1.0), strip.max);
+                painter.rect(
+                    tile,
+                    4,
+                    with_alpha(sample.bg_card, if glass { 0.62 } else { 1.0 }),
+                    Stroke::new(1.0, sample.border_strong),
+                    egui::StrokeKind::Inside,
+                );
+                if glass {
+                    painter.hline(
+                        tile.x_range(),
+                        tile.top(),
+                        Stroke::new(1.0, with_alpha(egui::Color32::WHITE, 0.5)),
+                    );
+                }
+                painter.text(
+                    r.center() + vec2(0.0, 4.0),
+                    egui::Align2::CENTER_CENTER,
+                    name,
+                    font_medium(12.0),
+                    sample.text_primary,
+                );
+                painter.text(
+                    r.center() + vec2(0.0, 20.0),
+                    egui::Align2::CENTER_CENTER,
+                    subtitle,
+                    font_body(10.0),
+                    sample.text_secondary,
+                );
+                if response
+                    .on_hover_cursor(CursorIcon::PointingHand)
+                    .on_hover_text(if glass {
+                        s.settings_glass_ui_desc
+                    } else {
+                        subtitle
+                    })
+                    .clicked()
+                    && !selected
+                {
+                    cfg.set_surface_style(style);
+                    actions.push(ShellAction::ConfigChanged.into());
+                }
+            }
+        });
+        ui.add_space(6.0);
+    }
+    ui.label(
+        egui::RichText::new(s.settings_live_preview)
+            .font(font_body(11.5))
+            .color(p.text_secondary),
+    );
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(ui.available_width(), 104.0), Sense::hover());
+    let style = cfg.effective_surface_style();
+    let sample = ThemePalette::for_preset_styled(cfg.theme, cfg.accent, style);
+    let p = &sample;
+    let painter = ui.painter_at(rect);
+    let origin = rect.min;
+    let side = rect.width() * 0.24;
+    let sidebar = Rect::from_min_size(origin, vec2(side, 104.0));
+    painter.rect_filled(rect, 7, p.bg_canvas);
+    painter.rect_filled(sidebar, 6, p.bg_sidebar);
+    let art = cfg.effective_bg_art_preset();
+    let texture = if art == BgArtPreset::Custom {
+        crate::ui::bg_art::get_or_load_frosted_glass_bg(ui.ctx(), &cfg.bg_art_settings(), p)
+    } else {
+        get_or_load_preset_thumbnail(ui.ctx(), art)
+    };
+    if let Some(tex) = texture {
+        painter.image(
+            tex.id(),
+            sidebar,
+            Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+            with_alpha(
+                p.text_secondary,
+                if style == SurfaceStyle::LiquidGlass {
+                    0.34
+                } else {
+                    0.14
+                },
+            ),
+        );
+    }
+    let k = origin + vec2(12.0, 8.0);
+    for (a, b) in [
+        (vec2(0.0, 0.0), vec2(0.0, 12.0)),
+        (vec2(1.0, 7.0), vec2(9.0, 0.0)),
+        (vec2(4.0, 5.0), vec2(10.0, 12.0)),
+    ] {
+        painter.line_segment([k + a, k + b], Stroke::new(2.5, p.text_primary));
+    }
+    for i in 0..4 {
+        let line = Rect::from_min_size(
+            origin + vec2(10.0, 33.0 + i as f32 * 14.0),
+            vec2(side - 22.0, 4.0),
+        );
+        painter.rect_filled(line, 2, if i == 1 { p.accent } else { p.border_strong });
+    }
+    let top = Rect::from_min_size(origin + vec2(side, 0.0), vec2(rect.width() - side, 25.0));
+    painter.rect_filled(top, 4, p.bg_card);
+    let icons: &[Icon] = match cfg.editor_mode_switcher_style {
+        EditorModeSwitcherStyle::CompactDropdown => &[Icon::Eye, Icon::ChevronDown],
+        EditorModeSwitcherStyle::IconOnly => &[Icon::Edit, Icon::Split, Icon::Eye],
+        EditorModeSwitcherStyle::FullLabels => &[],
+    };
+    let pill = Rect::from_center_size(
+        top.right_center() - vec2(if icons.is_empty() { 68.0 } else { 34.0 }, 0.0),
+        vec2(
+            if icons.is_empty() {
+                120.0
+            } else {
+                icons.len() as f32 * 15.0 + 8.0
+            },
+            17.0,
+        ),
+    );
+    painter.rect_filled(pill, 6, p.accent_soft);
+    if icons.is_empty() {
+        painter.text(
+            pill.center(),
+            egui::Align2::CENTER_CENTER,
+            format!("{} | {} | {}", s.mode_edit, s.mode_split, s.mode_read),
+            font_medium(9.0),
+            p.accent_text,
+        );
+    }
+    for (i, &icon) in icons.iter().enumerate() {
+        draw_icon(
+            &painter,
+            Rect::from_center_size(
+                pill.left_center() + vec2(12.0 + i as f32 * 15.0, 0.0),
+                vec2(11.0, 11.0),
+            ),
+            icon,
+            p.accent_text,
+        );
+    }
+    let title = origin + vec2(side + 18.0, 33.0);
+    painter.text(
+        title,
+        egui::Align2::LEFT_TOP,
+        s.diary_section,
+        font_medium(13.0),
+        p.text_primary,
+    );
+    for (dy, fraction) in [(23.0, 0.48), (33.0, 0.36)] {
+        painter.rect_filled(
+            Rect::from_min_size(title + vec2(0.0, dy), vec2(rect.width() * fraction, 3.0)),
+            2,
+            p.border_strong,
+        );
+    }
+    painter.text(
+        title + vec2(0.0, 44.0),
+        egui::Align2::LEFT_TOP,
+        "[[Krono]]",
+        font_medium(10.5),
+        p.accent_text,
+    );
+    painter.rect_stroke(
+        rect,
+        7,
+        Stroke::new(1.0, p.border_subtle),
+        egui::StrokeKind::Inside,
+    );
+    response.on_hover_text(format!(
+        "{} · {}",
+        s.view_mode,
+        bg_preset_name(cfg.language, art)
+    ));
+}
 
 pub(super) fn render_appearance_tab(
     ui: &mut Ui,
@@ -24,6 +235,8 @@ pub(super) fn render_appearance_tab(
     let lang = cfg.language;
     let s = strings(lang);
     section_intro(ui, p, s.settings_tab_appearance, s.settings_appearance_desc);
+    ui.add_space(14.0);
+    settings_card(ui, p, |ui| surface_picker(ui, p, cfg, actions));
     ui.add_space(14.0);
 
     settings_card(ui, p, |ui| {
@@ -55,20 +268,17 @@ pub(super) fn render_appearance_tab(
             });
             ui.add_space(10.0);
         }
-    });
-
-    ui.add_space(14.0);
-
-    settings_card(ui, p, |ui| {
+        hairline_h(ui, p);
+        ui.add_space(10.0);
         setting_row(
             ui,
             p,
             s.settings_accent_heading,
             s.settings_accent_desc,
-            170.0,
+            280.0,
             |ui| {
                 ui.allocate_ui_with_layout(
-                    vec2(262.0, 26.0),
+                    vec2(272.0, 26.0),
                     Layout::left_to_right(Align::Center),
                     |ui| {
                         ui.spacing_mut().item_spacing.x = 6.0;
@@ -87,23 +297,8 @@ pub(super) fn render_appearance_tab(
     ui.add_space(14.0);
     settings_group_heading(ui, p, s.settings_grp_background);
     settings_card(ui, p, |ui| {
-        setting_row(
-            ui,
-            p,
-            s.settings_glass_ui,
-            s.settings_glass_ui_desc,
-            56.0,
-            |ui| {
-                if toggle_switch(ui, p, "sw_glass_ui", &mut cfg.glass_ui_enabled) {
-                    actions.push(ShellAction::ConfigChanged.into());
-                }
-            },
-        );
-
-        if cfg.glass_ui_enabled {
-            ui.add_space(12.0);
-            hairline_h(ui, p);
-            ui.add_space(12.0);
+        if cfg.effective_surface_style() == SurfaceStyle::LiquidGlass {
+            settings_group_heading(ui, p, s.settings_glass_ui);
 
             let blur_id = egui::Id::unique("krono_glass_blur_draft");
             let mut draft_blur = ui
@@ -144,11 +339,10 @@ pub(super) fn render_appearance_tab(
                     });
                 },
             );
+            ui.add_space(12.0);
+            hairline_h(ui, p);
+            ui.add_space(12.0);
         }
-
-        ui.add_space(12.0);
-        hairline_h(ui, p);
-        ui.add_space(12.0);
 
         ui.label(
             egui::RichText::new(s.settings_bg_art_enabled)
@@ -163,8 +357,9 @@ pub(super) fn render_appearance_tab(
         ui.add_space(10.0);
 
         let active_preset = cfg.effective_bg_art_preset();
-        for row in BgArtPreset::GALLERY.chunks(4) {
-            ui.columns(4, |cols| {
+        let gallery_cols = if ui.available_width() < 380.0 { 2 } else { 4 };
+        for row in BgArtPreset::GALLERY.chunks(gallery_cols) {
+            ui.columns(gallery_cols, |cols| {
                 for (idx, &preset) in row.iter().enumerate() {
                     if bg_preset_tile(&mut cols[idx], p, lang, preset, active_preset == preset)
                         .clicked()
@@ -382,6 +577,34 @@ pub(super) fn render_appearance_tab(
         setting_row(
             ui,
             p,
+            s.settings_switcher,
+            s.settings_switcher_desc,
+            285.0,
+            |ui| {
+                use EditorModeSwitcherStyle::*;
+                let (compact, icons, full) =
+                    (s.switcher_compact, s.switcher_icons, s.switcher_full);
+                if segmented_control(
+                    ui,
+                    p,
+                    "switcher_style",
+                    &mut cfg.editor_mode_switcher_style,
+                    &[
+                        (CompactDropdown, None, compact),
+                        (IconOnly, None, icons),
+                        (FullLabels, None, full),
+                    ],
+                ) {
+                    actions.push(ShellAction::ConfigChanged.into());
+                }
+            },
+        );
+        ui.add_space(12.0);
+        hairline_h(ui, p);
+        ui.add_space(12.0);
+        setting_row(
+            ui,
+            p,
             s.settings_ui_zoom,
             s.settings_ui_zoom_desc,
             210.0,
@@ -440,7 +663,7 @@ pub(super) fn render_appearance_tab(
                 "144/240 Hz and Uncapped disable VSync (restart required)",
             ),
         };
-        setting_row(ui, p, fps_title, fps_desc, 250.0, |ui| {
+        setting_row(ui, p, fps_title, fps_desc, 300.0, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 for (mode, label) in [
@@ -545,6 +768,7 @@ fn accent_name(lang: Lang, accent: AccentPreset) -> &'static str {
         AccentPreset::Amber => s.accent_amber,
         AccentPreset::Terracotta => s.accent_terracotta,
         AccentPreset::GraphiteMono => s.accent_mono,
+        AccentPreset::WarmIvory => s.accent_warm_ivory,
         AccentPreset::AntiqueBronze => s.accent_bronze,
         AccentPreset::SlateBlue => s.accent_slate_blue,
         AccentPreset::WarmClay => s.accent_warm_clay,
@@ -801,14 +1025,14 @@ fn theme_preview_card(
     resp.on_hover_cursor(CursorIcon::PointingHand)
 }
 
-fn accent_swatch_button(
+pub(super) fn accent_swatch_button(
     ui: &mut Ui,
     p: &ThemePalette,
     lang: Lang,
     accent: AccentPreset,
     selected: bool,
 ) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(vec2(26.0, 26.0), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(vec2(24.0, 26.0), Sense::click());
     let fill = accent_swatch_color(accent, p.is_dark);
     let sel_t = anim_bool_eased(ui.ctx(), resp.id.with("sel"), selected, 0.16);
     let hov_t = anim_bool_eased(ui.ctx(), resp.id.with("hov"), resp.hovered(), 0.10);
@@ -830,7 +1054,9 @@ fn accent_swatch_button(
     ui.painter()
         .circle_filled(rect.center(), 9.0 + hov_t * 1.1, fill);
     if sel_t > 0.05 {
-        let on_sw = if p.is_dark && accent == AccentPreset::GraphiteMono {
+        let on_sw = if p.is_dark
+            && matches!(accent, AccentPreset::GraphiteMono | AccentPreset::WarmIvory)
+        {
             egui::Color32::from_rgb(22, 22, 20)
         } else {
             egui::Color32::WHITE

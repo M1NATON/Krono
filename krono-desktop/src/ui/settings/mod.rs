@@ -21,6 +21,21 @@ mod editor;
 mod general;
 mod github;
 mod help;
+pub use help::render_markdown_cheatsheet_modal;
+
+fn search_jump(
+    ui: &Ui,
+    entry: &widgets::SettingsSearchEntry,
+    tab: &mut SettingsTab,
+    actions: &mut Vec<UiAction>,
+) {
+    if entry.tab == SettingsTab::MarkdownHelp {
+        actions.push(crate::ui::ShellAction::OpenMarkdownHelp.into());
+    } else {
+        *tab = entry.tab;
+        widgets::start_highlight(ui, entry.title);
+    }
+}
 mod shortcuts;
 mod storage;
 mod widgets;
@@ -166,7 +181,7 @@ pub fn render_settings_view(
                                 p.text_muted,
                             );
                             if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                                *tab = entry.tab;
+                                search_jump(ui, entry, tab, &mut actions);
                                 search_q.clear();
                             }
                         }
@@ -177,16 +192,16 @@ pub fn render_settings_view(
 
                 let nav_items = [
                     (
-                        SettingsTab::General,
-                        Some(Icon::Settings),
-                        s.settings_tab_general,
-                    ),
-                    (
                         SettingsTab::Appearance,
                         Some(Icon::Palette),
                         s.settings_tab_appearance,
                     ),
                     (SettingsTab::Editor, Some(Icon::Type), s.settings_tab_editor),
+                    (
+                        SettingsTab::General,
+                        Some(Icon::Settings),
+                        s.settings_tab_general,
+                    ),
                     (
                         SettingsTab::Shortcuts,
                         Some(Icon::Keyboard),
@@ -202,18 +217,26 @@ pub fn render_settings_view(
                         Some(Icon::GitHub),
                         s.settings_tab_github,
                     ),
-                    (SettingsTab::About, Some(Icon::Sync), s.settings_tab_about),
-                    (
-                        SettingsTab::MarkdownHelp,
-                        Some(Icon::CircleHelp),
-                        s.settings_tab_md_help,
-                    ),
                 ];
                 egui::ScrollArea::horizontal()
                     .id_salt("settings_top_tabs")
                     .show(ui, |ui| {
                         segmented_control(ui, p, "settings_top_tabs_seg", tab, &nav_items);
                     });
+                ui.horizontal_wrapped(|ui| {
+                    if ui
+                        .small_button(format!("? {}", s.settings_tab_md_help))
+                        .clicked()
+                    {
+                        actions.push(crate::ui::ShellAction::OpenMarkdownHelp.into());
+                    }
+                    if ui
+                        .small_button(format!("Krono v{CURRENT_APP_VERSION}"))
+                        .clicked()
+                    {
+                        *tab = SettingsTab::About;
+                    }
+                });
                 ui.add_space(16.0);
                 let mut sctx = SettingsCtx {
                     cfg,
@@ -320,7 +343,7 @@ pub fn render_settings_view(
                                         p.text_muted,
                                     );
                                     if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                                        *tab = entry.tab;
+                                        search_jump(ui, entry, tab, &mut actions);
                                         search_q.clear();
                                     }
                                 }
@@ -334,11 +357,6 @@ pub fn render_settings_view(
                             let nav_rows = [
                                 NavRow::Header(s.settings_nav_group_app),
                                 NavRow::Item(
-                                    SettingsTab::General,
-                                    Icon::Settings,
-                                    s.settings_tab_general,
-                                ),
-                                NavRow::Item(
                                     SettingsTab::Appearance,
                                     Icon::Palette,
                                     s.settings_tab_appearance,
@@ -347,6 +365,11 @@ pub fn render_settings_view(
                                     SettingsTab::Editor,
                                     Icon::Type,
                                     s.settings_tab_editor,
+                                ),
+                                NavRow::Item(
+                                    SettingsTab::General,
+                                    Icon::Settings,
+                                    s.settings_tab_general,
                                 ),
                                 NavRow::Item(
                                     SettingsTab::Shortcuts,
@@ -365,13 +388,12 @@ pub fn render_settings_view(
                                     s.settings_tab_github,
                                 ),
                                 NavRow::Divider,
-                                NavRow::Header(s.settings_nav_group_system),
-                                NavRow::Item(SettingsTab::About, Icon::Sync, s.settings_tab_about),
                                 NavRow::Item(
                                     SettingsTab::MarkdownHelp,
                                     Icon::CircleHelp,
                                     s.settings_tab_md_help,
                                 ),
+                                NavRow::Item(SettingsTab::About, Icon::Sync, "Krono"),
                             ];
 
                             struct NavSlot {
@@ -532,7 +554,12 @@ pub fn render_settings_view(
                                     .on_hover_cursor(CursorIcon::PointingHand)
                                     .clicked()
                                 {
-                                    *tab = slot.tab;
+                                    if slot.tab == SettingsTab::MarkdownHelp {
+                                        actions
+                                            .push(crate::ui::ShellAction::OpenMarkdownHelp.into());
+                                    } else {
+                                        *tab = slot.tab;
+                                    }
                                 }
                             }
                         }
@@ -597,6 +624,7 @@ fn render_tab_scroll(
                 ui.add_space((1.0 - tab_anim_t) * 7.0);
             }
 
+            widgets::begin_tab(ui, tab, sctx.cfg.language);
             match tab {
                 SettingsTab::General => general::render_general_tab(ui, p, sctx.cfg, sctx.actions),
                 SettingsTab::Appearance => {

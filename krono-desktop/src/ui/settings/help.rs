@@ -154,6 +154,77 @@ pub(super) fn render_about_tab(
     });
 }
 
+pub fn render_markdown_cheatsheet_modal(
+    ctx: &egui::Context,
+    p: &ThemePalette,
+    cfg: &AppConfig,
+    open: &mut bool,
+    actions: &mut Vec<UiAction>,
+) {
+    if !*open {
+        return;
+    }
+    let s = strings(cfg.language);
+    let viewport = ctx.viewport_rect();
+    let modal = egui::Modal::new(egui::Id::unique("markdown_cheatsheet"))
+        .frame(egui::Frame::NONE)
+        .show(ctx, |ui| {
+            crate::ui::empty_state::glass_frame(
+                ui,
+                p,
+                crate::ui::empty_state::GlassTier::Thick,
+                CornerRadius::same(14),
+                Margin::same(18),
+                1.0,
+                |ui| {
+                    ui.set_width((viewport.width() - 64.0).clamp(180.0, 680.0));
+                    ui.horizontal(|ui| {
+                        ui.heading(s.settings_tab_md_help);
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if icon_button(ui, p, Icon::Close, s.tooltip_close, false).clicked() {
+                                *open = false;
+                            }
+                        });
+                    });
+                    ui.add_space(8.0);
+                    egui::ScrollArea::vertical()
+                        .max_height((viewport.height() - 128.0).clamp(80.0, 640.0))
+                        .show(ui, |ui| render_markdown_cheatsheet_tab(ui, p, cfg, actions));
+                },
+            );
+        });
+    if modal.should_close() {
+        *open = false;
+    }
+}
+
+#[test]
+fn cheatsheet_closes_on_escape() {
+    let ctx = egui::Context::default();
+    crate::ui::theme::setup_fonts(&ctx);
+    let cfg = AppConfig::default();
+    let p = ThemePalette::for_preset(cfg.theme, cfg.accent);
+    let mut open = true;
+    for escape in [false, true] {
+        let mut raw = egui::RawInput::default();
+        if escape {
+            raw.events.push(egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            });
+        }
+        let mut output = ctx.run_ui(raw, |ui| {
+            render_markdown_cheatsheet_modal(ui.ctx(), &p, &cfg, &mut open, &mut Vec::new())
+        });
+        output.textures_delta.clear();
+        assert_eq!(open, !escape);
+        assert!(!output.shapes.is_empty());
+    }
+}
+
 pub(super) fn render_markdown_cheatsheet_tab(
     ui: &mut Ui,
     p: &ThemePalette,
@@ -162,7 +233,7 @@ pub(super) fn render_markdown_cheatsheet_tab(
 ) {
     let lang = cfg.language;
     let s = strings(lang);
-    section_intro(ui, p, s.settings_tab_md_help, s.md_help_desc);
+    ui.label(s.md_help_desc);
     ui.add_space(10.0);
 
     egui::Frame::NONE
@@ -269,7 +340,8 @@ pub(super) fn render_markdown_cheatsheet_tab(
         ],
     };
 
-    for &(title, syntax, kind) in items {
+    let commands = [(s.md_time, "/time", "time"), (s.md_now, "/now", "now")];
+    for &(title, syntax, kind) in items.iter().chain(&commands) {
         settings_card(ui, p, |ui| {
             let narrow = ui.available_width() < 460.0;
             ui.horizontal(|ui| {
@@ -505,6 +577,13 @@ fn cheat_preview_box(
                                 .underline()
                                 .color(p.accent_text),
                         );
+                    });
+                }
+                "time" | "now" => {
+                    ui.monospace(if kind == "time" {
+                        "14:35"
+                    } else {
+                        "2026-06-15 14:35"
                     });
                 }
                 "table" => {

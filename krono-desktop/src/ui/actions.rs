@@ -248,6 +248,7 @@ pub enum ShellAction {
     OpenPalette,
     OpenScratchpad,
     OpenSettings(SettingsTab),
+    OpenMarkdownHelp,
     CloseSettings,
     MarkDirty,
     ToastInfo(String),

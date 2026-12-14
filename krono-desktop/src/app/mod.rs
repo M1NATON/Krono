@@ -408,7 +408,11 @@ impl KronoApp {
         cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
         cc.egui_ctx.set_zoom_factor(config.ui_zoom);
         setup_fonts(&cc.egui_ctx);
-        let palette = ThemePalette::for_preset(config.theme, config.accent);
+        let palette = ThemePalette::for_preset_styled(
+            config.theme,
+            config.accent,
+            config.effective_surface_style(),
+        );
         apply_palette(&cc.egui_ctx, &palette);
 
         #[cfg(debug_assertions)]
@@ -1072,7 +1076,11 @@ impl KronoApp {
     }
 
     pub(crate) fn set_target_palette(&mut self, ctx: &egui::Context, snap: bool) {
-        let next = ThemePalette::for_preset(self.config.theme, self.config.accent);
+        let next = ThemePalette::for_preset_styled(
+            self.config.theme,
+            self.config.accent,
+            self.config.effective_surface_style(),
+        );
         if snap {
             self.input.palette_from = next;
             self.input.palette_target = next;
@@ -1081,6 +1089,8 @@ impl KronoApp {
             apply_palette(ctx, &next);
         } else if self.input.palette_target.is_dark != next.is_dark
             || self.input.palette_target.bg_canvas != next.bg_canvas
+            || self.input.palette_target.bg_card != next.bg_card
+            || self.input.palette_target.border_hairline != next.border_hairline
             || self.input.palette_target.accent != next.accent
         {
             self.input.palette_from = self.palette;
@@ -1690,7 +1700,11 @@ mod tests {
                 ..Default::default()
             };
             config.language = crate::i18n::Lang::En;
-            let palette = crate::ui::theme::ThemePalette::for_preset(config.theme, config.accent);
+            let palette = crate::ui::theme::ThemePalette::for_preset_styled(
+                config.theme,
+                config.accent,
+                config.effective_surface_style(),
+            );
             let mut index = crate::storage::index::VaultIndex::open_for_vault(&vault_dir).unwrap();
             let _ = index.sync_from_disk(&vault_dir);
             let ctx = eframe::egui::Context::default();

@@ -100,6 +100,13 @@ pub fn detect_assist_trigger(
     None
 }
 
+pub fn format_time_snippet(dt: chrono::DateTime<chrono::Local>) -> (String, String) {
+    (
+        dt.format("%H:%M").to_string(),
+        dt.format("%Y-%m-%d %H:%M").to_string(),
+    )
+}
+
 pub fn builtin_slash_commands(lang: Lang, trigger_ch: char) -> Vec<SlashCommand> {
     let table_ins = match lang {
         Lang::Ru => "| Колонка 1 | Колонка 2 |\n| --- | --- |\n|  |  |",
@@ -109,7 +116,9 @@ pub fn builtin_slash_commands(lang: Lang, trigger_ch: char) -> Vec<SlashCommand>
         Lang::Ru => "[текст](https://)",
         Lang::En => "[label](https://)",
     };
-    let today_str = chrono::Local::now().format("%Y-%m-%d").to_string();
+    let now = chrono::Local::now();
+    let today_str = now.format("%Y-%m-%d").to_string();
+    let (time_str, now_str) = format_time_snippet(now);
 
     type SlashCommandDef<'a> = (
         &'a str,
@@ -263,6 +272,39 @@ pub fn builtin_slash_commands(lang: Lang, trigger_ch: char) -> Vec<SlashCommand>
             &["date", "today", "дата", "сегодня"],
             today_str.as_str(),
             today_str.chars().count(),
+            Icon::CalendarDays,
+        ),
+        (
+            "time",
+            "time",
+            match lang {
+                Lang::Ru => "Текущее время",
+                Lang::En => "Current time",
+            },
+            "HH:MM",
+            &["time", "clock", "hour", "время", "час", "тайм"],
+            &time_str,
+            time_str.chars().count(),
+            Icon::CalendarDays,
+        ),
+        (
+            "now",
+            "now",
+            match lang {
+                Lang::Ru => "Дата и время",
+                Lang::En => "Date & time",
+            },
+            "YYYY-MM-DD HH:MM",
+            &[
+                "now",
+                "datetime",
+                "timestamp",
+                "сейчас",
+                "датавремя",
+                "время",
+            ],
+            &now_str,
+            now_str.chars().count(),
             Icon::CalendarDays,
         ),
         (
@@ -956,6 +998,43 @@ mod tests {
             detect_assist_trigger("[[Done]] hi", 11, '/', true, true),
             None
         );
+    }
+
+    #[test]
+    fn local_time_commands_match_both_languages_and_replace_prose() {
+        for lang in [Lang::Ru, Lang::En] {
+            for (query, id) in [
+                ("time", "time"),
+                ("время", "time"),
+                ("now", "now"),
+                ("сейчас", "now"),
+            ] {
+                let cmd = filter_slash_commands(lang, '/', &[], query)
+                    .into_iter()
+                    .find(|cmd| cmd.id == id)
+                    .unwrap();
+                assert_eq!(cmd.cursor_offset_chars, cmd.insert_text.len());
+                if id == "time" {
+                    assert_eq!(cmd.insert_text.len(), 5);
+                    assert_eq!(cmd.insert_text.as_bytes()[2], b':');
+                    chrono::NaiveTime::parse_from_str(&cmd.insert_text, "%H:%M").unwrap();
+                    let mut body = "В /time здесь".to_string();
+                    let caret = apply_slash_replacement(
+                        &mut body,
+                        2,
+                        7,
+                        &cmd.insert_text,
+                        cmd.cursor_offset_chars,
+                    );
+                    assert_eq!(body, format!("В {} здесь", cmd.insert_text));
+                    assert_eq!(caret, 7);
+                } else {
+                    assert_eq!(cmd.insert_text.len(), 16);
+                    chrono::NaiveDateTime::parse_from_str(&cmd.insert_text, "%Y-%m-%d %H:%M")
+                        .unwrap();
+                }
+            }
+        }
     }
 
     #[test]

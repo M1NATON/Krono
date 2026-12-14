@@ -352,6 +352,40 @@ fn editor_minimap_layout(
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct MinimapHeightGate {
+    body_hash: u64,
+    pane_w_px: i32,
+    view_h_px: i32,
+    visible: bool,
+    latched_for_gen: bool,
+}
+
+impl MinimapHeightGate {
+    fn measure(&mut self, hash: u64, width: f32, view: f32, content: f32) -> bool {
+        let key = (hash, width.round() as i32, view.round() as i32);
+        if key != (self.body_hash, self.pane_w_px, self.view_h_px) {
+            (self.body_hash, self.pane_w_px, self.view_h_px) = key;
+            self.latched_for_gen = false;
+        }
+        if self.latched_for_gen || view <= 1.0 {
+            return false;
+        }
+        if (!self.visible && should_show_minimap_for_content(content, view))
+            || (self.visible && content <= view * 1.45)
+        {
+            self.visible = !self.visible;
+            self.latched_for_gen = true;
+            return true;
+        }
+        false
+    }
+}
+
+pub fn should_show_minimap_for_content(content_h: f32, view_h: f32) -> bool {
+    view_h > 1.0 && content_h >= view_h * 1.90
+}
+
 #[allow(clippy::too_many_arguments)]
 fn render_editor_minimap(
     ui: &mut Ui,
@@ -366,7 +400,7 @@ fn render_editor_minimap(
 ) {
     let cached = cached_minimap_lines(ui.ctx(), cache_id, body);
     let lines = cached.lines;
-    if content_h <= view_h + 24.0 && lines.len() < 12 {
+    if view_h <= 1.0 || content_h <= view_h + 4.0 {
         return;
     }
     let max_map_h = map_rect.height();
@@ -634,7 +668,7 @@ fn render_in_note_find_bar(
         .ctx()
         .data(|d| d.get_temp::<InNoteFindState>(find_id))
         .unwrap_or_default();
-    if !st.open {
+    if !st.open || crate::ui::is_frame_modal_open(ui.ctx()) {
         return;
     }
     if st.rel_path != rel_path {
@@ -896,6 +930,9 @@ fn handle_doc_selection_events(
     cur_before: usize,
     actions: &mut Vec<UiAction>,
 ) {
+    if crate::ui::is_frame_modal_open(ui.ctx()) {
+        return;
+    }
     // `Ctrl+A` owns the whole-note selection; do not fight it here.
     if ui
         .data(|d| d.get_temp::<bool>(ed_id.with("doc_select_all")))
@@ -1092,11 +1129,39 @@ pub fn render_editor_view(
         .data(|d| d.get_temp::<InNoteFindState>(in_note_find_id(prefs.pane_salt)))
         .is_some_and(|st| st.open);
     let is_split = effective_mode == EditorMode::Split;
+    let scroll_salt = match (is_split, prefs.pane_salt.is_empty()) {
+        (true, true) => "editor_split_scroll",
+        (true, false) => "editor_split_scroll_right",
+        (false, true) => "editor_main_scroll",
+        (false, false) => "editor_main_scroll_right",
+    };
+    let measurement_id =
+        egui::Id::unique(("minimap_measurement", scroll_salt, vault_dir, rel_path));
+    let cache_id = editor_pane_id(prefs.pane_salt).with("minimap_lines_cache");
+    let modal = crate::ui::is_frame_modal_open(ui.ctx());
+    let hash = prefs.md_show_minimap.then(|| body_fast_hash(doc.body));
+    let gate = ui
+        .data(|d| d.get_temp::<MinimapHeightGate>(measurement_id))
+        .unwrap_or_default();
+    let show_minimap_pref = prefs.md_show_minimap && gate.visible;
+    let remember_size = |ui: &Ui, content: f32, view: f32| {
+        let Some(hash) = hash else {
+            return;
+        };
+        let mut next = gate;
+        let repaint = next.measure(hash, pane_anchor.width(), view, content);
+        if next != gate {
+            ui.data_mut(|d| d.insert_temp(measurement_id, next));
+        }
+        if repaint {
+            ui.ctx().request_repaint();
+        }
+    };
     let minimap_layout = |avail_w| {
         editor_minimap_layout(
             pane_anchor,
             avail_w,
-            prefs.md_show_minimap,
+            show_minimap_pref,
             layout.is_mobile(),
             is_split,
             prefs.zen_mode,
@@ -1116,11 +1181,6 @@ pub fn render_editor_view(
     };
 
     if is_split {
-        let scroll_salt = if prefs.pane_salt.is_empty() {
-            "editor_split_scroll"
-        } else {
-            "editor_split_scroll_right"
-        };
         let pending_scroll_id = egui::Id::unique(("minimap_scroll_y", scroll_salt));
         let mut sa = egui::ScrollArea::vertical()
             .id_salt(scroll_salt)
@@ -1275,6 +1335,11 @@ pub fn render_editor_view(
             }
             minimap.map_rect
         });
+        remember_size(
+            ui,
+            scroll_out.content_size.y,
+            scroll_out.inner_rect.height(),
+        );
         if let Some(map_rect) = scroll_out.inner {
             render_editor_minimap(
                 ui,
@@ -1285,21 +1350,16 @@ pub fn render_editor_view(
                 scroll_out.content_size.y,
                 scroll_out.inner_rect.height(),
                 pending_scroll_id,
-                editor_pane_id(prefs.pane_salt).with("minimap_lines_cache"),
+                cache_id,
             );
         }
         return actions;
     }
 
     // Centered single-column page (configured reading measure)
-    let main_scroll_salt = if prefs.pane_salt.is_empty() {
-        "editor_main_scroll"
-    } else {
-        "editor_main_scroll_right"
-    };
-    let pending_scroll_id = egui::Id::unique(("minimap_scroll_y", main_scroll_salt));
+    let pending_scroll_id = egui::Id::unique(("minimap_scroll_y", scroll_salt));
     let mut sa = egui::ScrollArea::vertical()
-        .id_salt(main_scroll_salt)
+        .id_salt(scroll_salt)
         .scroll_source(egui::scroll_area::ScrollSource {
             drag: egui::scroll_area::DragScroll::Never,
             ..Default::default()
@@ -1413,7 +1473,7 @@ pub fn render_editor_view(
                                 let prev_chunk_ids = ui
                                     .data(|d| d.get_temp::<Vec<egui::Id>>(active_chunks_id))
                                     .unwrap_or_default();
-                                let allow_doc_undo = focused_id
+                                let allow_doc_undo = !modal && focused_id
                                     .is_none_or(|fid| fid == ed_id || prev_chunk_ids.contains(&fid));
                                 if allow_doc_undo {
                                     let mut doc_undo_dir: i8 = 0;
@@ -1595,7 +1655,7 @@ pub fn render_editor_view(
                                 let mut select_all_pressed = false;
                                 let mut copy_all_pressed = false;
                                 let mut cut_all_pressed = false;
-                                if editor_focused {
+                                if !modal && editor_focused {
                                     ui.input_mut(|i| {
                                         if !(i.modifiers.ctrl || i.modifiers.command) {
                                             return;
@@ -1671,7 +1731,7 @@ pub fn render_editor_view(
                                     ).into());
                                     ui.ctx().request_repaint();
                                 }
-                                if doc_select_all && !select_all_pressed {
+                                if !modal && doc_select_all && !select_all_pressed {
                                     let reset = pointer_pressed
                                         || ui.input(|i| {
                                             i.events.iter().any(|ev| match ev {
@@ -2031,8 +2091,12 @@ pub fn render_editor_view(
                                     .unwrap_or_default();
                                 let drag_anchor_id = ed_id.with("doc_drag_anchor");
                                 let pointer = ui.input(|i| i.pointer.interact_pos());
+                                let doc_bubble_rect_id = ed_id.with("doc_floating_bubble_rect");
+                                let previous = ui.data(|d|d.get_temp::<Rect>(doc_bubble_rect_id));
                                 let primary_down = ui.input(|i| i.pointer.primary_down());
-                                let primary_pressed = ui.input(|i| i.pointer.primary_pressed());
+                                let origin = ui.input(|i|i.pointer.press_origin().or_else(||i.pointer.hover_pos()));
+                                let on_doc_bubble = previous.zip(origin).is_some_and(|(r,pos)|r.contains(pos));
+                                let primary_pressed = !modal && !on_doc_bubble && ui.input(|i| i.pointer.primary_pressed());
                                 if primary_pressed && !ui.input(|i| i.modifiers.shift) {
                                     clear_doc_selection(ui.ctx(), ed_id);
                                 }
@@ -2042,7 +2106,7 @@ pub fn render_editor_view(
                                     }
                                 }
                                 let drag_anchor = ui.data(|d| d.get_temp::<usize>(drag_anchor_id));
-                                if primary_down {
+                                if primary_down && !modal && !on_doc_bubble {
                                     if let (Some(anchor), Some(head)) = (
                                         drag_anchor,
                                         pointer.and_then(|p| hit_char_at(&hits, p)),
@@ -2101,6 +2165,18 @@ pub fn render_editor_view(
                                         }
                                     }
                                 }
+                                let discrete_edit = ui.data_mut(|d|d.remove_temp::<bool>(ed_id.with("chunk_discrete_edit"))).unwrap_or(false);
+                                let mut bubble_rect = None;
+                                if !modal && !prefs.zen_mode && prefs.editor_toolbar_mode == crate::config::EditorToolbarMode::FloatingOnSelection && (!primary_down || on_doc_bubble) && pending_table_delete.is_none() && pending_body_patch.is_none() {
+                                    if let Some(sel) = doc_selection(ui.ctx(),ed_id).filter(|s| !s.is_empty()) {
+                                        bubble_rect = sel.render_bubble(ui,p,lang,ed_id,&hits,doc.body,&mut actions);
+                                    }
+                                }
+                                if let Some(rect) = bubble_rect {
+                                    ui.data_mut(|d|d.insert_temp(doc_bubble_rect_id,rect));
+                                } else if previous.is_some() {
+                                    ui.data_mut(|d| d.remove::<Rect>(doc_bubble_rect_id));
+                                }
                                 if let Some((start, end, is_image)) = pending_table_delete {
                                     let prev_body = doc.body.clone();
                                     record_doc_undo_checkpoint(
@@ -2145,7 +2221,7 @@ pub fn render_editor_view(
                                         let prev_body = doc.body.clone();
                                         let next_cur = get_global_cursor_char(ui.ctx(), ed_id)
                                             .unwrap_or(cur_global_before);
-                                        if !is_text_chunk {
+                                        if !is_text_chunk || discrete_edit {
                                             record_doc_undo_checkpoint(
                                                 ui.ctx(),
                                                 ed_id,
@@ -2154,7 +2230,7 @@ pub fn render_editor_view(
                                             );
                                         }
                                         doc.body.replace_range(start..end, &replacement);
-                                        if is_text_chunk {
+                                        if is_text_chunk && !discrete_edit {
                                             record_doc_typing(
                                                 ui.ctx(),
                                                 ed_id,
@@ -2168,7 +2244,7 @@ pub fn render_editor_view(
                                                 ui.ctx(),
                                                 ed_id,
                                                 doc.body,
-                                                cur_global_before,
+                                                next_cur,
                                             );
                                         }
                                         actions.push(ShellAction::MarkDirty.into());
@@ -2249,6 +2325,11 @@ pub fn render_editor_view(
             minimap.map_rect
         });
 
+    remember_size(
+        ui,
+        scroll_out.content_size.y,
+        scroll_out.inner_rect.height(),
+    );
     if let Some(map_rect) = scroll_out.inner {
         render_editor_minimap(
             ui,
@@ -2259,7 +2340,7 @@ pub fn render_editor_view(
             scroll_out.content_size.y,
             scroll_out.inner_rect.height(),
             pending_scroll_id,
-            editor_pane_id(prefs.pane_salt).with("minimap_lines_cache"),
+            cache_id,
         );
     }
 
@@ -2953,6 +3034,29 @@ mod tests {
         assert!(find_note_matches_char_ranges("Привет мир", "   ").is_empty());
         let m = find_note_matches_char_ranges("Привет Мир и мир!", "мир");
         assert_eq!(m, vec![(7, 10), (13, 16)]);
+    }
+
+    #[test]
+    fn minimap_image_reflow_flips_once_per_generation() {
+        let mut gate = MinimapHeightGate::default();
+        assert!(gate.measure(1, 900.0, 500.0, 975.0));
+        for _ in 0..10 {
+            assert!(!gate.measure(1, 900.1, 500.1, 650.0));
+            assert!(gate.visible && gate.latched_for_gen);
+        }
+        assert!(gate.measure(2, 900.0, 500.0, 650.0));
+        assert!(!gate.visible);
+        assert!(gate.measure(2, 901.0, 500.0, 975.0));
+        assert!(gate.measure(2, 901.0, 501.0, 650.0));
+        assert!(!gate.visible);
+    }
+
+    #[test]
+    fn minimap_requires_nearly_two_screens() {
+        assert!(!should_show_minimap_for_content(500.0, 1.0));
+        assert!(!should_show_minimap_for_content(949.0, 500.0));
+        assert!(should_show_minimap_for_content(950.0, 500.0));
+        assert!(should_show_minimap_for_content(1500.0, 500.0));
     }
 
     #[test]

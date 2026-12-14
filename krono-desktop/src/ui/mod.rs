@@ -54,6 +54,15 @@ pub mod vault_modals;
 pub mod viewport_2d;
 pub mod wikilink_peek;
 
+pub fn set_frame_modal_open(ctx: &eframe::egui::Context, open: bool) {
+    ctx.data_mut(|d| d.insert_temp(eframe::egui::Id::unique("krono_frame_modal_open"), open));
+}
+
+pub fn is_frame_modal_open(ctx: &eframe::egui::Context) -> bool {
+    ctx.data(|d| d.get_temp::<bool>(eframe::egui::Id::unique("krono_frame_modal_open")))
+        .unwrap_or(false)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LayoutClass {
     Desktop, // >= 900.0
@@ -294,6 +303,8 @@ pub struct EditorPrefs {
     pub md_auto_pairs: bool,
     pub spellcheck: bool,
     pub md_show_toolbar: bool,
+    #[allow(dead_code)] // Consumed by the selection toolbar in Track 4C.
+    pub editor_toolbar_mode: crate::config::EditorToolbarMode,
     pub md_show_minimap: bool,
     pub md_slash_trigger: SlashTrigger,
     pub zen_mode: bool,
@@ -348,6 +359,8 @@ pub struct EditorDocState<'a> {
 
 #[derive(Clone, Copy)]
 pub struct TopbarDocContext<'a> {
+    #[allow(dead_code)] // Consumed by the new topbar in Track 4A.
+    pub mode_switcher_style: crate::config::EditorModeSwitcherStyle,
     pub selected_note_path: Option<&'a str>,
     pub note_title: &'a str,
     pub active_collection_path: Option<&'a str>,

@@ -1,8 +1,10 @@
-use crate::i18n::{strings, Lang};
+use crate::config::EditorModeSwitcherStyle;
+use crate::i18n::{strings, Lang, Strings};
 use crate::ui::components::{
-    compact_sync_icon_button, context_menu_row, draw_outer_bottom_border, ghost_sync_button,
-    hairline_h, icon_button, paint_badge_dot, segmented_control,
+    compact_sync_icon_button, context_menu_row, draw_outer_bottom_border, hairline_h, icon_button,
+    paint_badge_dot, segmented_control,
 };
+use crate::ui::empty_state::{glass_frame, GlassTier};
 use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::motion::{anim_bool_eased, with_alpha};
 use crate::ui::theme::{font_body, font_medium, ThemePalette};
@@ -15,6 +17,207 @@ use eframe::egui::{
 };
 use krono_core::{collection::CollectionViewKind, path::VaultFileKind};
 use std::sync::Arc;
+
+fn render_sync(
+    ui: &mut egui::Ui,
+    p: &ThemePalette,
+    s: &Strings,
+    sync: SyncUiState<'_>,
+    actions: &mut Vec<UiAction>,
+) {
+    let tip = if !sync.configured {
+        s.settings_tab_github
+    } else if sync.busy {
+        s.syncing_label
+    } else {
+        s.sync_btn
+    };
+    let resp = compact_sync_icon_button(ui, p, tip, sync.busy, sync.angle, sync.configured);
+    if sync.configured && !sync.busy && sync.pending_changes > 0 {
+        paint_badge_dot(
+            ui.painter(),
+            pos2(resp.rect.right() - 4.0, resp.rect.top() + 5.0),
+            p.warning,
+        );
+    }
+    if resp.clicked() {
+        actions.push(if sync.configured {
+            SyncAction::SyncNow.into()
+        } else {
+            ShellAction::OpenSettings(SettingsTab::GitHub).into()
+        });
+    }
+}
+
+const MODE_PILL_W: f32 = 70.0;
+type ModeItem = (EditorMode, Option<Icon>, &'static str);
+fn editor_modes(s: &'static Strings, compact: bool) -> Vec<ModeItem> {
+    let mut modes = vec![(EditorMode::Edit, Some(Icon::Edit), s.mode_edit)];
+    if !compact {
+        modes.push((EditorMode::Split, Some(Icon::Split), s.mode_split));
+    }
+    modes.push((EditorMode::Read, Some(Icon::Eye), s.mode_read));
+    modes
+}
+
+fn segment_width<'a>(ui: &egui::Ui, labels: impl IntoIterator<Item = &'a str>) -> f32 {
+    labels.into_iter().fold(6.0, |width, label| {
+        width
+            + 34.0
+            + ui.painter()
+                .layout_no_wrap(label.to_owned(), font_medium(12.5), egui::Color32::WHITE)
+                .size()
+                .x
+    })
+}
+
+fn mode_dropdown(
+    ui: &mut egui::Ui,
+    p: &ThemePalette,
+    mode: &mut EditorMode,
+    modes: &[ModeItem],
+) -> bool {
+    let (rect, _) = ui.allocate_exact_size(vec2(MODE_PILL_W, 28.0), Sense::hover());
+    let id = egui::Id::unique("topbar_mode_dropdown");
+    let mut open = ui.data(|d| d.get_temp::<bool>(id).unwrap_or_default());
+    let mut next = *mode;
+    let split = rect.right() - 18.0;
+    let main = ui.interact(rect.with_max_x(split), id.with("main"), Sense::click());
+    let arrow = ui.interact(rect.with_min_x(split), id.with("arrow"), Sense::click());
+    ui.painter().rect_filled(rect, 8, p.bg_input);
+    ui.painter().rect_stroke(
+        rect,
+        8,
+        egui::Stroke::new(1.0, p.border_hairline),
+        egui::StrokeKind::Inside,
+    );
+    for resp in [&main, &arrow] {
+        if resp.hovered() {
+            ui.painter()
+                .rect_filled(resp.rect.shrink(2.0), 6, p.bg_hover);
+        }
+    }
+    ui.painter().line_segment(
+        [
+            pos2(split, rect.top() + 5.0),
+            pos2(split, rect.bottom() - 5.0),
+        ],
+        egui::Stroke::new(1.0, p.border_subtle),
+    );
+    let current = modes
+        .iter()
+        .find(|item| item.0 == *mode)
+        .unwrap_or(&modes[0]);
+    let target = if *mode == EditorMode::Read {
+        modes[0]
+    } else {
+        modes[modes.len() - 1]
+    };
+    if let Some(icon) = current.1 {
+        draw_icon(
+            ui.painter(),
+            Rect::from_center_size(main.rect.center(), vec2(15.0, 15.0)),
+            icon,
+            p.accent_text,
+        );
+    }
+    draw_icon(
+        ui.painter(),
+        Rect::from_center_size(arrow.rect.center(), vec2(11.0, 11.0)),
+        Icon::ChevronDown,
+        p.text_secondary,
+    );
+    if main
+        .on_hover_cursor(CursorIcon::PointingHand)
+        .on_hover_text(format!("{} → {}", current.2, target.2))
+        .clicked()
+    {
+        next = target.0;
+        open = false;
+    }
+    let toggle = arrow.on_hover_cursor(CursorIcon::PointingHand).clicked();
+    if toggle {
+        open = !open;
+    }
+    if open {
+        let menu = egui::Area::new(id.with("menu"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(rect.right_bottom() + vec2(0.0, 4.0))
+            .pivot(egui::Align2::RIGHT_TOP)
+            .show(ui.ctx(), |ui| {
+                glass_frame(
+                    ui,
+                    p,
+                    GlassTier::Thick,
+                    CornerRadius::same(9),
+                    Margin::same(5),
+                    1.0,
+                    |ui| {
+                        ui.set_width(152.0);
+                        for &(value, icon, label) in modes {
+                            let (row, response) =
+                                ui.allocate_exact_size(vec2(152.0, 28.0), Sense::click());
+                            let active = value == *mode;
+                            if response.hovered() || active {
+                                ui.painter().rect_filled(
+                                    row,
+                                    6,
+                                    if active { p.accent_soft } else { p.bg_hover },
+                                );
+                            }
+                            let fg = if active {
+                                p.accent_text
+                            } else {
+                                p.text_primary
+                            };
+                            if let Some(icon) = icon {
+                                draw_icon(
+                                    ui.painter(),
+                                    Rect::from_center_size(
+                                        row.left_center() + vec2(14.0, 0.0),
+                                        vec2(14.0, 14.0),
+                                    ),
+                                    icon,
+                                    fg,
+                                );
+                            }
+                            ui.painter().text(
+                                row.left_center() + vec2(28.0, 0.0),
+                                egui::Align2::LEFT_CENTER,
+                                label,
+                                font_medium(12.5),
+                                fg,
+                            );
+                            if active {
+                                draw_icon(
+                                    ui.painter(),
+                                    Rect::from_center_size(
+                                        row.right_center() - vec2(14.0, 0.0),
+                                        vec2(13.0, 13.0),
+                                    ),
+                                    Icon::Check,
+                                    fg,
+                                );
+                            }
+                            if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                                next = value;
+                                open = false;
+                            }
+                        }
+                    },
+                );
+            });
+        if !toggle
+            && (menu.response.clicked_elsewhere() || ui.input(|i| i.key_pressed(egui::Key::Escape)))
+        {
+            open = false;
+        }
+    }
+    ui.data_mut(|d| d.insert_temp(id, open));
+    let changed = *mode != next;
+    *mode = next;
+    changed
+}
 
 #[allow(clippy::too_many_arguments)]
 pub fn render_topbar(
@@ -31,6 +234,8 @@ pub fn render_topbar(
     sync: SyncUiState<'_>,
     can_back: bool,
     can_forward: bool,
+    recent_tabs: &[RecentTabItem],
+    split_active: bool,
 ) -> Vec<UiAction> {
     let ctx = &root_ui.ctx().clone();
     let s = strings(lang);
@@ -78,31 +283,40 @@ pub fn render_topbar(
             let screen_w = ctx.viewport_rect().width();
             let compact = layout == LayoutClass::Compact;
             let show_sidebar_btn = !sidebar_open || compact;
-            let compact_sync = compact || screen_w < 1180.0;
-            let sync_w = if compact_sync {
-                34.0
-            } else if sync.configured && sync.pending_changes > 0 {
-                128.0
-            } else {
-                104.0
-            };
-            let right_reserve = match view_mode {
-                ViewMode::Editor => {
-                    let base = 104.0 + sync_w + 24.0;
-                    let mode_w = if doc.selected_note_path.is_some() {
-                        if layout.is_desktop() {
-                            256.0
+            let sync_w = if sidebar_open { 0.0 } else { 34.0 };
+            let modes = editor_modes(s, compact);
+            let right_reserve = sync_w
+                + 12.0
+                + match view_mode {
+                    ViewMode::Editor => {
+                        102.0
+                            + if doc.selected_note_path.is_none() {
+                                0.0
+                            } else {
+                                match doc.mode_switcher_style {
+                                    EditorModeSwitcherStyle::CompactDropdown => MODE_PILL_W,
+                                    EditorModeSwitcherStyle::IconOnly => {
+                                        6.0 + 30.0 * modes.len() as f32
+                                    }
+                                    EditorModeSwitcherStyle::FullLabels => {
+                                        segment_width(ui, modes.iter().map(|item| item.2))
+                                    }
+                                }
+                            }
+                    }
+                    ViewMode::Collection => {
+                        34.0 + if doc.active_collection_path.is_some() {
+                            segment_width(
+                                ui,
+                                [s.col_view_board, s.col_view_table, s.col_view_gallery],
+                            )
                         } else {
-                            168.0
+                            0.0
                         }
-                    } else {
-                        0.0
-                    };
-                    base + mode_w
-                }
-                ViewMode::Collection => 36.0 + sync_w + 24.0 + 184.0,
-                _ => sync_w + 24.0,
-            };
+                    }
+                    ViewMode::Canvas => 34.0,
+                    _ => 0.0,
+                };
             let left_max_w = (ui.available_width() - right_reserve).max(90.0);
             let show_folder_crumb = !compact && screen_w >= 840.0 && left_max_w >= 240.0;
 
@@ -149,6 +363,15 @@ pub fn render_topbar(
                             ui.add_space(6.0);
                         }
 
+                        if !recent_tabs.is_empty()
+                            && matches!(
+                                view_mode,
+                                ViewMode::Editor | ViewMode::Collection | ViewMode::Canvas
+                            )
+                        {
+                            actions.extend(render_recent_tabs_bar(ui, p, lang, recent_tabs));
+                            return;
+                        }
                         match view_mode {
                             ViewMode::Editor => {
                                 if let Some(path) = doc.selected_note_path {
@@ -343,7 +566,7 @@ pub fn render_topbar(
                     },
                 );
 
-                // Right: Inspector Toggle + Sync + Save + View Mode control
+                // Keep document utilities anchored to the right edge.
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
 
@@ -367,40 +590,14 @@ pub fn render_topbar(
                     if matches!(
                         view_mode,
                         ViewMode::Editor | ViewMode::Collection | ViewMode::Canvas
-                    ) && icon_button(ui, p, Icon::Split, s.action_toggle_split, false).clicked()
+                    ) && icon_button(ui, p, Icon::Split, s.action_toggle_split, split_active)
+                        .clicked()
                     {
                         actions.push(ShellAction::ToggleSplitRight.into());
                     }
 
-                    let sync_label_owned;
-                    let sync_label = if sync.busy {
-                        s.syncing_label
-                    } else if sync.configured && sync.pending_changes > 0 {
-                        sync_label_owned = format!("{} · {}", s.sync_btn, sync.pending_changes);
-                        &sync_label_owned
-                    } else {
-                        s.sync_btn
-                    };
-                    let sync_clicked = if compact_sync {
-                        compact_sync_icon_button(
-                            ui,
-                            p,
-                            sync_label,
-                            sync.busy,
-                            sync.angle,
-                            sync.configured,
-                        )
-                        .clicked()
-                    } else {
-                        ghost_sync_button(ui, p, sync_label, sync.busy, sync.angle, sync.configured)
-                            .clicked()
-                    };
-                    if sync_clicked {
-                        if sync.configured {
-                            actions.push(SyncAction::SyncNow.into());
-                        } else {
-                            actions.push(ShellAction::OpenSettings(SettingsTab::GitHub).into());
-                        }
+                    if !sidebar_open {
+                        render_sync(ui, p, s, sync, &mut actions);
                     }
 
                     if view_mode == ViewMode::Editor && doc.selected_note_path.is_some() {
@@ -408,29 +605,40 @@ pub fn render_topbar(
                         if !layout.is_desktop() && mode == EditorMode::Split {
                             mode = EditorMode::Edit;
                         }
-                        let changed = if layout.is_desktop() {
-                            segmented_control(
-                                ui,
-                                p,
-                                "topbar_editor_mode",
-                                &mut mode,
-                                &[
-                                    (EditorMode::Edit, Some(Icon::Edit), s.mode_edit),
-                                    (EditorMode::Split, Some(Icon::Split), s.mode_split),
-                                    (EditorMode::Read, Some(Icon::Eye), s.mode_read),
-                                ],
-                            )
-                        } else {
-                            segmented_control(
-                                ui,
-                                p,
-                                "topbar_editor_mode_compact",
-                                &mut mode,
-                                &[
-                                    (EditorMode::Edit, Some(Icon::Edit), s.mode_edit),
-                                    (EditorMode::Read, Some(Icon::Eye), s.mode_read),
-                                ],
-                            )
+                        let changed = match doc.mode_switcher_style {
+                            EditorModeSwitcherStyle::CompactDropdown => {
+                                mode_dropdown(ui, p, &mut mode, &modes)
+                            }
+                            EditorModeSwitcherStyle::FullLabels => {
+                                segmented_control(ui, p, "topbar_editor_mode", &mut mode, &modes)
+                            }
+                            EditorModeSwitcherStyle::IconOnly => {
+                                let icons: Vec<_> = modes
+                                    .iter()
+                                    .map(|&(value, icon, _)| (value, icon, ""))
+                                    .collect();
+                                let right = ui.available_rect_before_wrap().right();
+                                let changed = segmented_control(
+                                    ui,
+                                    p,
+                                    "topbar_editor_icons",
+                                    &mut mode,
+                                    &icons,
+                                );
+                                for (index, &(_, _, tip)) in modes.iter().rev().enumerate() {
+                                    let center = pos2(
+                                        right - 18.0 - index as f32 * 30.0,
+                                        ui.max_rect().center().y,
+                                    );
+                                    ui.interact(
+                                        Rect::from_center_size(center, vec2(28.0, 24.0)),
+                                        ui.scope_id().with(("mode_tip", index)),
+                                        Sense::hover(),
+                                    )
+                                    .on_hover_text(tip);
+                                }
+                                changed
+                            }
                         };
                         if changed {
                             *editor_mode = mode;
@@ -799,34 +1007,8 @@ fn render_mobile_topbar(
     sync: SyncUiState<'_>,
     actions: &mut Vec<UiAction>,
 ) {
-    let sync_tip = if sync.configured {
-        if sync.busy {
-            s.syncing_label
-        } else {
-            s.sync_btn
-        }
-    } else {
-        s.settings_tab_github
-    };
-
-    let render_mob_sync = |ui: &mut egui::Ui, actions: &mut Vec<UiAction>| {
-        let resp =
-            compact_sync_icon_button(ui, p, sync_tip, sync.busy, sync.angle, sync.configured);
-        if sync.configured && !sync.busy && sync.pending_changes > 0 {
-            paint_badge_dot(
-                ui.painter(),
-                pos2(resp.rect.right() - 4.0, resp.rect.top() + 5.0),
-                p.warning,
-            );
-        }
-        if resp.clicked() {
-            if sync.configured {
-                actions.push(SyncAction::SyncNow.into());
-            } else {
-                actions.push(ShellAction::OpenSettings(SettingsTab::GitHub).into());
-            }
-        }
-    };
+    let render_mob_sync =
+        |ui: &mut egui::Ui, actions: &mut Vec<UiAction>| render_sync(ui, p, s, sync, actions);
 
     let right_reserve = match view_mode {
         ViewMode::Editor if mobile_showing_list => 104.0,
@@ -1163,22 +1345,13 @@ struct TabDragState {
     active: bool,
 }
 
-pub fn render_recent_tabs_bar(
+fn render_recent_tabs_bar(
     root_ui: &mut egui::Ui,
     p: &ThemePalette,
     lang: Lang,
-    layout: LayoutClass,
     recent_tabs: &[RecentTabItem],
-    view_mode: ViewMode,
 ) -> Vec<UiAction> {
     let mut actions = Vec::new();
-    let has_pinned = recent_tabs.iter().any(|t| t.pinned);
-    if layout.is_mobile()
-        || view_mode == ViewMode::Settings
-        || (recent_tabs.len() < 2 && !has_pinned)
-    {
-        return actions;
-    }
 
     let ctx = &root_ui.ctx().clone();
     let s = strings(lang);
@@ -1196,24 +1369,15 @@ pub fn render_recent_tabs_bar(
             .count()
     });
 
-    let panel_resp = egui::Panel::top("krono_recent_tabs")
-        .show_separator_line(false)
-        .exact_size(31.0)
-        .frame(
-            egui::Frame::NONE
-                .fill(p.bg_sidebar)
-                .inner_margin(Margin::symmetric(12, 3)),
-        )
-        .show(root_ui, |ui| {
-            let inner = ui.max_rect();
-            let outer_rect = Rect::from_min_max(
-                pos2(inner.left() - 12.0, inner.top() - 3.0),
-                pos2(inner.right() + 12.0, inner.bottom() + 3.0),
-            );
-            crate::ui::empty_state::paint_chrome_glass_overlay(ui, p, outer_rect, true);
+    let outer_rect = root_ui.available_rect_before_wrap();
+    let panel_resp =
+        root_ui.allocate_ui_with_layout(outer_rect.size(), Layout::top_down(Align::Min), |ui| {
+            ui.set_clip_rect(ui.clip_rect().intersect(outer_rect));
             let tab_scroll_id = egui::Id::unique("recent_tabs_pending_x");
             let mut hscroll = egui::ScrollArea::horizontal()
                 .id_salt("recent_tabs_hscroll")
+                .min_scrolled_width(0.0)
+                .auto_shrink([false, false])
                 .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
             if let Some(target_x) = ctx.data(|d| d.get_temp::<f32>(tab_scroll_id)) {
                 ctx.data_mut(|d| d.remove::<f32>(tab_scroll_id));
@@ -1453,6 +1617,9 @@ pub fn render_recent_tabs_bar(
                             CursorIcon::PointingHand
                         });
                     }
+                    if icon_button(ui, p, Icon::Plus, s.action_new_note, false).clicked() {
+                        actions.push(ShellAction::OpenCreateModal(None).into());
+                    }
                 });
             });
             let max_scroll_x = (scroll_out.content_size.x - scroll_out.inner_rect.width()).max(0.0);
@@ -1572,19 +1739,8 @@ pub fn render_recent_tabs_bar(
                         .collect();
 
                     if !group.is_empty() {
-                        // Compute target insertion index with 8px hysteresis
-                        let mut new_target = 0usize;
-                        for (g_idx, &(_, r)) in group.iter().enumerate() {
-                            let thresh = if g_idx < st.target_in_group {
-                                r.center().x - 8.0
-                            } else {
-                                r.center().x + 8.0
-                            };
-                            if pos.x >= thresh {
-                                new_target = g_idx + 1;
-                            }
-                        }
-                        st.target_in_group = new_target.min(group.len().saturating_sub(1));
+                        st.target_in_group =
+                            compute_tab_drag_target(&group, st.src_idx, st.target_in_group, pos.x);
 
                         // Draw target slot placeholder in the exact vacated gap
                         if let Some(src_g) = src_group_pos {
@@ -1723,8 +1879,23 @@ pub fn render_recent_tabs_bar(
         }
     }
 
-    draw_outer_bottom_border(ctx, panel_resp.response.rect, p);
     actions
+}
+
+fn compute_tab_drag_target(
+    group: &[(usize, Rect)],
+    src_idx: usize,
+    cur_target: usize,
+    pointer_x: f32,
+) -> usize {
+    let mut target = 0;
+    for (slot, (_, rect)) in group.iter().filter(|&&(idx, _)| idx != src_idx).enumerate() {
+        let threshold = rect.center().x + if slot < cur_target { -8.0 } else { 8.0 };
+        if pointer_x >= threshold {
+            target = slot + 1;
+        }
+    }
+    target.min(group.len().saturating_sub(1))
 }
 
 #[cfg(test)]
@@ -1732,6 +1903,242 @@ mod tests {
     use super::*;
     use crate::storage::index::CollectionMeta;
     use krono_core::note::NoteMeta;
+
+    #[test]
+    fn drag_targets_use_post_removal_slots() {
+        let group = [0, 1, 2].map(|i| {
+            (
+                i,
+                Rect::from_min_size(pos2(i as f32 * 100.0, 0.0), vec2(100.0, 24.0)),
+            )
+        });
+        let target = |src, cur, x| compute_tab_drag_target(&group, src, cur, x);
+        assert_eq!(target(0, 0, 60.0), 0);
+        assert_eq!(target(0, 0, 159.0), 1);
+        assert_eq!(target(0, 1, 259.0), 2);
+        assert_eq!(target(2, 2, 141.0), 1);
+        assert_eq!(target(2, 1, 41.0), 0);
+    }
+
+    struct Bar {
+        ctx: egui::Context,
+        lang: Lang,
+        style: EditorModeSwitcherStyle,
+        mode: EditorMode,
+        sidebar: bool,
+        width: f32,
+        tabs: Vec<RecentTabItem>,
+    }
+
+    impl Bar {
+        fn new() -> Self {
+            let ctx = egui::Context::default();
+            crate::ui::theme::setup_fonts(&ctx);
+            Self {
+                ctx,
+                lang: Lang::En,
+                style: EditorModeSwitcherStyle::CompactDropdown,
+                mode: EditorMode::Edit,
+                sidebar: true,
+                width: 1200.0,
+                tabs: vec![],
+            }
+        }
+
+        fn frame(&mut self, events: Vec<egui::Event>) -> (Vec<UiAction>, egui::FullOutput) {
+            let raw = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    vec2(self.width, 640.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            let doc = TopbarDocContext {
+                mode_switcher_style: self.style,
+                selected_note_path: Some("current.md"),
+                note_title: "Current",
+                active_collection_path: None,
+                collection_title: "",
+                collection_view: CollectionViewKind::Board,
+                active_canvas_path: None,
+                canvas_title: "",
+                notes: &[],
+                collections: &[],
+            };
+            let sync = SyncUiState {
+                busy: false,
+                angle: 0.0,
+                configured: true,
+                status_text: "Ready",
+                pending_changes: 2,
+            };
+            let mut actions = vec![];
+            let mut output = self.ctx.run_ui(raw, |ui| {
+                actions = render_topbar(
+                    ui,
+                    &ThemePalette::graphite(),
+                    self.lang,
+                    LayoutClass::from_width(self.width),
+                    false,
+                    self.sidebar,
+                    false,
+                    ViewMode::Editor,
+                    &mut self.mode,
+                    doc,
+                    sync,
+                    true,
+                    true,
+                    &self.tabs,
+                    false,
+                );
+                assert!(ui.available_rect_before_wrap().top() <= 43.0);
+            });
+            output.textures_delta.clear();
+            (actions, output)
+        }
+
+        fn click(&mut self, pos: egui::Pos2) -> Vec<UiAction> {
+            let button = |pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            self.frame(vec![egui::Event::PointerMoved(pos)]);
+            self.frame(vec![button(true)]);
+            self.frame(vec![button(false)]).0
+        }
+    }
+
+    #[test]
+    fn switcher_styles_render_in_both_languages_and_layouts() {
+        let mut bar = Bar::new();
+        for lang in [Lang::Ru, Lang::En] {
+            for width in [640.0, 1200.0] {
+                for style in [
+                    EditorModeSwitcherStyle::CompactDropdown,
+                    EditorModeSwitcherStyle::IconOnly,
+                    EditorModeSwitcherStyle::FullLabels,
+                ] {
+                    bar.lang = lang;
+                    bar.width = width;
+                    bar.style = style;
+                    let (actions, output) = bar.frame(vec![]);
+                    assert!(actions.is_empty() && !output.shapes.is_empty());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn primary_mode_toggles_read_and_edit() {
+        let mut bar = Bar::new();
+        bar.frame(vec![]);
+        let pos = bar
+            .ctx
+            .read_response(egui::Id::unique("topbar_mode_dropdown").with("main"))
+            .unwrap()
+            .rect
+            .center();
+        for expected in [EditorMode::Read, EditorMode::Edit] {
+            assert!(
+                matches!(bar.click(pos).as_slice(),[UiAction::Shell(ShellAction::SetEditorMode(mode))] if *mode==expected)
+            );
+        }
+    }
+
+    #[test]
+    fn dropdown_selects_split_and_dismisses() {
+        let mut bar = Bar::new();
+        let id = egui::Id::unique("topbar_mode_dropdown");
+        bar.frame(vec![]);
+        let arrow = bar
+            .ctx
+            .read_response(id.with("arrow"))
+            .unwrap()
+            .rect
+            .center();
+        assert!(bar.click(arrow).is_empty());
+        bar.frame(vec![]);
+        let (_, output) = bar.frame(vec![]);
+        let split = output
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Text(t) if t.galley.text() == strings(bar.lang).mode_split => {
+                    Some(t.pos + t.galley.size() * 0.5)
+                }
+                _ => None,
+            })
+            .unwrap();
+        assert!(matches!(
+            bar.click(split).as_slice(),
+            [UiAction::Shell(ShellAction::SetEditorMode(
+                EditorMode::Split
+            ))]
+        ));
+        assert_eq!(bar.ctx.data(|d| d.get_temp::<bool>(id)), Some(false));
+        bar.click(arrow);
+        bar.click(pos2(400.0, 200.0));
+        assert_eq!(bar.ctx.data(|d| d.get_temp::<bool>(id)), Some(false));
+    }
+
+    #[test]
+    fn sync_is_only_available_with_sidebar_closed() {
+        for sidebar in [true, false] {
+            let mut bar = Bar::new();
+            bar.sidebar = sidebar;
+            let (_, out) = bar.frame(vec![]);
+            let warning = ThemePalette::graphite().warning;
+            assert_eq!(
+                out.shapes
+                    .iter()
+                    .any(|shape| matches!(&shape.shape,egui::Shape::Circle(c) if c.fill==warning)),
+                !sidebar
+            );
+            let actions = bar.click(pos2(bar.width - 16.0 - 3.0 * 34.0 - 14.0, 21.0));
+            assert_eq!(
+                actions
+                    .iter()
+                    .any(|a| matches!(a, UiAction::Sync(SyncAction::SyncNow))),
+                !sidebar
+            );
+        }
+    }
+
+    #[test]
+    fn inline_tab_opens_target_without_repeating_title() {
+        let mut bar = Bar::new();
+        for (title, active) in [("Other", false), ("Current", true)] {
+            bar.tabs.push(RecentTabItem {
+                title: title.into(),
+                target: NavTarget::Note(format!("{title}.md")),
+                kind: VaultFileKind::Markdown,
+                active,
+                pinned: false,
+            });
+        }
+        let (_, output) = bar.frame(vec![]);
+        let text_positions = |label: &str| {
+            output
+                .shapes
+                .iter()
+                .filter_map(|shape| match &shape.shape {
+                    egui::Shape::Text(t) if t.galley.text() == label => {
+                        Some(t.pos + t.galley.size() * 0.5)
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(text_positions("Current").len(), 1);
+        let pos = text_positions("Other")[0];
+        assert!(pos.y < 42.0);
+        assert!(
+            matches!(bar.click(pos).as_slice(),[UiAction::Shell(ShellAction::OpenNavTarget(NavTarget::Note(path)))] if path=="Other.md")
+        );
+    }
 
     fn note_meta(path: &str, title: &str) -> NoteMeta {
         NoteMeta {

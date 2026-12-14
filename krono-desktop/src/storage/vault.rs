@@ -1366,6 +1366,21 @@ pub fn create_storyboard(
     is_ru: bool,
     existing_paths: &HashSet<String>,
 ) -> Result<(String, StoryboardDoc, i64, u64), String> {
+    create_storyboard_with_template(
+        vault_dir,
+        raw_title_or_path,
+        krono_core::storyboard::StoryboardTemplate::Blank,
+        is_ru,
+        existing_paths,
+    )
+}
+pub fn create_storyboard_with_template(
+    vault_dir: &Path,
+    raw_title_or_path: &str,
+    template: krono_core::storyboard::StoryboardTemplate,
+    is_ru: bool,
+    existing_paths: &HashSet<String>,
+) -> Result<(String, StoryboardDoc, i64, u64), String> {
     let (folder, title) = split_folder_and_title(raw_title_or_path);
     let rel_path = unique_vault_path(
         folder.as_deref(),
@@ -1373,7 +1388,7 @@ pub fn create_storyboard(
         VaultFileKind::Storyboard.extension(),
         existing_paths,
     );
-    let doc = StoryboardDoc::new(&title, is_ru);
+    let doc = StoryboardDoc::from_template(&title, template, is_ru);
     let (modified, size) = save_storyboard(vault_dir, &rel_path, &doc)?;
     Ok((rel_path, doc, modified, size))
 }
@@ -1438,6 +1453,8 @@ pub fn save_image_bytes_to_assets(
     let (modified, size) = write_note_bytes_atomic(vault_dir, &rel_path, bytes)?;
     Ok((rel_path, modified, size))
 }
+
+pub use import_image_file_to_assets as import_image_asset;
 
 pub fn import_image_file_to_assets(
     vault_dir: &Path,

@@ -11,7 +11,28 @@ use eframe::egui::{
     self, pos2, vec2, Align, Color32, CornerRadius, CursorIcon, Layout, Margin, Rect, RichText,
     Sense, Stroke, Ui, Vec2,
 };
-use krono_core::storyboard::format_duration_mmss;
+use krono_core::storyboard::{format_duration_mmss, ProductionStage, StoryboardTemplate};
+
+fn templates(ui: &mut Ui, p: &ThemePalette, s: &Strings, actions: &mut Vec<UiAction>, popup: bool) {
+    for (i, template) in StoryboardTemplate::ALL.into_iter().enumerate() {
+        let hint = ["—", "08:00", "00:45", "30:00", "01:00"][i];
+        let button = egui::Button::new(
+            RichText::new(format!("{}\n{hint}", s.sb_templates[i]))
+                .font(font_medium(12.))
+                .color(p.text_primary),
+        )
+        .fill(p.bg_elevated)
+        .corner_radius(8)
+        .stroke(Stroke::new(1., p.border_subtle))
+        .min_size(vec2(145., if popup { 40. } else { 72. }));
+        if ui.add(button).clicked() {
+            actions.push(StoryboardAction::CreateStoryboardFromTemplate(template).into());
+            if popup {
+                ui.close();
+            }
+        }
+    }
+}
 
 pub(super) fn render_library(
     ui: &mut Ui,
@@ -117,10 +138,27 @@ pub(super) fn render_library(
     hairline_h(ui, p);
     ui.add_space(12.0);
 
+    ui.horizontal_wrapped(|ui| {
+        ui.selectable_value(&mut state.stage_filter, None, s.sb_all);
+        for (stage, name) in ProductionStage::ALL.into_iter().zip(s.sb_stages) {
+            ui.selectable_value(&mut state.stage_filter, Some(stage), name);
+        }
+        ui.menu_button(s.sb_template, |ui| templates(ui, p, s, actions, true));
+    });
+    ui.add_space(8.);
     let q = state.library_query.trim().to_lowercase();
     let mut items: Vec<&CollectionMeta> = storyboards
         .iter()
         .copied()
+        .filter(|sb| {
+            state.stage_filter.is_none_or(|stage| {
+                state
+                    .library_cache
+                    .get(&sb.path)
+                    .and_then(|(_, x)| x.as_ref())
+                    .is_some_and(|x| x.stage == stage)
+            })
+        })
         .filter(|sb| {
             q.is_empty()
                 || sb.title.to_lowercase().contains(&q)
@@ -141,11 +179,19 @@ pub(super) fn render_library(
             draw_icon(ui.painter(), ir, Icon::Clapperboard, p.accent_text);
             ui.add_space(10.0);
             ui.label(
-                RichText::new(s.sb_empty_desc)
-                    .font(font_body(13.5))
-                    .color(p.text_secondary),
+                RichText::new(if storyboards.is_empty() {
+                    s.sb_empty_desc
+                } else {
+                    s.media_no_results
+                })
+                .font(font_body(13.5))
+                .color(p.text_secondary),
             );
         });
+        if storyboards.is_empty() {
+            ui.add_space(20.);
+            ui.horizontal_wrapped(|ui| templates(ui, p, s, actions, false));
+        }
         return;
     }
 
@@ -224,6 +270,29 @@ fn render_library_card(
             let inner_h = (size.y - 24.0).max(96.0);
             let (inner, _) = ui.allocate_exact_size(vec2(inner_w, inner_h), Sense::hover());
 
+            let mut title_width = inner.width();
+            if let Some(sum) = summary {
+                let mut x = inner.right();
+                let mut badge = |label: &str, color: Color32| {
+                    let galley =
+                        ui.painter()
+                            .layout_no_wrap(label.to_owned(), font_medium(10.5), color);
+                    let size = galley.size() + vec2(10., 4.);
+                    x -= size.x;
+                    let rect = Rect::from_min_size(pos2(x, inner.top()), size);
+                    ui.painter().rect_filled(rect, 7, with_alpha(color, 0.13));
+                    ui.painter().galley(rect.min + vec2(5., 2.), galley, color);
+                    x -= 5.;
+                };
+                if sum.linked_md_path.is_some() {
+                    badge("⇄ MD", p.accent_text);
+                }
+                badge(
+                    s.sb_stages[sum.stage as usize],
+                    super::stage_color(p, sum.stage),
+                );
+                title_width = (x - inner.left()).max(1.);
+            }
             let title_g = ui.painter().layout(
                 sb.title.clone(),
                 font_semibold(14.5),
@@ -231,7 +300,7 @@ fn render_library_card(
                 inner.width(),
             );
             ui.painter()
-                .with_clip_rect(Rect::from_min_size(inner.min, vec2(inner.width(), 22.0)))
+                .with_clip_rect(Rect::from_min_size(inner.min, vec2(title_width, 20.0)))
                 .galley(inner.min, title_g, p.text_primary);
 
             let bar_r = Rect::from_min_size(
@@ -278,7 +347,7 @@ fn render_library_card(
             if !preview_txt.is_empty() {
                 let prev_r = Rect::from_min_max(
                     pos2(inner.left(), bar_r.bottom() + 10.0),
-                    pos2(inner.right(), inner.bottom() - 28.0),
+                    pos2(inner.right(), bar_r.bottom() + 43.),
                 );
                 let prev_g = ui.painter().layout(
                     preview_txt.to_string(),
@@ -293,13 +362,22 @@ fn render_library_card(
 
             let total_sec = summary.map(|s| s.total_sec).unwrap_or(0);
             let scene_cnt = summary.map(|s| s.scene_count).unwrap_or(sb.item_count);
+            let mut duration = format_duration_mmss(total_sec);
+            let mut progress = String::new();
+            if let Some(sum) = summary {
+                if sum.target_sec > 0 {
+                    duration.push_str(&format!(" / {}", format_duration_mmss(sum.target_sec)));
+                }
+                if sum.shots_total > 0 {
+                    progress = format!(" · ✓ {}/{}", sum.shots_done, sum.shots_total);
+                }
+            }
             let footer_txt = format!(
-                "{} · {}",
-                format_duration_mmss(total_sec),
+                "{duration} · {}{progress}",
                 format_scenes_count(scene_cnt, lang)
             );
             ui.painter().text(
-                pos2(inner.left(), inner.bottom() - 8.0),
+                pos2(inner.left(), inner.bottom() - 30.0),
                 egui::Align2::LEFT_CENTER,
                 footer_txt,
                 font_medium(11.5),
@@ -314,7 +392,7 @@ fn render_library_card(
                 let mut act_ui = ui.new_child(
                     egui::UiBuilder::new()
                         .max_rect(act_r)
-                        .layout(Layout::right_to_left(Align::Center)),
+                        .layout(Layout::left_to_right(Align::Center)),
                 );
                 act_ui.spacing_mut().item_spacing.x = 2.0;
                 if icon_button(&mut act_ui, p, Icon::Trash, s.sb_ctx_delete, false).clicked() {

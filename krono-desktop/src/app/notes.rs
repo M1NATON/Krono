@@ -327,7 +327,15 @@ impl KronoApp {
                     eprintln!("index upsert_note({rel_path}) error: {e}");
                     self.push_toast(e, ToastKind::Error);
                 }
-                if sync_filename && !rel_path.starts_with("daily/") {
+                let linked = self
+                    .note
+                    .current_doc
+                    .frontmatter
+                    .extra_lines
+                    .iter()
+                    .any(|(key, _)| key.trim().eq_ignore_ascii_case("storyboard"));
+                let prev_md_sha = self.vault.open_doc_saved_shas.get(&rel_path).cloned();
+                if sync_filename && !linked && !rel_path.starts_with("daily/") {
                     let clean_title = self.note.current_doc.frontmatter.title.trim().to_string();
                     if !clean_title.is_empty() {
                         let folder = rel_path.rsplit_once('/').map(|(d, _)| d);
@@ -350,9 +358,17 @@ impl KronoApp {
                 }
                 self.on_local_commit(LocalCommit::with_baseline(
                     &rel_path,
-                    serialized_sha,
+                    serialized_sha.clone(),
                     DirtyCaches::NOTE_CONTENT_SAVE,
                 ));
+                if linked {
+                    self.sync_linked_storyboard_from_note(
+                        &rel_path,
+                        &self.note.current_doc.clone(),
+                        prev_md_sha.as_deref(),
+                        &serialized_sha,
+                    );
+                }
                 self.refresh_document_derivations();
                 self.refresh_embedded_boards();
             }

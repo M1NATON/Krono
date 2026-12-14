@@ -807,7 +807,7 @@ impl KronoApp {
         }
     }
 
-    fn reload_active_documents_from_disk(&mut self, touches: impl Fn(&str) -> bool) {
+    pub(super) fn reload_active_documents_from_disk(&mut self, touches: impl Fn(&str) -> bool) {
         if self.note.selected_path.as_deref().is_some_and(&touches) {
             self.reload_selected_note_from_disk();
         }
@@ -864,6 +864,7 @@ impl KronoApp {
         }
         let storyboard = &mut self.active_storyboard;
         if let Some(path) = storyboard.path.as_deref().filter(|p| touches(p)) {
+            let mut reloaded = false;
             let deleted = reload_disk_document(
                 vault_dir,
                 &mut self.vault,
@@ -871,12 +872,14 @@ impl KronoApp {
                 OpenDiskDocument {
                     doc: &mut storyboard.doc,
                     modified: &mut storyboard.modified,
-                    dirty: storyboard.dirty,
+                    dirty: storyboard.dirty || storyboard.md_draft_dirty,
                     external_conflict: &mut storyboard.external_conflict,
                 },
                 |_| {
-                    read_storyboard_with_sha(vault_dir, path)
-                        .map(|(doc, modified, _, sha)| (doc, modified, sha))
+                    read_storyboard_with_sha(vault_dir, path).map(|(doc, modified, _, sha)| {
+                        reloaded = true;
+                        (doc, modified, sha)
+                    })
                 },
                 |doc| doc.serialize_pretty().ok(),
             );
@@ -885,6 +888,9 @@ impl KronoApp {
                 if self.view_mode == ViewMode::Storyboard {
                     self.view_mode = ViewMode::Editor;
                 }
+            } else if reloaded {
+                storyboard.linked_md_sha = storyboard.doc.linked_md_sha.clone();
+                storyboard.sync_md_draft_from_doc();
             }
         }
         let english = &mut self.active_english;

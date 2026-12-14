@@ -798,6 +798,22 @@ impl KronoApp {
             });
     }
 
+    pub(super) fn schedule_index_recovery(&mut self, hinted_paths: Vec<String>) {
+        let existing = self.index.snapshot_index_fingerprints().unwrap_or_default();
+        self.index_refresh_worker
+            .schedule(index_refresh::IndexRefreshJob {
+                job_id: 0,
+                vault_epoch: self.watcher.vault_epoch(),
+                base_mutation_seq: self.index.mutation_seq(),
+                vault_dir: self.config.vault_dir.clone(),
+                existing,
+                hinted_paths,
+                force_full_hash_check: true,
+                reload_active_docs: false,
+                from_github_sync: false,
+            });
+    }
+
     fn refresh_sync_vault_epoch(&mut self) {
         let epoch = self.watcher.vault_epoch();
         if self.sync_ui.vault_epoch != epoch {
@@ -826,7 +842,7 @@ impl KronoApp {
 
     pub(super) fn ensure_flushed_or_toast(&mut self) -> bool {
         let outcome = self.flush_unsaved_documents();
-        if !outcome.is_ok() {
+        if !outcome.is_ok() || self.active_storyboard.md_draft_dirty {
             let msg = strings(self.config.language).toast_action_blocked_unsaved;
             self.push_toast_with_key(msg, ToastKind::Error, "action_blocked_unsaved", None);
             return false;

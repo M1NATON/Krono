@@ -29,6 +29,7 @@ pub fn render_diary_calendar(
     actions: &mut Vec<UiAction>,
 ) {
     let s = strings(lang);
+    let glass = crate::ui::empty_state::get_frame_bg_art(ui.ctx()).glass_ui;
     let selected_daily = selected_path.and_then(parse_daily_note_path);
     let open_t = anim_bool_eased(ctx, egui::Id::unique("diary_cal_open"), open, 0.12);
 
@@ -55,8 +56,11 @@ pub fn render_diary_calendar(
         let (hrect, hresp) = ui.allocate_exact_size(vec2(toggle_w, 24.0), Sense::click());
         let hov = anim_bool_eased(ctx, hresp.id.with("hov"), hresp.hovered(), 0.10);
         if hov > 0.01 {
-            ui.painter()
-                .rect_filled(hrect, CornerRadius::same(5), with_alpha(p.bg_hover, hov));
+            ui.painter().rect_filled(
+                hrect,
+                CornerRadius::same(5),
+                with_alpha(p.surface_hover(glass), hov),
+            );
         }
 
         let chev_c = pos2(hrect.left() + 8.0, hrect.center().y);
@@ -70,7 +74,7 @@ pub fn render_diary_calendar(
         };
         ui.painter().add(egui::Shape::line(
             vec![rot(-1.8, -3.2), rot(1.8, 0.0), rot(-1.8, 3.2)],
-            Stroke::new(1.3_f32, lerp_color(p.text_muted, p.text_secondary, hov)),
+            Stroke::new(1.3_f32, lerp_color(p.text_secondary, p.text_primary, hov)),
         ));
 
         draw_icon(
@@ -117,12 +121,12 @@ pub fn render_diary_calendar(
         ui.painter().rect_filled(
             trect,
             CornerRadius::same(5),
-            lerp_color(p.bg_elevated, p.bg_hover, thov),
+            lerp_color(p.surface_control(glass), p.surface_hover(glass), thov),
         );
         ui.painter().rect_stroke(
             trect,
             CornerRadius::same(5),
-            egui::Stroke::new(1.0, p.border_hairline),
+            egui::Stroke::new(1.0, p.surface_border(glass)),
             egui::StrokeKind::Inside,
         );
         ui.painter().galley(
@@ -131,7 +135,7 @@ pub fn render_diary_calendar(
                 trect.center().y - tg.size().y * 0.5,
             ),
             tg,
-            lerp_color(p.text_secondary, p.accent_text, thov),
+            lerp_color(p.text_secondary, p.text_primary, thov),
         );
         let tresp = tresp.on_hover_cursor(CursorIcon::PointingHand);
         let tresp = tresp.on_hover_text(s.sb_nav_diary_today);
@@ -215,9 +219,10 @@ fn render_calendar_frame(
     actions: &mut Vec<UiAction>,
 ) -> egui::InnerResponse<()> {
     let s = strings(lang);
+    let glass = crate::ui::empty_state::get_frame_bg_art(ui.ctx()).glass_ui;
     egui::Frame::NONE
         .fill(p.bg_elevated)
-        .stroke(Stroke::new(1.0_f32, p.border_hairline))
+        .stroke(Stroke::new(1.0_f32, p.surface_border(glass)))
         .corner_radius(CornerRadius::same(8))
         .inner_margin(Margin::symmetric(8, 7))
         .show(ui, |ui| {
@@ -322,7 +327,7 @@ fn render_calendar_frame(
                             ui.painter().rect_filled(
                                 pill_rect,
                                 CornerRadius::same(5),
-                                with_alpha(p.bg_hover, hov),
+                                with_alpha(p.surface_hover(glass), hov),
                             );
                         }
                         if is_today && !is_selected {

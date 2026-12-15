@@ -51,6 +51,44 @@ fn relative_luminance(c: Color32) -> f32 {
 }
 
 impl ThemePalette {
+    pub fn surface_control(&self, glass: bool) -> Color32 {
+        if !glass {
+            self.bg_input
+        } else if self.is_dark {
+            Color32::from_white_alpha(20)
+        } else {
+            Color32::from_rgba_unmultiplied(18, 20, 24, 15)
+        }
+    }
+
+    pub fn surface_hover(&self, glass: bool) -> Color32 {
+        if !glass {
+            self.bg_hover
+        } else if self.is_dark {
+            Color32::from_white_alpha(28)
+        } else {
+            Color32::from_rgba_unmultiplied(18, 20, 24, 22)
+        }
+    }
+
+    pub fn surface_selected(&self, glass: bool) -> Color32 {
+        if glass {
+            crate::ui::motion::with_alpha(self.accent, if self.is_dark { 0.20 } else { 0.14 })
+        } else {
+            self.bg_selected
+        }
+    }
+
+    pub fn surface_border(&self, glass: bool) -> Color32 {
+        if !glass {
+            self.border_hairline
+        } else if self.is_dark {
+            Color32::from_white_alpha(28)
+        } else {
+            Color32::from_rgba_unmultiplied(18, 20, 24, 24)
+        }
+    }
+
     pub fn lerp(a: &Self, b: &Self, t: f32) -> Self {
         let t = t.clamp(0.0, 1.0);
         let lerp_i8 = |a: i8, b: i8| -> i8 {
@@ -100,6 +138,7 @@ impl ThemePalette {
         }
     }
 
+    #[cfg(test)]
     pub fn for_preset(preset: ThemePreset, accent: AccentPreset) -> Self {
         Self::for_preset_styled(preset, accent, SurfaceStyle::LiquidGlass)
     }
@@ -167,23 +206,27 @@ impl ThemePalette {
             relative_luminance(p.bg_canvas),
             relative_luminance(p.bg_card),
         ];
-        let readable = |text| {
-            for step in 0..10 {
-                let candidate = lerp_color(text, p.text_primary, step as f32 * 0.1);
+        let readable = |text, toward, minimum| {
+            for step in 0..40 {
+                let candidate = lerp_color(text, toward, step as f32 * 0.025);
                 let lum = relative_luminance(candidate);
                 if backgrounds
                     .iter()
-                    .all(|&bg| (lum.max(bg) + 0.05) >= 4.5 * (lum.min(bg) + 0.05))
+                    .all(|&bg| (lum.max(bg) + 0.05) >= minimum * (lum.min(bg) + 0.05))
                 {
                     return candidate;
                 }
             }
-            p.text_primary
+            toward
         };
-        p.text_secondary = readable(p.text_secondary);
-        if surface == SurfaceStyle::Ink {
-            p.text_muted = readable(p.text_muted);
-        }
+        let ink = if p.is_dark {
+            Color32::WHITE
+        } else {
+            Color32::BLACK
+        };
+        p.text_primary = readable(p.text_primary, ink, 8.0);
+        p.text_secondary = readable(p.text_secondary, p.text_primary, 6.0);
+        p.text_muted = readable(p.text_muted, p.text_primary, 4.5);
         apply_accent(&mut p, accent);
         p
     }
@@ -278,8 +321,8 @@ impl ThemePalette {
             border_subtle: Color32::from_rgb(50, 50, 46), // #32322E
             border_strong: Color32::from_rgb(65, 64, 59), // #41403B
             text_primary: Color32::from_rgb(236, 234, 228), // #ECEAE4
-            text_secondary: Color32::from_rgb(156, 153, 144), // #9C9990
-            text_muted: Color32::from_rgb(105, 102, 95), // #69665F
+            text_secondary: Color32::from_rgb(174, 171, 162), // #AEABA2
+            text_muted: Color32::from_rgb(142, 139, 131), // #8E8B83
             accent: Color32::from_rgb(90, 139, 224),
             accent_hover: Color32::from_rgb(110, 155, 236),
             accent_soft: Color32::from_rgba_unmultiplied(90, 139, 224, 34),
@@ -1362,6 +1405,10 @@ pub fn apply_palette(ctx: &egui::Context, p: &ThemePalette) {
         dormant_handle_opacity: 0.0,
         active_handle_opacity: 0.35,
         interact_handle_opacity: 0.65,
+        fade: egui::style::ScrollFadeStyle {
+            strength: 0.0,
+            ..Default::default()
+        },
         ..Default::default()
     };
 
@@ -1478,22 +1525,35 @@ mod tests {
     }
 
     #[test]
+    fn palette_disables_scroll_fade() {
+        let ctx = egui::Context::default();
+        let p = ThemePalette::for_preset(ThemePreset::Graphite, AccentPreset::SteelBlue);
+        apply_palette(&ctx, &p);
+        assert_eq!(ctx.global_style().spacing.scroll.fade.strength, 0.0);
+    }
+
+    #[test]
     fn all_themes_meet_wcag_aa_contrast() {
         for preset in ThemePreset::ALL {
             for surface in SurfaceStyle::ALL {
-                for accent in [AccentPreset::WarmIvory, AccentPreset::SteelBlue] {
+                for accent in AccentPreset::ALL {
                     let p = ThemePalette::for_preset_styled(preset, accent, surface);
                     for bg in [p.bg_canvas, p.bg_card] {
                         assert!(
-                            contrast_ratio(p.text_secondary, bg) >= 4.5,
+                            contrast_ratio(p.text_secondary, bg) >= 6.0,
                             "{preset:?} {surface:?} secondary on {bg:?}"
                         );
-                        if surface == SurfaceStyle::Ink {
-                            assert!(
-                                contrast_ratio(p.text_muted, bg) >= 4.5,
-                                "{preset:?} muted on {bg:?}"
-                            );
-                        }
+                        assert!(
+                            contrast_ratio(p.text_muted, bg) >= 4.5,
+                            "{preset:?} {surface:?} muted on {bg:?}"
+                        );
+                        assert!(
+                            contrast_ratio(p.text_primary, bg)
+                                > contrast_ratio(p.text_secondary, bg)
+                        );
+                        assert!(
+                            contrast_ratio(p.text_secondary, bg) > contrast_ratio(p.text_muted, bg)
+                        );
                     }
                     let cr_canvas = contrast_ratio(p.text_primary, p.bg_canvas);
                     let cr_elevated = contrast_ratio(p.text_primary, p.bg_elevated);

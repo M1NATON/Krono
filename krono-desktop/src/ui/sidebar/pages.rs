@@ -146,6 +146,7 @@ fn render_pages_tree_impl(
     actions: &mut Vec<UiAction>,
 ) {
     let s = strings(lang);
+    let glass = crate::ui::empty_state::get_frame_bg_art(ui.ctx()).glass_ui;
     let cache_key = sidebar_cache_key(
         pages_ui.vault_revision,
         *pages_ui.filter,
@@ -255,7 +256,7 @@ fn render_pages_tree_impl(
                         if *pages_ui.filter != PagesKindFilter::All {
                             p.accent_soft
                         } else {
-                            p.bg_hover
+                            p.surface_hover(glass)
                         },
                     );
                 }
@@ -266,7 +267,7 @@ fn render_pages_tree_impl(
                     if filter_active {
                         p.accent_text
                     } else {
-                        p.text_muted
+                        p.text_secondary
                     },
                 );
                 if fresp
@@ -285,7 +286,7 @@ fn render_pages_tree_impl(
                 let sort_fg = if *pages_ui.sort != PagesSortOrder::NameAsc {
                     p.accent_text
                 } else {
-                    p.text_muted
+                    p.text_secondary
                 };
                 let sg =
                     ui.painter()
@@ -299,7 +300,7 @@ fn render_pages_tree_impl(
                         if *pages_ui.sort != PagesSortOrder::NameAsc {
                             p.accent_soft
                         } else {
-                            p.bg_hover
+                            p.surface_hover(glass)
                         },
                     );
                 }
@@ -330,13 +331,13 @@ fn render_pages_tree_impl(
                     let (cr, cresp) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::click());
                     if cresp.hovered() {
                         ui.painter()
-                            .rect_filled(cr, CornerRadius::same(4), p.bg_hover);
+                            .rect_filled(cr, CornerRadius::same(4), p.surface_hover(glass));
                     }
                     let cc = cr.center();
                     let col = if cresp.hovered() {
                         p.text_primary
                     } else {
-                        p.text_muted
+                        p.text_secondary
                     };
                     ui.painter().line_segment(
                         [pos2(cc.x - 3.5, cc.y - 3.5), pos2(cc.x, cc.y - 0.8)],
@@ -378,7 +379,7 @@ fn render_pages_tree_impl(
                 let (pr, presp) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::click());
                 if presp.hovered() {
                     ui.painter()
-                        .rect_filled(pr, CornerRadius::same(4), p.bg_hover);
+                        .rect_filled(pr, CornerRadius::same(4), p.surface_hover(glass));
                 }
                 draw_icon(
                     ui.painter(),
@@ -425,7 +426,7 @@ fn render_pages_tree_impl(
                     if sel {
                         p.accent_soft
                     } else if resp.hovered() {
-                        p.bg_hover
+                        p.surface_hover(glass)
                     } else {
                         p.bg_elevated
                     },
@@ -632,7 +633,7 @@ fn render_pages_tree_impl(
     };
 
     if let Some(max_scroll_h) = virtual_max_h {
-        let row_h = if compact_touch { 38.0 } else { 28.0 };
+        let row_h = if compact_touch { 38.0 } else { 30.0 };
         let pinned_prefix = if cached.pinned.is_empty() {
             0
         } else {

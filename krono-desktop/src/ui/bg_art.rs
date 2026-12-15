@@ -1,7 +1,7 @@
 use crate::config::{BgArtFit, BgArtPreset, BgArtScope, BgArtSettings};
 use crate::ui::motion::{lerp_color, with_alpha};
 use crate::ui::theme::ThemePalette;
-use eframe::egui::{self, pos2, vec2, Color32, CornerRadius, Rect, Shape};
+use eframe::egui::{self, pos2, vec2, Color32, CornerRadius, Rect};
 use image::imageops::FilterType;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -609,12 +609,12 @@ fn custom_gpu_tint(p: &ThemePalette, settings: &BgArtSettings, alpha: f32) -> Co
 
 fn paint_custom_image(
     ui: &egui::Ui,
+    screen: Rect,
     rect: Rect,
     tex: &egui::TextureHandle,
     fit: BgArtFit,
     tint: Color32,
 ) {
-    let screen = ui.ctx().viewport_rect();
     let full_uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
     let (dst, uv) = match fit {
         BgArtFit::Cover => {
@@ -631,12 +631,15 @@ fn paint_custom_image(
         .image(tex.id(), dst, uv, tint);
 }
 
-pub(crate) fn get_or_load_frosted_glass_bg(
-    ctx: &egui::Context,
-    settings: &BgArtSettings,
-    _p: &ThemePalette,
-) -> Option<egui::TextureHandle> {
-    get_or_request_slot(ctx, settings, BgSlot::Frost).0
+fn frosted_alpha(settings: &BgArtSettings, dark: bool, intensity: f32) -> f32 {
+    let opacity = settings.opacity.clamp(0.05, 0.90) * intensity;
+    if settings.preset == BgArtPreset::Custom {
+        (opacity * 0.82).clamp(0.05, 0.72)
+    } else if dark {
+        (opacity * 0.78).clamp(0.05, 0.62)
+    } else {
+        (opacity * 0.48).clamp(0.03, 0.42)
+    }
 }
 
 pub fn paint_frosted_screen_layer(
@@ -646,16 +649,35 @@ pub fn paint_frosted_screen_layer(
     settings: &BgArtSettings,
     intensity_scale: f32,
 ) {
+    paint_frosted_layer(
+        ui,
+        p,
+        rect,
+        ui.ctx().viewport_rect(),
+        settings,
+        intensity_scale,
+    );
+}
+
+pub(super) fn paint_frosted_layer(
+    ui: &egui::Ui,
+    p: &ThemePalette,
+    rect: Rect,
+    screen: Rect,
+    settings: &BgArtSettings,
+    intensity_scale: f32,
+) {
     if !settings.enabled || !rect.is_positive() {
         return;
     }
     let Some(tex) = get_or_request_slot(ui.ctx(), settings, BgSlot::Frost).0 else {
         return;
     };
+    let alpha = frosted_alpha(settings, p.is_dark, intensity_scale);
     if settings.preset == BgArtPreset::Custom {
-        let alpha = (settings.opacity * 0.85 * intensity_scale).clamp(0.05, 0.85);
         paint_custom_image(
             ui,
+            screen,
             rect,
             &tex,
             settings.custom_fit,
@@ -663,14 +685,8 @@ pub fn paint_frosted_screen_layer(
         );
         return;
     }
-    let screen = ui.ctx().viewport_rect();
     let full_uv = aspect_fill_uv_biased(tex.size(), screen.size(), 0.5);
     let uv = super::empty_state::sub_uv_for_rect(screen, rect, full_uv);
-    let alpha = if p.is_dark {
-        (settings.opacity * 0.72 * intensity_scale).clamp(0.05, 0.72)
-    } else {
-        (settings.opacity * 0.42 * intensity_scale).clamp(0.03, 0.42)
-    };
     let base = if p.is_dark {
         lerp_color(p.text_secondary, p.accent_text, 0.30)
     } else {
@@ -699,6 +715,7 @@ pub fn paint_bg_layer(
         let alpha = (settings.opacity * intensity_scale).clamp(0.05, 0.95);
         paint_custom_image(
             ui,
+            ui.ctx().viewport_rect(),
             rect,
             &tex,
             settings.custom_fit,
@@ -724,6 +741,15 @@ pub fn paint_bg_layer(
         .image(tex.id(), rect, uv, with_alpha(base, alpha));
 }
 
+pub(super) fn glass_canvas_scrim(dark: bool, active: bool) -> f32 {
+    match (dark, active) {
+        (true, true) => 0.50,
+        (false, true) => 0.64,
+        (true, false) => 0.28,
+        (false, false) => 0.42,
+    }
+}
+
 pub fn paint_ambient_bg_if_everywhere(
     ui: &egui::Ui,
     p: &ThemePalette,
@@ -731,37 +757,30 @@ pub fn paint_ambient_bg_if_everywhere(
     intensity_scale: f32,
 ) {
     let settings = get_frame_bg_art(ui.ctx());
-    if settings.enabled && settings.scope == BgArtScope::Everywhere {
-        if intensity_scale < 0.99 {
-            if settings.surface_style == crate::config::SurfaceStyle::Ink {
-                return;
-            }
-            if settings.glass_ui && rect.is_positive() {
-                paint_frosted_screen_layer(ui, p, rect, &settings, intensity_scale * 0.45);
-                ui.painter().rect_filled(
-                    rect,
-                    CornerRadius::ZERO,
-                    with_alpha(p.bg_canvas, if p.is_dark { 0.84 } else { 0.88 }),
-                );
-                return;
-            }
-        }
-        if settings.glass_ui && rect.is_positive() {
-            paint_frosted_screen_layer(ui, p, rect, &settings, intensity_scale.clamp(0.72, 1.0));
-            let sheen_h = (rect.height() * 0.24).clamp(18.0, 64.0);
-            let sheen_rect = Rect::from_min_size(rect.min, vec2(rect.width(), sheen_h));
-            let sheen_alpha = if p.is_dark { 0.035 } else { 0.18 };
-            ui.painter().with_clip_rect(rect).add(Shape::mesh(
-                super::empty_state::build_top_sheen_mesh(
-                    sheen_rect,
-                    CornerRadius::ZERO,
-                    with_alpha(Color32::WHITE, sheen_alpha),
-                ),
-            ));
-        } else {
-            paint_bg_layer(ui, p, rect, &settings, intensity_scale, 0.5);
-        }
+    if !settings.enabled
+        || settings.scope != BgArtScope::Everywhere
+        || settings.surface_style == crate::config::SurfaceStyle::Ink
+        || !rect.is_positive()
+    {
+        return;
     }
+    let active = intensity_scale < 0.99;
+    let wash = if settings.glass_ui {
+        paint_frosted_screen_layer(ui, p, rect, &settings, 1.0);
+        glass_canvas_scrim(p.is_dark, active)
+    } else {
+        paint_bg_layer(ui, p, rect, &settings, intensity_scale, 0.5);
+        if !active {
+            return;
+        }
+        if p.is_dark {
+            0.36
+        } else {
+            0.48
+        }
+    };
+    ui.painter()
+        .rect_filled(rect, CornerRadius::ZERO, with_alpha(p.bg_canvas, wash));
 }
 
 pub fn paint_sidebar_ambient_bg(ui: &egui::Ui, p: &ThemePalette, rect: Rect) {
@@ -780,6 +799,20 @@ pub fn paint_sidebar_ambient_bg(ui: &egui::Ui, p: &ThemePalette, rect: Rect) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn active_glass_preserves_visible_engraving() {
+        let settings = BgArtSettings {
+            preset: BgArtPreset::Chronos,
+            opacity: 0.28,
+            ..Default::default()
+        };
+        for (dark, expected) in [(true, 0.1092), (false, 0.048384)] {
+            let visible =
+                frosted_alpha(&settings, dark, 1.0) * (1.0 - glass_canvas_scrim(dark, true));
+            assert!((visible - expected).abs() < 0.0001);
+        }
+    }
 
     #[test]
     fn luminance_to_alpha_maps_floor_and_ceiling() {

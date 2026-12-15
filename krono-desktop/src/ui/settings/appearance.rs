@@ -50,23 +50,54 @@ fn surface_picker(ui: &mut Ui, p: &ThemePalette, cfg: &mut AppConfig, actions: &
                     ),
                     egui::StrokeKind::Inside,
                 );
-                let strip =
-                    Rect::from_min_size(r.min + vec2(8.0, 7.0), vec2(r.width() - 16.0, 18.0));
-                painter.circle_filled(strip.left_center() + vec2(10.0, 0.0), 7.0, sample.accent);
                 let glass = style == SurfaceStyle::LiquidGlass;
-                let tile = Rect::from_min_max(strip.min + vec2(12.0, 1.0), strip.max);
+                let tile = Rect::from_center_size(
+                    r.center_top() + vec2(0.0, 16.0),
+                    vec2((r.width() - 24.0).clamp(24.0, 80.0), 20.0),
+                );
+                let (fill, rim) = match style {
+                    SurfaceStyle::LiquidGlass => {
+                        (sample.surface_control(true), sample.surface_border(true))
+                    }
+                    SurfaceStyle::MatteEditorial => (sample.bg_card, sample.border_subtle),
+                    SurfaceStyle::Ink => (sample.bg_canvas, sample.text_primary),
+                    SurfaceStyle::WarmPaper => (
+                        lerp_color(sample.bg_card, egui::Color32::from_rgb(240, 190, 120), 0.15),
+                        sample.border_strong,
+                    ),
+                };
                 painter.rect(
                     tile,
                     4,
-                    with_alpha(sample.bg_card, if glass { 0.62 } else { 1.0 }),
-                    Stroke::new(1.0, sample.border_strong),
+                    fill,
+                    Stroke::new(1.0, rim),
                     egui::StrokeKind::Inside,
                 );
                 if glass {
+                    painter.add(egui::Shape::mesh(
+                        crate::ui::empty_state::build_top_sheen_mesh(
+                            tile,
+                            CornerRadius::same(4),
+                            with_alpha(egui::Color32::WHITE, 0.20),
+                        ),
+                    ));
                     painter.hline(
-                        tile.x_range(),
-                        tile.top(),
-                        Stroke::new(1.0, with_alpha(egui::Color32::WHITE, 0.5)),
+                        tile.shrink(4.0).x_range(),
+                        tile.top() + 0.5,
+                        Stroke::new(1.0, with_alpha(egui::Color32::WHITE, 0.55)),
+                    );
+                }
+                for (dy, width, color) in [
+                    (5.0, 0.42, sample.text_primary),
+                    (11.0, 0.70, sample.text_muted),
+                ] {
+                    painter.rect_filled(
+                        Rect::from_min_size(
+                            tile.min + vec2(6.0, dy),
+                            vec2(tile.width() * width, 2.5),
+                        ),
+                        1,
+                        color,
                     );
                 }
                 painter.text(
@@ -80,7 +111,7 @@ fn surface_picker(ui: &mut Ui, p: &ThemePalette, cfg: &mut AppConfig, actions: &
                     r.center() + vec2(0.0, 20.0),
                     egui::Align2::CENTER_CENTER,
                     subtitle,
-                    font_body(10.0),
+                    font_body(11.0),
                     sample.text_secondary,
                 );
                 if response
@@ -106,54 +137,59 @@ fn surface_picker(ui: &mut Ui, p: &ThemePalette, cfg: &mut AppConfig, actions: &
             .color(p.text_secondary),
     );
     let (rect, response) =
-        ui.allocate_exact_size(vec2(ui.available_width(), 104.0), Sense::hover());
+        ui.allocate_exact_size(vec2(ui.available_width(), 128.0), Sense::hover());
     let style = cfg.effective_surface_style();
     let sample = ThemePalette::for_preset_styled(cfg.theme, cfg.accent, style);
     let p = &sample;
     let painter = ui.painter_at(rect);
     let origin = rect.min;
     let side = rect.width() * 0.24;
-    let sidebar = Rect::from_min_size(origin, vec2(side, 104.0));
+    let sidebar = Rect::from_min_size(origin, vec2(side, rect.height()));
     painter.rect_filled(rect, 7, p.bg_canvas);
     painter.rect_filled(sidebar, 6, p.bg_sidebar);
     let art = cfg.effective_bg_art_preset();
-    let texture = if art == BgArtPreset::Custom {
-        crate::ui::bg_art::get_or_load_frosted_glass_bg(ui.ctx(), &cfg.bg_art_settings(), p)
-    } else {
-        get_or_load_preset_thumbnail(ui.ctx(), art)
-    };
-    if let Some(tex) = texture {
-        painter.image(
-            tex.id(),
-            sidebar,
-            Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+    let settings = cfg.bg_art_settings();
+    let glass = settings.glass_ui;
+    if let Some(wash) = crate::ui::empty_state::chrome_scrim(&settings, p.is_dark) {
+        crate::ui::bg_art::paint_frosted_layer(ui, p, rect, rect, &settings, 1.0);
+        painter.rect_filled(sidebar, 0, with_alpha(p.bg_sidebar, wash));
+        let note = Rect::from_min_max(sidebar.right_top(), rect.max);
+        painter.rect_filled(
+            note,
+            0,
             with_alpha(
-                p.text_secondary,
-                if style == SurfaceStyle::LiquidGlass {
-                    0.34
-                } else {
-                    0.14
-                },
+                p.bg_canvas,
+                crate::ui::bg_art::glass_canvas_scrim(p.is_dark, true),
             ),
         );
     }
-    let k = origin + vec2(12.0, 8.0);
-    for (a, b) in [
-        (vec2(0.0, 0.0), vec2(0.0, 12.0)),
-        (vec2(1.0, 7.0), vec2(9.0, 0.0)),
-        (vec2(4.0, 5.0), vec2(10.0, 12.0)),
-    ] {
-        painter.line_segment([k + a, k + b], Stroke::new(2.5, p.text_primary));
-    }
+    crate::ui::icons::draw_logo_badge(
+        &painter,
+        Rect::from_min_size(origin + vec2(10.0, 7.0), vec2(18.0, 18.0)),
+        p.is_dark,
+        p.surface_border(glass),
+    );
     for i in 0..4 {
-        let line = Rect::from_min_size(
-            origin + vec2(10.0, 33.0 + i as f32 * 14.0),
-            vec2(side - 22.0, 4.0),
+        let row = Rect::from_min_size(
+            origin + vec2(7.0, 31.0 + i as f32 * 22.0),
+            vec2(side - 14.0, 18.0),
         );
-        painter.rect_filled(line, 2, if i == 1 { p.accent } else { p.border_strong });
+        if i <= 1 {
+            painter.rect_filled(
+                row,
+                4,
+                if i == 1 {
+                    p.surface_selected(glass)
+                } else {
+                    p.surface_control(glass)
+                },
+            );
+        }
+        let line = Rect::from_center_size(row.center(), vec2(row.width() * 0.7, 3.0));
+        painter.rect_filled(line, 2, if i == 1 { p.accent_text } else { p.text_muted });
     }
     let top = Rect::from_min_size(origin + vec2(side, 0.0), vec2(rect.width() - side, 25.0));
-    painter.rect_filled(top, 4, p.bg_card);
+    painter.rect_filled(top, 4, p.surface_control(glass));
     let icons: &[Icon] = match cfg.editor_mode_switcher_style {
         EditorModeSwitcherStyle::CompactDropdown => &[Icon::Eye, Icon::ChevronDown],
         EditorModeSwitcherStyle::IconOnly => &[Icon::Edit, Icon::Split, Icon::Eye],
@@ -170,7 +206,7 @@ fn surface_picker(ui: &mut Ui, p: &ThemePalette, cfg: &mut AppConfig, actions: &
             17.0,
         ),
     );
-    painter.rect_filled(pill, 6, p.accent_soft);
+    painter.rect_filled(pill, 6, p.surface_selected(glass));
     if icons.is_empty() {
         painter.text(
             pill.center(),
@@ -191,7 +227,7 @@ fn surface_picker(ui: &mut Ui, p: &ThemePalette, cfg: &mut AppConfig, actions: &
             p.accent_text,
         );
     }
-    let title = origin + vec2(side + 18.0, 33.0);
+    let title = origin + vec2(side + 18.0, 40.0);
     painter.text(
         title,
         egui::Align2::LEFT_TOP,
@@ -257,6 +293,7 @@ pub(super) fn render_appearance_tab(
                         lang,
                         preset,
                         cfg.accent,
+                        cfg.effective_surface_style(),
                         cfg.theme == preset,
                     )
                     .clicked()
@@ -874,9 +911,11 @@ fn theme_preview_card(
     lang: Lang,
     preset: ThemePreset,
     accent: AccentPreset,
+    surface_style: SurfaceStyle,
     selected: bool,
 ) -> egui::Response {
-    let tp = ThemePalette::for_preset(preset, accent);
+    let tp = ThemePalette::for_preset_styled(preset, accent, surface_style);
+    let glass = surface_style == SurfaceStyle::LiquidGlass;
     let card_w = ui.available_width().max(120.0);
     let (slot_rect, resp) = ui.allocate_exact_size(vec2(card_w, 118.0), Sense::click());
     let rest_rect = slot_rect.shrink2(vec2(0.0, 2.0));
@@ -895,7 +934,11 @@ fn theme_preview_card(
     let rect = rest_rect;
 
     let outer_bg = lerp_color(
-        lerp_color(ui_p.bg_input, ui_p.bg_hover, hov_t),
+        lerp_color(
+            ui_p.surface_control(glass),
+            ui_p.surface_hover(glass),
+            hov_t,
+        ),
         ui_p.bg_elevated,
         sel_t,
     );

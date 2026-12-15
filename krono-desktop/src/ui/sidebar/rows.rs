@@ -195,10 +195,11 @@ pub(super) fn touch_entry_row(
     let id = ui.make_persistent_id(("touch_entry_row", entry.path()));
     let hov = anim_bool_eased(ui.ctx(), id.with("hov"), resp.hovered(), 0.10);
 
+    let glass = crate::ui::empty_state::get_frame_bg_art(ui.ctx()).glass_ui;
     let bg = if selected {
-        p.bg_selected
+        p.surface_selected(glass)
     } else if hov > 0.01 {
-        with_alpha(p.bg_hover, hov)
+        with_alpha(p.surface_hover(glass), hov)
     } else {
         Color32::TRANSPARENT
     };

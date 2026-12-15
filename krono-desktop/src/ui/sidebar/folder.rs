@@ -32,7 +32,8 @@ pub(super) fn render_flat_folder_row(
 ) {
     let s = strings(lang);
     let indent = (depth as f32) * 14.0;
-    let folder_h = if compact_touch { 38.0 } else { 28.0 };
+    let glass = crate::ui::empty_state::get_frame_bg_art(ui.ctx()).glass_ui;
+    let folder_h = if compact_touch { 38.0 } else { 30.0 };
     let folder_drag_id = egui::Id::unique("krono_folder_drag");
     let active_drag = ui
         .ctx()
@@ -85,8 +86,11 @@ pub(super) fn render_flat_folder_row(
         anim_bool_eased(ui.ctx(), resp.id.with("hov"), resp.hovered(), 0.10)
     };
     if hov > 0.01 {
-        ui.painter()
-            .rect_filled(rect, CornerRadius::same(6), with_alpha(p.bg_hover, hov));
+        ui.painter().rect_filled(
+            rect,
+            CornerRadius::same(7),
+            with_alpha(p.surface_hover(glass), hov),
+        );
     }
     let chev_center = pos2(rect.left() + 8.0 + indent, rect.center().y);
     let angle = open_t * std::f32::consts::FRAC_PI_2;
@@ -100,7 +104,7 @@ pub(super) fn render_flat_folder_row(
     let chev_col = if is_dragging_this {
         with_alpha(p.text_muted, 0.38)
     } else {
-        lerp_color(p.text_muted, p.text_secondary, hov)
+        lerp_color(p.text_secondary, p.text_primary, hov)
     };
     ui.painter().add(egui::Shape::line(
         vec![rot_pt(-1.8, -3.2), rot_pt(1.8, 0.0), rot_pt(-1.8, 3.2)],

@@ -1,11 +1,9 @@
 use crate::config::BgArtScope;
 use crate::i18n::{strings, Lang};
-use crate::ui::bg_art::{
-    aspect_fill_uv_biased, get_or_load_frosted_glass_bg, paint_bg_layer, paint_frosted_screen_layer,
-};
 pub use crate::ui::bg_art::{
     get_frame_bg_art, paint_ambient_bg_if_everywhere, paint_sidebar_ambient_bg, set_frame_bg_art,
 };
+use crate::ui::bg_art::{paint_bg_layer, paint_frosted_screen_layer};
 use crate::ui::icons::{draw_icon, Icon};
 use crate::ui::motion::{anim_bool_eased, lerp_color, with_alpha};
 use crate::ui::theme::{font_body, font_medium, font_mono, font_semibold, ThemePalette};
@@ -14,7 +12,7 @@ use eframe::egui::{
     self,
     epaint::{Mesh, RectShape, Vertex},
     pos2, vec2, Color32, CornerRadius, CursorIcon, InnerResponse, Margin, Pos2, Rect, Sense, Shape,
-    Stroke, TextureId,
+    Stroke,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,53 +69,6 @@ fn rounded_rect_perimeter(rect: Rect, rounding: CornerRadius) -> Vec<Pos2> {
         pi,
     );
     pts
-}
-
-fn build_rounded_image_mesh(
-    rect: Rect,
-    rounding: CornerRadius,
-    tex_id: TextureId,
-    uv_rect: Rect,
-    tint: Color32,
-) -> Mesh {
-    let mut mesh = Mesh::with_texture(tex_id);
-    if !rect.is_positive() {
-        return mesh;
-    }
-    let pts = rounded_rect_perimeter(rect, rounding);
-    if pts.len() < 3 {
-        return mesh;
-    }
-    let w = rect.width().max(1.0);
-    let h = rect.height().max(1.0);
-    let map_uv = |p: Pos2| -> Pos2 {
-        let tx = ((p.x - rect.left()) / w).clamp(0.0, 1.0);
-        let ty = ((p.y - rect.top()) / h).clamp(0.0, 1.0);
-        pos2(
-            uv_rect.left() + tx * uv_rect.width(),
-            uv_rect.top() + ty * uv_rect.height(),
-        )
-    };
-
-    let center = rect.center();
-    mesh.vertices.push(Vertex {
-        pos: center,
-        uv: map_uv(center),
-        color: tint,
-    });
-    for &p in &pts {
-        mesh.vertices.push(Vertex {
-            pos: p,
-            uv: map_uv(p),
-            color: tint,
-        });
-    }
-    let n = pts.len() as u32;
-    for i in 0..n {
-        let next = (i + 1) % n;
-        mesh.indices.extend_from_slice(&[0, 1 + i, 1 + next]);
-    }
-    mesh
 }
 
 pub(super) fn build_top_sheen_mesh(rect: Rect, rounding: CornerRadius, top_color: Color32) -> Mesh {
@@ -247,6 +198,11 @@ pub(super) fn sub_uv_for_rect(screen: Rect, surface: Rect, full_uv: Rect) -> Rec
     )
 }
 
+pub(super) fn chrome_scrim(settings: &crate::config::BgArtSettings, dark: bool) -> Option<f32> {
+    (settings.glass_ui && settings.enabled && settings.scope == BgArtScope::Everywhere)
+        .then_some(if dark { 0.42 } else { 0.54 })
+}
+
 pub fn paint_chrome_glass_overlay(
     ui: &egui::Ui,
     p: &ThemePalette,
@@ -259,33 +215,35 @@ pub fn paint_chrome_glass_overlay(
     }
     let painter = ui.painter().with_clip_rect(rect);
 
-    paint_frosted_screen_layer(ui, p, rect, &settings, 1.0);
+    if let Some(wash) = chrome_scrim(&settings, p.is_dark) {
+        paint_frosted_screen_layer(ui, p, rect, &settings, 1.0);
+        painter.rect_filled(rect, CornerRadius::ZERO, with_alpha(p.bg_sidebar, wash));
+    }
 
     let sheen_h = (rect.height() * 0.32).clamp(14.0, 56.0);
     let sheen_rect = Rect::from_min_size(rect.min, vec2(rect.width(), sheen_h));
-    let sheen_alpha = if p.is_dark { 0.035 } else { 0.22 };
+    let sheen_alpha = if p.is_dark { 0.03 } else { 0.18 };
     painter.add(Shape::mesh(build_top_sheen_mesh(
         sheen_rect,
         CornerRadius::ZERO,
         with_alpha(Color32::WHITE, sheen_alpha),
     )));
 
-    let top_edge_alpha = if p.is_dark { 0.06 } else { 0.45 };
+    let edge = Stroke::new(1.0, p.surface_border(true));
     painter.line_segment(
         [
             pos2(rect.left(), rect.top() + 0.5),
             pos2(rect.right(), rect.top() + 0.5),
         ],
-        Stroke::new(1.0_f32, with_alpha(Color32::WHITE, top_edge_alpha)),
+        edge,
     );
     if !is_horizontal_bar {
-        let side_alpha = if p.is_dark { 0.05 } else { 0.30 };
         painter.line_segment(
             [
                 pos2(rect.right() - 0.5, rect.top()),
                 pos2(rect.right() - 0.5, rect.bottom()),
             ],
-            Stroke::new(1.0_f32, with_alpha(Color32::WHITE, side_alpha)),
+            edge,
         );
     }
 }
@@ -355,10 +313,10 @@ pub fn glass_frame<R>(
     }
 
     let base_alpha = match (tier, p.is_dark) {
-        (GlassTier::Regular, true) => 0.66 * a,
+        (GlassTier::Regular, true) => 0.54 * a,
         (GlassTier::Regular, false) => 0.74 * a,
-        (GlassTier::Thick, true) => 0.82 * a,
-        (GlassTier::Thick, false) => 0.86 * a,
+        (GlassTier::Thick, true) => 0.86 * a,
+        (GlassTier::Thick, false) => 0.92 * a,
     };
     let base_col = if tier == GlassTier::Thick {
         p.bg_elevated
@@ -370,32 +328,6 @@ pub fn glass_frame<R>(
         rounding,
         with_alpha(base_col, base_alpha),
     ));
-
-    if settings.enabled {
-        if let Some(tex) = get_or_load_frosted_glass_bg(ui.ctx(), &settings, p) {
-            let screen = ui.ctx().viewport_rect();
-            let full_uv = aspect_fill_uv_biased(tex.size(), screen.size(), 0.5);
-            let uv = sub_uv_for_rect(screen, rect, full_uv);
-            let tint = if p.is_dark {
-                with_alpha(
-                    lerp_color(p.text_secondary, p.accent_text, 0.32),
-                    (settings.opacity * 0.75).clamp(0.10, 0.34) * a,
-                )
-            } else {
-                with_alpha(
-                    p.text_muted,
-                    (settings.opacity * 0.24).clamp(0.03, 0.11) * a,
-                )
-            };
-            shapes.push(Shape::mesh(build_rounded_image_mesh(
-                rect,
-                rounding,
-                tex.id(),
-                uv,
-                tint,
-            )));
-        }
-    }
 
     let sheen_alpha = match (tier, p.is_dark) {
         (GlassTier::Thick, true) => 0.055 * a,
@@ -409,18 +341,8 @@ pub fn glass_frame<R>(
         with_alpha(Color32::WHITE, sheen_alpha),
     )));
 
-    let rim_col = if p.is_dark {
-        with_alpha(
-            lerp_color(
-                p.border_subtle,
-                Color32::WHITE,
-                if tier == GlassTier::Thick { 0.16 } else { 0.10 },
-            ),
-            0.85 * a,
-        )
-    } else {
-        with_alpha(lerp_color(p.border_subtle, Color32::WHITE, 0.50), 0.90 * a)
-    };
+    let shine = if tier == GlassTier::Thick { 0.08 } else { 0.04 };
+    let rim_col = with_alpha(lerp_color(p.surface_border(true), Color32::WHITE, shine), a);
     shapes.push(Shape::Rect(RectShape::stroke(
         rect,
         rounding,
@@ -747,16 +669,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn rounded_rect_mesh_generates_valid_triangles_and_uvs() {
+    fn empty_only_keeps_wallpaper_out_of_chrome() {
+        let mut settings = crate::config::BgArtSettings {
+            glass_ui: true,
+            enabled: true,
+            scope: BgArtScope::EmptyOnly,
+            ..Default::default()
+        };
+        assert_eq!(chrome_scrim(&settings, true), None);
+        settings.scope = BgArtScope::Everywhere;
+        assert_eq!(chrome_scrim(&settings, true), Some(0.42));
+        assert_eq!(chrome_scrim(&settings, false), Some(0.54));
+        settings.enabled = false;
+        assert_eq!(chrome_scrim(&settings, true), None);
+    }
+
+    #[test]
+    fn rounded_sheen_mesh_generates_valid_triangles_and_uvs() {
         let rect = Rect::from_min_size(pos2(10.0, 20.0), vec2(220.0, 120.0));
-        let uv_rect = Rect::from_min_max(pos2(0.1, 0.2), pos2(0.8, 0.9));
-        let mesh = build_rounded_image_mesh(
-            rect,
-            CornerRadius::same(12),
-            TextureId::default(),
-            uv_rect,
-            Color32::WHITE,
-        );
+        let mesh = build_top_sheen_mesh(rect, CornerRadius::same(12), Color32::WHITE);
         assert!(!mesh.vertices.is_empty());
         assert!(!mesh.indices.is_empty());
         assert_eq!(mesh.indices.len() % 3, 0);

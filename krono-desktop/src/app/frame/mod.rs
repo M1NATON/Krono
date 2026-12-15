@@ -17,6 +17,7 @@ impl KronoApp {
             self.spellchecker.ensure_loaded();
             self.spellchecker.poll_ready();
         }
+        crate::ui::empty_state::set_frame_bg_art(ctx, self.config.bg_art_settings());
         self.render_titlebar_chrome(root_ui);
 
         let embedded_notes = if self.view_mode == ViewMode::Editor
@@ -114,7 +115,6 @@ impl KronoApp {
         let due_tasks_badge = self.due_tasks_badge_count(today);
 
         let mut actions = Vec::new();
-        crate::ui::empty_state::set_frame_bg_art(ctx, self.config.bg_art_settings());
 
         // 1. Desktop Left Sidebar (smoothly animated width)
         self.render_desktop_sidebar_panel(

@@ -43,14 +43,21 @@ pub(super) fn render_sidebar_contents(
     actions: &mut Vec<UiAction>,
 ) {
     let s = strings(lang);
+    let glass = crate::ui::empty_state::get_frame_bg_art(ctx).glass_ui;
 
     let create_button = |ui: &mut Ui| {
-        let (rect, resp) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::click());
+        let (rect, resp) = ui.allocate_exact_size(vec2(30.0, 30.0), Sense::click());
         let hover = anim_bool_eased(ctx, resp.id.with("hover"), resp.hovered(), 0.1);
         ui.painter().rect_filled(
             rect,
-            CornerRadius::same(6),
-            lerp_color(p.accent_soft, p.bg_selected, hover),
+            CornerRadius::same(8),
+            lerp_color(p.accent_soft, p.surface_selected(glass), hover),
+        );
+        ui.painter().rect_stroke(
+            rect,
+            8,
+            Stroke::new(1.0, with_alpha(p.accent, 0.34)),
+            egui::StrokeKind::Inside,
         );
         draw_icon(ui.painter(), rect.shrink(7.0), Icon::Plus, p.accent_text);
         resp.on_hover_cursor(CursorIcon::PointingHand)
@@ -62,7 +69,7 @@ pub(super) fn render_sidebar_contents(
     if modules.custom_titlebar {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
-            let search_w = (ui.available_width() - 64.0).max(48.0);
+            let search_w = (ui.available_width() - 66.0).max(48.0);
             render_search_trigger_with_width(ctx, ui, p, lang, true, Some(search_w), actions);
             if create_button(ui) {
                 actions.push(ShellAction::OpenCreateModal(None).into());
@@ -122,14 +129,14 @@ pub(super) fn render_sidebar_contents(
         + usize::from(modules.nav_graph)
         + usize::from(modules.nav_overview);
     let nav_btn_w =
-        (avail_nav_w - 6.0 - nav_gap * (nav_count.saturating_sub(1) as f32)) / nav_count as f32;
+        (avail_nav_w - 8.0 - nav_gap * (nav_count.saturating_sub(1) as f32)) / nav_count as f32;
     let nav_btn_h = if compact_nav { 26.0 } else { 28.0 };
     let nav_icon_sz = if compact_nav { 13.5 } else { 15.0 };
     egui::Frame::NONE
-        .fill(p.bg_input)
-        .stroke(Stroke::new(1.0, p.border_hairline))
-        .corner_radius(CornerRadius::same(7))
-        .inner_margin(2)
+        .fill(p.surface_control(glass))
+        .stroke(Stroke::new(1.0, p.surface_border(glass)))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(3)
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing = vec2(nav_gap, 3.0);
@@ -143,19 +150,22 @@ pub(super) fn render_sidebar_contents(
                         ui.allocate_exact_size(vec2(nav_btn_w, nav_btn_h), Sense::click());
                     let hov = anim_bool_eased(ctx, resp.id.with("hov"), resp.hovered(), 0.10);
                     if active {
-                        ui.painter()
-                            .rect_filled(rect, CornerRadius::same(6), p.bg_elevated);
+                        ui.painter().rect_filled(
+                            rect,
+                            CornerRadius::same(6),
+                            p.surface_selected(glass),
+                        );
                     } else if hov > 0.01 {
                         ui.painter().rect_filled(
                             rect,
                             CornerRadius::same(6),
-                            with_alpha(p.bg_hover, hov),
+                            with_alpha(p.surface_hover(glass), hov),
                         );
                     }
                     let col = if active {
                         p.accent_text
                     } else {
-                        lerp_color(p.text_muted, p.text_primary, hov)
+                        lerp_color(p.text_secondary, p.text_primary, hov)
                     };
                     draw_icon(
                         ui.painter(),
@@ -232,7 +242,7 @@ pub(super) fn render_sidebar_contents(
     ui.label(
         egui::RichText::new(spaces_hdr)
             .font(font_medium(10.0))
-            .color(p.text_muted),
+            .color(p.text_secondary),
     );
     ui.add_space(3.0);
 
@@ -254,14 +264,22 @@ pub(super) fn render_sidebar_contents(
         let row_w = ui.available_width().max(80.0);
         let space_row =
             |ui: &mut Ui, id_salt: &str, icon: Icon, label: &str, active: bool| -> bool {
-                let (r, resp) = ui.allocate_exact_size(vec2(row_w, 26.0), Sense::click());
+                let (r, resp) = ui.allocate_exact_size(vec2(row_w, 28.0), Sense::click());
                 let hov = anim_bool_eased(ctx, resp.id.with(id_salt), resp.hovered(), 0.10);
                 if active {
                     ui.painter()
-                        .rect_filled(r, CornerRadius::same(6), p.accent_soft);
+                        .rect_filled(r, CornerRadius::same(7), p.surface_selected(glass));
+                    ui.painter().rect_filled(
+                        Rect::from_min_size(r.min + vec2(2.0, 6.0), vec2(2.5, r.height() - 12.0)),
+                        2,
+                        p.accent,
+                    );
                 } else if hov > 0.01 {
-                    ui.painter()
-                        .rect_filled(r, CornerRadius::same(6), with_alpha(p.bg_hover, hov));
+                    ui.painter().rect_filled(
+                        r,
+                        CornerRadius::same(7),
+                        with_alpha(p.surface_hover(glass), hov),
+                    );
                 }
                 let icon_col = if active {
                     p.accent_text
@@ -360,7 +378,7 @@ pub(super) fn render_sidebar_contents(
                 if *pages_ui.filter != PagesKindFilter::All {
                     p.accent_soft
                 } else {
-                    p.bg_hover
+                    p.surface_hover(glass)
                 },
             );
         }
@@ -371,7 +389,7 @@ pub(super) fn render_sidebar_contents(
             if filter_active {
                 p.accent_text
             } else {
-                p.text_muted
+                p.text_secondary
             },
         );
         if fresp
@@ -385,7 +403,7 @@ pub(super) fn render_sidebar_contents(
         let sort_fg = if *pages_ui.sort != PagesSortOrder::NameAsc {
             p.accent_text
         } else {
-            p.text_muted
+            p.text_secondary
         };
         let sresp = if compact_tree_hdr {
             let (sr, sresp) = ui.allocate_exact_size(vec2(19.0, 19.0), Sense::click());
@@ -396,7 +414,7 @@ pub(super) fn render_sidebar_contents(
                     if *pages_ui.sort != PagesSortOrder::NameAsc {
                         p.accent_soft
                     } else {
-                        p.bg_hover
+                        p.surface_hover(glass)
                     },
                 );
             }
@@ -425,7 +443,7 @@ pub(super) fn render_sidebar_contents(
                     if *pages_ui.sort != PagesSortOrder::NameAsc {
                         p.accent_soft
                     } else {
-                        p.bg_hover
+                        p.surface_hover(glass)
                     },
                 );
             }
@@ -458,13 +476,13 @@ pub(super) fn render_sidebar_contents(
             let (cr, cresp) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::click());
             if cresp.hovered() {
                 ui.painter()
-                    .rect_filled(cr, CornerRadius::same(4), p.bg_hover);
+                    .rect_filled(cr, CornerRadius::same(4), p.surface_hover(glass));
             }
             let cc = cr.center();
             let col = if cresp.hovered() {
                 p.text_primary
             } else {
-                p.text_muted
+                p.text_secondary
             };
             ui.painter().line_segment(
                 [pos2(cc.x - 3.5, cc.y - 3.5), pos2(cc.x, cc.y - 0.8)],
@@ -506,18 +524,27 @@ pub(super) fn render_sidebar_contents(
             (crate::ui::SidebarTreeTab::Tags, s.sb_tab_tags),
         ] {
             let active = *pages_ui.tree_tab == tab;
-            let fg = if active { p.text_primary } else { p.text_muted };
+            let fg = if active {
+                p.text_primary
+            } else {
+                p.text_secondary
+            };
             let g = ui
                 .painter()
                 .layout_no_wrap(lbl.to_string(), tab_font.clone(), fg);
             let (r, resp) =
                 ui.allocate_exact_size(vec2(g.size().x + tab_pad, 22.0), Sense::click());
             if active {
-                ui.painter()
-                    .rect_filled(r, CornerRadius::same(6), p.bg_selected);
+                ui.painter().rect(
+                    r,
+                    CornerRadius::same(6),
+                    p.surface_hover(glass),
+                    Stroke::new(1.0, p.surface_border(glass)),
+                    egui::StrokeKind::Inside,
+                );
             } else if resp.hovered() {
                 ui.painter()
-                    .rect_filled(r, CornerRadius::same(6), p.bg_hover);
+                    .rect_filled(r, CornerRadius::same(6), p.surface_hover(glass));
             }
             ui.painter().galley(
                 pos2(
@@ -559,7 +586,7 @@ pub(super) fn render_sidebar_contents(
     ui.add_space(4.0);
 
     // 4. Dense File Tree or Tags Tab (~85% height)
-    let scroll_h = (ui.available_height() - 42.0).max(80.0);
+    let scroll_h = (ui.available_height() - 40.0).max(80.0);
     if *pages_ui.tree_tab == crate::ui::SidebarTreeTab::Tags {
         egui::ScrollArea::vertical()
             .id_salt("sidebar_tree_scroll")
@@ -599,13 +626,7 @@ pub(super) fn render_sidebar_contents(
     ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
         ui.add_space(2.0);
         ui.horizontal(|ui| {
-            let sync_col = if sync.busy {
-                p.accent_text
-            } else if sync.configured {
-                p.text_secondary
-            } else {
-                p.text_muted
-            };
+            let sync_col = p.text_secondary;
             let max_sync_w = (ui.available_width() - right_controls_w).max(22.0);
             let show_sync_text = max_sync_w >= 44.0;
             let footer_sync_label = if sync.configured && !sync.busy && sync.pending_changes > 0 {
@@ -640,7 +661,7 @@ pub(super) fn render_sidebar_contents(
                     ui.painter().rect_filled(
                         rect,
                         CornerRadius::same(6),
-                        with_alpha(p.bg_hover, hov),
+                        with_alpha(p.surface_hover(glass), hov),
                     );
                 }
 
@@ -737,7 +758,7 @@ pub(super) fn render_sidebar_contents(
                     ui.painter().rect_filled(
                         lrect,
                         CornerRadius::same(6),
-                        with_alpha(p.bg_hover, lhov),
+                        with_alpha(p.surface_hover(glass), lhov),
                     );
                 }
                 let lcol = lerp_color(p.text_secondary, p.text_primary, lhov);

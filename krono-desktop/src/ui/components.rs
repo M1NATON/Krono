@@ -332,7 +332,10 @@ pub fn hairline_h(ui: &mut Ui, p: &ThemePalette) {
     let y = rect.center().y.round();
     ui.painter().line_segment(
         [pos2(rect.left(), y), pos2(rect.right(), y)],
-        Stroke::new(1.0_f32, p.border_hairline),
+        Stroke::new(
+            1.0_f32,
+            p.surface_border(crate::ui::empty_state::get_frame_bg_art(ui.ctx()).glass_ui),
+        ),
     );
 }
 
@@ -354,13 +357,12 @@ pub fn icon_button(
     );
     let vis_rect = rect.shrink(press_t * 0.8);
 
-    let base_bg = if active {
-        p.bg_selected
+    let glass = crate::ui::empty_state::get_frame_bg_art(ui.ctx()).glass_ui;
+    let bg = if active {
+        p.surface_selected(glass)
     } else {
-        Color32::TRANSPARENT
+        with_alpha(p.surface_hover(glass), hover_t)
     };
-    let target_bg = if active { p.bg_selected } else { p.bg_hover };
-    let bg = lerp_color(base_bg, target_bg, hover_t);
 
     if bg.a() > 0 {
         ui.painter()
@@ -956,22 +958,27 @@ pub fn sidebar_row(
     indent_px: f32,
 ) -> Response {
     let w = ui.available_width().max(80.0);
-    let (rect, resp) = ui.allocate_exact_size(vec2(w, 28.0), Sense::click_and_drag());
+    let (rect, resp) = ui.allocate_exact_size(vec2(w, 30.0), Sense::click_and_drag());
     let id = ui.make_persistent_id(id_salt);
     let hover_t = anim_bool_eased(ui.ctx(), id.with("hov"), resp.hovered(), 0.10);
 
+    let glass = crate::ui::empty_state::get_frame_bg_art(ui.ctx()).glass_ui;
     if selected {
-        ui.painter()
-            .rect_filled(rect, CornerRadius::same(6), p.bg_selected);
+        ui.painter().rect_filled(rect, 7, p.surface_selected(glass));
+        ui.painter().rect_filled(
+            Rect::from_min_size(rect.min + vec2(2.0, 6.0), vec2(2.5, rect.height() - 12.0)),
+            2,
+            p.accent,
+        );
     } else if hover_t > 0.01 {
         ui.painter()
-            .rect_filled(rect, CornerRadius::same(6), with_alpha(p.bg_hover, hover_t));
+            .rect_filled(rect, 7, with_alpha(p.surface_hover(glass), hover_t));
     }
 
     let icon_color = if selected {
-        p.text_primary
+        p.accent_text
     } else {
-        lerp_color(p.text_muted, p.text_secondary, hover_t)
+        lerp_color(p.text_secondary, p.text_primary, hover_t)
     };
     let text_color = if selected {
         p.text_primary

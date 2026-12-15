@@ -1103,9 +1103,501 @@ pub fn export_to_markdown(doc: &StoryboardDoc) -> String {
     out
 }
 
+pub const STORYBOARD_MD_PROJECTION_V2: &str = "v2";
+
+pub fn is_v1_editable_markdown(md: &str) -> bool {
+    md.contains("<!-- krono-script: v1") || md.contains("<!-- sc:")
+}
+
+/// Half-open character ranges, excluding layout newlines added by the projection.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CleanMarkdownSceneSpan {
+    pub scene_id: String,
+    pub heading_char_start: usize,
+    pub heading_char_end: usize,
+    pub body_char_start: usize,
+    pub body_char_end: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CleanMarkdownProjection {
+    pub markdown: String,
+    pub spans: Vec<CleanMarkdownSceneSpan>,
+}
+
+pub fn project_clean_markdown(doc: &StoryboardDoc) -> CleanMarkdownProjection {
+    let mut markdown = format!("# {}\n", inline(&doc.title).trim());
+    if !doc.md_preamble.trim().is_empty() {
+        let _ = writeln!(
+            markdown,
+            "\n{}",
+            prose(&doc.md_preamble.lines().collect::<Vec<_>>())
+        );
+    }
+    let mut spans = Vec::with_capacity(doc.scenes.len());
+    let mut offset = markdown.chars().count();
+    for scene in &doc.scenes {
+        let heading = format!("## {}", inline(&scene.title).trim());
+        let _ = writeln!(markdown, "\n{heading}");
+        let heading_char_start = offset + 1;
+        let heading_char_end = heading_char_start + heading.chars().count();
+        let body_char_start = heading_char_end + 1 + usize::from(!scene.speech.is_empty());
+        let body_char_end = body_char_start + scene.speech.chars().count();
+        offset = body_char_end;
+        if !scene.speech.is_empty() {
+            markdown.push('\n');
+            markdown.push_str(&scene.speech);
+            if !scene.speech.ends_with('\n') {
+                markdown.push('\n');
+                offset += 1;
+            }
+        }
+        spans.push(CleanMarkdownSceneSpan {
+            scene_id: scene.id.clone(),
+            heading_char_start,
+            heading_char_end,
+            body_char_start,
+            body_char_end,
+        });
+    }
+    CleanMarkdownProjection { markdown, spans }
+}
+
+pub fn to_clean_markdown(doc: &StoryboardDoc) -> String {
+    project_clean_markdown(doc).markdown
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CleanMarkdownPatchError {
+    EmptyDocument,
+    MissingHeadingsWouldCollapseScenes,
+    WouldDropScenesWithMedia { dropped_titles: Vec<String> },
+}
+
+impl std::fmt::Display for CleanMarkdownPatchError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::EmptyDocument => f.write_str("Empty Markdown would erase the storyboard"),
+            Self::MissingHeadingsWouldCollapseScenes => {
+                f.write_str("Missing ## headings would collapse multiple scenes")
+            }
+            Self::WouldDropScenesWithMedia { dropped_titles } => {
+                write!(
+                    f,
+                    "Would drop scenes with media: {}",
+                    dropped_titles.join(", ")
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for CleanMarkdownPatchError {}
+
+#[derive(Default)]
+struct CleanSection {
+    title: String,
+    speech: String,
+}
+
+fn parse_clean_markdown(md: &str) -> (Option<&str>, String, Vec<CleanSection>) {
+    let mut title = None;
+    let mut preamble = String::new();
+    let mut sections: Vec<CleanSection> = Vec::new();
+    let mut lines = Vec::new();
+    let mut fence = None;
+    for line in md.lines() {
+        let text = line.trim_start_matches(' ');
+        if line.len() - text.len() <= 3 {
+            if let Some(mark @ ('`' | '~')) = text.chars().next() {
+                let rest = text.trim_start_matches(mark);
+                let len = text.len() - rest.len();
+                match fence {
+                    Some((ch, n)) if ch == mark && len >= n && rest.trim().is_empty() => {
+                        fence = None;
+                    }
+                    None if len >= 3 => fence = Some((mark, len)),
+                    _ => {}
+                }
+            }
+            if fence.is_none() {
+                if let Some(name) = text
+                    .strip_prefix("## ")
+                    .or_else(|| (text == "##").then_some(""))
+                {
+                    if let Some(last) = sections.last_mut() {
+                        last.speech = prose(&lines);
+                    } else {
+                        preamble = prose(&lines);
+                    }
+                    lines.clear();
+                    sections.push(CleanSection {
+                        title: name.trim().into(),
+                        ..Default::default()
+                    });
+                    continue;
+                }
+                if sections.is_empty() && title.is_none() {
+                    if let Some(name) = text.strip_prefix("# ") {
+                        title = Some(name.trim());
+                        continue;
+                    }
+                }
+            }
+        }
+        lines.push(line);
+    }
+    if let Some(last) = sections.last_mut() {
+        last.speech = prose(&lines);
+    } else {
+        preamble = prose(&lines);
+    }
+    (title, preamble, sections)
+}
+
+// Compute a suffix LCS, keeping only one row of lengths and the traceback directions.
+fn title_anchors(old: &[String], new: &[String]) -> Vec<(usize, usize)> {
+    let mut anchors = Vec::new();
+    let prefix = old.iter().zip(new).take_while(|(a, b)| a == b).count();
+    anchors.extend((0..prefix).map(|i| (i, i)));
+    let mut lengths = vec![0usize; new.len() + 1];
+    let mut skip_old = vec![vec![false; new.len() - prefix]; old.len() - prefix];
+    for i in (prefix..old.len()).rev() {
+        let mut diagonal = 0;
+        for j in (prefix..new.len()).rev() {
+            let below = lengths[j];
+            if old[i] == new[j] {
+                lengths[j] = diagonal + 1;
+            } else if below > lengths[j + 1] {
+                skip_old[i - prefix][j - prefix] = true;
+            } else {
+                lengths[j] = lengths[j + 1];
+            }
+            diagonal = below;
+        }
+    }
+    let (mut i, mut j) = (prefix, prefix);
+    while i < old.len() && j < new.len() {
+        if old[i] == new[j] {
+            anchors.push((i, j));
+            i += 1;
+            j += 1;
+        } else if skip_old[i - prefix][j - prefix] {
+            i += 1;
+        } else {
+            j += 1;
+        }
+    }
+    anchors
+}
+
+fn match_clean_sections(base: &[Scene], edits: &[CleanSection]) -> Vec<Option<usize>> {
+    let old: Vec<_> = base
+        .iter()
+        .map(|s| inline(&s.title).trim().to_lowercase())
+        .collect();
+    let new: Vec<_> = edits.iter().map(|s| s.title.to_lowercase()).collect();
+    let anchors = title_anchors(&old, &new);
+    let mut used = vec![false; base.len()];
+    let mut matched = vec![None; edits.len()];
+    for &(i, j) in &anchors {
+        used[i] = true;
+        matched[j] = Some(i);
+    }
+    // Recover moves across anchors before assigning any remaining renames by position.
+    for (j, name) in new.iter().enumerate() {
+        if matched[j].is_none() {
+            if let Some(i) = (0..base.len()).find(|&i| !used[i] && old[i] == *name) {
+                used[i] = true;
+                matched[j] = Some(i);
+            }
+        }
+    }
+    let words = |text: &str| {
+        text.split_whitespace()
+            .map(str::to_lowercase)
+            .collect::<HashSet<_>>()
+    };
+    let available: Vec<_> = base
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| !used[*i])
+        .map(|(i, s)| (i, words(&s.speech)))
+        .collect();
+    let mut candidates = Vec::new();
+    for (j, section) in edits.iter().enumerate() {
+        if matched[j].is_some() || section.speech.is_empty() {
+            continue;
+        }
+        let b = words(&section.speech);
+        for (i, a) in &available {
+            let common = a.intersection(&b).count();
+            let score = if base[*i].speech.trim() == section.speech.trim() {
+                2.0
+            } else {
+                common as f64 / (a.len() + b.len() - common) as f64
+            };
+            if score >= 0.35 {
+                candidates.push((score, *i, j));
+            }
+        }
+    }
+    candidates.sort_by(|a, b| b.0.total_cmp(&a.0));
+    for (_, i, j) in candidates {
+        if !used[i] && matched[j].is_none() {
+            used[i] = true;
+            matched[j] = Some(i);
+        }
+    }
+    let (mut lo, mut start) = (0, 0);
+    for (hi, end) in anchors.into_iter().chain([(base.len(), edits.len())]) {
+        let mut remaining = (lo..hi).filter(|&i| !used[i]);
+        for slot in &mut matched[start..end] {
+            if slot.is_none() {
+                *slot = remaining.next();
+            }
+        }
+        lo = hi + 1;
+        start = end + 1;
+    }
+    matched
+}
+
+pub fn apply_clean_markdown_patch(
+    base_doc: &StoryboardDoc,
+    edited_md: &str,
+    allow_drop_media: bool,
+) -> Result<StoryboardDoc, CleanMarkdownPatchError> {
+    use CleanMarkdownPatchError::*;
+    if edited_md.trim().is_empty() && !base_doc.scenes.is_empty() {
+        return Err(EmptyDocument);
+    }
+    let (title, preamble, sections) = parse_clean_markdown(edited_md);
+    let mut next = base_doc.clone();
+    if let Some(title) = title {
+        update_inline(&mut next.title, title);
+    }
+    if sections.is_empty() {
+        match next.scenes.as_mut_slice() {
+            [] => next.md_preamble = preamble,
+            [only] => only.speech = preamble,
+            _ => return Err(MissingHeadingsWouldCollapseScenes),
+        }
+        return Ok(next);
+    }
+    next.md_preamble = preamble;
+    let matched = match_clean_sections(&next.scenes, &sections);
+    if !allow_drop_media {
+        let kept: HashSet<_> = matched.iter().flatten().copied().collect();
+        let mut dropped_titles = Vec::new();
+        for (i, scene) in next.scenes.iter().enumerate() {
+            if !kept.contains(&i)
+                && scene.shots.iter().any(|shot| {
+                    shot.image_path.is_some()
+                        || !shot.note.trim().is_empty()
+                        || !shot.camera.trim().is_empty()
+                        || !shot.audio.trim().is_empty()
+                })
+            {
+                dropped_titles.push(scene.title.clone());
+            }
+        }
+        if !dropped_titles.is_empty() {
+            return Err(WouldDropScenesWithMedia { dropped_titles });
+        }
+    }
+    // Reserve new IDs while every original ID (including removed scenes) is still present.
+    let mut result = Vec::with_capacity(sections.len());
+    for (section, index) in sections.into_iter().zip(matched) {
+        let mut scene = if let Some(i) = index {
+            base_doc.scenes[i].clone()
+        } else {
+            let id = next.next_scene_id();
+            next.scenes.push(Scene {
+                id: id.clone(),
+                ..Default::default()
+            });
+            Scene {
+                id,
+                ..Default::default()
+            }
+        };
+        update_inline(&mut scene.title, &section.title);
+        scene.speech = section.speech;
+        result.push(scene);
+    }
+    next.scenes = result;
+    Ok(next)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn clean_fixture() -> StoryboardDoc {
+        let mut doc =
+            StoryboardDoc::from_template("Сценарий", StoryboardTemplate::ShortsReels, true);
+        doc.md_preamble = "    пример".into();
+        doc.linked_md_path = Some("script.md".into());
+        doc.linked_md_sha = Some("md".into());
+        doc.linked_sb_content_sha = Some("sb".into());
+        for (i, scene) in doc.scenes.iter_mut().enumerate() {
+            scene.act = "I".into();
+            scene.status = SceneStatus::Filmed;
+            scene.auto_duration = false;
+            scene.duration_sec = 30;
+            scene.speech = format!("Речь {i}");
+            scene.shots[0].image_path = Some(format!("{i}.png"));
+            scene.shots[0].done = true;
+            scene.shots[0].note = "private".into();
+        }
+        doc
+    }
+
+    #[test]
+    fn clean_markdown_has_no_html_comments_timecodes_or_shots() {
+        let doc = clean_fixture();
+        let md = to_clean_markdown(&doc);
+        assert!(md.starts_with("# Сценарий\n\n    пример\n\n## 0–3 сек Хук\n\nРечь 0\n"));
+        for marker in ["<!--", "00:00", "- [", "private", ".png"] {
+            assert!(!md.contains(marker));
+        }
+        assert!(!is_v1_editable_markdown(&md));
+        assert!(is_v1_editable_markdown(&to_editable_markdown(&doc)));
+        assert!(is_v1_editable_markdown("<!-- sc:sc_1 -->"));
+    }
+
+    #[test]
+    fn clean_markdown_roundtrip_preserves_shots_images_and_metadata() {
+        let mut doc = clean_fixture();
+        let md = to_clean_markdown(&doc).replace("Речь 1", "    код\n\n- [[link]]");
+        let patched = apply_clean_markdown_patch(&doc, &md, false).unwrap();
+        doc.scenes[1].speech = "    код\n\n- [[link]]".into();
+        assert_eq!(patched, doc);
+    }
+
+    #[test]
+    fn clean_markdown_renaming_scene_preserves_identity_and_images() {
+        let mut doc = clean_fixture();
+        let md = to_clean_markdown(&doc)
+            .replace("Суть", "План")
+            .replace("Речь 1", "new");
+        let patched = apply_clean_markdown_patch(&doc, &md, false).unwrap();
+        doc.scenes[1].title = "План".into();
+        doc.scenes[1].speech = "new".into();
+        assert_eq!(patched, doc);
+    }
+
+    #[test]
+    fn clean_markdown_inserting_scene_in_middle_preserves_neighbors_and_assigns_fresh_id() {
+        let mut doc = clean_fixture();
+        let md = to_clean_markdown(&doc).replace("## Суть", "## New\n\nbody\n\n## Суть");
+        let patched = apply_clean_markdown_patch(&doc, &md, false).unwrap();
+        doc.scenes.insert(
+            1,
+            Scene {
+                id: doc.next_scene_id(),
+                title: "New".into(),
+                speech: "body".into(),
+                ..Default::default()
+            },
+        );
+        assert_eq!(patched, doc);
+    }
+
+    #[test]
+    fn clean_markdown_duplicate_scene_titles_stay_deterministic_without_swapping_shots() {
+        let mut doc = clean_fixture();
+        doc.scenes[0].title = "Суть".into();
+        let md = to_clean_markdown(&doc).replace("Речь 0", "Речь 1");
+        let patched = apply_clean_markdown_patch(&doc, &md, false).unwrap();
+        doc.scenes[0].speech = "Речь 1".into();
+        assert_eq!(patched, doc);
+    }
+
+    #[test]
+    fn clean_markdown_reordered_renames_follow_speech() {
+        let mut doc = clean_fixture();
+        let md = "## New\nРечь 2\n## Суть\nРечь 1\n## Other\nРечь 0";
+        let patched = apply_clean_markdown_patch(&doc, md, false).unwrap();
+        doc.scenes.swap(0, 2);
+        doc.scenes[0].title = "New".into();
+        doc.scenes[2].title = "Other".into();
+        assert_eq!(patched.scenes, doc.scenes);
+    }
+
+    #[test]
+    fn clean_markdown_fenced_code_headings_do_not_split_scenes() {
+        let mut doc = clean_fixture();
+        doc.md_preamble = "~~~\n# code\n## code\n~~~~".into();
+        doc.scenes[0].speech = "````md\n```\n~~~\n## code\n````\n    ## indented".into();
+        assert_eq!(
+            apply_clean_markdown_patch(&doc, &to_clean_markdown(&doc), false).unwrap(),
+            doc
+        );
+    }
+
+    #[test]
+    fn clean_markdown_protects_media_on_drop_unless_allowed() {
+        let doc = clean_fixture();
+        let md = "## Суть\nРечь 1";
+        assert_eq!(
+            apply_clean_markdown_patch(&doc, md, false),
+            Err(CleanMarkdownPatchError::WouldDropScenesWithMedia {
+                dropped_titles: vec![doc.scenes[0].title.clone(), doc.scenes[2].title.clone()]
+            })
+        );
+        assert_eq!(
+            apply_clean_markdown_patch(&doc, md, true).unwrap().scenes,
+            doc.scenes[1..2]
+        );
+    }
+
+    #[test]
+    fn clean_markdown_empty_and_missing_headings_fail_safely() {
+        let mut doc = clean_fixture();
+        assert_eq!(
+            apply_clean_markdown_patch(&doc, " \n", true),
+            Err(CleanMarkdownPatchError::EmptyDocument)
+        );
+        assert_eq!(
+            apply_clean_markdown_patch(&doc, "# New\nbody", true),
+            Err(CleanMarkdownPatchError::MissingHeadingsWouldCollapseScenes)
+        );
+        doc.scenes.truncate(1);
+        let patched = apply_clean_markdown_patch(&doc, "body", false).unwrap();
+        doc.scenes[0].speech = "body".into();
+        assert_eq!(patched, doc);
+    }
+
+    #[test]
+    fn clean_markdown_projection_spans_match_exact_char_slices() {
+        let mut doc = clean_fixture();
+        doc.scenes[0].speech.push_str(" 🎥\n");
+        doc.scenes[1].speech.clear();
+        doc.scenes[1].title.clear();
+        let projection = project_clean_markdown(&doc);
+        let chars: Vec<_> = projection.markdown.chars().collect();
+        assert_eq!(projection.spans.len(), doc.scenes.len());
+        for (span, scene) in projection.spans.iter().zip(&doc.scenes) {
+            assert_eq!(span.scene_id, scene.id);
+            assert_eq!(
+                chars[span.heading_char_start..span.heading_char_end]
+                    .iter()
+                    .collect::<String>(),
+                format!("## {}", scene.title)
+            );
+            assert_eq!(
+                chars[span.body_char_start..span.body_char_end]
+                    .iter()
+                    .collect::<String>(),
+                scene.speech
+            );
+            if scene.speech.is_empty() {
+                assert_eq!(span.body_char_start, span.heading_char_end + 1);
+            }
+        }
+    }
 
     #[test]
     fn templates_and_legacy() {

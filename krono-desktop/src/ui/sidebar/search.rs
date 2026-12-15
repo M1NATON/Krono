@@ -31,36 +31,26 @@ pub(super) fn render_search_trigger_with_width(
 ) {
     let s = strings(lang);
     let search_w = desired_w.unwrap_or_else(|| ui.available_width()).max(60.0);
-    let row_h = if show_shortcut { 30.0 } else { 34.0 };
+    let glass = crate::ui::empty_state::get_frame_bg_art(ctx).glass_ui;
+    let row_h = 30.0;
     let (srect, sresp) = ui.allocate_exact_size(vec2(search_w, row_h), Sense::click());
     let s_hov = anim_bool_eased(ctx, sresp.id.with("hov"), sresp.hovered(), 0.11);
     ui.painter().rect_filled(
         srect,
-        CornerRadius::same(
-            (if show_shortcut { 6.0_f32 } else { 8.0_f32 })
-                .round()
-                .clamp(0.0, 255.0) as u8,
-        ),
-        lerp_color(p.bg_elevated, p.bg_hover, s_hov),
+        CornerRadius::same(8),
+        lerp_color(p.surface_control(glass), p.surface_hover(glass), s_hov),
     );
     ui.painter().rect_stroke(
         srect,
-        CornerRadius::same(
-            (if show_shortcut { 6.0_f32 } else { 8.0_f32 })
-                .round()
-                .clamp(0.0, 255.0) as u8,
-        ),
-        Stroke::new(
-            1.0_f32,
-            lerp_color(p.border_hairline, p.border_subtle, s_hov),
-        ),
+        CornerRadius::same(8),
+        Stroke::new(1.0_f32, p.surface_border(glass)),
         egui::StrokeKind::Inside,
     );
     let ir = Rect::from_center_size(
         pos2(srect.left() + 13.0, srect.center().y),
         vec2(13.0, 13.0),
     );
-    draw_icon(ui.painter(), ir, Icon::Search, p.text_muted);
+    draw_icon(ui.painter(), ir, Icon::Search, p.text_secondary);
     let show_sc = show_shortcut && search_w >= 132.0;
     let sc_g = if show_sc {
         Some(
@@ -75,7 +65,7 @@ pub(super) fn render_search_trigger_with_width(
         s.search_placeholder.to_string(),
         egui::TextFormat {
             font_id: font_body(if show_shortcut { 12.5 } else { 13.5 }),
-            color: p.text_muted,
+            color: p.text_secondary,
             ..Default::default()
         },
     );
@@ -89,7 +79,7 @@ pub(super) fn render_search_trigger_with_width(
     ui.painter().galley(
         pos2(srect.left() + 25.0, srect.center().y - sg.size().y * 0.5),
         sg,
-        p.text_muted,
+        p.text_secondary,
     );
     if let Some(sc_g) = sc_g {
         ui.painter().galley(

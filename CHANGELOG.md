@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0 (2026-12-15)
+
+### Highlights
+- **A/V Production Studio & Lossless Storyboard ↔ Markdown Sync (Wave 4.2)**: added the Shot List workflow, two-way lossless Markdown synchronization with SHA-256 conflict guards and draft protection, index recovery on upsert failures, and the clean-Markdown projection core in `krono-core`.
+- **UI Overhaul, Surface Styles & Visual Polish (Wave 4.1 + Phase 1A)**: introduced the geometric `K` logo, 4 surface presets (Liquid Glass, Chronos, Ink, Warm Paper), unified glass wallpaper & scrims, raised text contrast, disabled egui scroll-edge fade clipping, aligned sidebar rows, updated Appearance previews, and refined Settings & floating selection toolbar.
+- **Audit Hardening, 144Hz Performance & Sync Resilience (Waves 0–3)**: hardened storage, encryption, and GitHub Sync edge cases, improved frame-pacing and UI responsiveness, and refreshed `README`, `ARCHITECTURE`, and MCP documentation.
+
 ## 0.5.1 (2026-12-07)
 
 ### Fixes

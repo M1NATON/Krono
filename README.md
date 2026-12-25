@@ -1,22 +1,27 @@
 <div align="center">
 
-<img src="packaging/icons/krono.png" alt="Krono Logo" width="104" height="104" />
+<img src="packaging/icons/krono.png" alt="Krono" width="92" height="92" />
 
 # Krono
 
-**Fast, local-first Markdown knowledge workspace written in Rust.**  
-Notes, Kanban boards, custom databases, an infinite Canvas, a Knowledge Graph, a Vault Overview map, Diary Calendar, an English Learning Hub, Storyboard scripts, Encrypted Notes, Local AI MCP Server, and private GitHub Sync — all stored as plain files you own.
+**A fast, local-first Markdown knowledge workspace.**
+
+Notes, boards, databases, canvas and graph in one native Rust app.<br />
+Your vault lives in plain files on your own disk.
+
+<a href="https://github.com/M1NATON/Krono/releases/latest"><img src="https://img.shields.io/badge/DOWNLOAD_KRONO-B87D4B?style=for-the-badge&logo=github&logoColor=white" alt="Download Krono" /></a>
+
+<sub>Windows · macOS · Linux</sub>
 
 <p>
+  <a href="https://github.com/M1NATON/Krono/releases/latest"><img src="https://img.shields.io/github/v/release/M1NATON/Krono?style=flat-square&color=4FA876" alt="Latest release" /></a>
+  <a href="https://github.com/M1NATON/Krono/actions/workflows/ci.yml"><img src="https://github.com/M1NATON/Krono/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI workflow status" /></a>
   <img src="https://img.shields.io/badge/status-early%20alpha-E06C75?style=flat-square" alt="Early Alpha" />
-  <a href="../../actions/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-Windows%20%7C%20Linux%20%7C%20macOS-5A8BE0?style=flat-square&logo=githubactions&logoColor=white" alt="CI" /></a>
-  <a href="../../releases"><img src="https://img.shields.io/badge/release-v0.6.0-4FA876?style=flat-square" alt="Release v0.6.0" /></a>
-  <img src="https://img.shields.io/badge/Rust-eframe%200.37%20%2B%20SQLite%20FTS5-D99B43?style=flat-square&logo=rust&logoColor=white" alt="Rust eframe + SQLite FTS5" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-8C8980?style=flat-square" alt="MIT License" /></a>
 </p>
 
 <p>
-  <strong>English</strong> &nbsp;·&nbsp; <a href="README.ru.md">Русский</a> &nbsp;·&nbsp; <a href="docs/mcp.md">Local AI MCP Server</a> &nbsp;·&nbsp; <a href="ARCHITECTURE.md">Architecture</a> &nbsp;·&nbsp; <a href="CHANGELOG.md">Changelog</a> &nbsp;·&nbsp; <a href="../../releases">Downloads</a>
+  <strong>English</strong> &nbsp;·&nbsp; <a href="README.ru.md">Русский</a> &nbsp;·&nbsp; <a href="docs/mcp.md">Local AI MCP</a> &nbsp;·&nbsp; <a href="ARCHITECTURE.md">Architecture</a> &nbsp;·&nbsp; <a href="CHANGELOG.md">Changelog</a>
 </p>
 
 <br />
